@@ -442,7 +442,11 @@ def _create_environment(owner, definition, context):
     if viewing:
         # Viser's Newton viewer imports USD; Kit must select its own USD first when needed.
         import_module("nexuml_library.environments._isaaclab_viser").configure_spectator(
-            cfg, definition.viewer, context.num_envs, controls=owner.playback_controls
+            cfg,
+            definition.viewer,
+            context.num_envs,
+            controls=owner.playback_controls,
+            kit=has_kit(),
         )
         owner._spectator_type = cfg.sim.visualizer_cfgs[0].class_type
     owner._context_class = import_module("isaaclab.sim").SimulationContext

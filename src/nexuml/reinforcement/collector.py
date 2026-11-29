@@ -30,6 +30,8 @@ class EnvironmentFactory:
         with ExitStack() as resources:
             if self.owns_job_scope:
                 resources.enter_context(self.definition.rollout_scope())
+                if self.context.seed is not None:
+                    torch.manual_seed(self.context.seed)
             runtime = self.definition.build(self.context)
             resources.callback(runtime.close)
             adapter = _TorchRLEnvironmentAdapter(runtime, self.context.device, self.context.seed)
@@ -192,6 +194,16 @@ def build_collector(definition, training: ReinforcementLearningSpec, policy, dev
         topology["backend"] = spec.backend
         # Keep NexuML's environment specs unchanged instead of opting into v0.15 transforms.
         topology["auto_register_policy_transforms"] = False
+        placement = {
+            torch.device(role) for role in (spec.env_device, policy_device, spec.storing_device)
+        }
+        if (
+            spec.backend == "process"
+            and all(role.type == "cuda" for role in placement)
+            and (len({role.index or 0 for role in placement}) == 1)
+        ):
+            # Native CUDA simulators share the default stream. Fence the batch before IPC.
+            topology.update(no_cuda_sync=True, post_collect_hook=_finish_cuda_batch)
     collector = None
     try:
         collector = constructor(
@@ -263,6 +275,10 @@ def collective_guard(device, phase):
         raise failure
     if int(failed_rank):
         raise RuntimeError(f"DDP RL {phase} failed on rank {int(failed_rank) - 1}")
+
+
+def _finish_cuda_batch(batch):
+    torch.cuda.synchronize(batch.device)
 
 
 def synchronize_policy(collector, policy) -> None:

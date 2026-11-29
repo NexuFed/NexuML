@@ -326,13 +326,21 @@ class RayClusterExecution(ExecutionBackendDefinition):
                 or training.devices not in (1, "auto")
             ):
                 raise ValueError("Ray Train RL requires CPU or one whole CUDA GPU per rank")
-            if training.collector.backend != "direct":
-                raise ValueError("Ray Train RL requires direct collection in each rank")
+            collector = training.collector
+            if collector.backend not in ("direct", "process") or (
+                collector.backend == "process"
+                and (
+                    collector.num_collectors != 1
+                    or not collector.sync
+                    or collector.policy_sync_interval_batches != 1
+                )
+            ):
+                raise ValueError("Ray Train RL requires one synchronous rank-local collector")
             ensure_distributed_semantics(scenario, world_size=self.workers)
             assert scenario.interaction is not None
             evaluation = scenario.policy_evaluation or training.evaluation
             environment = scenario.interaction.environment
-            environment.validate_ray_train()
+            environment.validate_ray_train(collector_backend=collector.backend)
             environment.validate_training(training.model_copy(update={"evaluation": evaluation}))
             # Fit-owned export/resume is supported for frame-based RL, not standalone export.
             if kwargs.get("operation", "train") == "train":

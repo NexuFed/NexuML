@@ -177,7 +177,7 @@ def _train_rl_worker(train: Any, scenario: ScenarioSpec, checkpoint_ref: Any) ->
 
     assert scenario.interaction is not None
     environment = scenario.interaction.environment
-    environment.validate_ray_train()
+    environment.validate_ray_train(collector_backend=scenario.training.collector.backend)
     with ExitStack() as resources:
         trainer_checkpoint = None
         checkpoint = train.get_checkpoint()

@@ -245,7 +245,7 @@ class EnvironmentDefinition(ComponentDefinition):
         """
         raise ValueError("This environment does not support rank-local DDP training")
 
-    def validate_ray_train(self) -> None:
+    def validate_ray_train(self, *, collector_backend: str = "direct") -> None:
         """Optionally reject providers that cannot start on Ray Train's training thread."""
 
     def validate_local_fit(self) -> None:

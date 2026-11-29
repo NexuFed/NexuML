@@ -16,6 +16,7 @@ from threading import Event, Thread, enumerate as enumerate_threads
 from time import monotonic
 from types import SimpleNamespace
 from urllib.request import urlopen
+from unittest.mock import patch
 
 
 def free_port():
@@ -61,10 +62,15 @@ def main(mode):
         assert not any(name in sys.modules for name in ("viser", "newton", "isaaclab"))
         adapter._qualify_installation()
         assert not any(name in sys.modules for name in ("viser", "newton", "isaaclab"))
+        with patch.object(adapter, "_qualify_isaacsim", side_effect=AssertionError("no Kit")):
+            adapter._qualify_installation(kit=False)
         adapter._SOURCE_HASHES["viser"]["viser/_viser.py"] = "0" * 64
-        expect_error(
-            RuntimeError, adapter.spectator_visualizer_type, "Unqualified spectator source"
-        )
+        for kit in (True, False):
+            expect_error(
+                RuntimeError,
+                lambda: adapter.spectator_visualizer_type(kit=kit),
+                "Unqualified spectator source",
+            )
         assert "viser" not in sys.modules
         print("STATIC_IMPORT_AND_FAIL_CLOSED_QUALIFICATION_VERIFIED", flush=True)
         return

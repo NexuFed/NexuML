@@ -8,11 +8,14 @@ import lightning as L
 
 from nexuml.core.components import EnvironmentDefinition
 from nexuml.core.types import RLEvaluationSpec, RLVideoSpec, ReinforcementLearningSpec
+from nexuml.execution.definitions import RayClusterExecution
+from nexuml.execution.semantics import ExecutionError
 from nexuml.reinforcement.collector import build_collector
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml_library.environments.isaaclab_config import ViserSpec
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
 from nexuml_library.scenarios.reinforcement.isaaclab import (
@@ -90,6 +93,99 @@ def test_invalid_training_fails_before_allocation(
             session.build_runtime()
         else:
             build_collector(scenario.interaction.environment, scenario.training, None, "cuda:0")
+
+
+@pytest.fixture
+def ray_newton_scenario():
+    scenario = isaac_cartpole_ppo(total_frames=2048, frames_per_batch=1024)
+    scenario.interaction.environment = scenario.interaction.environment.model_copy(
+        update={"physics": "newton_mjwarp", "viewer": ViserSpec(train_rank=1)}
+    )
+    scenario.training.collector = scenario.training.collector.model_copy(
+        update={
+            "backend": "process",
+            "env_device": "cuda",
+            "storing_device": "cuda",
+        }
+    )
+    return scenario
+
+
+def test_ray_train_viser_accepts_synchronous_newton_process_without_allocation(ray_newton_scenario):
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    assert execution.preflight(ray_newton_scenario) == {}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"backend": "ray"},
+        {"num_collectors": 2},
+        {"sync": False},
+        {"policy_sync_interval_batches": 2},
+    ],
+)
+def test_ray_train_viser_rejects_unsupported_collectors_before_allocation(
+    ray_newton_scenario, changes
+):
+    ray_newton_scenario.training.collector = ray_newton_scenario.training.collector.model_copy(
+        update=changes
+    )
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    with pytest.raises(ValueError, match="one synchronous rank-local collector"):
+        execution.preflight(ray_newton_scenario)
+
+
+@pytest.mark.parametrize(
+    "physics,backend,viewer,match",
+    [
+        ("newton_mjwarp", "direct", ViserSpec(train_rank=1), "Viser requires.*process collector"),
+        ("isaacsim_physx", "process", ViserSpec(train_rank=1), "explicit Kit-less"),
+        ("newton_vbd", "process", ViserSpec(train_rank=1), "single-agent Newton/MJWarp"),
+    ],
+)
+def test_ray_train_rejects_unqualified_isaac_topology_before_allocation(
+    ray_newton_scenario, physics, backend, viewer, match
+):
+    scenario = ray_newton_scenario
+    scenario.interaction.environment = scenario.interaction.environment.model_copy(
+        update={"physics": physics, "viewer": viewer}
+    )
+    scenario.training.collector.backend = backend
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    with pytest.raises(ValueError, match=match):
+        execution.preflight(scenario)
+
+
+def test_ray_train_allows_headless_newton_direct_collector(ray_newton_scenario):
+    scenario = ray_newton_scenario
+    scenario.interaction.environment = scenario.interaction.environment.model_copy(
+        update={"viewer": None}
+    )
+    scenario.training.collector.backend = "direct"
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    assert execution.preflight(scenario) == {}
+
+
+def test_ray_train_allows_play_only_viewer_with_direct_collector(ray_newton_scenario):
+    scenario = ray_newton_scenario
+    scenario.interaction.environment = scenario.interaction.environment.model_copy(
+        update={"viewer": ViserSpec(purposes=("play",))}
+    )
+    scenario.training.collector.backend = "direct"
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    assert execution.preflight(scenario) == {}
+
+
+@pytest.mark.parametrize("rank", [None, 2])
+def test_ray_train_rejects_missing_or_out_of_range_viser_rank(ray_newton_scenario, rank):
+    scenario = ray_newton_scenario
+    scenario.interaction.environment = scenario.interaction.environment.model_copy(
+        update={"viewer": ViserSpec(train_rank=rank)}
+    )
+    execution = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    with pytest.raises(ExecutionError, match="explicit in-range train_rank"):
+        execution.preflight(scenario)
 
 
 @pytest.mark.requires_optional("torchrl")

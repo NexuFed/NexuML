@@ -52,7 +52,7 @@ def _torchrun(directory, mode):
     )
     assert result.returncode == 0, (result.stdout + result.stderr)[-20000:]
     assert "backend=gloo" in result.stderr
-    if mode in ("fit", "resume"):
+    if mode in ("fit", "resume", "process"):
         return tuple(torch.load(directory / f"{mode}-{i}.pt", weights_only=False) for i in range(2))
 
 
@@ -141,8 +141,19 @@ def test_ddp_ppo_matches_global_minibatches_and_resumes(tmp_path):
     assert metadata["training_frames"] == 48
 
 
-def test_ddp_rank_local_collection_failure_aborts_both_ranks(tmp_path):
-    _torchrun(tmp_path, "failure")
+@pytest.mark.parametrize("mode", ["failure", "sync-failure"])
+def test_ddp_rank_local_collection_failure_aborts_both_ranks(tmp_path, mode):
+    _torchrun(tmp_path, mode)
+
+
+def test_ddp_process_collectors_use_current_policy_and_global_frames(tmp_path):
+    ranks = _torchrun(tmp_path, "process")
+    for rank in ranks:
+        assert (rank["frames"], rank["batches"], rank["optimizer_steps"]) == (32, 2, [{8}, {8}])
+    assert not torch.equal(
+        ranks[0]["rollouts"][0]["observation"], ranks[1]["rollouts"][0]["observation"]
+    )
+    torch.testing.assert_close(ranks[0]["updates"], ranks[1]["updates"], atol=0, rtol=0)
 
 
 def test_ddp_rank_zero_cancellation_reaps_pending_snapshot(tmp_path):

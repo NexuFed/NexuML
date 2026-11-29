@@ -10,14 +10,19 @@ files or process-global classes/functions are replaced.
 
 ## Restricted construction
 
-- Exact installed Lab/Sim/Newton/Viser versions, source identities and bundled,
-  noneditable frontend are checked before opening a listener.
+- Installed Lab/Newton/Viser versions, source identities and the bundled,
+  noneditable frontend are checked before opening a listener. Kit jobs also
+  check the Isaac Sim SDK identity; Kit-less Newton does not load that SDK.
 - Bind only to `127.0.0.1` at the requested explicit port, normally 8080. Native
   public sharing, recording, streaming and port overrides are rejected. A port
   conflict fails before construction; reassignment fails the endpoint check.
 - Construction requires the POSIX main thread and unowned `SIGALRM`. A temporary
   ten-second timer bounds synchronous constructor readiness; prior signal/timer
   state is restored, including cancellation during context entry.
+- Ray Train runs training on a background thread. For a Kit-less Newton/MJWarp
+  spectator, select one synchronous `process` collector per rank. Its main
+  thread owns the native environment and the selected rank's listener. The
+  collector and learner share the rank's GPU and refresh the policy every batch.
 - Partial viewer/server ownership is retained before constructors can fail.
   Shutdown checks the server and callback threads within one fifteen-second
   budget, reserving the pinned transport's synchronous one-second join. Failure

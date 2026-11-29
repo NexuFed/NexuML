@@ -272,6 +272,59 @@ The job succeeded and all four owned collector and DDP actors stopped.
 Use the Jobs replay command below with the inputs, scripts and hashes in
 `/tmp/opencode/nexuml-ray-newton-topologies-BmMf6B/`.
 
+### SO-101 pick and place
+
+NexuLibrary `experiments/so101_pick_place` (`a57163d`, outcome reporting
+`8b2bf05`) uses the upstream red-on-blue stacking task, an actuated jaw,
+and the native released-and-settled success condition. This is a separate
+experiment from the SO-101 joint-reach throughput benchmark above.
+
+- On one local RTX 4080 SUPER, the 32-environment run checkpointed
+  **32,768 frames / 512 Lightning optimizer steps**. The browser displayed
+  the training robot in its actual clone cell; the Viser WebSocket delivered
+  different positions for `/model/shapes/shape_7` during training.
+- Standalone deterministic replay of that checkpoint measured **0/12
+  placements**, seeds 81000–81011. All 12 reached the native 120-step
+  timeout. Success is the native placement flag, not the return.
+- Receipts (checkpoint, screenshot, WebSocket motion and replay log):
+  `/tmp/opencode/so101-pick-place-cj4qgyNO/` (`local-camera/`,
+  `local-framing.png`, `local-framing-pose.txt`, `eval-labelled.log`).
+
+Two stock Ray GPU workers (node ranks 0 and 1, `10.42.24.52` and
+`10.42.9.99`) then trained the same task, 32 simulations per rank. Each
+rank optimized its own trajectories; only gradients and scalar metrics
+crossed ranks. A standalone GPU evaluated the saved checkpoints:
+
+| Ray Jobs submission | Rollouts | Global frames / Lightning steps | Epoch time¹ | Native held-out placements |
+| --- | --- | ---: | ---: | --- |
+| `so101-pick-place-cj4qg-fit` | direct, headless | 65,536 / 1,024 | 28 s (~2,341 frames/s) | 0/12, seeds 82000–82011 |
+| `so101-pick-place-cj4qg-live1` | one synchronous process per rank, Viser on rank 0 | 131,072 / 2,048 | 40 s (~3,277 frames/s) | 0/12, seeds 83000–83011 |
+
+¹ Global frames divided by Lightning's rounded epoch timer. These are
+different budgets and collection modes, **not** a viewer-overhead
+comparison or a matched RSL-RL benchmark. Both checkpoints recorded
+`rl_world_size=2`; all evaluation episodes ended at the native limit.
+Checkpoint SHA-256 prefixes: `4fc5dba2d6b97aef`, `7e8aca54b5fa6af9`.
+
+The live run used Ray's `py_modules` upload of the candidate framework
+over the job-owned locked dependencies. `live1-listeners.txt` records
+rank 0 listening on **127.0.0.1:8081** only and rank 1 refusing the
+connection. The browser rendered the arm and blocks; a separate socket
+received changing `shape_7` transforms from that same training process.
+After completion the port refused connections on rank 0 as well. See
+`so101-pick-place-cj4qg-live1.{log,png}`, `*-live.txt` and
+`eval-ddp-{headless,live1}.log` in the receipt directory above.
+
+The synchronous collector runs the Kit-less simulator on its child main
+thread, with a completed CUDA batch fenced before TorchRL IPC. This keeps
+Viser's existing signal deadline intact under the Ray Train V2 training
+thread. A 16,384-frame local run crossed multiple native resets and shut
+down the server. A two-process Gloo regression compared each worker's
+behavior log probabilities with the current learner before both updates;
+a rank-one publication exception also aborted both ranks and closed their
+children. The local CUDA run emitted a PyTorch IPC reference warning at
+producer exit; it did not fail training.
+
 ## Visual and memory-pressure probes
 
 Native headless sensor and terminal-pixel oracles passed (**3 tests**).

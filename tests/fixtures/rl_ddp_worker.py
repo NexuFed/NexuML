@@ -1,6 +1,7 @@
 """Run the actual Lightning/TorchRL learner under torchrun; retain local receipts."""
 
 import os
+import multiprocessing
 from contextlib import ExitStack
 import sys
 from pathlib import Path
@@ -53,6 +54,8 @@ def run(directory, mode):
     original_build = GymnasiumEnvironment.build
     request = NexuRLLightningModule._request_fit_evaluation
     evaluator = None
+    if mode in ("process", "sync-failure"):
+        config.training.collector.backend = "process"
     if mode == "cancel":
         config.training.evaluation = RLEvaluationSpec(
             episodes=1,
@@ -83,6 +86,13 @@ def run(directory, mode):
 
     class Trace(Callback):
         def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+            if mode == "process":
+                # Catch stale collector weights on the rollout after the first update.
+                with torch.no_grad():
+                    dist = pl_module.algorithm.rollout_policy.get_dist(batch.clone())
+                    torch.testing.assert_close(
+                        dist.log_prob(batch["action"]), batch["action_log_prob"]
+                    )
             receipts["rollouts"].append(batch.clone())
             receipts["rng"].append(torch.random.get_rng_state())
 
@@ -98,6 +108,13 @@ def run(directory, mode):
 
     with ExitStack() as patches:
         patches.enter_context(patch.object(GymnasiumEnvironment, "build", build))
+        if mode == "sync-failure" and rank == 1:
+            patches.enter_context(
+                patch(
+                    "nexuml.training.reinforcement.synchronize_policy",
+                    side_effect=RuntimeError("injected policy sync failure"),
+                )
+            )
         if mode == "cancel":
             patches.enter_context(
                 patch.object(NexuRLLightningModule, "_request_fit_evaluation", cancel_snapshot)
@@ -128,15 +145,16 @@ def run(directory, mode):
                     assert "periodic evaluation failed on rank 0" in str(error)
                 return
             raise AssertionError("training ignored cancellation")
-        if mode == "failure":
+        if mode in ("failure", "sync-failure"):
             # TorchRL may step during its constructor; either way both ranks must abort.
             try:
                 session.fit()
             except RuntimeError as error:
-                assert ("injected rank-local" if rank else "failed on rank 1") in str(error)
+                assert ("injected" if rank else "failed on rank 1") in str(error)
                 module = session.lightning_module
                 assert isinstance(module, NexuRLLightningModule)
-                assert int(module.frames) == 0 and module._collector is None
+                assert int(module.frames) == (16 if mode == "sync-failure" else 0)
+                assert module._collector is None and not multiprocessing.active_children()
                 return
             raise AssertionError("training ignored the failed rank")
         result = session.run()

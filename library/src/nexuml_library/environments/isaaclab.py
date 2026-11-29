@@ -261,12 +261,22 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         ray_gpu = (
             collector.backend == "ray" and collector.ray is not None and collector.ray.num_gpus == 1
         )
+        native_process = (
+            collector.backend == "process"
+            and self.physics == "newton_mjwarp"
+            and self.arena_factory is None
+            and not self.describe().groups
+            and collector.policy_sync_interval_batches == 1
+        )
         if not ray_gpu and (
-            collector.backend != "direct" or not collector.sync or collector.num_collectors != 1
+            (collector.backend != "direct" and not native_process)
+            or not collector.sync
+            or collector.num_collectors != 1
         ):
             raise ValueError(
-                "Isaac Lab requires one synchronous direct collector: backend='direct', "
-                "sync=True, num_collectors=1"
+                "Isaac Lab requires one synchronous direct collector or a supported worker "
+                "(single-agent Newton/MJWarp process or GPU Ray); use sync=True, num_collectors=1 "
+                "for rank-local collection"
             )
         learner_index = training.single_gpu_index(training.devices)
         training.validate_learner_devices(training.devices, training.accelerator)
@@ -335,12 +345,14 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         ):
             raise ValueError("Distributed Isaac Viser requires an explicit in-range train_rank")
 
-    def validate_ray_train(self) -> None:
+    def validate_ray_train(self, *, collector_backend: str = "direct") -> None:
         if self.physics not in ("newton_mjwarp", "newton_vbd", "ovphysx") or self.arena_factory:
             raise ValueError(
                 "Ray Train invokes training off the main thread. Select an explicit Kit-less "
                 "Isaac configuration or use torchrun for Kit PhysX/Arena."
             )
+        if self.viewer and "train" in self.viewer.purposes and collector_backend != "process":
+            raise ValueError("Ray Train Viser requires one synchronous process collector per rank")
 
     def _validate_direct_devices(
         self, training: ReinforcementLearningSpec, device: str | None, learner_index: int | None

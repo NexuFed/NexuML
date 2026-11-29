@@ -245,7 +245,8 @@ class NexuRLLightningModule(L.LightningModule):
         )
         sync_interval = collector.policy_sync_interval_batches
         if not shared_actor and (sync_interval == 1 or int(self.batches) % sync_interval == 0):
-            synchronize_policy(self._collector, self.algorithm.rollout_policy)
+            with self._rank_guard("policy synchronization"):
+                synchronize_policy(self._collector, self.algorithm.rollout_policy)
         interval = self.evaluation_spec.every_n_frames
         if interval is not None:
             with self._rank_guard("periodic evaluation"):

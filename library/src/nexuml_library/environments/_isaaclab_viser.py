@@ -107,8 +107,9 @@ def _qualify_isaacsim():
             raise RuntimeError(f"Unqualified spectator distribution: isaacsim {installed.version}")
 
 
-def _qualify_installation():
-    _qualify_isaacsim()
+def _qualify_installation(*, kit=True):
+    if kit:
+        _qualify_isaacsim()
     for name, expected in (
         ("isaaclab", "3.0.0"),
         ("newton", "1.6.1"),
@@ -182,7 +183,7 @@ def _validate_configuration(cfg):
         raise ValueError("Spectator selection must not consume task RNG")
 
 
-def configure_spectator(cfg, spec, num_envs, *, controls=None):
+def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
     """Select only the qualified private native subtype before environment construction.
 
     Raises:
@@ -198,7 +199,7 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None):
     cfg.sim.default_visualizer_cfg = None
     cfg.sim.visualizer_cfgs = [
         ViserVisualizerCfg(
-            class_type=spectator_visualizer_type(controls=controls),
+            class_type=spectator_visualizer_type(controls=controls, kit=kit),
             bind_address=spec.bind_address,
             port=spec.port,
             share=False,
@@ -216,7 +217,7 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None):
     ]
 
 
-def spectator_visualizer_type(*, controls=None):
+def spectator_visualizer_type(*, controls=None, kit=True):
     """Return the qualified native subtype without changing vendor globals.
 
     Returns:
@@ -225,7 +226,7 @@ def spectator_visualizer_type(*, controls=None):
     Raises:
         RuntimeError: If installed/runtime identities are not qualified.
     """
-    _qualify_installation()
+    _qualify_installation(kit=kit)
     from isaaclab_visualizers.viser.viser_visualizer import NewtonViewerViser, ViserVisualizer
     from isaaclab_visualizers.newton_adapter import apply_viewer_visible_worlds
     from isaaclab_visualizers.newton_adapter import resolve_visible_env_indices
@@ -553,7 +554,7 @@ def spectator_visualizer_type(*, controls=None):
         def _create_viewer(self, record_to_viser, metadata=None):
             _validate_configuration(self.cfg)
             _check_signal_ownership()
-            _qualify_installation()
+            _qualify_installation(kit=kit)
             if record_to_viser is not None:
                 raise ValueError("Spectator native recording/static playback is unsupported")
             if self._viewer is not None:
@@ -583,6 +584,7 @@ def spectator_visualizer_type(*, controls=None):
                 )
                 viewer.set_world_offsets((0.0, 0.0, 0.0))
                 self._set_viser_camera_view(self._resolve_initial_camera_pose())
+                print(f"Viser host: {socket.gethostname()} (127.0.0.1:{self.cfg.port})", flush=True)
             except BaseException as primary:
                 try:
                     viewer.close()

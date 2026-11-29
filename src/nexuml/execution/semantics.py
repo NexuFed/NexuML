@@ -43,14 +43,15 @@ def ensure_distributed_semantics(
         raise ExecutionError("DDP RL requires an explicit CPU or CUDA accelerator")
     name = "cpu" if accelerator == "cpu" else "cuda"
     if (
-        collector.backend != "direct"
+        collector.backend not in ("direct", "process")
+        or collector.num_collectors != 1
         or not collector.sync
         or collector.policy_sync_interval_batches != 1
         or (collector.env_device, collector.storing_device) != (name, name)
         or collector.policy_device not in ("auto", name)
     ):
         raise ExecutionError(
-            f"DDP RL requires synchronous direct collection on each rank's {name} device "
+            f"DDP RL requires one synchronous rank-local collector on each rank's {name} device "
             f"(env_device and storing_device='{name}', policy_device='auto' or '{name}')"
         )
     if training.strategy not in ("auto", "ddp") or str(training.precision) != "32-true":
