@@ -11,7 +11,10 @@ import pytest
 
 
 @pytest.mark.parametrize("code,expected", [(None, 143), (143, 143), (7, 7)])
-def test_sigterm_preserves_nonzero_status_and_closes_owned_collection(monkeypatch, code, expected):
+@pytest.mark.parametrize("shutdown_error", [None, RuntimeError("collector already exited")])
+def test_sigterm_preserves_nonzero_status_and_closes_owned_collection(
+    monkeypatch, code, expected, shutdown_error
+):
     class SIGTERMException(SystemExit):
         pass
 
@@ -27,7 +30,7 @@ def test_sigterm_preserves_nonzero_status_and_closes_owned_collection(monkeypatc
 
     class Module:
         def __init__(self):
-            self.close_fit_resources = Mock()
+            self.close_fit_resources = Mock(side_effect=shutdown_error)
 
     module_type = Module
     module = module_type()
@@ -42,4 +45,6 @@ def test_sigterm_preserves_nonzero_status_and_closes_owned_collection(monkeypatc
     with pytest.raises(SIGTERMException) as caught:
         namespace["fit"](owner)
     assert caught.value is error and caught.value.code == expected
+    if shutdown_error:
+        assert str(shutdown_error) in "\n".join(error.__notes__)
     module.close_fit_resources.assert_called_once()

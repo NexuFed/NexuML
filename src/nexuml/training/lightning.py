@@ -813,13 +813,10 @@ class NexuSession:
         return self._trainer
 
     def fit(self) -> "NexuSession":
-        """Run Trainer.fit() for the current session.
+        """Run Trainer.fit(), preserving a failed fit or cancellation through RL cleanup.
 
         Returns:
             The same ``NexuSession`` instance (for chaining).
-
-        Raises:
-            SIGTERMException: Preserve cancellation with a nonzero signal exit code.
         """
         from lightning.pytorch.utilities.exceptions import SIGTERMException
 
@@ -832,13 +829,17 @@ class NexuSession:
                 if self.trainer_checkpoint is not None
                 else None,
             )
-        except SIGTERMException as error:
-            if error.code is None:
+        except BaseException as error:
+            if isinstance(error, SIGTERMException) and error.code is None:
                 error.code = 143
-            raise
-        finally:
             if isinstance(module, NexuRLLightningModule):
-                module.close_fit_resources()
+                try:
+                    module.close_fit_resources()
+                except BaseException as cleanup_error:
+                    error.add_note(f"RL cleanup also failed: {cleanup_error!r}")
+            raise
+        if isinstance(module, NexuRLLightningModule):
+            module.close_fit_resources()
         return self
 
     def validate(self) -> list[dict[str, float]]:
