@@ -299,12 +299,13 @@ crossed ranks. A standalone GPU evaluated the saved checkpoints:
 | --- | --- | ---: | ---: | --- |
 | `so101-pick-place-cj4qg-fit` | direct, headless | 65,536 / 1,024 | 28 s (~2,341 frames/s) | 0/12, seeds 82000–82011 |
 | `so101-pick-place-cj4qg-live1` | one synchronous process per rank, Viser on rank 0 | 131,072 / 2,048 | 40 s (~3,277 frames/s) | 0/12, seeds 83000–83011 |
+| `so101-pick-place-cj4qg-full` | same live setup and baseline task | 2,097,152 / 32,768 | 444 s (~4,723 frames/s) | 0/12, seeds 84000–84011 |
 
 ¹ Global frames divided by Lightning's rounded epoch timer. These are
 different budgets and collection modes, **not** a viewer-overhead
-comparison or a matched RSL-RL benchmark. Both checkpoints recorded
+comparison or a matched RSL-RL benchmark. All three checkpoints recorded
 `rl_world_size=2`; all evaluation episodes ended at the native limit.
-Checkpoint SHA-256 prefixes: `4fc5dba2d6b97aef`, `7e8aca54b5fa6af9`.
+Short-run checkpoint SHA-256 prefixes: `4fc5dba2d6b97aef`, `7e8aca54b5fa6af9`.
 
 The live run used Ray's `py_modules` upload of the candidate framework
 over the job-owned locked dependencies. `live1-listeners.txt` records
@@ -324,6 +325,63 @@ behavior log probabilities with the current learner before both updates;
 a rank-one publication exception also aborted both ranks and closed their
 children. The local CUDA run emitted a PyTorch IPC reference warning at
 producer exit; it did not fail training.
+
+**Full baseline.** The 512-batch checkpoint recorded 16,384 Adam steps
+for each optimizer. SHA-256:
+`c9f8e01f99019b23b140f97bffc269c9829e54f40d5c3176124b2f7afd82701c`.
+Replay `ddp-full.ckpt` with `baseline-config/` on `PYTHONPATH`: the task
+callback is imported by name, so loading today's task would silently
+evaluate different observations and rewards. The 12 native timeouts had
+mean return 2.7044. The live `*-full.png` and `*-full-live.txt` record a
+browser view and changing transforms, not a successful placement.
+
+**Physical feasibility.** NexuLibrary `297c51d` puts the control point
+at the jaw tips and rewards transport only after lifting. On fresh native
+physics, `python -m checks.placement` (from the experiment directory)
+replays 97 recorded joint commands, verifies a closed-jaw carry, and checks
+both the open jaw above blue and the native settled-placement termination.
+The original seed-162 measurement just before termination was 6.6 mm XY
+error, 46.8 mm height separation and about 1.1 mm/s red-cube speed.
+The scripted controller placed **2/10** on seeds 200–209. No body pose
+was written by the controller. This check tests physics, not learning.
+
+**Installed path.** An empty prefix installed the generated experiment
+lock with `uv sync --locked` using locally available Git objects. Both
+installed distributions named `83943ac03dfddcf33cef7a45a5ad72af703dcbb1`.
+That prefix passed the physical replay and a one-GPU process-collector
+fit (8,192 frames / 128 Lightning steps). The local revision has not been
+pushed; this is not a cold public GitHub fetch. Cluster jobs used Ray
+`py_modules` for the local revision over the previous locked source
+export. Module upload is qualification setup, not a quickstart step.
+
+**Corrected task, no demonstrations.** `so101-pick-place-cj4qg-tcp`
+succeeded with four reward terms, 2 ranks, 512 batches, 2,097,152 global
+frames and 16,384 steps per optimizer. Epoch 0:09:24 (~3,718 frames/s).
+The RTX 4070 (`mt4ww`) served rank 0 on loopback; the RTX 4000 Ada
+(`v6hb4`) had no listener. Both refused connections after fit. The first
+socket probe timed out, but `tcp-browser-motion.txt` recorded changing
+`shape_7` positions in a separate live session with a browser attached.
+The corrected checkpoint (`4abc0464443ee8530678cb9073b893b098d4f4a9173233b07d63b75ea9b1cec8`)
+still placed **0/12** on seeds 85000–85011, all native timeouts.
+`tcp-evaluation-receipt.txt` gives the worker path and optimizer counts.
+Use `corrected-run/` for this checkpoint:
+
+```bash
+d=/tmp/opencode/so101-pick-place-cj4qgyNO
+PYTHONPATH="$d/corrected-run" .venv/bin/python -m nexuml.cli.main evaluate \
+  --device cuda:0 --trainer-checkpoint "$d/ddp-tcp.ckpt" \
+  -O training.evaluation.episodes=12 -O training.evaluation.seed=85000
+```
+
+**Learning diagnostics.** An untimed behavior clone trained on 962
+transitions from ten successful demonstrations placed **0/12** on seeds
+2000–2011. Of 400 further native demonstrations (3000–3399), 39 lifted
+and 31 placed. A scalar-time actor placed **0/48** (4000–4047). An actor
+trained on 22,181 approach and transport transitions with harmonic time
+features placed **1/64** (4100–4163), then **4/128** on a disjoint,
+fixed comparison block (86000–86127). These are deterministic imitation
+results *before PPO*. The control commands, intermediate lifts, positive
+returns and training fit errors are not counted as learned placements.
 
 ## Visual and memory-pressure probes
 
