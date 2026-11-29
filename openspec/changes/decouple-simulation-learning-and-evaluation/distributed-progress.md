@@ -383,6 +383,103 @@ fixed comparison block (86000–86127). These are deterministic imitation
 results *before PPO*. The control commands, intermediate lifts, positive
 returns and training fit errors are not counted as learned placements.
 
+**Demonstration-initialized PPO.** `*-warm` found the uploaded actor on
+both nodes but failed to open its relative filename from Ray Train's
+trial directory. `RAY_CHDIR_TO_TRIAL_DIR=0` kept workers in the submitted
+working directory. `*-warm2` then rendered a moving rank-zero rollout,
+but failed after one batch with a nonfinite action. It produced no final
+checkpoint. A collector shutdown failure also masked the primary fit
+exception; NexuML `59acab81` now attaches the cleanup error to the fit
+exception and preserves the signal exit status. Cancellation and two-rank
+failure tests passed (8 cases).
+
+Centering the expert's fixed jaw changed the grasp offset from +18 mm to
+−10 mm along the selected cube axis. Across training starts 5000–5063 and
+5100–5355, **214/320** lifted and **141/320** placed. A fresh behavior
+clone trained on 23,007 transitions lifted **36/64** and placed **10/64**
+on seeds 9000–9063. On a second block (9100–9131) six native successes
+also passed independent physical checks: closed-jaw carry above 80 mm,
+horizontal travel above 40 mm, then open jaw with red settled atop blue.
+There was no scripted action during either evaluation.
+
+The unscaled clone likewise emitted a nonfinite action after its first
+PPO batch (`*-centered`); it produced no final checkpoint.
+Its binary-jaw logit had median absolute value 35.8 and saturated float32
+`tanh` on 95.7% of recorded states. The upstream actuator closes only for
+a negative command. Multiplying the final jaw-location row and bias by
+`2 / (sum(abs(row)) + abs(bias))` preserved its sign and bounded the
+pre-squash mean within ±2 (hidden features are tanh). No change to the
+actor's other outputs, action validator, or PPO loss. The scaled actor
+completed 16,384 CUDA frames, four batches and 256 Lightning optimizer
+steps locally with finite parameters.
+
+NexuLibrary `e453acd` ships the scaled imitation actor
+(`c8fb58de9b186bae14649e14f133bdc781ec8d3656471738c2d4030c1bc5e47d`)
+as the starting point for PPO. The six actor tensors load strictly; the
+critic and optimizers start fresh. The training data were the 320 expert
+attempts above (`centered/attempts.pt`, SHA-256
+`ae0e01f20241f02dec29a723cb4ee6bfa68ffeacaeead2e4ee4372b0a7117b8a`).
+Behavior cloning used whole successful trajectories and at most the first
+52 steps of failures; the binary jaw was trained on command sign. No
+demonstrations enter the on-policy updates.
+
+The shipped files passed `python -m checks.placement` in a fresh prefix
+installed by `uv sync --locked --offline` from the local package/Git
+cache. It runs the recorded commands on seed 162, then lets the actor
+control seed 9104 from observations. Both carried the red cube at the
+jaw tips and released it on blue. In the independent initial-policy
+evaluation (9000–9063), **10/64** placed and **54/64** reached the native
+time limit; mean return **12.69**. The physical audit on 9100–9131
+confirmed **6/32** placements. Neither is a post-PPO result.
+
+**Two-node fit of the shipped actor.** `so101-pick-place-cj4qg-scaled`
+completed 64 batches of 4,096 global frames (**262,144** total) in a
+rounded 87 s training epoch (~3,013 frames/s, excluding startup).
+The saved checkpoint reported world size 2, 4,096 Lightning steps,
+and 2,048 Adam steps in each optimizer. All six actor tensors changed;
+model tensors and both optimizer states were finite. Rank 0 alone
+reported the checkpoint; rank 1 reported the same final counts.
+The scene and actor files match `e453acd`; Ray used the same candidate
+framework upload as `*-centered`, not the later cleanup fix.
+
+The browser rendered the SO-101 and blocks; changing `shape_7` positions
+arrived from rank 0 (`tjlhs`), which listened on `127.0.0.1:8081`.
+Rank 1 (`n5zkc`) had no listener. Both refused connections after the
+job succeeded. See `*-scaled.png`, `*-scaled-live.txt`,
+`*-scaled-listeners.txt` and `scaled-closed.txt`.
+
+The worker checkpoint is
+`/mnt/data/nexuml-runs/so101-pick-place-20261129T221106Z-5b24bfe8/checkpoint_2026-11-29_14-18-42.912532/checkpoint.ckpt`;
+the local copy `ddp-scaled.ckpt` has SHA-256
+`b8f635203d8617a6c6ce5b44dddae026a179ebb4c2ec1a63613562f338a8aa83`.
+From the NexuML checkout, replay it with the shipped task on the import path:
+
+```bash
+d=/tmp/opencode/so101-pick-place-cj4qgyNO
+PYTHONPATH=/workspaces/NexuLibrary/experiments/so101_pick_place \
+  .venv/bin/nexuml evaluate --device cuda:0 --trainer-checkpoint "$d/ddp-scaled.ckpt" \
+  -O training.evaluation.episodes=64 -O training.evaluation.seed=9000
+```
+
+| Deterministic native replay, seeds 9000–9063 | Placements | Native time limits | Mean return |
+| --- | ---: | ---: | ---: |
+| Shipped imitation actor, before PPO | 10/64 | 54 | 12.69 |
+| Final two-rank PPO checkpoint | 33/64 | 31 | 38.27 |
+
+On the separate physical audit (9100–9131), the verified count rose from
+**6/32 to 16/32**. Three seeds succeeded for both actors; 13 gained a
+placement and three lost one. Two additional post-PPO native successes
+did not meet the audit's 20 mm XY limit on the last pre-termination
+observation and are excluded from 16. For seed 9101, the learned actor
+carried red 77.5 mm horizontally with the jaw closed and released it
+13.6 mm from blue's center, 47.8 mm above it, with jaw angle 1.50 rad.
+The 96-step trace is `ddp-scaled.trace.json`. The exported and reloaded
+`post-ppo-policy/` passed the shipped fingertip/carry/release check on
+this seed as well. See `scaled-evaluation-receipt.txt`,
+`scaled-trained-physical.log` and `scaled-export-placement.log`. This
+demonstrates improvement for one training run on these simulated starts;
+it is not a multi-training-seed reliability or hardware result.
+
 ## Visual and memory-pressure probes
 
 Native headless sensor and terminal-pixel oracles passed (**3 tests**).
