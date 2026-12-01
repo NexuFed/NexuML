@@ -178,7 +178,7 @@ def train_cmd(
     execution_profile: Optional[Path] = typer.Option(
         None,
         "--execution-profile",
-        help="Trusted Ray Jobs YAML profile; replaces scenario execution before -O overrides.",
+        help="Trusted Ray Jobs YAML profile; wraps training execution before -O overrides.",
     ),
     max_epochs: Optional[int] = typer.Option(None, "--max-epochs", help="Override max epochs"),
     trainer_checkpoint: Optional[Path] = typer.Option(
@@ -231,7 +231,9 @@ def train_cmd(
         from nexuml.execution import load_ray_job_profile
 
         try:
-            scenario.execution = load_ray_job_profile(execution_profile)
+            scenario.execution = load_ray_job_profile(
+                execution_profile, scenario_execution=scenario.execution
+            )
         except (OSError, ValueError, YAMLError) as exc:
             console.print(f"[red]Execution profile error: {exc}[/red]")
             raise typer.Exit(1) from exc

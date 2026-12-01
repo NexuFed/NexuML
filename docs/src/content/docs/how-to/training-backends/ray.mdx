@@ -85,9 +85,11 @@ for KubeRay handoff and ownership/cleanup rules.
 
 Select `RayJobsSDKExecution` to submit the **whole normal CLI process** remotely
 through Ray's `JobSubmissionClient`. Unlike `RayClusterExecution`, this is an
-asynchronous submission backend, not a Ray Train worker group. It supports the
-single-process RL/Isaac lifecycle without enabling distributed RL. Submission
-alone does not qualify native simulators, graphics, viewers or convergence.
+asynchronous submission backend, not a Ray Train worker group. The job runs
+locally on its assigned node by default. For training, it can instead launch
+an inner `RayClusterExecution` on the same cluster. The learner ranks reserve
+their own GPUs; a distributed job reserves zero GPUs for its entrypoint.
+Submission alone does not qualify native simulators, graphics, viewers or convergence.
 
 ### Python defaults: no profile file required
 
@@ -151,8 +153,10 @@ The old `kind` schema is rejected. Only use trusted files: their setup commands
 execute remotely. YAML does not expand shell/environment variables. Keep secrets
 out of uploaded files.
 
-Precedence is **scenario → profile replaces execution → `-O` overrides**;
-other scenario settings are unchanged. Copy the profile for different dependency
+Precedence is **scenario → profile wraps execution → `-O` overrides**.
+For training, a profile without `params.inner` preserves the scenario's
+`ray-cluster` topology. Set `params.inner` explicitly to choose a different
+local or `ray-cluster` topology. Other scenario settings are unchanged. Copy the profile for different dependency
 extras or pools, or override fields per run. For example:
 
 - `-O 'execution.entrypoint_resources={"pool_gpu_workers":1}'` sets the pool reservation.

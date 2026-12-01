@@ -21,6 +21,7 @@ from nexuml.execution import submit_ray_job
 from nexuml.execution.definitions import (
     LocalExecution,
     RayClusterExecution,
+    RayClusterTarget,
     RayJobExecution,
     RayJobsSDKExecution,
 )
@@ -174,6 +175,66 @@ def test_remote_bootstrap_uses_local_cli_and_cleans_config(jobs_client, monkeypa
         exec(compile(code, "<ray-job-bootstrap>", "exec"), {})
     assert error.value.code == exit_code
     assert paths and not paths[0].parent.exists()
+
+
+def test_sdk_job_starts_the_selected_ray_train_once(jobs_client, monkeypatch):
+    inner = RayClusterExecution(
+        target=RayClusterTarget(working_dir="submitter-checkout", namespace="learning"),
+        workers=2,
+        resources_per_worker={"CPU": 2, "GPU": 1},
+    )
+    scenario = ScenarioSpec(
+        name="distributed",
+        execution=RayJobsSDKExecution(
+            inner=inner,
+            entrypoint_num_cpus=1,
+            address="https://jobs.example.test",
+            verify="/certs/private-ca.pem",
+            setup_command=None,
+        ),
+    )
+    restored = ResolvedConfig.from_yaml(ResolvedConfig.from_scenario(scenario).to_yaml())
+    assert restored.execution.inner == inner
+    assert submit_ray_job(restored.to_scenario()) == "raysubmit_test"
+    assert jobs_client.count == 1
+    assert jobs_client.submission["entrypoint_num_gpus"] == 0
+    assert jobs_client.submission["entrypoint_num_cpus"] == 1
+
+    commands = []
+
+    def start(command):
+        commands.append(command)
+        remote = ResolvedConfig.load(Path(command[-1]))
+        assert isinstance(remote.execution, RayClusterExecution)
+        assert remote.execution.target == inner.target.model_copy(update={"working_dir": None})
+        assert remote.execution.workers == 2
+        assert remote.execution.resources_per_worker == {"CPU": 2, "GPU": 1}
+        return SimpleNamespace(wait=lambda: 0)
+
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    bootstrap = shlex.split(jobs_client.submission["entrypoint"])[-1]
+    assert "/certs/private-ca.pem" not in bootstrap and "jobs.example.test" not in bootstrap
+    assert "submitter-checkout" not in bootstrap
+    with pytest.raises(SystemExit) as result:
+        exec(compile(bootstrap, "<ray-job-bootstrap>", "exec"), {})
+    assert result.value.code == 0
+    assert len(commands) == 1 and commands[0][4:8] == ["-m", "nexuml.cli.main", "train", "--config"]
+    assert jobs_client.count == 1 and scenario.execution.inner is inner
+
+
+def test_sdk_job_rejects_recursive_execution_and_shared_driver_gpu(jobs_client):
+    with pytest.raises(ValueError, match="inner execution must be local or ray-cluster"):
+        RayJobsSDKExecution(inner=RayJobsSDKExecution())
+    with pytest.raises(ValueError, match="must use the job's own cluster"):
+        RayJobsSDKExecution(inner=RayClusterExecution(target=RayClusterTarget(address="elsewhere")))
+    scenario = ScenarioSpec(
+        name="distributed",
+        execution=RayJobsSDKExecution(inner=RayClusterExecution(workers=2), entrypoint_num_gpus=1),
+    )
+    with pytest.raises(ValueError, match="learners own GPUs"):
+        submit_ray_job(scenario)
+    assert jobs_client.count == 0
 
 
 def test_job_submission_uses_sdk_environment_defaults(jobs_client):

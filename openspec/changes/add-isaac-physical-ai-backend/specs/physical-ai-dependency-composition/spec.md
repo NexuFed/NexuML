@@ -10,11 +10,17 @@ Provide a reproducible Isaac-first NexuML physical-learning experience together 
 
 Core NexuML, supervised workflows, discovery, portable contracts and exported inference SHALL work without importing Isaac, MuJoCo, Meta-World, JAX, ROS, simulator graphics libraries or downloading models. NexuML library extras SHALL own concrete optional requirements; root extras SHALL forward to the library. Each requested native workflow SHALL report its missing optional dependency explicitly.
 
-The private Isaac editor/headless image SHALL use the project-owned profile and a generated lock under `simplify-public-robotics-workflows`. Its robotics dependencies SHALL be binary-only; public Gymnasium and MuJoCo installs and stock Ray workers SHALL NOT require that image. LeRobot SHALL stay separate from the Isaac profile.
-
 #### Scenario: A base-only wheel is installed
 - **WHEN** a user imports NexuML, discovers all documented scenario IDs, loads a portable policy or trains an unrelated supervised model
 - **THEN** no native physics backend or model checkpoint is allocated and dependency metadata does not force a robotics stack
+
+### Requirement: The private Isaac image uses the declared runtime profile
+
+The private Isaac editor/headless image SHALL use the project-owned profile and a generated lock under `simplify-public-robotics-workflows`. Its robotics dependencies SHALL be binary-only. LeRobot SHALL stay separate from the Isaac profile.
+
+#### Scenario: An ordinary public robotics workflow runs
+- **WHEN** a user installs Gymnasium or MuJoCo or submits an ordinary job to stock Ray workers
+- **THEN** neither the installation nor the job requires the private Isaac image
 
 ### Requirement: Compatibility is a tested selection matrix, not an impossible universal extra
 

@@ -16,7 +16,7 @@ from nexuml.cli import main
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.types import ScenarioSpec
 from nexuml.execution import load_ray_job_profile, submit_ray_job
-from nexuml.execution.definitions import LocalExecution, RayJobsSDKExecution
+from nexuml.execution.definitions import LocalExecution, RayClusterExecution, RayJobsSDKExecution
 
 PROFILE = Path("configs/execution/ray.yaml")
 runner = CliRunner()
@@ -115,6 +115,21 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
     assert first == second
     assert first.runtime_env["working_dir"] == "."
     assert "UV_CACHE_DIR" not in PROFILE.read_text()  # Settings come from the Python class.
+
+
+def test_cli_profile_keeps_the_scenarios_learner_topology(monkeypatch):
+    import nexuml.execution as execution
+
+    inner = RayClusterExecution(workers=2, resources_per_worker={"CPU": 1, "GPU": 1})
+    recipe = ScenarioSpec(name="distributed", execution=inner)
+    monkeypatch.setattr(main, "_get_scenario_fn", lambda _: lambda: recipe)
+    submitted = []
+    monkeypatch.setattr(execution, "run", lambda spec, **_: submitted.append(spec) or "job")
+    result = runner.invoke(main.app, ["train", "distributed", "--execution-profile", str(PROFILE)])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert len(submitted) == 1
+    outer = submitted[0].execution
+    assert outer.inner == inner and outer.entrypoint_num_gpus == 0
 
 
 @pytest.mark.parametrize(

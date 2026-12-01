@@ -6,11 +6,14 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from nexuml.core.serialization import restore_component
-from nexuml.execution.definitions import RayJobsSDKExecution
+from nexuml.core.components import ExecutionBackendDefinition
+from nexuml.core.serialization import lower_component, restore_component
+from nexuml.execution.definitions import RayClusterExecution, RayJobsSDKExecution
 
 
-def load_ray_job_profile(path: Path) -> RayJobsSDKExecution:
+def load_ray_job_profile(
+    path: Path, *, scenario_execution: ExecutionBackendDefinition | None = None
+) -> RayJobsSDKExecution:
     """Load project overrides for the Ray Jobs execution defaults.
 
     Relative paths retain their meaning from the submission working directory,
@@ -30,6 +33,8 @@ def load_ray_job_profile(path: Path) -> RayJobsSDKExecution:
     )
     if not isinstance(data, dict) or set(data) != {"type", "version", "params"}:
         raise ValueError(schema_error)
+    if isinstance(scenario_execution, RayClusterExecution) and isinstance(data["params"], dict):
+        data["params"].setdefault("inner", lower_component(scenario_execution))
     try:
         execution = restore_component(kind="execution_backend", value=data)
     except (KeyError, TypeError, ValueError) as error:

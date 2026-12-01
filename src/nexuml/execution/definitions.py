@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, field_validator, model_validator
 
 from nexuml.core.components import ExecutionBackendDefinition
 from nexuml.core.discovery import execution_backend
@@ -120,6 +120,9 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
     }
     address: str | None = None
     verify: Annotated[str, Field(min_length=1)] | bool = True
+    inner: SerializeAsAny[ExecutionBackendDefinition] = Field(
+        default_factory=LocalExecution, exclude_if=lambda value: isinstance(value, LocalExecution)
+    )
     setup_command: list[str] | None = Field(
         default_factory=lambda: ["uv", "sync", "--locked"], min_length=1
     )
@@ -147,6 +150,8 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
         if not isinstance(value, dict):
             return value
         values = dict(value)
+        if isinstance(values.get("inner"), RayClusterExecution):
+            values.setdefault("entrypoint_num_gpus", 0)
         runtime_env = values.get("runtime_env", {"working_dir": "."})
         if not isinstance(runtime_env, dict):
             return values  # Field validation owns invalid runtime environment types.
@@ -180,6 +185,19 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
             raise ValueError("setup_command requires an executable and arguments without NUL bytes")
         return value
 
+    @field_validator("inner")
+    @classmethod
+    def validate_inner_execution(
+        cls, value: ExecutionBackendDefinition
+    ) -> ExecutionBackendDefinition:
+        if not isinstance(value, (LocalExecution, RayClusterExecution)):
+            raise ValueError("Ray Jobs inner execution must be local or ray-cluster")
+        if isinstance(value, RayClusterExecution) and (
+            value.target.address != "auto" or value.target.dashboard_address is not None
+        ):
+            raise ValueError("Ray Jobs inner Ray Train must use the job's own cluster")
+        return value
+
     @field_validator("entrypoint_resources")
     @classmethod
     def validate_resource_names(cls, value: dict[str, float]) -> dict[str, float]:
@@ -191,6 +209,13 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
         from nexuml.execution.ray_job import _ray_job_argv
 
         argv = _ray_job_argv("<remote-config>", **kwargs)
+        if isinstance(self.inner, RayClusterExecution):
+            if argv[0] != "train":
+                raise ValueError("Ray Jobs inner Ray Train supports training only")
+            if self.entrypoint_num_gpus:
+                raise ValueError(
+                    "Ray Train learners own GPUs; Ray Jobs entrypoint_num_gpus must be 0"
+                )
         if not shlex.split(self.py_executable):
             raise ValueError("ray-jobs-sdk py_executable must contain a Python command")
         if argv[0] == "acceptance" and self.setup_command is not None:

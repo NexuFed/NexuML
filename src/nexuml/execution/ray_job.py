@@ -339,13 +339,14 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
         RuntimeError: If the optional Jobs SDK is unavailable.
     """
     from nexuml.core.config import ResolvedConfig
-    from nexuml.execution.definitions import LocalExecution, RayJobsSDKExecution
+    from nexuml.core.serialization import lower_model, restore_model_data
+    from nexuml.execution.definitions import RayClusterExecution, RayJobsSDKExecution
 
     if not isinstance(scenario.execution, RayJobsSDKExecution):
         raise ValueError("Ray Jobs transport requires registered execution type='ray-jobs-sdk'")
     argv = _ray_job_argv("<remote-config>", **kwargs)
-    execution = RayJobsSDKExecution.model_validate(scenario.execution.model_dump()).model_copy(
-        deep=True
+    execution = RayJobsSDKExecution.model_validate(
+        restore_model_data(lower_model(scenario.execution), RayJobsSDKExecution)
     )
     run_id = uuid4().hex
     python = execution.py_executable.replace("{run_id}", run_id)
@@ -364,8 +365,12 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
     except ImportError as error:
         raise RuntimeError("Ray Jobs execution requires the nexuml[ray] extra") from error
 
-    # Transport resolved local execution only, never submission credentials or recursive jobs.
-    remote = scenario.model_copy(update={"execution": LocalExecution()})
+    # The outer transport never crosses the worker configuration boundary.
+    inner = execution.inner
+    if isinstance(inner, RayClusterExecution):
+        target = inner.target.model_copy(update={"working_dir": None})
+        inner = inner.model_copy(update={"target": target})
+    remote = scenario.model_copy(update={"execution": inner})
     config = ResolvedConfig.from_scenario(remote).to_yaml()
     acceptance = argv[0] == "acceptance"
     config_index = 3 if argv[0] in {"evaluate", "play"} else 2
