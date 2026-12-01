@@ -23,12 +23,11 @@ from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
 from nexuml_library.scenarios.reinforcement.mujoco import mujoco_cartpole_ppo
 from nexuml_library.scenarios.reinforcement.simulation import (
     visual_cartpole_ppo,
-    mujoco_humanoid_ppo,
     mujoco_reacher_ppo,
 )
 
 
-@pytest.mark.parametrize("factory", [visual_cartpole_ppo, mujoco_humanoid_ppo, mujoco_reacher_ppo])
+@pytest.mark.parametrize("factory", [visual_cartpole_ppo, mujoco_reacher_ppo])
 def test_optional_scenario_compiles_without_simulator_materialization(factory, monkeypatch):
     def no_simulator(*args, **kwargs):
         raise AssertionError("description/compilation must not boot a simulator")
@@ -57,7 +56,7 @@ def test_optional_scenario_compiles_without_simulator_materialization(factory, m
 
 
 @pytest.mark.requires_optional("gymnasium")
-@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_humanoid_ppo, mujoco_reacher_ppo])
+@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_reacher_ppo])
 def test_missing_mujoco_reports_the_simulator_extra(factory, monkeypatch):
     import gymnasium
 
@@ -109,7 +108,7 @@ def test_visual_policy_smoke(tmp_path, monkeypatch):
 @pytest.mark.requires_simulator
 @pytest.mark.requires_optional("torchrl")
 @pytest.mark.requires_optional("mujoco")
-@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_humanoid_ppo, mujoco_reacher_ppo])
+@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_reacher_ppo])
 def test_mujoco_policy_smoke(factory, tmp_path):
     _fit_smoke(factory, tmp_path)
 

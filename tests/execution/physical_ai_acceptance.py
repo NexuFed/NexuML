@@ -103,7 +103,7 @@ def source_identity(root: Path) -> str:
         for path in (root / directory).rglob(pattern)
         if path.is_file() and "__pycache__" not in path.parts
     }
-    paths.add(root / "configs/robotics/so101_public_bc.py")
+    paths.add(root / "configs/lerobot/so101_public_bc.py")
     paths.update(root / name for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"))
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
@@ -476,7 +476,7 @@ def main() -> None:
         parser.error("--browser-mode requires a browser case")
     if args.recorded and (
         args.case != ["recipe"]
-        or args.recipe not in {"mujoco-humanoid-ppo", "mujoco-reacher-ppo", "isaac-cartpole-ppo"}
+        or args.recipe not in {"mujoco-cartpole-ppo", "mujoco-reacher-ppo", "isaac-cartpole-ppo"}
     ):
         parser.error("--recorded requires one fixed PhysX Cartpole or MuJoCo recipe case")
     from nexuml.core.types import ReinforcementLearningSpec, ScenarioSpec

@@ -27,7 +27,7 @@ def run_workflow(record, root, env, stage):
 
     staging = runpy.run_path(str(Path(__file__).with_name("physical_ai_public_data.py")))
     cli = [sys.executable, "-m", "nexuml.cli.main"]
-    scenario = ["--scenario-file", "configs/robotics/so101_public_bc.py"]
+    scenario = ["--scenario-file", "configs/lerobot/so101_public_bc.py"]
     with staging["staged_dataset"]() as (data, manifest):
         private = {
             **env,

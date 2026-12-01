@@ -217,7 +217,7 @@ def run_recorded_mujoco(record, root, env, stage, evaluation_metrics):
     evidence remains in the parent receipt, without setting any C/V/L/R/D gate.
     """
     record["checks"].pop("mujoco_recorded_replay", None)
-    if record["recipe"] not in {"mujoco-humanoid-ppo", "mujoco-reacher-ppo"}:
+    if record["recipe"] not in {"mujoco-cartpole-ppo", "mujoco-reacher-ppo"}:
         raise ValueError("recorded MuJoCo supports only the two fixed M1 recipes")
     if env.get("MUJOCO_GL") != "egl":
         raise ValueError("recorded MuJoCo requires explicitly selected MUJOCO_GL=egl")

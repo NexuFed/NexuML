@@ -136,7 +136,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         self.assertEqual(len(self.g["RECIPES"]), 20)
         self.assertEqual(
             names - self.g["RECIPES"],
-            {"isaac-custom-direct-cartpole-ppo", "mujoco-cartpole-ppo"},
+            {"isaac-custom-direct-cartpole-ppo"},
         )
         self.assertLessEqual(self.g["RECIPES"], names)
         self.assertTrue(all(f"`{name}`" in matrix.read_text() for name in self.g["RECIPES"]))
@@ -150,8 +150,8 @@ class PhysicalAICasesTest(unittest.TestCase):
             (source / directory / "module.py").write_text(directory)
         for filename in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / filename).write_text(filename)
-        (source / "configs/robotics").mkdir(parents=True)
-        (source / "configs/robotics/so101_public_bc.py").write_text("so101_public_bc.py")
+        (source / "configs/lerobot").mkdir(parents=True)
+        (source / "configs/lerobot/so101_public_bc.py").write_text("so101_public_bc.py")
         (source / "src/module").mkdir()
         (source / "src/module/nested.py").write_text("sort by relative string, not Path components")
         for name in ("tests/browser.cjs", "scripts/browser.js"):
@@ -167,7 +167,7 @@ class PhysicalAICasesTest(unittest.TestCase):
             "pyproject.toml",
             "library/pyproject.toml",
             "uv.lock",
-            "configs/robotics/so101_public_bc.py",
+            "configs/lerobot/so101_public_bc.py",
         ]
         for name in sorted(names):
             expected.update(name.encode() + b"\0" + (source / name).read_bytes() + b"\0")
@@ -218,8 +218,8 @@ class PhysicalAICasesTest(unittest.TestCase):
             origins[module] = str(origin)
         for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / name).write_text("uploaded identity")
-        (source / "configs/robotics").mkdir(parents=True)
-        (source / "configs/robotics/so101_public_bc.py").write_text("uploaded scenario")
+        (source / "configs/lerobot").mkdir(parents=True)
+        (source / "configs/lerobot/so101_public_bc.py").write_text("uploaded scenario")
         self.patch_globals(
             _require_current_source=self.source_admission,
             _module_inventory=self.module_inventory,
@@ -520,7 +520,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         for recipe, selection, renderer in (
             ("cartpole-ppo", "both", "egl"),
             ("mujoco-reacher-ppo", "both", "osmesa"),
-            ("mujoco-humanoid-ppo", "gif", "egl"),
+            ("mujoco-cartpole-ppo", "gif", "egl"),
             ("mujoco-reacher-ppo", "both", None),
         ):
             with self.subTest(recipe=recipe, renderer=renderer):

@@ -589,7 +589,6 @@ ROS/CARLA reference runs use a single direct collector.
 | `pendulum-ppo` | vector / bounded continuous | `reinforcement` extras |
 | `cartpole-ppo` | vector / categorical | `reinforcement` extras |
 | `visual-cartpole-ppo` | uint8 CHW image / categorical | library `rendering` extra; SDL rendering |
-| `mujoco-humanoid-ppo` | 45 proprioceptive values / 17 joint controls | library `mujoco` extra |
 | `mujoco-cartpole-ppo` | `InvertedPendulum-v5`: 4 state values / 1 continuous cart motor command | `nexuml[mujoco]` and `nexuml[reinforcement]` |
 | `mujoco-reacher-ppo` | 10 proprioceptive values / 2 joint controls | library `mujoco` extra |
 | `ros2-gazebo-joint-reach-ppo` | joint positions/velocities/target / bounded position targets | sourced ROS 2, Gazebo, `ros2_control`, reset hook |
@@ -612,7 +611,7 @@ Small dense heads intentionally establish the I/O path, not a vision benchmark.
 
 ### Public SO-101 behavior-cloning workflow
 
-`configs/robotics/so101_public_bc.py` declares an ordinary supervised state-to-command fit
+`configs/lerobot/so101_public_bc.py` declares an ordinary supervised state-to-command fit
 for the public [ArmnetBench block-stacking dataset](https://huggingface.co/datasets/villekuosmanen/armnetbench_block_stack).
 It uses the existing LeRobot v3 data source, regression head/loss and normal CLI;
 there is no separate trainer or fabricated simulator task. Its explicit episode
@@ -625,12 +624,12 @@ Set absolute roots, keeping outputs outside the original dataset:
 ```bash
 export NEXUML_SO101_DATA_ROOT=/absolute/path/to/staged-dataset
 export NEXUML_SO101_OUTPUT_ROOT=/absolute/path/to/new-fit
-nexuml train --scenario-file configs/robotics/so101_public_bc.py
-nexuml export --scenario-file configs/robotics/so101_public_bc.py \
+nexuml train --scenario-file configs/lerobot/so101_public_bc.py
+nexuml export --scenario-file configs/lerobot/so101_public_bc.py \
   --checkpoint "$NEXUML_SO101_OUTPUT_ROOT/checkpoints/last.ckpt" \
   --output "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model"
 nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
-  --scenario-file configs/robotics/so101_public_bc.py --device cuda:0
+  --scenario-file configs/lerobot/so101_public_bc.py --device cuda:0
 ```
 
 This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the

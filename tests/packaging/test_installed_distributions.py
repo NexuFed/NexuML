@@ -95,6 +95,9 @@ assert Path(nexuml_library.__file__).resolve().is_relative_to(root)
 from nexuml.core.scenario_registry import get_scenario_registry
 registry = get_scenario_registry()
 assert registry.get('isaac-cartpole-ppo')().interaction is not None
+mujoco = registry.get('mujoco-cartpole-ppo')().interaction.environment
+assert mujoco.env_name == 'InvertedPendulum-v5'
+assert 'mujoco-humanoid-ppo' not in registry.list()
 custom = registry.get('isaac-custom-direct-cartpole-ppo')().interaction
 module = 'nexuml_library.scenarios.reinforcement.native_tasks.centering_cartpole'
 assert custom.environment.task.startswith(module + ':')

@@ -37,47 +37,6 @@ def visual_cartpole_ppo(total_frames=50_000, frames_per_batch=1_024) -> Scenario
     return spec
 
 
-@scenario("mujoco-humanoid-ppo")
-def mujoco_humanoid_ppo(total_frames=100_000, frames_per_batch=2_048) -> ScenarioSpec:
-    """High-dimensional humanoid joint control with explicit v5 proprioception.
-
-    Returns:
-        An optional MuJoCo humanoid scenario.
-    """
-    spec = pendulum_ppo(total_frames, frames_per_batch)
-    spec.name = "mujoco-humanoid-ppo"
-    spec.interaction.environment = GymnasiumEnvironment(
-        env_name="Humanoid-v5",
-        kwargs={
-            "include_cinert_in_observation": False,
-            "include_cvel_in_observation": False,
-            "include_qfrc_actuator_in_observation": False,
-            "include_cfrc_ext_in_observation": False,
-        },
-        contract=InteractionContract(
-            observations={
-                "observation": TensorFieldContract(
-                    shape=(45,),
-                    dtype="float64",
-                    modality="proprioception",
-                )
-            },
-            actions={
-                "action": TensorFieldContract(
-                    shape=(17,),
-                    dtype="float32",
-                    modality="joint_command",
-                    low=-0.4,
-                    high=0.4,
-                )
-            },
-            action_space="continuous",
-        ),
-    )
-    spec.pipeline = continuous_policy_mlp(action_dim=17)
-    return spec
-
-
 @scenario("mujoco-reacher-ppo")
 def mujoco_reacher_ppo(total_frames=50_000, frames_per_batch=1_024) -> ScenarioSpec:
     """Two-joint articulated control distinct from humanoid locomotion.

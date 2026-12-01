@@ -33,14 +33,15 @@ def test_profile_and_example_scenarios_survive_ray_upload_ignore_matching():
         "configs",
         "configs/execution",
         str(PROFILE),
-        "configs/robotics",
+        "configs/lerobot",
         "library/src/nexuml_library/scenarios/reinforcement/isaaclab.py",
-        "configs/robotics/so101_public_bc.py",
+        "configs/lerobot/so101_public_bc.py",
     ):
         assert not spec.match_file(path)
     assert spec.match_file("configs/private.yaml")
     assert spec.match_file("configs/execution/private.yaml")
-    assert spec.match_file("configs/robotics/private.py")
+    assert spec.match_file("configs/robotics")
+    assert spec.match_file("configs/lerobot/private.py")
 
 
 @pytest.fixture(autouse=True)

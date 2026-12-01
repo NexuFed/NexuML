@@ -1,4 +1,4 @@
-"""Declarative public SO-101 cloning: nexuml train --scenario-file this_file.py.
+"""Offline LeRobot SO-101 cloning: nexuml train --scenario-file this_file.py.
 
 Set NEXUML_SO101_DATA_ROOT to the staged pinned LeRobot snapshot and
 NEXUML_SO101_OUTPUT_ROOT to a new owned output directory. This is offline block

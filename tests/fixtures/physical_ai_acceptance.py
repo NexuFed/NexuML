@@ -45,7 +45,7 @@ RECIPES = frozenset(
         "cartpole-ppo",
         "pendulum-ppo",
         "visual-cartpole-ppo",
-        "mujoco-humanoid-ppo",
+        "mujoco-cartpole-ppo",
         "mujoco-reacher-ppo",
         "isaac-cartpole-ppo",
         "isaac-cartpole-learning-ppo",
@@ -125,7 +125,7 @@ def _source_identity():
         for path in Path(directory).rglob(pattern)
         if path.is_file() and "__pycache__" not in path.parts
     }
-    paths.add(Path("configs/robotics/so101_public_bc.py"))
+    paths.add(Path("configs/lerobot/so101_public_bc.py"))
     paths.update(Path(name) for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"))
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.as_posix()):
@@ -1261,7 +1261,7 @@ def _recipe(record, root, config_path, options, env):
     recording = options.get("recording")
     if recording is not None and (
         recording != "both"
-        or config.name not in {"mujoco-humanoid-ppo", "mujoco-reacher-ppo", "isaac-cartpole-ppo"}
+        or config.name not in {"mujoco-cartpole-ppo", "mujoco-reacher-ppo", "isaac-cartpole-ppo"}
         or (config.name.startswith("mujoco-") and env.get("MUJOCO_GL") != "egl")
     ):
         raise Blocked(

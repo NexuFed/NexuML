@@ -308,7 +308,7 @@ class RecordingTests(unittest.TestCase):
         for recipe, gl in (
             ("cartpole-ppo", "egl"),
             ("mujoco-reacher-ppo", None),
-            ("mujoco-humanoid-ppo", "osmesa"),
+            ("mujoco-cartpole-ppo", "osmesa"),
         ):
             with (
                 self.subTest(recipe=recipe, gl=gl),
@@ -326,7 +326,7 @@ class RecordingTests(unittest.TestCase):
         self.assertFalse((self.root / "recorded-eval-case.yaml").exists())
 
     def test_humanoid_is_admitted_without_task_changes(self):
-        self.record["recipe"] = self.config["name"] = "mujoco-humanoid-ppo"
+        self.record["recipe"] = self.config["name"] = "mujoco-cartpole-ppo"
         (self.root / "eval-case.yaml").write_text(json.dumps(self.config))
         (self.root / "checkpoint-policy/resolved_config.yaml").write_text(json.dumps(self.config))
         self.run_replay()

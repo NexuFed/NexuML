@@ -253,9 +253,9 @@ configs/*
 configs/execution/*
 !configs/execution/ray.yaml
 !configs/execution/ika-isaac.sh
-!configs/robotics
-configs/robotics/*
-!configs/robotics/so101_public_bc.py
+!configs/lerobot
+configs/lerobot/*
+!configs/lerobot/so101_public_bc.py
 
 # Studio build/test dependencies (production assets are included only in npm packs)
 studio/node_modules/
