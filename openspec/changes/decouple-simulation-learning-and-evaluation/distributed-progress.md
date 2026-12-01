@@ -620,9 +620,9 @@ interfaces, the normal TorchRL/Lightning PPO and supervised SDK paths,
 and fresh native processes for every independent fit/evaluation. The
 offline job only trains pipeline parameters: the adapter's immutable
 bounds remain owned by the complete actor. The run rejects underspecified
-or incomplete bridge recordings rather than repairing them. The
-[reproduction commands](../../../scripts/isaaclab/README.md#ros-2-software-in-the-loop)
-use the same recorded bridge cohort for comparison.
+or incomplete bridge recordings rather than repairing them. The original comparison
+commands are in `git show 6efa5b81:scripts/isaaclab/README.md`; the bridge
+recorder is now `tests/fixtures/run_ros2_sil.sh`.
 
 **§6.2a passed** on `nex212-sil-accept-d0nwhd` (RTX 4090, driver
 580.126.20, Isaac Sim 6.2, bundled Jazzy). The existing NexuML adapter
@@ -838,7 +838,7 @@ pair. Tasks 2.2 and 2a.4 remain unchecked.
 
 ```bash
 .venv/bin/python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  scripts/isaaclab/nccl_preflight.py
+  tests/fixtures/nccl_preflight.py
 .venv/bin/python - <<'PY'
 from nexuml.core.config import ResolvedConfig
 from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
@@ -1278,9 +1278,7 @@ kubectl -n ray-cluster port-forward --address 127.0.0.1 \
 
 ```bash
 input=$(mktemp -d /tmp/opencode/nexuml-peer-input-XXXXXX)
-mkdir -p "$input/scripts/isaaclab"
-cp scripts/isaaclab/nccl_preflight.py "$input/scripts/isaaclab/"
-cp tests/fixtures/ray_nccl_probe.py "$input/"
+cp tests/fixtures/{nccl_preflight,ray_nccl_probe}.py "$input/"
 env -u RAY_ADDRESS -u RAY_API_SERVER_ADDRESS .venv/bin/ray job submit \
   --address http://127.0.0.1:18265 --working-dir "$input" --entrypoint-num-cpus 0.1 \
   --runtime-env-json '{"env_vars":{"UV_CACHE_DIR":"/mnt/data/uv-cache"}}' \

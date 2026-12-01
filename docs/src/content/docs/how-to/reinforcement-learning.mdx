@@ -613,7 +613,7 @@ Small dense heads intentionally establish the I/O path, not a vision benchmark.
 
 ### Public SO-101 behavior-cloning workflow
 
-`scripts/so101_public_bc.py` declares an ordinary supervised state-to-command fit
+`configs/robotics/so101_public_bc.py` declares an ordinary supervised state-to-command fit
 for the public [ArmnetBench block-stacking dataset](https://huggingface.co/datasets/villekuosmanen/armnetbench_block_stack).
 It uses the existing LeRobot v3 data source, regression head/loss and normal CLI;
 there is no separate trainer or fabricated simulator task. Its explicit episode
@@ -626,12 +626,12 @@ Set absolute roots, keeping outputs outside the original dataset:
 ```bash
 export NEXUML_SO101_DATA_ROOT=/absolute/path/to/staged-dataset
 export NEXUML_SO101_OUTPUT_ROOT=/absolute/path/to/new-fit
-nexuml train --scenario-file scripts/so101_public_bc.py
-nexuml export --scenario-file scripts/so101_public_bc.py \
+nexuml train --scenario-file configs/robotics/so101_public_bc.py
+nexuml export --scenario-file configs/robotics/so101_public_bc.py \
   --checkpoint "$NEXUML_SO101_OUTPUT_ROOT/checkpoints/last.ckpt" \
   --output "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model"
 nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
-  --scenario-file scripts/so101_public_bc.py --device cuda:0
+  --scenario-file configs/robotics/so101_public_bc.py --device cuda:0
 ```
 
 This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the

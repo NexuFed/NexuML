@@ -46,8 +46,8 @@ def test_learning_configuration_does_not_change_existing_recipes():
 
 
 def test_declarative_example_has_private_bounded_viewer_and_unique_export():
-    first = load_scenario_file("scripts/isaaclab/cartpole.py").scenario
-    second = load_scenario_file("scripts/isaaclab/cartpole.py").scenario
+    first = load_scenario_file("configs/robotics/isaac_cartpole.py").scenario
+    second = load_scenario_file("configs/robotics/isaac_cartpole.py").scenario
     assert first.interaction is not None
     environment = first.interaction.environment
     assert isinstance(environment, IsaacLabEnvironment)

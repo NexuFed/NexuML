@@ -241,7 +241,7 @@ The fixed acceptance driver can select the existing camera recipe's processing
 owner explicitly, without editing the scenario or changing its backend:
 
 ```bash
-CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
+CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
   --case recipe --recipe isaac-mixed-cartpole-ppo --processing-owner external \
   --frames 1024 --batch 128 --envs 2 \
   --profile "$QUALIFIED_ISAAC_PROFILE" --ca "$RAY_CA_BUNDLE" \

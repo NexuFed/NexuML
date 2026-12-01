@@ -89,7 +89,7 @@ grant licence acceptance to another user. Save the approved profile as
 ```bash
 export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
 for recipe in isaac-cartpole-ppo isaac-custom-cartpole-ppo isaac-franka-reach-ppo; do
-  CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
+  CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
     --case recipe --recipe "$recipe" --frames 2048 --batch 256 --envs 4 \
     --profile QUALIFIED_PROFILE.yaml --ca "$RAY_CA_BUNDLE" \
     --output "$EVIDENCE_ROOT/$recipe" --wall-seconds 1800 \

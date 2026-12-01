@@ -35,7 +35,7 @@ def test_isaac_sil_trajectory_decodes_only_expected_targets(invalid):
     import runpy
     from pathlib import Path
 
-    fixture = Path(__file__).parents[2] / "scripts/isaaclab/ros2_sil.py"
+    fixture = Path(__file__).parents[1] / "fixtures/ros2_sil.py"
     decode = runpy.run_path(str(fixture))["_trajectory_target"]
     names = ["joint1", "joint2"]
     positions = [0.25, -0.25]

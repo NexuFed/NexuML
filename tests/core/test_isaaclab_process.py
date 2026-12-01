@@ -158,10 +158,7 @@ def test_sigterm_unwinds_environment_and_logger_before_app_close(tmp_path):
 
 
 @pytest.mark.parametrize("module", [False, True])
-@pytest.mark.parametrize("shell_entry", [False, True])
-def test_python_entrypoint_preserves_arguments_imports_and_exit_status(
-    tmp_path, module, shell_entry, monkeypatch
-):
+def test_python_entrypoint_preserves_arguments_imports_and_exit_status(tmp_path, module):
     (tmp_path / "sibling.py").write_text("value = 17\n")
     script = tmp_path / "job.py"
     script.write_text(
@@ -171,14 +168,10 @@ def test_python_entrypoint_preserves_arguments_imports_and_exit_status(
         "assert sys.argv[1:] == ['argument']\n"
         "print('JOB_FINALIZED', flush=True)\nraise SystemExit(7)\n"
     )
-    entry = Path(__file__).resolve().parents[2] / "scripts/isaaclab/run.py"
-    monkeypatch.setenv("NEXUML_ISAAC_PYTHON", sys.executable)
-    command = (
-        ["bash", str(entry.with_suffix(".sh"))] if shell_entry else [sys.executable, str(entry)]
-    )
+    entry = Path(__file__).resolve().parents[1] / "fixtures/isaaclab_run.py"
     target = ["-m", "job"] if module else [str(script)]
     result = subprocess.run(
-        [*command, *target, "argument"],
+        [sys.executable, str(entry), *target, "argument"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -186,10 +179,3 @@ def test_python_entrypoint_preserves_arguments_imports_and_exit_status(
     )
     assert result.returncode == 7, result.stdout + result.stderr
     assert "JOB_FINALIZED" in result.stdout
-
-
-def test_shell_entrypoint_does_not_install_a_missing_interpreter(tmp_path, monkeypatch):
-    monkeypatch.setenv("NEXUML_ISAAC_PYTHON", str(tmp_path / "missing-python"))
-    entry = Path(__file__).resolve().parents[2] / "scripts/isaaclab/run.sh"
-    result = subprocess.run(["bash", str(entry)], capture_output=True, text=True, timeout=10)
-    assert result.returncode == 1 and "no installer is run" in result.stderr

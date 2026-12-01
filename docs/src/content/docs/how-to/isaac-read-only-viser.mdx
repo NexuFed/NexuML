@@ -120,7 +120,7 @@ evaluation instead of restarting or delaying training.
 The acceptance runner has a fixed public-CLI spectator suite:
 
 ```bash
-CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
+CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
   --case regression --suite native-viewer \
   --profile "$QUALIFIED_NATIVE_BROWSER_PROFILE" --ca "$RAY_CA_BUNDLE" \
   --output "$FRESH_OUTPUT" --wall-seconds 3600 --queue-seconds 900 \

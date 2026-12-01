@@ -355,7 +355,7 @@ display/browser routes; a submitter devcontainer rebuild does not satisfy them.
 Do not switch renderers to turn a deferred gate green. An inert review is available:
 
 ```bash
-python scripts/physical_ai_acceptance.py --case preflight \
+python tests/execution/physical_ai_acceptance.py --case preflight \
   --ca /path/to/ca.pem --output /path/to/new-control-records
 ```
 
@@ -468,7 +468,7 @@ for multi-node torchrun):
 
 ```bash
 .venv/bin/python -m torch.distributed.run --standalone --nproc-per-node=2 \
-  scripts/isaaclab/nccl_preflight.py
+  tests/fixtures/nccl_preflight.py
 ```
 
 Use **Ray Jobs or local execution with `collector.backend: ray`** instead

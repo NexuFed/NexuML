@@ -40,7 +40,7 @@ def test_public_scenario_keeps_episode_splits_and_has_no_fake_native_contract(
 ):
     monkeypatch.setenv("NEXUML_SO101_DATA_ROOT", str(tmp_path / "data"))
     monkeypatch.setenv("NEXUML_SO101_OUTPUT_ROOT", str(tmp_path / "run"))
-    spec = runpy.run_path("scripts/so101_public_bc.py")["scenario"]()
+    spec = runpy.run_path("configs/robotics/so101_public_bc.py")["scenario"]()
     source = spec.data.datasets[0].source
     assert spec.data.datasets[0].split_type == "keep"
     assert source.split_episodes == {
@@ -59,7 +59,7 @@ def test_public_scenario_refuses_outputs_inside_original_data(monkeypatch, tmp_p
     monkeypatch.setenv("NEXUML_SO101_DATA_ROOT", str(tmp_path))
     monkeypatch.setenv("NEXUML_SO101_OUTPUT_ROOT", str(tmp_path / "run"))
     with pytest.raises(ValueError, match="must not modify"):
-        runpy.run_path("scripts/so101_public_bc.py")["scenario"]()
+        runpy.run_path("configs/robotics/so101_public_bc.py")["scenario"]()
 
 
 def test_native_gif_uses_explicit_recording_size_without_weakening_preview_defaults(tmp_path):

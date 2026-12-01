@@ -15,7 +15,7 @@ import pytest
 
 @pytest.fixture
 def driver(monkeypatch):
-    functions = runpy.run_path(str(Path("scripts/physical_ai_acceptance.py")))
+    functions = runpy.run_path(str(Path(__file__).with_name("physical_ai_acceptance.py")))
     clock = SimpleNamespace(now=0.0)
 
     def sleep(seconds):

@@ -10,14 +10,14 @@ import pytest
 
 
 def test_obsolete_so101_case_is_not_dispatched():
-    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    script = Path(__file__).with_name("physical_ai_acceptance.py")
     cases = runpy.run_path(str(script))["CASES"]
     assert "so101" not in cases
     assert "regression" in cases
 
 
 def test_package_rejects_private_data_request(tmp_path, monkeypatch, capsys):
-    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    script = Path(__file__).with_name("physical_ai_acceptance.py")
     main = runpy.run_path(str(script))["main"]
     ca = tmp_path / "ca.pem"
     ca.touch()
@@ -51,7 +51,7 @@ def test_main_dry_run_reports_missing_inputs_without_runtime_work(
     import nexuml.training.lightning as lightning
     import torch
 
-    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    script = Path(__file__).with_name("physical_ai_acceptance.py")
     main = runpy.run_path(str(script))["main"]
     ca = tmp_path / "ca.pem"
     ca.write_text("inert test: not used for a connection")
@@ -120,7 +120,7 @@ def test_main_dry_run_reports_missing_inputs_without_runtime_work(
 def test_dry_run_does_not_disclose_credentials_from_endpoint(
     address, tmp_path, monkeypatch, capsys
 ):
-    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    script = Path(__file__).with_name("physical_ai_acceptance.py")
     main = runpy.run_path(str(script))["main"]
     ca = tmp_path / "ca.pem"
     ca.touch()

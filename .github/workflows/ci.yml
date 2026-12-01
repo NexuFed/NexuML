@@ -313,7 +313,7 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/isaaclab-output,target=/workspace/output" \
             "$NEXUML_ISAAC_IMAGE" /bin/bash -c '
               export PYTHONPATH="$PWD/src:$PWD/library/src${PYTHONPATH:+:$PYTHONPATH}"
-              exec /env/bin/python scripts/isaaclab/run.py -m pytest \
+              exec /env/bin/python tests/fixtures/isaaclab_run.py -m pytest \
                 tests/core/test_isaaclab_integration.py -q \
                 --basetemp=/workspace/output/pytest -o cache_dir=/workspace/output/pytest-cache
             '

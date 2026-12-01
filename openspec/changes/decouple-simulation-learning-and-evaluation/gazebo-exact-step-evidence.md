@@ -6,6 +6,8 @@ profile.** This is a headless CPU qualification probe for the
 and [cross-simulator spec](specs/cross-simulator-qualification/spec.md), not a
 NexuML adapter or release claim.
 
+The commands below refer to the historical fixtures in `6efa5b81:scripts/gazebo/`.
+
 ## Empty-world substrate observed on 2026-11-26
 
 - Two Harmonic servers ran concurrently in one `--network none` container.

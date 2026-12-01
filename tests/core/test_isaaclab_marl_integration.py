@@ -22,7 +22,7 @@ def test_native_grouped_updates_resume_export_and_fresh_replay(tmp_path, family,
         assert shutil.disk_usage(ROOT).free > 4 * 2**30
         command = [
             sys.executable,
-            *(["-I"] if stage == "infer" else [str(ROOT / "scripts/isaaclab/run.py")]),
+            *(["-I"] if stage == "infer" else [str(ROOT / "tests/fixtures/isaaclab_run.py")]),
             str(fixture),
             family,
             algorithm,

@@ -150,6 +150,9 @@ class PhysicalAICasesTest(unittest.TestCase):
             (source / directory / "module.py").write_text(directory)
         for filename in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / filename).write_text(filename)
+        (source / "configs/robotics").mkdir(parents=True)
+        for name in ("isaac_cartpole.py", "so101_public_bc.py"):
+            (source / "configs/robotics" / name).write_text(name)
         (source / "src/module").mkdir()
         (source / "src/module/nested.py").write_text("sort by relative string, not Path components")
         for name in ("tests/browser.cjs", "scripts/browser.js"):
@@ -165,6 +168,8 @@ class PhysicalAICasesTest(unittest.TestCase):
             "pyproject.toml",
             "library/pyproject.toml",
             "uv.lock",
+            "configs/robotics/isaac_cartpole.py",
+            "configs/robotics/so101_public_bc.py",
         ]
         for name in sorted(names):
             expected.update(name.encode() + b"\0" + (source / name).read_bytes() + b"\0")
@@ -172,7 +177,7 @@ class PhysicalAICasesTest(unittest.TestCase):
             initial = identity()
             self.assertEqual(initial, expected.hexdigest())
             driver_identity = runpy.run_path(
-                str(SCRIPT.parents[2] / "scripts/physical_ai_acceptance.py")
+                str(Path(__file__).with_name("physical_ai_acceptance.py"))
             )["source_identity"]
             self.assertEqual(driver_identity(source), initial)
             (source / "README.md").write_text("not executable source")
@@ -215,6 +220,9 @@ class PhysicalAICasesTest(unittest.TestCase):
             origins[module] = str(origin)
         for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / name).write_text("uploaded identity")
+        (source / "configs/robotics").mkdir(parents=True)
+        for name in ("isaac_cartpole.py", "so101_public_bc.py"):
+            (source / "configs/robotics" / name).write_text("uploaded scenario")
         self.patch_globals(
             _require_current_source=self.source_admission,
             _module_inventory=self.module_inventory,

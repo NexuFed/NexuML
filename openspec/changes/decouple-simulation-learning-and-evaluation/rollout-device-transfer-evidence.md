@@ -8,7 +8,7 @@ evidence for task 2.2, GPU physics, P2P, or Ray.
 
 ## Correctness and ownership
 
-[Opt-in probe](../../../scripts/isaaclab/rollout_device_transfer.py), run on
+Historical probe (`git show 6efa5b81:scripts/isaaclab/rollout_device_transfer.py`), run on
 2026-11-26 at `61374679d72cd4500706425e8d60faf97fe6513f` plus the probe.
 Pinned `.venv`: Torch `2.11.0+cu130`, TorchRL `0.14.0`, TensorDict `0.14.2`,
 Gymnasium `1.3.0`, Lightning `2.6.5`. Hardware: i7-14700K; one visible

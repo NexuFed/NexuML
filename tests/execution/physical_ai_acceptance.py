@@ -103,6 +103,9 @@ def source_identity(root: Path) -> str:
         for path in (root / directory).rglob(pattern)
         if path.is_file() and "__pycache__" not in path.parts
     }
+    paths.update(
+        root / "configs/robotics" / name for name in ("isaac_cartpole.py", "so101_public_bc.py")
+    )
     paths.update(root / name for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"))
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
@@ -487,7 +490,7 @@ def main() -> None:
         parser.error("Dependency extras require enabled locked setup")
     if any(not extra.replace("-", "").replace("_", "").isalnum() for extra in args.extra):
         parser.error("Extras must be project dependency-extra names")
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     identity = source_identity(root)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True).strip())

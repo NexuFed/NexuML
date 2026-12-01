@@ -24,6 +24,9 @@ Expect CLI help and base-library scenarios. Documentation has its own isolated d
 environment; use [documentation setup](/development/documentation/) rather than installing
 the ML stack for an editorial-only change.
 
+Keep the top-level `scripts/` for repository maintenance, such as releases, lock
+updates, and CI setup. Put runnable scenarios in `configs/` and test fixtures in `tests/`.
+
 ## Tests and coverage
 
 The suite is registry-driven:

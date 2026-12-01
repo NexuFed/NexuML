@@ -17,7 +17,7 @@ pytestmark = [
     pytest.mark.requires_optional("isaaclab"),
 ]
 ROOT = Path(__file__).resolve().parents[2]
-ENTRYPOINT = ROOT / "scripts/isaaclab/run.py"
+ENTRYPOINT = ROOT / "tests/fixtures/isaaclab_run.py"
 JOB = ROOT / "tests/fixtures/isaaclab_job.py"
 
 

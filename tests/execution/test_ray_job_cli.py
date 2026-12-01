@@ -385,7 +385,7 @@ def test_cli_selects_ray_job_without_changing_the_local_scenario(submit_only):
         [
             "train",
             "--scenario-file",
-            "scripts/isaaclab/cartpole.py",
+            "configs/robotics/isaac_cartpole.py",
             "-O",
             'execution={"type":"ray-jobs-sdk","version":"1","params":'
             '{"entrypoint_num_gpus":1,"setup_command":["uv","sync","--locked"],'
@@ -422,7 +422,7 @@ def test_invalid_execution_override_is_rejected_before_dispatch(submit_only, exe
         [
             "train",
             "--scenario-file",
-            "scripts/isaaclab/cartpole.py",
+            "configs/robotics/isaac_cartpole.py",
             "-O",
             f"execution={json.dumps(execution)}",
         ],

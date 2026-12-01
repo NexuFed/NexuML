@@ -33,7 +33,7 @@ class Worker:
         import torch
         from torch import distributed as dist
 
-        from scripts.isaaclab.nccl_preflight import probe
+        from nccl_preflight import probe
 
         device = torch.device("cuda:0")
         torch.cuda.set_device(device)

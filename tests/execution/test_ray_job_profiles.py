@@ -22,17 +22,25 @@ PROFILE = Path("configs/execution/ray.yaml")
 runner = CliRunner()
 
 
-def test_profile_survives_ray_upload_ignore_matching():
+def test_profile_and_example_scenarios_survive_ray_upload_ignore_matching():
     pytest.importorskip("ray")
     from ray._private.thirdparty.pathspec import PathSpec
 
     patterns = Path(".gitignore").read_text().splitlines()
     spec = PathSpec.from_lines("gitwildmatch", patterns)
     # Ray walks directory paths without trailing slashes, unlike git's traversal.
-    for path in ("configs", "configs/execution", str(PROFILE)):
+    for path in (
+        "configs",
+        "configs/execution",
+        str(PROFILE),
+        "configs/robotics",
+        "configs/robotics/isaac_cartpole.py",
+        "configs/robotics/so101_public_bc.py",
+    ):
         assert not spec.match_file(path)
     assert spec.match_file("configs/private.yaml")
     assert spec.match_file("configs/execution/private.yaml")
+    assert spec.match_file("configs/robotics/private.py")
 
 
 @pytest.fixture(autouse=True)

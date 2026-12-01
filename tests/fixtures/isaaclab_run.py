@@ -16,7 +16,7 @@ def main():
     args = sys.argv[1:]
     module = bool(args and args[0] == "-m")
     if not args or (module and len(args) < 2):
-        raise SystemExit("Usage: run.py SCRIPT [ARGS...] | -m MODULE [ARGS...]")
+        raise SystemExit("Usage: isaaclab_run.py SCRIPT [ARGS...] | -m MODULE [ARGS...]")
     target, *remaining = args[1:] if module else args
     sys.argv = [target, *remaining]
     sys.path[0] = str(Path.cwd() if module else Path(target).resolve().parent)

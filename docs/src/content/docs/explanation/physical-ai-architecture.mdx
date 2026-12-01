@@ -120,8 +120,9 @@ validated solely by successful resolution.
 
 Isaac's canonical Lab/Sim profile and historical EA Docker profile are distinct.
 Their source, asset, physics, interpreter and renderer evidence is not
-interchangeable. Use the supported `scripts/isaaclab/run.sh` whole-job boundary;
-the approved fast-close behavior does not repair upstream graceful shutdown.
+interchangeable. The CLI owns the simulator lifetime. For a standalone Python
+job, wrap the whole job in `with environment.job_scope():`. The approved
+fast-close behavior does not repair upstream graceful shutdown.
 Gymnasium contract inference may briefly construct an environment; supply an
 explicit contract when discovery must remain simulator-free.
 

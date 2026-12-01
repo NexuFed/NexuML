@@ -15,7 +15,7 @@ From the repository root:
 ```bash
 source .venv/bin/activate
 CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  nexuml train --scenario-file scripts/isaaclab/cartpole.py
+  nexuml train --scenario-file configs/robotics/isaac_cartpole.py
 ```
 
 The file only declares a `scenario()`. The CLI owns training, native lifetime,
@@ -61,7 +61,7 @@ export RAY_CA_BUNDLE=/workspaces/ika-k8s-cluster/platform/apps/cert-manager/rub-
 RUN_ID="cartpole-$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
 RUN_ROOT="/mnt/data/nexuml-runs/$RUN_ID"
 
-nexuml train --scenario-file scripts/isaaclab/cartpole.py \
+nexuml train --scenario-file configs/robotics/isaac_cartpole.py \
   --execution-profile configs/execution/ray.yaml \
   -O 'execution.setup_command=["uv","sync","--locked","--python","3.12","--extra","isaac","--extra","ray"]' \
   -O "execution.verify=$RAY_CA_BUNDLE" \
@@ -98,7 +98,7 @@ before you connect a browser.
 The [class defaults](/how-to/training-backends/ray/#python-defaults-no-profile-file-required)
 keep the unpacked cache and venv local, avoiding JuiceFS metadata stalls. Only
 logs/exports belong on mounted storage. Setup followed by direct Python execution
-also avoids the `uv run` SIGPIPE handoff; `run.sh` stays installer-free.
+also avoids the `uv run` SIGPIPE handoff.
 
 Cold setup downloads multi-GiB wheels. The default 600-second
 [uv HTTP timeout](https://docs.astral.sh/uv/reference/environment/#uv_http_timeout)
@@ -199,7 +199,7 @@ watch a bounded replay explicitly:
 
 ```bash
 nexuml evaluate rl-runs/cartpole-<id>/policy --device cuda:0 \
-  --scenario-file scripts/isaaclab/cartpole.py \
+  --scenario-file configs/robotics/isaac_cartpole.py \
   -O training.evaluation.episodes=128 -O training.evaluation.seed=20000 \
   -O 'interaction.evaluation_environment.viewer.purposes=["eval"]'
 ```
@@ -223,7 +223,7 @@ profile with locked Python 3.12 all-workspace/all-extras setup, one GPU and
 `pool_gpu_workers`, plus a new evidence directory:
 
 ```bash
-CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
+CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
   --case learning --profile QUALIFIED_PROFILE.yaml --ca "$RAY_CA_BUNDLE" \
   --output "$EVIDENCE_ROOT" --wall-seconds 3600 --queue-seconds 900 \
   --concurrency 1 --submit
