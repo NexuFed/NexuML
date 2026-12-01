@@ -1,7 +1,5 @@
 """Portable native-task customization and private spectator declarations."""
 
-from __future__ import annotations
-
 import inspect
 from collections.abc import Callable, Mapping
 from typing import Annotated, Literal, NamedTuple, Self
@@ -124,7 +122,7 @@ class IsaacBindings(SpecModel):
         Annotated[str, Field(min_length=1)],
         tuple[Annotated[str, Field(min_length=1)], ...],
     ] = Field(default_factory=dict)
-    groups: dict[str, IsaacBindings] = Field(
+    groups: dict[str, "IsaacBindings"] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
     critic_observations: dict[str, tuple[Annotated[str, Field(min_length=1)], ...]] = Field(

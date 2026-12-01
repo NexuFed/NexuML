@@ -419,6 +419,36 @@ print("CUSTOM_OK")
         sys.path.remove(str(tmp_path))
 
 
+def test_export_bundles_a_config_only_environment(tmp_path, monkeypatch):
+    from nexuml.core.policy import CompiledPolicy
+    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
+
+    (tmp_path / "external_arm.py").write_text(
+        "from nexuml.core.discovery import environment\n"
+        "from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment\n\n"
+        "@environment('ExportTestArm')\n"
+        "class Arm(IsaacLabEnvironment):\n"
+        "    bindings: IsaacBindings = IsaacBindings(observations={'observation': ('policy',)})\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    from external_arm import Arm  # ty: ignore[unresolved-import]
+
+    scenario = isaac_cartpole_ppo()
+    scenario.interaction.environment = Arm()
+    policy = CompiledPolicy.from_pipeline(compile(scenario))
+    output = tmp_path / "exported"
+    export_package(policy, output)
+    result = _run_in_clean_subprocess(
+        "from torch.package import PackageImporter\n"
+        "p = PackageImporter('pipeline.package').load_pickle('nexuml_export', 'policy.pkl')\n"
+        "env = p.pipeline.resolved_config.interaction.environment\n"
+        "assert type(env).__name__ == 'Arm'\n"
+        "assert env.bindings.observations == {'observation': ('policy',)}\n",
+        output,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_direct_custom_module_package_export_and_clean_load(tmp_path):
     pkg_dir = tmp_path / "direct_test_pkg"
     pkg_dir.mkdir()

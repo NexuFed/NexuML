@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import torch
+from pydantic import BaseModel
 from safetensors.torch import load_file as load_safetensors_file
 from safetensors.torch import save_file as save_safetensors_file
 from tensordict import TensorDict
@@ -269,18 +270,28 @@ def _is_runtime_module(module_name: str) -> bool:
     return False
 
 
-def _discover_pipeline_module_packages(pipeline: torch.nn.Module) -> set[str]:
-    """Find top-level source packages referenced by concrete pipeline layers.
+def _config_models(value):
+    if isinstance(value, BaseModel):
+        yield value
+        for field_name in type(value).model_fields:
+            yield from _config_models(getattr(value, field_name))
+    elif isinstance(value, (dict, list, tuple)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _config_models(item)
+
+
+def _discover_pipeline_module_packages(pipeline: CompiledPipeline | CompiledPolicy) -> set[str]:
+    """Find source packages for concrete layers and the configuration pickled with them.
 
     Returns:
         Set of top-level package names that are not NexuML-owned or runtime deps.
     """
     packages: set[str] = set()
-    for module in pipeline.modules():
-        module_name = getattr(module.__class__, "__module__", None)
-        if not module_name:
-            continue
-        top = module_name.split(".")[0]
+    config = (
+        pipeline.pipeline if isinstance(pipeline, CompiledPolicy) else pipeline
+    ).resolved_config
+    for obj in (*pipeline.modules(), *_config_models(config)):
+        top = type(obj).__module__.split(".")[0]
         if top in ("nexuml", "nexuml_library") or _is_runtime_module(top):
             continue
         packages.add(top)
@@ -309,7 +320,11 @@ def _apply_package_policy(
     exporter.intern("nexuml.**")
     exporter.intern("nexuml_library.**")
 
-    # 3. Best-effort interning of concrete pipeline layer source packages.
+    # Test/dev sources cannot be interned, even when a config references one.
+    exporter.deny("tests.**")
+    exporter.deny("test_*.**")
+
+    # 3. Include concrete layers and external definitions stored in the config.
     custom_packages = _discover_pipeline_module_packages(pipeline)
     for package in sorted(custom_packages):
         exporter.intern(f"{package}.**")
@@ -321,10 +336,6 @@ def _apply_package_policy(
             continue
         if not _save_explicit_source_modules(exporter, pattern):
             exporter.intern(pattern)
-
-    # 5. Deny accidental packaging of test/dev modules.
-    exporter.deny("tests.**")
-    exporter.deny("test_*.**")
 
     return custom_packages
 
