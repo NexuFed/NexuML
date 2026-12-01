@@ -1,21 +1,16 @@
 """The workstation template retains GPU, persistence and private-access requirements."""
 
 from pathlib import Path
-import hashlib
 import os
 import re
-import runpy
-import shutil
 import subprocess
-import tomllib
-import zipfile
 
 import pytest
+from packaging.requirements import Requirement
 from ruamel.yaml import YAML
 
 
 ROOT = Path(__file__).resolve().parents[2]
-STAGER = ROOT / "containers/isaac/stage.py"
 
 
 def test_isaac_workstation_manifest():
@@ -162,60 +157,33 @@ def test_training_job_reuses_the_editor_image_and_pvc_without_streaming():
     subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
 
-def test_workstation_stager_rejects_changed_artifacts(tmp_path):
-    stage = runpy.run_path(str(STAGER))
-    artifact = tmp_path / "dependency.whl"
-    artifact.write_bytes(b"approved binary artifact")
-    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    stage["check_hash"](artifact, digest)
-    artifact.write_bytes(b"changed binary artifact")
-    with pytest.raises(ValueError, match="Artifact hash mismatch"):
-        stage["check_hash"](artifact, digest)
-
-
-def test_workstation_wheel_metadata_identifies_the_built_version(tmp_path):
-    stage = runpy.run_path(str(STAGER))
-    wheel = tmp_path / "fixture.whl"
-    with zipfile.ZipFile(wheel, "w") as archive:
-        archive.writestr(
-            "fixture.dist-info/METADATA",
-            "Name: fixture\nVersion: 1.0\nRequires-Python: >=3.12\n"
-            "Requires-Dist: zed>=2\nRequires-Dist: alpha<4\nProvides-Extra: dev\n",
-        )
-    assert stage["wheel_metadata"](wheel) == ("fixture", "1.0")
-
-
-@pytest.mark.parametrize("manifest", ["pyproject.toml", "library/pyproject.toml"])
-def test_isaac_lock_tracks_both_manifests_but_not_release_stamps(tmp_path, manifest):
-    stage = runpy.run_path(str(STAGER))
-    for directory in ("library", "containers/isaac"):
-        (tmp_path / directory).mkdir(parents=True)
-    for relative in (
-        "pyproject.toml",
-        "library/pyproject.toml",
-        *(
-            f"containers/isaac/{path.name}"
-            for path in STAGER.parent.iterdir()
-            if path.suffix in (".in", ".txt", ".json")
-        ),
-    ):
-        shutil.copyfile(ROOT / relative, tmp_path / relative)
-    lock = stage["LOCK"].read_text()
-    path = tmp_path / manifest
-    text = path.read_text()
-    version = tomllib.loads(text)["project"]["version"]
-    git_release_stamp = text.replace(f'version = "{version}"', 'version = "0.2.99"', 1)
-    assert git_release_stamp != text
-    path.write_text(git_release_stamp)
-    stage["check_lock"](lock, stage["fingerprint"](tmp_path))
-    path.write_text(git_release_stamp.replace("dependencies = [", 'dependencies = ["idna<4", ', 1))
-    with pytest.raises(ValueError, match="lock is stale"):
-        stage["check_lock"](lock, stage["fingerprint"](tmp_path))
-
-
-def test_lock_rejects_unhashed_or_duplicate_simulator_requirements():
-    stage = runpy.run_path(str(STAGER))
-    header = stage["FINGERPRINT"] + "fingerprint\n"
-    for requirement in ("idna==3.12", "isaacsim==6.2.0 --hash=sha256:" + "a" * 64):
-        with pytest.raises(ValueError, match="Unexpected Isaac lock requirement"):
-            stage["check_lock"](header + requirement, "fingerprint")
+def test_image_overlay_uses_hashed_registry_packages_without_a_second_kit(tmp_path):
+    requirements = subprocess.check_output(
+        [
+            "uv",
+            "export",
+            "--locked",
+            "--offline",
+            "--python",
+            "3.12",
+            "--group",
+            "isaac-image",
+            "--no-emit-local",
+            "--no-header",
+            "--no-annotate",
+        ],
+        cwd=ROOT,
+        text=True,
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(tmp_path / "env")},
+    )
+    names = set()
+    for line in requirements.replace("\\\n", "").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        spec, hashes = line.split("--hash=", 1)
+        assert "sha256:" in hashes
+        requirement = Requirement(spec.strip())
+        assert requirement.url is None
+        names.add(requirement.name)
+    assert {"isaaclab", "hydra-core", "omegaconf", "viser", "torchrl", "ray"} <= names
+    assert "lerobot" not in names and not any(name.startswith("isaacsim") for name in names)

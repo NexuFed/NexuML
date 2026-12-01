@@ -98,6 +98,32 @@ there was no clean candidate to run on the RTX and no candidate was published.
 The prepared cu130 environment in the public matrix is not a clean binary/image
 qualification. Both private image consumers still point at the working digest.
 
+The subsequent clean **vendor-base overlay** resolves a different install target
+from the pip simulator. Lab 3.0.0 requires Hydra unconditionally. Locked Hydra
+1.3.7 and OmegaConf 2.3.1 both request ANTLR 4.9.x; PyPI lists only sdists for
+4.9, 4.9.1, 4.9.2 and 4.9.3. The upstream Hydra 1.4.0rc3 wheel instead requires
+OmegaConf `>=2.4.1rc1,<2.5.0.dev0` with no ANTLR dependency. In a clean Python
+3.12 environment, those wheels (OmegaConf 2.4.1rc3) parsed a Hydra override and
+resolved a dependent OmegaConf interpolation with no `antlr4` module installed.
+
+With that change, a wheel-only pip simulator install still rejects `idna-ssl`
+from `isaacsim-kernel`. The pinned full NVIDIA distribution already contains
+`idna-ssl==1.1.0` in Kit’s pip archive. Selecting `isaaclab[ov,viser]` on that
+base avoids installing a second simulator. The workspace `isaac-image` group
+passed `uv sync --locked --python 3.12 --group isaac-image --no-build
+--no-install-workspace --dry-run` in an empty prefix (316 third-party packages);
+its hashed export excludes pip Isaac Sim and LeRobot. With this profile cu134
+and cu132 still lack the required Torch 2.11.0, and cu130 resolves.
+
+The clean Docker build from that group and NVIDIA's pinned base succeeded.
+In the image, Lab 3.0.0, Hydra 1.4.0rc3, OmegaConf 2.4.1rc3, Torch 2.11.0+cu130,
+Ray 2.57.0 and Viser 1.1.1 imported or reported their expected versions; the
+Hydra override/interpolation check passed. Kit imports from `/isaac-sim`, the
+vendor ROS 2 bridge is present, and neither ANTLR nor LeRobot is installed.
+Kit's bundled legacy `idna_ssl` shim itself cannot be imported on Python 3.12
+(`ssl.match_hostname` was removed); ordinary `aiohttp` imports successfully
+without it. The overlay does not replace or call the shim.
+
 ## Fresh policy and checkpoint continuation (6.3)
 
 For each public recipe, a 32-frame training run was exported through

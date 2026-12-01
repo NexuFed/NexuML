@@ -77,8 +77,10 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
 
-      - name: Verify Isaac image lock
-        run: python containers/isaac/stage.py --check
+      - name: Check Isaac image binaries in an empty environment
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/isaac-image-plan
+        run: uv sync --locked --python 3.12 --group isaac-image --no-build --no-install-workspace --dry-run
 
       - name: Verify independently installable agent skills
         run: |

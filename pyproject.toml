@@ -127,6 +127,8 @@ all = [
 [dependency-groups]
 # Root-only backend/source selection is not inherited by editable consumers.
 native-sources = ["mujoco-usd-converter==0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
+# The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
+isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]", "hydra-core>=1.4.0rc3,<1.5"]
 
 [project.scripts]
 nexuml = "nexuml.cli.main:app"
