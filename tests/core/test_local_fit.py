@@ -150,7 +150,9 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     import copy
 
     from nexuml.training.reinforcement import NexuRLLightningModule
-    from nexuml_library.environments.ros2.joint_reach import Ros2JointReachEnvironment
+    from nexuml_library.scenarios.reinforcement.ros2_joint_reach_task import (
+        Ros2JointReachEnvironment,
+    )
 
     scenario, state = _interactive_example()
     manifest = local_fit_manifest(scenario, state, global_version="round-1")

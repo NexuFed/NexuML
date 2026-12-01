@@ -17,11 +17,11 @@ from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.export import export_package, load_inference_package
 from nexuml.core.policy import CompiledPolicy
-from nexuml_library.environments.ros2.joint_reach import (
+from nexuml_library.scenarios.reinforcement.ros2_joint_reach_task import (
     Ros2JointReachEnvironment,
     _JointReachRuntime,
 )
-from nexuml_library.environments.ros2.fake_transport import FakeRos2Transport
+from fake_ros2_transport import FakeRos2Transport
 from nexuml_library.environments.ros2.rclpy_transport import RclpyTransport
 from nexuml_library.scenarios.reinforcement.ros2 import ros2_joint_reach_ppo
 

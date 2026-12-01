@@ -1,4 +1,4 @@
-"""Bounded joint-reach task, independent of ROS message types and reward transport."""
+"""Simulated joint-reach task, independent of ROS message types and transport."""
 
 import torch
 from pydantic import Field, model_validator

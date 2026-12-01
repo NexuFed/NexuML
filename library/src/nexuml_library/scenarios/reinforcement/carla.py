@@ -2,9 +2,9 @@
 
 from nexuml.core.discovery import scenario
 from nexuml.core.types import InteractionSpec, RLEvaluationSpec, ScenarioSpec
-from nexuml_library.environments.carla import CarlaLaneFollowingEnvironment
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_ppo
+from .carla_lane_task import CarlaLaneFollowingEnvironment
 
 
 @scenario("carla-lane-following-ppo")

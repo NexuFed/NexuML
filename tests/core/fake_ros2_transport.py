@@ -1,4 +1,4 @@
-"""Deterministic test transport, never selected as an execution fallback."""
+"""Deterministic ROS 2 transport for tests only."""
 
 
 class FakeRos2Transport:

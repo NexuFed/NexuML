@@ -229,7 +229,9 @@ def _record(output, episodes):
     from tensordict import TensorDict
 
     from nexuml.core.components import EnvironmentBuildContext
-    from nexuml_library.environments.ros2.joint_reach import Ros2JointReachEnvironment
+    from nexuml_library.scenarios.reinforcement.ros2_joint_reach_task import (
+        Ros2JointReachEnvironment,
+    )
 
     definition = Ros2JointReachEnvironment(
         namespace=f"/{_NAMESPACE}",

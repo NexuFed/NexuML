@@ -703,6 +703,9 @@ simulation graph. Do not map its simulation reset service onto hardware. A
 physical runtime needs a separately qualified controller and episode
 initialization procedure; the transport alone does not authorize control or learning.
 
+Edit goals, limits, and outcomes in `scenarios/reinforcement/ros2_joint_reach_task.py`.
+Production message transport stays in `environments/ros2/`.
+
 Robot drivers, real-time servo loops, physical limits, collision protection, safety
 interlocks and emergency stops remain below/outside NexuML. Configured action bounds
 and a transport timeout do not establish physical safety. No normal or automatic CI
@@ -716,9 +719,10 @@ CARLA binary distributions may not offer that ABI; use a compatible client build
 than adding an incompatible wheel to the reinforcement extra. The adapter uses CARLA's
 0.9.x synchronous tick/camera/control API.
 
-The adapter becomes the only tick owner, sets a bounded fixed step, creates its own
-vehicle/camera/collision actors, matches camera and world frame numbers, and restores
-original settings during shutdown. It neither reloads the map nor destroys other actors.
+`scenarios/reinforcement/carla_lane_task.py` owns the vehicle, lane rules, and reward.
+The shared CARLA connection owns ticks, matches camera and world frame numbers,
+and restores original settings during shutdown. It neither reloads the map nor
+destroys other actors.
 Do not run multiple collectors, an external tick client or Traffic Manager in this
 reference server. For lane following, use an empty map with valid vehicle spawn points.
 

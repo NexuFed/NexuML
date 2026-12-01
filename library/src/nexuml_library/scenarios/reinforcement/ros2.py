@@ -3,9 +3,9 @@
 from nexuml.core.discovery import scenario
 from nexuml.core.types import InteractionSpec, PolicySpec, RLEvaluationSpec, ScenarioSpec
 from nexuml_library.action_adapters.adapters import GaussianActionAdapter
-from nexuml_library.environments.ros2.joint_reach import Ros2JointReachEnvironment
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_ppo
+from .ros2_joint_reach_task import Ros2JointReachEnvironment
 
 
 @scenario("ros2-gazebo-joint-reach-ppo")

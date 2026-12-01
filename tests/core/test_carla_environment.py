@@ -17,9 +17,9 @@ from nexuml.core.export import export_package, load_inference_package, load_pack
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.types import ReinforcementLearningSpec, RLEvaluationSpec
 from nexuml.training.lightning import NexuSession
-from nexuml_library.environments.carla import CarlaLaneFollowingEnvironment
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.carla import carla_lane_following_ppo
+from nexuml_library.scenarios.reinforcement.carla_lane_task import CarlaLaneFollowingEnvironment
 
 
 @pytest.mark.parametrize("client_available", [False, True], ids=["no-client", "client-available"])
