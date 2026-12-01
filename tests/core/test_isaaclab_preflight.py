@@ -21,7 +21,6 @@ from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
 from nexuml_library.scenarios.reinforcement.isaaclab import (
     isaac_cartpole_ppo,
     isaac_franka_reach_ppo,
-    isaac_so101_joint_reach_ppo,
 )
 
 
@@ -189,9 +188,7 @@ def test_ray_train_rejects_missing_or_out_of_range_viser_rank(ray_newton_scenari
 
 
 @pytest.mark.requires_optional("torchrl")
-@pytest.mark.parametrize(
-    "factory", [isaac_cartpole_ppo, isaac_franka_reach_ppo, isaac_so101_joint_reach_ppo]
-)
+@pytest.mark.parametrize("factory", [isaac_cartpole_ppo, isaac_franka_reach_ppo])
 def test_valid_defaults_construct_cpu_module_but_reject_cpu_fit(factory, monkeypatch):
     module = NexuRLLightningModule(factory())
     assert module.device == torch.device("cpu")

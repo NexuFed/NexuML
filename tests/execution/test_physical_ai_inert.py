@@ -9,6 +9,40 @@ from types import ModuleType
 import pytest
 
 
+def test_obsolete_so101_case_is_not_dispatched():
+    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    cases = runpy.run_path(str(script))["CASES"]
+    assert "so101" not in cases
+    assert "regression" in cases
+
+
+def test_package_rejects_private_data_request(tmp_path, monkeypatch, capsys):
+    script = Path(__file__).resolve().parents[2] / "scripts/physical_ai_acceptance.py"
+    main = runpy.run_path(str(script))["main"]
+    ca = tmp_path / "ca.pem"
+    ca.touch()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(script),
+            "--case",
+            "package",
+            "--ca",
+            str(ca),
+            "--output",
+            str(tmp_path / "output"),
+            "--data-root",
+            "/worker/data",
+        ],
+    )
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "no longer available" in capsys.readouterr().err
+    assert not (tmp_path / "output").exists()
+
+
 @pytest.mark.parametrize("data_root", [None, "/worker/approved-location-still-unqualified"])
 def test_main_dry_run_reports_missing_inputs_without_runtime_work(
     tmp_path, monkeypatch, capsys, data_root

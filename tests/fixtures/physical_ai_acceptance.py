@@ -33,7 +33,6 @@ CASES = frozenset(
         "regression",
         "package",
         "recipe",
-        "so101",
         "browser",
         "recovery",
         "learning",
@@ -51,7 +50,6 @@ RECIPES = frozenset(
         "isaac-cartpole-ppo",
         "isaac-cartpole-learning-ppo",
         "isaac-franka-reach-ppo",
-        "isaac-so101-joint-reach-ppo",
         "isaac-custom-cartpole-ppo",
         "isaac-rgb-cartpole-ppo",
         "isaac-depth-cartpole-ppo",
@@ -86,10 +84,8 @@ FOCUSED_TESTS = (
 NATIVE_STATE_TESTS = (
     "tests/core/test_isaaclab_integration.py::test_native_manager_and_direct_transition_oracle[isaacsim_physx-Isaac-Cartpole]",
     "tests/core/test_isaaclab_integration.py::test_native_manager_and_direct_transition_oracle[newton_mjwarp-Isaac-Cartpole]",
-    "tests/core/test_isaaclab_integration.py::test_native_so101_signed_controls_and_held_outcomes",
     "tests/core/test_isaaclab_integration.py::test_native_checkpoint_remaining_budget_export_and_scalar_replay[custom]",
     "tests/core/test_isaaclab_integration.py::test_native_checkpoint_remaining_budget_export_and_scalar_replay[franka]",
-    "tests/core/test_isaaclab_integration.py::test_native_checkpoint_remaining_budget_export_and_scalar_replay[so101]",
 )
 NATIVE_SENSOR_TESTS = (
     "tests/core/test_isaaclab_integration.py::test_native_categorical_class_force_and_signed_motion",
@@ -696,24 +692,10 @@ def _preflight(record, root, options, env):
 def _package(record, root, options, env):
     import runpy
 
-    data = None
     if "data_root" in options:
-        data = Path(options["data_root"])
-        source = Path.cwd()
-        if (
-            not data.is_absolute()
-            or not data.is_dir()
-            or data.resolve() != data
-            or data.is_relative_to(source)
-            or source.is_relative_to(data)
-            or data.is_relative_to(root)
-            or root.is_relative_to(data)
-        ):
-            raise Blocked(
-                "installed SO-101 fit needs a worker data directory outside source and outputs"
-            )
+        raise Blocked("private SO-101 installed-wheel verification is no longer available")
     profile = runpy.run_path(str(Path(__file__).with_name("physical_ai_distribution.py")))
-    profile["run_package"](record, root, env, _stage, data=data)
+    profile["run_package"](record, root, env, _stage)
 
 
 @contextmanager
@@ -1446,11 +1428,8 @@ def run_case(case: str, attempt_root: Path, config_path: Path, options: dict) ->
             raise Blocked("unknown options; arbitrary commands/scripts/modules are forbidden")
         if any(not isinstance(value, str) or "\0" in value for value in options.values()):
             raise Blocked("case option values must be literal strings without NUL")
-        if case == "so101" or (
-            case == "browser" and not (Path(sys.prefix) / "browser-runtime/setup.json").is_file()
-        ):
-            gate = {"so101": "L", "browser": "V"}[case]
-            record["gates"][gate] = "BLOCKED"
+        if case == "browser" and not (Path(sys.prefix) / "browser-runtime/setup.json").is_file():
+            record["gates"]["V"] = "BLOCKED"
             raise Blocked(
                 f"{case}: missing qualified fixed profile; not implemented acceptance proof"
             )

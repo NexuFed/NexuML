@@ -133,8 +133,11 @@ class PhysicalAICasesTest(unittest.TestCase):
                         and isinstance(node.args[0], ast.Constant)
                     ):
                         names.add(node.args[0].value)
-        self.assertEqual(len(self.g["RECIPES"]), 21)
-        self.assertEqual(names - self.g["RECIPES"], {"isaac-custom-direct-cartpole-ppo"})
+        self.assertEqual(len(self.g["RECIPES"]), 20)
+        self.assertEqual(
+            names - self.g["RECIPES"],
+            {"isaac-custom-direct-cartpole-ppo"},
+        )
         self.assertLessEqual(self.g["RECIPES"], names)
         self.assertTrue(all(f"`{name}`" in matrix.read_text() for name in self.g["RECIPES"]))
 
@@ -381,16 +384,14 @@ class PhysicalAICasesTest(unittest.TestCase):
         self.g["_gpu_inventory"].assert_not_called()
 
     def test_unprepared_profiles_never_pass(self):
-        for case, gate in (("so101", "L"), ("browser", "V")):
-            self.root = self.base / case
-            code, receipt = self.run_case(case)
-            self.assertEqual(
-                (code, receipt["status"], receipt["gates"][gate]), (2, "BLOCKED", "BLOCKED")
-            )
-            self.assertEqual(receipt["stages"], [])
-            self.assertIsNone(receipt.get("training_frames"))
+        code, receipt = self.run_case("browser")
+        self.assertEqual(
+            (code, receipt["status"], receipt["gates"]["V"]), (2, "BLOCKED", "BLOCKED")
+        )
+        self.assertEqual(receipt["stages"], [])
+        self.assertIsNone(receipt.get("training_frames"))
 
-    def test_package_dispatches_only_external_worker_data(self):
+    def test_package_rejects_removed_private_data_verification(self):
         data = self.base / "approved data"
         data.mkdir()
         symlink = self.base / "link"
@@ -403,20 +404,21 @@ class PhysicalAICasesTest(unittest.TestCase):
             mock.patch("runpy.run_path", return_value={"run_package": profile}),
         ):
             for index, path in enumerate(
-                ("relative", self.base / "absent", symlink, source, self.base)
+                ("relative", self.base / "absent", symlink, source, self.base, data)
             ):
                 with self.subTest(path=path):
                     self.root = self.base / f"reject-{index}"
                     self.guarded_root()
                     code, receipt = self.run_case("package", {"data_root": str(path)})
                     self.assertEqual((code, receipt["status"]), (2, "BLOCKED"))
+                    self.assertIn("no longer available", receipt["reason"])
                     self.assertEqual(receipt["stages"], [])
             profile.assert_not_called()
             self.root = self.base / "admitted"
             self.guarded_root()
-            code, receipt = self.run_case("package", {"data_root": str(data)})
+            code, receipt = self.run_case("package")
             self.assertEqual((code, receipt["status"]), (0, "PASS"))
-            self.assertEqual(profile.call_args.kwargs, {"data": data})
+            self.assertEqual(profile.call_args.kwargs, {})
 
     def test_prepared_browser_dispatch_keeps_visual_gate_unverified(self):
         self.guarded_root()
@@ -708,7 +710,10 @@ class PhysicalAICasesTest(unittest.TestCase):
             self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "0")
             self.assertEqual(env["NEXUML_RUN_SIMULATOR_TESTS"], "1")
             self.assertEqual(env["NEXUML_RUN_SYSTEM_TESTS"], "0")
-            self.assertEqual(argv[3:9], list(self.g["NATIVE_STATE_TESTS"]))
+            self.assertEqual(
+                argv[3 : 3 + len(self.g["NATIVE_STATE_TESTS"])], list(self.g["NATIVE_STATE_TESTS"])
+            )
+            self.assertFalse(any("so101" in selector for selector in self.g["NATIVE_STATE_TESTS"]))
             names = [selector.rsplit("::", 1)[1] for selector in self.g["NATIVE_STATE_TESTS"]]
             (self.root / "native-state-junit.xml").write_text(
                 "<testsuites><testsuite>"

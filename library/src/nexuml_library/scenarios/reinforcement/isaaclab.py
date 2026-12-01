@@ -20,11 +20,14 @@ from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.reinforcement.policies import PolicyHead, continuous_policy_mlp
 
 
-def _isaac_ppo(name, task, total_frames, frames_per_batch, num_envs) -> ScenarioSpec:
-    definition = IsaacLabEnvironment(
-        task=task,
-        task_config=isaac_task_config(configure_state_reference),
-    )
+def isaac_ppo(
+    name, definition: IsaacLabEnvironment, total_frames, frames_per_batch, num_envs
+) -> ScenarioSpec:
+    """Build the state-only PPO recipe for a declared Isaac environment.
+
+    Returns:
+        The scenario with a direct GPU collector sized for the requested native batch.
+    """
     return ScenarioSpec(
         name=name,
         pipeline=continuous_policy_mlp(action_dim=definition.describe().actions["action"].shape[0]),
@@ -58,8 +61,14 @@ def isaac_cartpole_ppo(total_frames=50_000, frames_per_batch=1_024, num_envs=32)
     Returns:
         A finite-frame Isaac Cartpole PPO scenario.
     """
-    return _isaac_ppo(
-        "isaac-cartpole-ppo", "Isaac-Cartpole", total_frames, frames_per_batch, num_envs
+    return isaac_ppo(
+        "isaac-cartpole-ppo",
+        IsaacLabEnvironment(
+            task="Isaac-Cartpole", task_config=isaac_task_config(configure_state_reference)
+        ),
+        total_frames,
+        frames_per_batch,
+        num_envs,
     )
 
 
@@ -108,23 +117,11 @@ def isaac_franka_reach_ppo(
     Returns:
         A finite-frame Isaac Franka Reach PPO scenario.
     """
-    return _isaac_ppo(
-        "isaac-franka-reach-ppo", "Isaac-Reach-Franka", total_frames, frames_per_batch, num_envs
-    )
-
-
-@scenario("isaac-so101-joint-reach-ppo")
-def isaac_so101_joint_reach_ppo(
-    total_frames=50_000, frames_per_batch=1_024, num_envs=32
-) -> ScenarioSpec:
-    """Configure five-arm-joint reaching with a fixed, non-policy gripper.
-
-    Returns:
-        A finite-frame simulation-only SO-101 Joint Reach PPO scenario.
-    """
-    return _isaac_ppo(
-        "isaac-so101-joint-reach-ppo",
-        "NexuML-SO101-Joint-Reach",
+    return isaac_ppo(
+        "isaac-franka-reach-ppo",
+        IsaacLabEnvironment(
+            task="Isaac-Reach-Franka", task_config=isaac_task_config(configure_state_reference)
+        ),
         total_frames,
         frames_per_batch,
         num_envs,

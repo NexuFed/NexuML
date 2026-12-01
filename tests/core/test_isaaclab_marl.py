@@ -317,17 +317,6 @@ def test_unavailable_privileged_290_state_binding_rejects():
         IsaacLabEnvironment(task="CPU-Handover", contract=definition.contract, bindings=bindings)
 
 
-def test_grouped_declaration_cannot_bypass_the_retained_so101_physics_gate():
-    definition = _definition()
-    with pytest.raises(ValueError, match="validated PhysX"):
-        IsaacLabEnvironment(
-            task="NexuML-SO101-Joint-Reach",
-            physics="newton_mjwarp",
-            contract=definition.contract,
-            bindings=definition.bindings,
-        )
-
-
 @pytest.mark.parametrize("change", ["agents", "possible_agents", "observations"])
 def test_dynamic_membership_rejects(make_runtime, change):
     runtime = make_runtime()
@@ -563,6 +552,7 @@ def test_native_admission_uses_config_and_environment_types_without_launching_na
         _isaaclab_runtime,
         "distribution",
         lambda _: SimpleNamespace(
+            version="3.0.0",
             read_text=lambda _: json.dumps({"vcs_info": {"commit_id": definition.revision}}),
             locate_file=lambda _: source,
         ),

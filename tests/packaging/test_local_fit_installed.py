@@ -16,6 +16,8 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_installed_library_fit_without_server_or_simulator(tmp_path, monkeypatch):
+    if "NEXUML_SO101_DATA" in os.environ:
+        pytest.fail("private SO-101 installed-wheel verification is no longer available")
     forbidden = {"fastapi", "uvicorn", "grpc", "isaacsim", "isaaclab", "omni", "pxr"}
 
     class BlockOptional(importlib.abc.MetaPathFinder):
@@ -47,28 +49,14 @@ def test_installed_library_fit_without_server_or_simulator(tmp_path, monkeypatch
             for module in (nexuml, nexuml_library)
             for root in roots
         )
-        unit = runpy.run_path(str(Path(__file__).resolve().parents[1] / "core/test_local_fit.py"))
+        test_dir = Path(__file__).resolve().parents[1] / "core"
+        monkeypatch.syspath_prepend(str(test_dir))
+        unit = runpy.run_path(str(test_dir / "test_local_fit.py"))
         args = unit["request"](tmp_path)
         result = local_fit(**args)
         assert result.train_windows == 8 and result.episodes == 2
         assert result.metrics["optimizer_steps"] == 3
         assert result.provenance["optimizer_mode"] == "reset"
-        if dataset_root := os.environ.get("NEXUML_SO101_DATA"):
-            from nexuml.core.compiler import compile
-            from nexuml.training import local_fit_manifest
-            from nexuml_library.scenarios.imitation.so101 import so101_behavior_cloning
-
-            recipe = so101_behavior_cloning(dataset_root)
-            state = compile(recipe).state_dict()
-            real = local_fit(
-                trusted_recipe=recipe,
-                initial_tensors=state,
-                model_manifest=local_fit_manifest(recipe, state),
-                local_data=recipe.data,
-                budget={"steps": 3},
-                seed=42,
-            )
-            assert real.episodes == 48 and real.train_windows > 48
         assert not forbidden.intersection(sys.modules)
     finally:
         sys.meta_path.remove(blocker)

@@ -157,7 +157,6 @@ def _ray_job_argv(
             "regression",
             "package",
             "recipe",
-            "so101",
             "browser",
             "recovery",
             "learning",

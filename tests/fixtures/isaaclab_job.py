@@ -4,7 +4,6 @@ import importlib.abc
 import json
 from pathlib import Path
 import sys
-from typing import Any, cast
 
 
 def _equal(left, right):
@@ -23,7 +22,6 @@ def _infer(output):
     custom_runtime_modules = {
         "nexuml_library.environments._isaaclab_tasks",
         "nexuml_library.environments._isaaclab_runtime",
-        "nexuml_library.environments._isaaclab_so101",
         "nexuml_library.environments._isaaclab_viser",
         "nexuml_library.environments._isaaclab_sensors",
         "nexuml_library.environments._isaaclab_categorical",
@@ -137,7 +135,6 @@ def _train(task, stage, root):
     from nexuml_library.scenarios.reinforcement.isaaclab import (
         isaac_cartpole_ppo,
         isaac_franka_reach_ppo,
-        isaac_so101_joint_reach_ppo,
     )
     from nexuml_library.scenarios.reinforcement.isaaclab_custom import (
         isaac_custom_cartpole_ppo,
@@ -157,7 +154,6 @@ def _train(task, stage, root):
         "cartpole-ovphysx": isaac_cartpole_ppo,
         "cartpole-direct": isaac_cartpole_ppo,
         "franka": isaac_franka_reach_ppo,
-        "so101": isaac_so101_joint_reach_ppo,
         "custom": isaac_custom_cartpole_ppo,
         "custom-direct": isaac_custom_direct_cartpole_ppo,
         "categorical": isaac_categorical_cartpole_ppo,
@@ -472,33 +468,6 @@ def _cancel_native():
     raise asyncio.CancelledError()
 
 
-def _so101_config():
-    from isaaclab.envs import ManagerBasedRLEnvCfg
-    from isaaclab_physx.physics import PhysxCfg
-    from isaaclab_tasks.utils import parse_env_cfg
-
-    from nexuml_library.environments._isaaclab_tasks import register_reference_tasks
-
-    register_reference_tasks()
-    cfg = parse_env_cfg(
-        "NexuML-SO101-Joint-Reach",
-        device="cuda:0",
-        num_envs=4,
-        overrides=["physics=isaacsim_physx"],
-    )
-    assert isinstance(cfg, ManagerBasedRLEnvCfg)
-    assert type(cfg.sim.physics) is PhysxCfg
-    assert cfg.sim.dt == 1 / 120 and cfg.decimation == 4 and cfg.scene.num_envs == 4
-    actions = cast(Any, cfg.actions)
-    assert actions.arm_action.scale == 0.5 and not actions.arm_action.use_default_offset
-    try:
-        parse_env_cfg("NexuML-SO101-Joint-Reach", overrides=["physics=newton_mjwarp"])
-    except ValueError:
-        print("PINNED_SO101_FIXED_PHYSICS_SELECTION_VERIFIED", flush=True)
-    else:
-        raise AssertionError("SO-101 selected a different backend")
-
-
 def _placement(config):
     from contextlib import nullcontext
     from unittest.mock import patch
@@ -642,9 +611,11 @@ def _local_fit_round(output):
     from nexuml.training import local_fit, local_fit_manifest
     from nexuml.training.lightning import NexuSession
     from nexuml.training.local_fit import _state_hash
-    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_so101_joint_reach_ppo
+    from nexuml_library.scenarios.reinforcement.isaaclab_custom import (
+        isaac_custom_direct_cartpole_ppo,
+    )
 
-    scenario = isaac_so101_joint_reach_ppo(1152, 128, 8)
+    scenario = isaac_custom_direct_cartpole_ppo(1152, 128, 8)
     scenario.training.algorithm = scenario.training.algorithm.model_copy(
         update={"update_epochs": 1, "minibatch_size": 64}
     )
@@ -700,6 +671,9 @@ def _local_fit_round(output):
             device="cuda:0",
             global_version=version,
         )
+    from isaaclab.sim import SimulationContext
+
+    assert SimulationContext.instance() is None
     assert capture.observed and capture.critic
     assert set(result.updated_tensors) == set(base)
     assert [
@@ -729,8 +703,6 @@ if __name__ == "__main__":
         _cancel_replay(task_root)
     elif phase == "cancel-native":
         _cancel_native()
-    elif phase == "config":
-        _so101_config()
     elif phase == "placement":
         _placement(Path(directory))
     elif phase == "local-fit":

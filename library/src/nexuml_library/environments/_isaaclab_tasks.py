@@ -52,11 +52,6 @@ def register_reference_tasks() -> None:
     manager = "isaaclab.envs:ManagerBasedRLEnv"
     for task, entry, config in (
         (
-            "NexuML-SO101-Joint-Reach",
-            "nexuml_library.environments._isaaclab_so101:make_so101_environment",
-            "nexuml_library.environments._isaaclab_so101:make_so101_config",
-        ),
-        (
             "NexuML-Custom-Cartpole",
             manager,
             "nexuml_library.environments._isaaclab_tasks:make_custom_cartpole_config",

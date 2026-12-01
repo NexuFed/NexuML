@@ -11,8 +11,6 @@ from nexuml.core.discovery import environment
 from nexuml.core.types import (
     FactorySpec,
     InteractionContract,
-    PhysicalSystemContract,
-    PhysicalTensorContract,
     ReinforcementLearningSpec,
     TensorFieldContract,
 )
@@ -51,17 +49,6 @@ _TASK_PROFILES: dict[str, tuple[int, int, float, str, str]] = {
         "Joint order: panda_joint1, panda_joint2, panda_joint3, panda_joint4, "
         "panda_joint5, panda_joint6, panda_joint7; joint-position targets = "
         "pinned default joint pose + 0.5 * action rad (default-pose offsets).",
-    ),
-    "NexuML-SO101-Joint-Reach": (
-        15,
-        5,
-        1 / 30,
-        "Five arm positions (rad), velocities (rad/s), and target positions (rad), "
-        "each ordered shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll.",
-        "Joint order: shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll; "
-        "absolute joint-position targets = 0.5 * action rad in [-0.5, 0.5], "
-        "without default-pose offsets, using the pinned SO101_CFG PhysX asset; "
-        "gripper is fixed at 0.2555162024919699 rad, not a policy control.",
     ),
 }
 
@@ -110,10 +97,6 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             )
         if len(set(self.presets)) != len(self.presets):
             raise ValueError("Native presets must be unique and ordered")
-        if self.task == "NexuML-SO101-Joint-Reach" and self.physics != "isaacsim_physx":
-            raise ValueError(
-                "SO-101 joint reach requires its validated PhysX asset/control profile"
-            )
         if self.task not in _TASK_PROFILES and (self.contract is None or self.bindings is None):
             raise ValueError("Custom native tasks require an explicit contract and bindings")
         if (
@@ -183,38 +166,6 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         if self.contract is not None:
             return self.contract
         obs_size, action_size, period, observation_description, mapping = _TASK_PROFILES[self.task]
-        observation_physical = action_physical = system_physical = None
-        if self.task == "NexuML-SO101-Joint-Reach":
-            from ._isaaclab_so101 import (
-                ASSET_LAYER_SHA256,
-                ASSET_MANIFEST_ID,
-                ASSET_SOURCE,
-                JOINT_NAMES,
-            )
-
-            mapping += (
-                f" Asset={ASSET_SOURCE}; sha256={ASSET_LAYER_SHA256['so101_new_calib.usda']}."
-            )
-            observation_physical = PhysicalTensorContract(
-                units=("rad",) * 5 + ("rad/s",) * 5 + ("rad",) * 5,
-                frame="robot_joint",
-                joints=JOINT_NAMES * 3,
-                sensor_id="simulation:joint-state-and-task-goal",
-            )
-            action_physical = PhysicalTensorContract(
-                units=("rad",),
-                frame="robot_joint",
-                joints=JOINT_NAMES,
-                control_mode="absolute_position",
-                scale=(0.5,),
-                offset=(0.0,),
-            )
-            system_physical = PhysicalSystemContract(
-                embodiment_id="simulation:so101-calibrated-fixed-gripper",
-                asset_source=ASSET_SOURCE,
-                asset_id=ASSET_MANIFEST_ID,
-                calibration_id="simulation:usd-authored-joint-zero",
-            )
         return InteractionContract(
             observations={
                 "observation": TensorFieldContract(
@@ -222,7 +173,6 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                     dtype="float32",
                     modality="vector",
                     description=observation_description,
-                    physical=observation_physical,
                 )
             },
             actions={
@@ -236,13 +186,11 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                         f"task={self.task}; physics={self.physics}; "
                         f"normalized dimensionless [-1, 1] controls; period={period} s. {mapping}"
                     ),
-                    physical=action_physical,
                 )
             },
             action_space="continuous",
             num_envs=1,
             control_period_s=period,
-            physical=system_physical,
         )
 
     def validate_local_fit(self) -> None:

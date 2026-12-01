@@ -44,7 +44,6 @@ from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.isaaclab import (
     isaac_cartpole_ppo,
     isaac_franka_reach_ppo,
-    isaac_so101_joint_reach_ppo,
 )
 
 
@@ -52,14 +51,6 @@ _REVISION = "70ab24fec3eabf51222817db0cdb5a4e7133bd7e"
 _REFERENCES = [
     (isaac_cartpole_ppo, "isaac-cartpole-ppo", "Isaac-Cartpole", 4, 1, 1 / 60),
     (isaac_franka_reach_ppo, "isaac-franka-reach-ppo", "Isaac-Reach-Franka", 32, 7, 1 / 30),
-    (
-        isaac_so101_joint_reach_ppo,
-        "isaac-so101-joint-reach-ppo",
-        "NexuML-SO101-Joint-Reach",
-        15,
-        5,
-        1 / 30,
-    ),
 ]
 
 
@@ -211,19 +202,6 @@ def test_control_descriptions_preserve_physical_mapping_and_joint_order():
     assert franka is not None
     assert ", ".join(f"panda_joint{index}" for index in range(1, 8)) in franka
     assert "default joint pose + 0.5 * action rad" in franka
-    so101 = IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach").describe()
-    assert so101.actions["action"].description is not None
-    assert so101.observations["observation"].description is not None
-    joints = "shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll"
-    assert joints in so101.actions["action"].description
-    assert joints in so101.observations["observation"].description
-    assert "positions (rad), velocities (rad/s), and target positions (rad)" in (
-        so101.observations["observation"].description
-    )
-    assert "gripper is fixed at 0.2555162024919699 rad" in so101.actions["action"].description
-    assert (
-        "absolute joint-position targets = 0.5 * action rad" in so101.actions["action"].description
-    )
 
 
 def test_custom_task_keeps_explicit_contract_and_literal_bindings_without_resolution():
@@ -249,13 +227,9 @@ def test_direct_cartpole_has_explicit_portable_control_and_backend_identity(phys
     assert contract.actions["action"].description is not None
     assert physics in contract.actions["action"].description
     assert restore_component(kind="environment", value=lower_component(definition)) == definition
-    with pytest.raises(ValidationError, match="validated PhysX"):
-        IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach", physics="newton_mjwarp")
 
 
-@pytest.mark.parametrize(
-    "factory", [isaac_cartpole_ppo, isaac_franka_reach_ppo, isaac_so101_joint_reach_ppo]
-)
+@pytest.mark.parametrize("factory", [isaac_cartpole_ppo, isaac_franka_reach_ppo])
 def test_complete_policy_package_inference_with_simulation_and_learning_blocked(factory, tmp_path):
     from nexuml.core.export import export_package
 
@@ -557,7 +531,7 @@ def test_fresh_discovery_yaml_compile_and_inference_forbid_native_imports():
         registry = get_scenario_registry()
         for name in (
             'isaac-cartpole-ppo', 'isaac-franka-reach-ppo',
-            'isaac-so101-joint-reach-ppo', 'isaac-custom-cartpole-ppo',
+            'isaac-custom-cartpole-ppo',
             'isaac-custom-direct-cartpole-ppo',
         ):
             scenario = registry.get(name)()

@@ -283,34 +283,10 @@ training. A resume does not implicitly relocate them.
 
 ### Isaac Lab-Arena evaluation
 
-The SO-101 Arena scenario in `scripts/isaaclab/so101_arena.py` selects a separate
-evaluation-only environment. Use its `so101_arena_evaluation()` factory to prepare
-the trusted Ray config; set `scenario.execution` to `ray-jobs-sdk` and configure
-MLflow on storage reachable after the worker exits. Keep the stock Ray image;
-the job's setup must install NexuML and its Arena dependencies into the private
-job environment. Do not use a worker-wide Python install or a display sidecar
-as the Python runtime. The target is Arena 0.4 with Isaac Lab 3.0, Isaac Sim
-6.2 and a compatible cuRobo package. Candidate versions need not match the
-upstream lock, but the resolved runtime still needs native qualification. An
-upstream demo is not qualification.
-
-```bash
-nexuml evaluate /worker/path/so101.policy --config arena-ray.yaml --device cuda:0
-nexuml evaluate --trainer-checkpoint /worker/path/so101.ckpt --config arena-ray.yaml --device cuda:0
-```
-
-Run each command as a separate job. They take the same suite and exactly one
-weight source; neither trains. Leave the suite's seeds and native horizon in
-place. Its default budget is one episode per condition, enough to compare
-weight-loading paths, not to estimate deployment reliability.
-
-Headless is the default. Set `interaction.evaluation_environment.params.kit_viewer`
-in the serialized config only for a worker with an approved private display
-route. Navigate the camera only; pausing or resetting makes the run debug-only.
-Creating a display does not establish remote access. Scored jobs use the headless
-profile and record the suite, source identities, trial counts and the first
-observed failure diagnostic in MLflow's `evaluation-episodes.json`. The artifact
-is not a live view or a video.
+For the SO-101 Arena evaluation recipe and its Ray setup, see
+`configs/robotics/so101_joint_reach/README.md` in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal). Arena
+evaluation is separate from training and needs a prepared native runtime.
 
 ### Non-graphics lifecycle control
 

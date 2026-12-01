@@ -3,7 +3,6 @@
 from dataclasses import asdict
 import importlib
 import json
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -34,6 +33,7 @@ from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
 from nexuml_library.layers.head.regression_head import LatentRegressionHead
 from nexuml_library.layers.loss.regression_loss import RegressionLoss
+from physical_fixture import physical_environment, physical_ppo
 
 
 @data_source("local-fit-unit-episodes")
@@ -67,11 +67,7 @@ class UnitDataset(NexuDataset):
         if source.broken == "clock":
             meta.loc[1, "timestamp"] = 0
         self.info = {
-            "provenance": {
-                "interaction_contract": lower_model(
-                    IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach").describe()
-                )
-            }
+            "provenance": {"interaction_contract": lower_model(physical_environment().describe())}
         }
         if source.broken == "physical":
             self.info["provenance"]["interaction_contract"]["control_period_s"] = 0.1
@@ -92,9 +88,7 @@ class UnitDataset(NexuDataset):
 
 
 def _interactive_example():
-    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_so101_joint_reach_ppo
-
-    scenario = isaac_so101_joint_reach_ppo(total_frames=256, frames_per_batch=128, num_envs=8)
+    scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=8)
     actor = CompiledPolicy.from_pipeline(compile(scenario))
     return scenario, actor.state_dict()
 
@@ -106,20 +100,22 @@ def test_state_hash_compares_values_not_singleton_strides():
     assert _state_hash({"action": value}) != _state_hash({"action": torch.tensor([-0.5])})
 
 
-def test_shared_actor_consumer_fixture_matches_complete_native_policy_state(monkeypatch):
+def test_shared_actor_manifest_matches_complete_policy_state(monkeypatch):
     def no_runtime(*args, **kwargs):
         pytest.fail("An actor manifest must not allocate a simulator")
 
     monkeypatch.setattr(IsaacLabEnvironment, "build", no_runtime)
     scenario, state = _interactive_example()
     manifest = local_fit_manifest(scenario, state, global_version="round-1")
-    path = Path(__file__).parents[1] / "fixtures/shared_actor_local_fit_contract.json"
-    fixture = json.loads(path.read_text())
-    assert manifest["schema_version"] == fixture["schema_version"]
-    assert manifest["update_kind"] == fixture["update_kind"]
-    assert list(manifest["base"]) == fixture["base_fields"]
-    assert list(manifest["manifest"]) == fixture["manifest_fields"]
-    assert fixture["tensors"] == manifest["manifest"]["tensors"]
+    assert manifest["schema_version"] == 2
+    assert manifest["update_kind"] == "full"
+    assert set(manifest["base"]) == {"global_version", "tensor_sha256"}
+    assert set(manifest["manifest"]) == {"architecture_sha256", "actor_semantics", "tensors"}
+    tensors = manifest["manifest"]["tensors"]
+    assert set(tensors) == set(state)
+    for name, value in state.items():
+        assert tensors[name]["shape"] == list(value.shape)
+        assert tensors[name]["dtype"] == str(value.dtype).removeprefix("torch.")
     assert json.loads(json.dumps(manifest)) == manifest
 
 
@@ -213,7 +209,7 @@ def test_local_fit_requires_registered_local_execution(tmp_path):
 
 
 def recipe(root, *, robot=False, broken=""):
-    env = IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach")
+    env = physical_environment()
     return ScenarioSpec(
         name="unit-local-fit",
         data=DataSpec(

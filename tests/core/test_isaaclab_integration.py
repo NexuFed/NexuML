@@ -127,13 +127,6 @@ def test_native_manager_and_direct_transition_oracle(tmp_path, task, physics):
     assert "NATIVE_EXPLICIT_MASK_RESET_VERIFIED" in log
 
 
-def test_native_so101_signed_controls_and_held_outcomes(tmp_path):
-    log = _run([ROOT / "tests/fixtures/isaaclab_so101_probe.py"], tmp_path, "so101-controls")
-    assert "SO101_SIGN_LIMIT_FIXED_GRIPPER_VERIFIED" in log
-    assert "SO101_NATIVE_HELD_SUCCESS_VERIFIED" in log
-    assert "SO101_NATIVE_TIMEOUT_NOT_SUCCESS_VERIFIED" in log
-
-
 def test_native_snapshot_evaluator_uses_its_own_gpu_process(tmp_path):
     log = _run(
         [ROOT / "tests/fixtures/isaaclab_snapshot.py"],
@@ -520,16 +513,10 @@ def test_native_public_wrapper_does_not_meet_the_complete_reset_contract(tmp_pat
         assert not result["terminal_truth"] and not result["timeout_target_truth"]
 
 
-def test_registered_so101_uses_pinned_native_physics_resolution(tmp_path):
-    log = _run([JOB, "so101", "config", tmp_path], tmp_path, "config", process_scope=False)
-    assert "PINNED_SO101_FIXED_PHYSICS_SELECTION_VERIFIED" in log
-
-
 def test_native_interactive_local_fit_restarts_from_two_approved_bases(tmp_path):
     fits, critics = [], []
     for index in ("1", "2"):
-        log = _run([JOB, index, "local-fit", tmp_path], tmp_path, f"fit-{index}")
-        assert "SimulationContext cleared" in log
+        _run([JOB, index, "local-fit", tmp_path], tmp_path, f"fit-{index}")
         fits.append(json.loads((tmp_path / index / "fit.json").read_text()))
         critics.append(json.loads((tmp_path / index / "oracle.json").read_text())["critic"])
     first, second = [receipt["model_manifest"] for receipt in fits]
@@ -669,7 +656,6 @@ def test_project_owned_direct_task_native_and_adapted_controls(tmp_path):
         "cartpole-ovphysx",
         "cartpole-direct",
         "franka",
-        "so101",
         "custom",
         "custom-direct",
         "categorical",
@@ -718,8 +704,6 @@ def test_native_checkpoint_remaining_budget_export_and_scalar_replay(tmp_path, r
         "scalar-replay",
     )
     assert "Evaluation complete!" in log and "frame step 256" in log
-    if reference == "so101":
-        assert "task_success_rate" in log and "final_joint_error_rad_mean" in log
     if reference in {"custom-direct", "mixed-package", "mixed-external"}:
         count, ticks = (8, 60) if reference == "custom-direct" else (4, 6)
         log = _run(
@@ -777,7 +761,7 @@ def test_native_recorded_replay_sigterm_never_marks_mlflow_success(tmp_path):
     assert not list((tmp_path / "cartpole/cancel-artifacts").rglob("*.gif"))
 
 
-@pytest.mark.parametrize("reference", ["cartpole", "franka", "so101"])
+@pytest.mark.parametrize("reference", ["cartpole", "franka"])
 @pytest.mark.parametrize("format", ["gif", "mp4", "both"])
 def test_native_recorded_replay_uses_existing_media_pipeline(tmp_path, reference, format):
     ffmpeg = pytest.importorskip("imageio_ffmpeg")
@@ -789,8 +773,7 @@ def test_native_recorded_replay_uses_existing_media_pipeline(tmp_path, reference
     log_root = tmp_path / "native-logs"
     prior_events = len(list(log_root.rglob("events.out.tfevents.*")))
     backend = ("tensorboard", "mlflow", "both")[
-        (("cartpole", "franka", "so101").index(reference) + ("gif", "mp4", "both").index(format))
-        % 3
+        (("cartpole", "franka").index(reference) + ("gif", "mp4", "both").index(format)) % 3
     ]
     logging = []
     if backend != "tensorboard":

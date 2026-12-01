@@ -9,11 +9,11 @@ from pydantic import ValidationError
 from nexuml.core.serialization import lower_model, restore_model_data
 from nexuml.core.types import InteractionContract, PhysicalTensorContract, TensorFieldContract
 from nexuml.training.reinforcement import _validate_evaluation_contract
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from physical_fixture import physical_contract, physical_ppo
 
 
 def _contract():
-    return IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach").describe()
+    return physical_contract()
 
 
 def test_existing_contract_owners_roundtrip_without_native_imports():
@@ -148,9 +148,8 @@ def test_current_inference_archive_contract_is_compared_by_value(tmp_path):
     from nexuml.core.compiler import compile
     from nexuml.core.export import export_package, load_inference_package
     from nexuml.core.policy import CompiledPolicy
-    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_so101_joint_reach_ppo
 
-    scenario = isaac_so101_joint_reach_ppo()
+    scenario = physical_ppo()
     assert scenario.policy is not None
     contract = _contract()
     policy = CompiledPolicy(

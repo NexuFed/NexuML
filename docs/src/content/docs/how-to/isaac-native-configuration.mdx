@@ -88,7 +88,7 @@ grant licence acceptance to another user. Save the approved profile as
 
 ```bash
 export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
-for recipe in isaac-cartpole-ppo isaac-custom-cartpole-ppo isaac-franka-reach-ppo isaac-so101-joint-reach-ppo; do
+for recipe in isaac-cartpole-ppo isaac-custom-cartpole-ppo isaac-franka-reach-ppo; do
   CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
     --case recipe --recipe "$recipe" --frames 2048 --batch 256 --envs 4 \
     --profile QUALIFIED_PROFILE.yaml --ca "$RAY_CA_BUNDLE" \
@@ -103,22 +103,6 @@ declared PhysX backend. Native task horizons stay unchanged; these checks are no
 convergence or SO-101 behavior-cloning proof. The separate declared
 Newton learning recipe and its frozen protocol are documented in
 [Train state-only Isaac Cartpole](/how-to/isaac-cartpole/#frozen-remote-learning-qualification).
-
-The same profile can separately execute six fixed native transition/control and
-checkpoint fixtures; these are not public-CLI training proof:
-
-```bash
-CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
-  --case regression --suite native-state --profile QUALIFIED_PROFILE.yaml \
-  --ca "$RAY_CA_BUNDLE" --output "$EVIDENCE_ROOT/native-state" \
-  --wall-seconds 3600 --queue-seconds 900 --concurrency 1 --submit
-```
-
-All six must execute and pass; missing/skipped cases do not qualify. They check
-manager final/reset/GAE semantics on PhysX and Newton, genuine SO-101 signed
-controls/held-success/timeouts, custom native configuration, exact current
-actor/critic/optimizer continuation, portable actor inference and scalar replay.
-Their bounded fixture counters remain separate from the 2,048-frame CLI runs.
 
 Record the source/profile hashes and retrieve case/guard/setup receipts, configs
 and stage logs before worker cleanup. Guards retain visible-cgroup peak/current/
@@ -219,12 +203,10 @@ the worker's `device`, `num_envs`, and `seed` after NexuML has opened Kit.
 It must not start an app, register the task itself, or return a live
 environment. Keep the observation/action contract and bindings explicit.
 
-`scripts/isaaclab/so101_arena_train.py` is the native joint-reaching fit
-reference for `nexuml train --scenario-file`. It uses the ordinary PPO
-learner and supports headless replay of its export. The separate
-`scripts/isaaclab/so101_arena.py` selects Arena's held-out suite; scientific
-scoring still runs in the native evaluator, not in `play`. This profile
-does not qualify camera policies, desktop Kit, WebRTC, or distributed GPU collection.
+For SO-101 joint-reaching fit and held-out Arena evaluation, see
+`configs/robotics/so101_joint_reach/README.md` in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal). Arena scoring
+runs in its native evaluator, not in `play`.
 
 ### Play a trained policy headlessly
 

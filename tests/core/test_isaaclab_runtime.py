@@ -386,9 +386,7 @@ def test_direct_task_validates_its_public_control_mapping_without_a_manager(make
         assert native.close_calls == 1
 
 
-@pytest.mark.parametrize(
-    "task", ["Isaac-Cartpole", "Isaac-Reach-Franka", "NexuML-SO101-Joint-Reach"]
-)
+@pytest.mark.parametrize("task", ["Isaac-Cartpole", "Isaac-Reach-Franka"])
 @pytest.mark.parametrize("substitution", ["velocity", "forged-config"])
 def test_reference_rejects_same_shape_wrong_control_implementation(
     make_runtime, task, substitution
@@ -401,11 +399,7 @@ def test_reference_rejects_same_shape_wrong_control_implementation(
     assert contract.control_period_s is not None
     native.step_dt = contract.control_period_s
     expected = _EffortAction if task == "Isaac-Cartpole" else _PositionAction
-    cfg = (
-        _PositionActionCfg(class_type=_VelocityAction, use_default_offset=False)
-        if task == "NexuML-SO101-Joint-Reach"
-        else SimpleNamespace(class_type=_VelocityAction)
-    )
+    cfg = SimpleNamespace(class_type=_VelocityAction)
     native.term = (_VelocityAction if substitution == "velocity" else expected)(
         cfg=cfg,
         IO_descriptor=native.term.IO_descriptor,
@@ -588,16 +582,6 @@ def native_launch(monkeypatch, tmp_path):
         SimpleNamespace(
             make=lambda *args, **kwargs: SimpleNamespace(unwrapped=native),
             registry={
-                "NexuML-SO101-Joint-Reach": SimpleNamespace(
-                    entry_point=(
-                        "nexuml_library.environments._isaaclab_so101:make_so101_environment"
-                    ),
-                    kwargs={
-                        "env_cfg_entry_point": (
-                            "nexuml_library.environments._isaaclab_so101:make_so101_config"
-                        )
-                    },
-                ),
                 "NexuML-Custom-Cartpole": SimpleNamespace(
                     entry_point="isaaclab.envs:ManagerBasedRLEnv",
                     kwargs={
@@ -752,7 +736,8 @@ def test_exact_spectator_selection_and_partial_native_ownership(
     count = 1 if purpose == "eval" else 3
     native_launch.native.num_envs = count
 
-    def configure(cfg, spec, num_envs, *, controls=None):
+    def configure(cfg, spec, num_envs, *, controls=None, kit):
+        assert kit is False
         assert spec.port == 8080 and num_envs == count
         if enable_controls and purpose == "play":
             assert controls is not None and controls.num_envs == count and controls.selected_reset

@@ -10,10 +10,10 @@ For a state-only native GPU learning example rather than a wiring smoke test, us
 [Train state-only Isaac Cartpole](/how-to/isaac-cartpole/): one declarative scenario file,
 private read-only Viser, automatic policy export and fresh-process evaluation.
 
-For SO-101 pick and place on two Ray GPU workers with Viser, see
-`configs/robotics/so101_pick_place/` in [NexuLibrary](https://github.com/NexuFed/NexuLibrary)
-(internal). The built-in `isaac-so101-joint-reach-ppo` trains joint reaching
-with a fixed gripper; it does not manipulate objects.
+For simulated SO-101 joint reach and pick and place, see
+`configs/robotics/so101_joint_reach/README.md` and
+`configs/robotics/so101_pick_place/README.md` in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
 
 ## Ownership and mental model
 
@@ -408,44 +408,6 @@ The **Images** preview is an animated GIF, not an inline MP4 player. Retrieve th
 separate MP4 and its JSON from the run's `artifacts/evaluation` directory through
 the deployment's approved artifact route; retain both identities when comparing.
 
-#### Remote browser and artifact verification
-
-The fixed G1 browser case runs **inside the registered GPU-worker job**, not
-through a client port-forward. Select an operator-supplied private browser
-profile with its pinned browser dependencies and sandbox prerequisites. Supply
-the approved producer root and its immutable case/guard receipt hashes:
-
-```bash
-CUDA_VISIBLE_DEVICES='' TMPDIR=/tmp/opencode \
-  python scripts/physical_ai_acceptance.py --case browser \
-  --profile "$QUALIFIED_BROWSER_PROFILE" --ca "$RAY_CA_BUNDLE" \
-  --source-attempt "$SOURCE" \
-  --source-case-sha256 "$PRODUCER_CASE_SHA256" \
-  --source-guard-sha256 "$PRODUCER_GUARD_SHA256" \
-  --output "$OUTPUT" --wall-seconds 2400 --queue-seconds 900 --concurrency 1 --submit
-```
-
-Choose a fresh `OUTPUT` and matching approved producer receipts/profile. Existing
-outputs must not be overwritten. Submission alone is not acceptance: inspect the
-native terminal status, worker case/guard receipts and actual browser artifacts.
-The browser opens TensorBoard Images and Scalars on worker loopback, selects
-native controls and closes the owned UI servers/browser afterward. This does not
-establish an external interactive tunnel or client port-forward.
-
-Retrieve only receipt-allowlisted regular files through the deployment's approved
-artifact route. Match exact membership, relative paths without traversal, bounded
-total size and every recorded SHA256 before accepting local copies. If a worker
-has gone, use the registered recovery journey against the persistent source rather
-than provisioning a replacement. Keep run-specific identities, stage logs, CSVs,
-screenshots and generated media in the private evidence store, not source commits.
-
-Browser output under `ui/tensorboard-previews` covers native event selection,
-reopening and animation samples; `ui/tensorboard-scalars` holds downloaded histories
-and chart images. Compare separately retained producer MP4/JSON files at each
-physical-frame label with the unchanged native media blob actually played through
-`ended`. A correct download alone is not proof of what a browser played, and
-TensorBoard's animated Images preview is not an inline MP4 player.
-
 ### Native TensorBoard, MLflow-only, both, or disabled
 
 The exercised browser case defaults to separate TB-only and MLflow-only stores.
@@ -516,27 +478,6 @@ selected media/JSON belong to its existing native run ID. Find them under that r
 selected artifact once. Delivery errors remain visible; already uploaded remote artifacts
 cannot be transactionally rolled back.
 
-#### Partial-delivery failure diagnostic
-
-Run `--case logging-failure` with the same approved producer/profile/receipt
-arguments as the browser procedure and a fresh output directory. The case first
-evaluates with logging disabled, then changes only logging for another evaluation
-of the same saved policy. A regular-file blocker at its fresh MLflow `evaluation`
-destination causes a real delivery failure after TensorBoard receives the GIF.
-The worker never manually marks a run failed or rolls back earlier files.
-
-Verify original CLI exit1 and native FAILED status, animated GIF identity,
-prior-file parity and empty staging. Separately observe the failed-run artifact
-tree in the real UI and require clean browser cancellation. A nonzero job is the
-required application failure, but an additional cancellation/UI failure means
-the overall observation is incomplete. Keep native status, stage logs and guard
-diagnostics from `OUTPUT/summary.json` and the allowlisted worker artifacts.
-
-If browser cleanup is blocked in filesystem I/O, request operator storage/profile
-qualification rather than increase cleanup grace, disable fsync or the sandbox,
-switch scratch silently, or retry until a pass. Preserve the original failure;
-successful observations of unrelated checks cannot waive the cleanup requirement.
-
 ### Replay, prerequisites and trust boundaries
 
 `nexuml evaluate` uses `load_inference_package`, embedded config restoration and the shared
@@ -571,7 +512,7 @@ statistical evaluation claim.
 
 ### Collection and placement
 
-Direct collection and synchronous process collection are validated. Configure
+For synchronous process collection, configure
 `training.collector.backend="process"`, `num_collectors`, `num_envs_per_collector`
 and `policy_sync_interval_batches` (default 1) for copied worker policies.
 Environment/device topology and learner placement are separate concerns.
@@ -586,10 +527,10 @@ nexuml train pendulum-ppo \
 ```
 
 This moves actions and observations between CPU and CUDA during collection,
-and each completed rollout back to the CPU learner. It did not speed up the
-small qualified reference. This is not an Isaac split-GPU recipe.
+and each completed rollout back to the CPU learner. For small policies, those
+transfers can cost more than inference saves.
 
-Synchronous CPU Ray collection is also validated with a local CPU learner. Install
+For synchronous CPU Ray collection with a local CPU learner, install
 `nexuml[reinforcement,ray]` and select `training.collector.backend="ray"`. Environment,
 storage and policy devices must be CPU; `frames_per_batch` must be divisible by
 `num_collectors * num_envs_per_collector`. The finite loader disables Lightning's
@@ -640,9 +581,8 @@ runtimes remain alive; collector-owned local runtimes stop after collection.
 
 For a prepared GPU worker and a CPU learner, see
 [state-only PhysX rollouts on Ray](/how-to/isaac-native-configuration/#run-physx-rollouts-on-a-ray-gpu-worker).
-That one-host qualification does not cover a GPU learner with GPU collectors,
-multi-node collection, or asynchronous updates. ROS/CARLA reference runs use
-a single direct collector.
+The linked recipe uses a CPU learner and synchronous GPU collection.
+ROS/CARLA reference runs use a single direct collector.
 
 ## Scenario and dependency matrix
 
@@ -671,42 +611,6 @@ Humanoid uses Gymnasium v5 with optional inertial/contact-force observations dis
 Reacher also uses v5. The visual reference consumes resized rendered pixels directly.
 Small dense heads intentionally establish the I/O path, not a vision benchmark.
 
-### Remote MuJoCo recording smokes
-
-Exercise both references through the registered `ray-jobs-sdk` CLI lifecycle on a
-qualified Ubuntu 22.04 amd64 worker profile with the pinned MuJoCo/Gymnasium stack,
-Python 3.12 and a CPU learner inside a whole-GPU `pool_gpu_workers` job. Use the existing locked
-private-venv profile shown in [native configuration](/how-to/isaac-native-configuration/),
-with `MUJOCO_GL: "egl"` in its `runtime_env.env_vars`. MuJoCo does not require
-Kit licence acceptance. The private helper supplies thirteen hash-verified client
-archives, including GLVND's EGL dispatcher; it installs no renderer, driver or
-system packages. Missing EGL/vendor support fails without a renderer fallback.
-
-The bounded protocol is:
-
-```bash
-export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
-for recipe in mujoco-humanoid-ppo mujoco-reacher-ppo; do
-  CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
-    --case recipe --recipe "$recipe" --recorded \
-    --frames 1024 --batch 128 --envs 2 \
-    --profile "$MUJOCO_EGL_PROFILE" --ca "$RAY_CA_BUNDLE" \
-    --output "$EVIDENCE_ROOT/$recipe-recorded" \
-    --wall-seconds 2400 --queue-seconds 900 --concurrency 1 --submit || break
-done
-```
-
-Require the requested physical-frame budget, real optimizer steps, changed finite
-actor weights, interrupted continuation, checkpoint export, fresh scalar/recorded
-replay and exhausted resume. Recording keeps the original state/action contracts
-and native horizon. Validate GIF and H.264 MP4 with up to sixteen changing frames
-bounded to128px, from only the first episode. Metrics cover two complete native
-episodes (seeds10000/10001) and must exactly match scalar-only replay.
-
-This short CLI/media protocol does **not** establish learned locomotion/reaching,
-live human viewing or universal EGL support. Keep the separate Reacher native-GUI/
-private-display gate and retain run-specific evidence outside source commits.
-
 ### Public SO-101 behavior-cloning workflow
 
 `scripts/so101_public_bc.py` declares an ordinary supervised state-to-command fit
@@ -730,50 +634,11 @@ nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
   --scenario-file scripts/so101_public_bc.py --device cuda:0
 ```
 
-For a guarded remote S3 lifecycle check, use the fixed `--case regression --suite
-public-so101-cli` with a qualified `ray-jobs-sdk` profile. Its pinned public S3
-source and manifest identity are declared in `tests/fixtures/physical_ai_public_data.py`.
-The profile must supply the trusted public CA certificate in
-`runtime_env.env_vars.NEXUML_PUBLIC_DATA_CA_PEM`. The case performs exclusive
-worker-local staging, verifies every file hash, disables HF fallback, then runs
-untrained export/evaluation, training, checkpoint export and held-out evaluation
-through the same CLI. It checks finite changed weights and complete checkpoint/
-export tensor identity. No private data or credentials are uploaded.
-
-This is explicit S3 staging followed by a **local-root** LeRobot reader, not a
-direct-S3-root API. Later dataset evaluation must stage the source again and
-supply its current root; job scratch is not a persistent data location. The
-fixed public gateway path uses unsigned requests and does not qualify private
-bucket access controls. This smoke does not establish convergence, hardware
-calibration, native block-stacking success or the distinct frozen joint-reach
-protocol in [SO-101 local fit](/how-to/so101-local-fit/).
-
-### Native PhysX recorded CLI replay
-
-Use the approved private client-library profile from
-[native configuration](/how-to/isaac-native-configuration/), with separate operator
-licence acceptance, one GPU and `pool_gpu_workers`:
-
-```bash
-CUDA_VISIBLE_DEVICES='' python scripts/physical_ai_acceptance.py \
-  --case recipe --recipe isaac-cartpole-ppo --recorded \
-  --frames 1024 --batch 128 --envs 2 \
-  --profile "$QUALIFIED_ISAAC_PROFILE" --ca "$RAY_CA_BUNDLE" \
-  --output "$OUTPUT" --wall-seconds 3600 --queue-seconds 900 --concurrency 1 --submit
-```
-
-The fixture exercises real CLI train/resume/checkpoint-export/scalar evaluation,
-exhausted resume and fresh Isaac RTX GIF/MP4 replay. It keeps every named per-step
-checkpoint and resumes the validated immutable partial copy, not a redundant
-`last.ckpt` write racing the deliberate interruption. Recorded replay must retain
-the original PhysX task, source policy/checkpoint identity, full native episode
-budget and exact scalar metrics. The first episode's capture is bounded to120
-frames and320px; metadata and decoded GIF/H.264 content must agree. The small
-TensorBoard-preview checks retain their separate128px default.
-
-These are recorded-rendering checks, not a live GUI, convergence qualification or
-a rollout of the separately trained public SO-101 block-stacking model. Keep
-run-specific outputs, receipts and measurements in the private evidence store.
+This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the
+dataset again for later evaluation if the original scratch is unavailable.
+The fit does not establish convergence, hardware calibration or block-stacking
+success. The separate simulated joint-reach recipe is in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
 
 ## ROS: fake, Gazebo, hardware
 
@@ -822,23 +687,14 @@ Replace the launch package/file with your testbench. The live test requires actu
 joint movement toward the published target, then collects PPO rollouts and evaluates
 using the production transport. Fake tests are not proof of ROS/Gazebo integration.
 
-On the stock Ubuntu 22.04 / Python 3.12 Ray worker, Ubuntu's system ROS packages
-are not interchangeable with a Python 3.12 environment. A headless qualification
-job installed prebuilt RoboStack Jazzy and Gazebo Harmonic into a private Pixi
-environment, then used `uv sync --locked` for NexuML in a venv based on that
-Python. The job used its locked C++ runtime for the NexuML subprocesses, so
-Torch and `rclpy` could coexist. Other Ray jobs don't install this stack
-automatically. Only the simulation needs ROS: the exported actor can decode
-actions without it. The headless lifecycle does not qualify live GUI viewing.
+On Ray, prepare a worker environment in which Torch and `rclpy` share a
+compatible Python ABI and C++ runtime. Only the simulator needs ROS; the
+exported actor can decode actions without it.
 
-The separate live check used Gazebo Harmonic's native GUI on the same worker and
-Gazebo partition as the CLI-controlled robot. The job owned its X11 display
-and loopback VNC listener, and the client connected through a private Kubernetes
-port-forward. This requires a prepared display and the actual worker pod and
-listener port; it is not enabled by the default Ray profile. Software rendering
-was verified for this GUI only. Camera navigation does not change the task;
-any edits, pause, reset, or applied forces are debug-only and cannot be used
-for scored trials.
+To observe Gazebo remotely, run its GUI on the simulator's Gazebo partition
+and forward the worker's loopback VNC listener through your private route.
+The default Ray profile does not start a display. Camera navigation is
+read-only; pause, reset and applied forces change the trial.
 
 ### Later hardware mapping
 
@@ -909,7 +765,7 @@ VLA policies could consume camera/language/proprioception and emit action chunks
 models could reuse observation/action contracts. This change implements none of those
 training modes and adds no speculative trainer hierarchy for them.
 
-## Test tiers and current proof
+## Test tiers
 
 - **Default CPU/configuration:** fast Pendulum/CartPole, fake ROS/CARLA, policy
   export/resume and all static simulator contracts.
@@ -922,7 +778,6 @@ training modes and adds no speculative trainer hierarchy for them.
 - **Hardware:** `requires_hardware` and `NEXUML_RUN_HARDWARE_TESTS=1`, manual only.
   No hardware test or automatic hardware job is provided by this change.
 
-Visual/MuJoCo CPU smokes have run locally. ROS/Gazebo and live CARLA tests require an
-external testbench/server and remain unverified until those integration runs succeed.
-Normal CI does not download or boot those systems. See [Development setup](/development/install/)
+ROS/Gazebo and live CARLA tests require an external testbench or server;
+normal CI does not download or boot those systems. See [Development setup](/development/install/)
 for the repository's lint, type, docs and package gates.

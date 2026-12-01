@@ -16,7 +16,6 @@ from nexuml.core.compiler import compile
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.discovery import DISCOVERED_ATTR
 from nexuml.core.policy import CompiledPolicy
-from nexuml.core.serialization import lower_model
 from nexuml.core.types import InteractionContract, ReinforcementLearningSpec
 from nexuml_library.environments import _isaaclab_sensors as sensors
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
@@ -840,15 +839,3 @@ def _hash(value):
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
-
-
-def test_so101_imitation_and_interaction_identities_are_unchanged():
-    from nexuml_library.scenarios.imitation.so101 import _task_identity
-
-    assert _hash(_task_identity()) == (
-        "fee5075eb8da77c2192f1577752a883c58da678d992e9940a85072e047d4d4a1"
-    )
-    contract = IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach").describe()
-    assert _hash(lower_model(contract)) == (
-        "b623a00a33c0ff6ac84cb4519f945e6954f093cce0dc9a238f2ebfd2150b7bf9"
-    )

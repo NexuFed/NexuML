@@ -961,7 +961,6 @@ def test_profile_rejects_legacy_and_other_backends_with_migration_diagnostic(tmp
         "regression",
         "package",
         "recipe",
-        "so101",
         "browser",
         "recovery",
         "learning",
@@ -993,6 +992,7 @@ def test_acceptance_preflight_allowlists_fixed_cases(case):
     [
         ({"case": None}, "fixed case"),
         ({"case": "shell"}, "fixed case"),
+        ({"case": "so101"}, "fixed case"),
         ({"case": "recipe; echo injected"}, "fixed case"),
         ({"case": ["preflight"]}, "fixed case"),
         ({"attempt_root": None}, "attempt_root"),

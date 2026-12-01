@@ -6,7 +6,7 @@ Preserve `local_fit` and `local_fit_manifest` schema 1 exactly. In that mode the
 operator approves the dataset binding and the complete recipe and physical
 contract. `base_version` is the digest of the supplied named tensors. Episode
 splits, timing and unchanged frozen tensors are checked on each fit. The
-existing consumer fixture is `tests/fixtures/so101_local_fit_contract.json`.
+consumer fixture is `tests/robotics/so101_local_fit_contract.json` in NexuLibrary.
 Do not relax schema 1 to make it usable by a different provider.
 
 ## Shared-actor schema for interactive fitting

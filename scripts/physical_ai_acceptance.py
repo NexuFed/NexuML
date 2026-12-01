@@ -21,7 +21,6 @@ CASES = (
     "regression",
     "package",
     "recipe",
-    "so101",
     "browser",
     "recovery",
     "learning",
@@ -425,7 +424,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=128)
     parser.add_argument("--envs", type=int, default=2)
     parser.add_argument(
-        "--data-root", help="Approved worker-local data path for preflight or installed SO-101 fit"
+        "--data-root", help="Approved worker-local data path or pinned public S3 URI for preflight"
     )
     parser.add_argument("--source-attempt", type=str)
     parser.add_argument("--source-case-sha256", type=str)
@@ -465,9 +464,7 @@ def main() -> None:
     if "recipe" in args.case and not args.recipe:
         parser.error("recipe cases require --recipe")
     if args.data_root is not None and "package" in args.case:
-        data = Path(args.data_root)
-        if not data.is_absolute() or ".." in data.parts:
-            parser.error("installed SO-101 fit requires an absolute worker --data-root")
+        parser.error("private SO-101 installed-wheel verification is no longer available")
     if args.overlap_start and (args.case != ["recipe", "recipe"] or args.concurrency != 2):
         parser.error("--overlap-start requires two recipe jobs and --concurrency 2")
     if args.processing_owner is not None and (

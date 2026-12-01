@@ -119,6 +119,8 @@ def _admit_installed(provenance, venv, source, artifacts):
 
 def run_package(record: dict, root: Path, env: dict, stage, *, data: Path | None = None):
     """Build current distributions, then test exact wheels in a fresh locked environment."""
+    if data is not None:
+        raise ValueError("private SO-101 installed-wheel verification is no longer available")
     source = Path.cwd().resolve(strict=True)
     scratch = Path(tempfile.mkdtemp(prefix="nexuml-distribution-", dir="/tmp/ray"))
     venv = scratch / "venv"
@@ -149,14 +151,13 @@ def run_package(record: dict, root: Path, env: dict, stage, *, data: Path | None
     record["gates"].update({key: "UNVERIFIED" for key in "DRVL"})
     record["gate_scope"]["D"] = (
         "installed wheels, synthetic supervised evaluation and actor controls only; "
-        "approved SO-101 data/local-fit and full distribution gate UNVERIFIED"
+        "full distribution gate UNVERIFIED"
     )
     record["package"] = {
         "scratch_path": str(scratch),
         "venv_path": str(venv),
         "artifacts": [],
         "provenance": None,
-        "so101_approved_data": "UNVERIFIED",
     }
     checks = record["checks"]
     checks.update(
@@ -258,7 +259,6 @@ def run_package(record: dict, root: Path, env: dict, stage, *, data: Path | None
             "api",
             "--extra",
             "reinforcement",
-            *(["--extra", "lerobot"] if data is not None else []),
         ],
         private,
     )
@@ -343,34 +343,3 @@ def run_package(record: dict, root: Path, env: dict, stage, *, data: Path | None
         private,
     )
     checks["installed_actor_inference"] = "PASS"
-    if data is not None:
-        fit_root = root / "so101-fit"
-        stage(
-            record,
-            "installed-so101-fit",
-            [
-                python,
-                "-I",
-                str(source / "scripts/so101_local_fit.py"),
-                str(data),
-                str(fit_root),
-                "--steps",
-                "500",
-                "--seed",
-                "42",
-            ],
-            {**private, "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1"},
-        )
-        receipt = json.loads((fit_root / "fit.json").read_text())
-        if receipt.get("bitwise_repeatable") is not True or any(
-            receipt[run]["metrics"]["optimizer_steps"] != 500 or receipt[run]["episodes"] != 48
-            for run in ("first", "second")
-        ):
-            raise AssertionError(
-                "installed SO-101 fit did not satisfy the fixed budget or repeatability"
-            )
-        checks["installed_so101_fit"] = "PASS"
-        record["package"]["so101_approved_data"] = "PASS"
-        record["gate_scope"]["D"] = (
-            "installed SO-101 fit and ordinary controls passed; native replay/parity UNVERIFIED"
-        )

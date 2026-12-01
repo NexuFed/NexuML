@@ -8,7 +8,6 @@ import torch
 _VIEWS = {
     "Isaac-Cartpole": ((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
     "Isaac-Reach-Franka": ((1.6, -1.6, 1.3), (0.0, 0.0, 0.45)),
-    "NexuML-SO101-Joint-Reach": ((0.65, -0.65, 0.55), (0.0, 0.0, 0.16)),
 }
 
 
@@ -54,7 +53,11 @@ def configure_rgb(cfg, owner) -> None:
 
 def position_camera(env, task) -> None:
     """Position the supported task's spectator camera without changing observations."""
-    eye, target = _VIEWS[task]
+    if task in _VIEWS:
+        eye, target = _VIEWS[task]
+    else:
+        view = env.cfg.sim.default_visualizer_cfg or env.cfg.viewer
+        eye, target = view.eye, view.lookat
     env.scene["nexuml_replay_camera"].set_world_poses_from_view(
         torch.tensor([eye], device=env.device), torch.tensor([target], device=env.device)
     )

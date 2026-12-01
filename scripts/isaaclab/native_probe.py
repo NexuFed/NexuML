@@ -19,7 +19,6 @@ def main():
             "Isaac-Cartpole",
             "Isaac-Cartpole-Direct",
             "Isaac-Reach-Franka",
-            "NexuML-SO101-Joint-Reach",
         ],
     )
     parser.add_argument(
@@ -43,16 +42,9 @@ def main():
     assert origin.get("vcs_info", {}).get("commit_id") == definition.revision
     contract = definition.describe()
     assert contract.control_period_s is not None
-    so101 = args.task == "NexuML-SO101-Joint-Reach"
     direct = args.task == "Isaac-Cartpole-Direct"
     cartpole = args.task in {"Isaac-Cartpole", "Isaac-Cartpole-Direct"}
     cfg: Any
-    if so101:
-        from nexuml_library.environments._isaaclab_so101 import (
-            JOINT_NAMES,
-            validate_asset,
-        )
-
     cfg = cast(
         Any,
         parse_env_cfg(
@@ -79,19 +71,13 @@ def main():
             gym.make(args.task, cfg=cfg).unwrapped,
         )
         try:
-            if so101:
-                validate_asset(env)
             observations, _ = env.reset(seed=0)
             assert observations["policy"].shape == (8, *contract.observations["observation"].shape)
             assert observations["policy"].device == torch.device("cuda:0")
             assert math.isclose(env.step_dt, contract.control_period_s)
             name = "joint_effort" if cartpole else "arm_action"
             expected_joints = (
-                ["slider_to_cart"]
-                if cartpole
-                else list(JOINT_NAMES)
-                if so101
-                else [f"panda_joint{i}" for i in range(1, 8)]
+                ["slider_to_cart"] if cartpole else [f"panda_joint{i}" for i in range(1, 8)]
             )
             scale = 100.0 if cartpole else 0.5
             if direct:

@@ -10,7 +10,10 @@ In the prepared robotics environment, from the NexuML root:
 
 See the [Cartpole guide](../../docs/src/content/docs/how-to/isaac-cartpole.mdx) for viewing and evaluation,
 or the [workstation image](../../containers/isaac/README.md) for setup.
-The SO-101 pick-and-place example is in NexuLibrary: `configs/robotics/so101_pick_place/`.
+SO-101 joint-reach and pick-and-place examples are in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal):
+`configs/robotics/so101_joint_reach/README.md` and
+`configs/robotics/so101_pick_place/README.md`.
 
 ## Native checks
 

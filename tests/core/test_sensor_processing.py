@@ -3,7 +3,6 @@
 import ast
 import hashlib
 import inspect
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -20,7 +19,6 @@ from nexuml.core.components import LayerBuildContext
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.export import export_package, load_inference_package
 from nexuml.core.policy import CompiledPolicy
-from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
     DataSpec,
     InteractionContract,
@@ -613,40 +611,18 @@ def test_evaluation_rejects_equal_shape_sensor_semantic_mismatches(change):
         _validate_evaluation_contract(expected, InteractionContract.model_validate(value))
 
 
-def _hash(value):
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    ).hexdigest()
-
-
-def test_existing_so101_semantics_and_physical_schema_are_unchanged():
+def test_ordinary_policy_contract_omits_optional_sensor_metadata():
     from nexuml_library.environments.isaaclab import IsaacLabEnvironment
-    from nexuml_library.scenarios.imitation.so101 import _task_identity
 
-    current_task_identity = _task_identity()
-    assert _hash(current_task_identity) == (
-        "fee5075eb8da77c2192f1577752a883c58da678d992e9940a85072e047d4d4a1"
-    )
-    contract = IsaacLabEnvironment(task="NexuML-SO101-Joint-Reach").describe()
+    contract = IsaacLabEnvironment().describe()
     assert "sensor" not in contract.observations["observation"].model_dump()
     assert "processor" not in PolicySpec(action_adapter=DirectActionAdapter()).model_dump()
-    assert _hash(lower_model(contract)) == (
-        "b623a00a33c0ff6ac84cb4519f945e6954f093cce0dc9a238f2ebfd2150b7bf9"
-    )
 
 
 def _baseline_ast_dump(tree):
     # Python 3.13 omits empty fields by default; retain the Python 3.12 baseline.
     options = {"show_empty": True} if "show_empty" in inspect.signature(ast.dump).parameters else {}
     return ast.dump(tree, include_attributes=False, **options)
-
-
-def test_so101_imitation_fixture_source_is_unchanged():
-    root = Path(__file__).resolve().parents[2]
-    source = root / "library/src/nexuml_library/scenarios/imitation/so101.py"
-    assert hashlib.sha256(source.read_bytes()).hexdigest() == (
-        "c0d22ef6363ab8f4b56e0878cf17fa24ab2edd89c184d740e2ff665ea871b2f8"
-    )
 
 
 def test_ordinary_ppo_construction_and_defaults_match_pre_sensor_baseline():
