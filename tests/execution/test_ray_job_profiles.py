@@ -75,6 +75,8 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
                 "library",
                 "--extra",
                 "ray",
+                "--extra",
+                "reinforcement",
             ],
             "project_files": [
                 "README.md",
@@ -82,9 +84,9 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
                 "src/nexuml",
                 "library/pyproject.toml",
                 "library/README.md",
+                "library/LICENSE",
                 "library/src",
             ],
-            "entrypoint_resources": {"pool_gpu_workers": 1},
         },
     }
     first = load_ray_job_profile(PROFILE)
@@ -101,9 +103,11 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
         "library",
         "--extra",
         "ray",
+        "--extra",
+        "reinforcement",
     ]
     assert first.entrypoint_num_gpus == 1
-    assert first.entrypoint_resources == {"pool_gpu_workers": 1}
+    assert first.entrypoint_resources == {}
     assert first.address is None and first.verify is True
     for profile in (first, second):
         env = profile.runtime_env["env_vars"]
@@ -444,7 +448,7 @@ def test_profile_reaches_sdk_without_reentering_profile_selection(monkeypatch):
         assert env["UV_PROJECT_ENVIRONMENT"] + "/bin/python" in submitted["entrypoint"]
         assert "{run_id}" in scenario.execution.py_executable
         assert submitted["entrypoint_num_gpus"] == 1
-        assert submitted["entrypoint_resources"] == {"pool_gpu_workers": 1}
+        assert submitted["entrypoint_resources"] == {}
         assert submitted["entrypoint"].startswith("uv sync --locked ")
         assert " && exec /tmp/ray/nexuml-envs/" in submitted["entrypoint"]
         bootstrap = shlex.split(submitted["entrypoint"])[-1]

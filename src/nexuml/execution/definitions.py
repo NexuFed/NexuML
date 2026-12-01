@@ -386,10 +386,12 @@ class RayClusterExecution(ExecutionBackendDefinition):
     def run(self, scenario: Any, **kwargs: Any) -> Any:
         from nexuml.execution import run_ray
 
-        checkpoint = kwargs.get("trainer_checkpoint")
-        if checkpoint is None:
-            return run_ray(scenario)
-        return run_ray(scenario, trainer_checkpoint=checkpoint)
+        launch = {
+            key: kwargs[key]
+            for key in ("trainer_checkpoint", "spectator_port")
+            if kwargs.get(key) is not None
+        }
+        return run_ray(scenario, **launch)
 
     def discover(self, **kwargs: Any) -> Any:
         from nexuml.execution.resources import ray_resources

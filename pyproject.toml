@@ -91,6 +91,9 @@ reinforcement = [
 rendering = [
     "Pillow>=10,<13",
 ]
+spectator = [
+    "nexuml-library[spectator]>=0.2,<0.3",
+]
 video = [
     "nexuml[rendering]",
     "imageio[ffmpeg]>=2.37,<3",

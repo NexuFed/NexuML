@@ -189,6 +189,7 @@ class EnvironmentBuildContext:
     num_envs: int = 1
     render_mode: Literal["rgb_array"] | None = None
     viewer: PlaybackViewer | None = None
+    spectator_port: int | None = None
 
     def __post_init__(self) -> None:
         if self.purpose not in ("train", "eval", "play"):
@@ -199,6 +200,12 @@ class EnvironmentBuildContext:
             self.purpose != "play" or self.viewer not in ("headless", "viser", "webrtc", "local")
         ):
             raise ValueError("An explicit playback viewer requires purpose='play' and a known mode")
+        if self.spectator_port is not None and (
+            self.purpose != "train"
+            or type(self.spectator_port) is not int
+            or not 1 <= self.spectator_port <= 64535
+        ):
+            raise ValueError("Training Viser requires purpose='train' and a port from 1 to 64535")
 
 
 class EnvironmentDefinition(ComponentDefinition):
@@ -251,6 +258,14 @@ class EnvironmentDefinition(ComponentDefinition):
 
     def validate_ray_train(self, *, collector_backend: str = "direct") -> None:
         """Optionally reject providers that cannot start on Ray Train's training thread."""
+
+    def validate_training_spectator(self, *, ray_train: bool, collector_backend: str) -> None:
+        """Require provider opt-in before opening a live training spectator.
+
+        Raises:
+            ValueError: If the provider cannot serve a read-only spectator.
+        """
+        raise ValueError("This environment does not support a live training spectator")
 
     def validate_local_fit(self) -> None:
         """Require explicit provider support for bounded simulated online learning.

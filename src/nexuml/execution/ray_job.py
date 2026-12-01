@@ -91,6 +91,7 @@ def _ray_job_argv(
     overrides: Sequence[str] = (),
     export_kind: str = "train_package",
     playback: dict[str, Any] | None = None,
+    spectator_port: int | None = None,
     **_kwargs: Any,
 ) -> list[str]:
     """Validate operation inputs without reading worker paths and build literal CLI argv.
@@ -105,6 +106,10 @@ def _ray_job_argv(
         raise ValueError("ray-jobs-sdk operation must be train, evaluate, export or play")
     if playback is not None and operation != "play":
         raise ValueError(f"{operation} does not accept playback")
+    if spectator_port is not None and (
+        operation != "train" or type(spectator_port) is not int or not 1 <= spectator_port <= 64535
+    ):
+        raise ValueError("Training Viser requires a port from 1 to 64535 and operation=train")
     if export_kind != "train_package":
         raise ValueError("Ray Jobs SDK checkpoint export supports complete train_package only")
     inputs = {
@@ -183,6 +188,8 @@ def _ray_job_argv(
     argv = ["train", "--config", config_path]
     if trainer_checkpoint is not None:
         argv += ["--trainer-checkpoint", str(trainer_checkpoint)]
+    if spectator_port is not None:
+        argv += ["--watch", str(spectator_port)]
     return argv
 
 
@@ -197,6 +204,7 @@ def submit_ray_job(
     device: str | None = None,
     overrides: Sequence[str] = (),
     playback: dict[str, Any] | None = None,
+    spectator_port: int | None = None,
     scenario_file: Path | None = None,
     stage_files: tuple[str, ...] = (),
 ) -> str:
@@ -228,6 +236,7 @@ def submit_ray_job(
         device=device,
         overrides=overrides,
         playback=playback,
+        spectator_port=spectator_port,
         **(
             {"scenario_file": scenario_file, "stage_files": stage_files}
             if scenario_file is not None or stage_files

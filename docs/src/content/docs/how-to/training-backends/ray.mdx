@@ -132,9 +132,10 @@ defaults. If you override the venv path, keep setup and Python paths aligned.
 
 ### Reuse a project execution profile
 
-For repeated CLI submissions, the optional `configs/execution/ray.yaml` adds
-this checkout's Python 3.12, `library`/`ray` extras and IKA `pool_gpu_workers` tag.
-It does not duplicate the class's cache, venv or GPU defaults. From the repo root:
+For repeated CLI submissions, `configs/execution/ray.yaml` selects this
+checkout's Python 3.12 and `library`, `ray`, and `reinforcement` extras.
+It does not set a site resource tag or duplicate the cache, venv or GPU defaults.
+From the repo root:
 
 ```bash
 export RAY_API_SERVER_ADDRESS=https://ray.example.org
@@ -148,9 +149,8 @@ Profiles use the same registered representation as persisted execution:
 type: ray-jobs-sdk
 version: "1"
 params:
-  setup_command: [uv, sync, --locked, --python, "3.12", --extra, library, --extra, ray]
-  project_files: [README.md, LICENSE, src/nexuml, library/pyproject.toml, library/README.md, library/src]
-  entrypoint_resources: {pool_gpu_workers: 1}
+  setup_command: [uv, sync, --locked, --python, "3.12", --extra, library, --extra, ray, --extra, reinforcement]
+  project_files: [README.md, LICENSE, src/nexuml, library/pyproject.toml, library/README.md, library/LICENSE, library/src]
 ```
 
 The old `kind` schema is rejected. Only use trusted files: their setup commands
@@ -172,8 +172,8 @@ Field overrides address Python model attributes (`execution.entrypoint_resources
 not `execution.params`. Replacing the whole execution with `-O` requires a registered
 dictionary, e.g. `-O 'execution={"type":"ray-jobs-sdk","version":"1","params":{}}'`.
 
-For CPU use, clear both the GPU reservation and the profile's pool tag:
-`-O execution.entrypoint_num_gpus=0 -O 'execution.entrypoint_resources={}'`.
+For CPU use, set `-O execution.entrypoint_num_gpus=0`. Only set a pool tag if
+your site requires one.
 Also select CPU training in the scenario; reservations do not rewrite its devices.
 
 Python callers can assign `load_ray_job_profile(Path("configs/execution/ray.yaml"))`
@@ -260,9 +260,14 @@ If a remote training spectator finished and produced a policy, the separate
 to a trusted Ray Jobs config with a compatible environment, private viewer port,
 and nonzero evaluation episode budget. The exported policy must be on storage the
 next worker can access. The completed job's viewer is no longer available.
-While training, the banner labels the spectator's configured worker port and
-prints separate loopback commands for tracking UIs. It does not start those
-UIs or verify that the spectator is listening.
+Add `--watch 8081` to `train` to open a live, read-only view. Install the
+`spectator` extra on Gymnasium/MuJoCo workers, or `isaac` for Isaac Lab.
+Wait for `Viser host:` in the worker logs; that process owns the listener.
+If you have approved SSH access to the named worker, forward its loopback
+port with `ssh -N -L 8081:127.0.0.1:8081 <worker>` and open
+`http://127.0.0.1:8081` locally. Do not tunnel to the submitter or the Jobs
+dashboard unless it actually hosts the run. Closing the browser does not stop
+training. The listener ends with the run. Tracking UIs are separate.
 
 The test-owned acceptance driver submits its own campaign fixtures directly to
 Ray. The installed NexuML backend does not recognize campaign cases or require a

@@ -159,7 +159,9 @@ def train_loop_per_worker(config: dict[str, Any]) -> None:
 
     scenario = ScenarioSpec.model_validate(restore_model_data(config["scenario"], ScenarioSpec))
     if isinstance(scenario.training, ReinforcementLearningSpec):
-        _train_rl_worker(train, scenario, config.get("trainer_checkpoint"))
+        _train_rl_worker(
+            train, scenario, config.get("trainer_checkpoint"), config.get("spectator_port")
+        )
         return
     session = NexuSession.from_scenario(
         scenario,
@@ -170,7 +172,9 @@ def train_loop_per_worker(config: dict[str, Any]) -> None:
     train.report(_final_metrics(result))
 
 
-def _train_rl_worker(train: Any, scenario: ScenarioSpec, checkpoint_ref: Any) -> None:
+def _train_rl_worker(
+    train: Any, scenario: ScenarioSpec, checkpoint_ref: Any, spectator_port: int | None = None
+) -> None:
     from nexuml.execution.artifacts import export_requests
     from nexuml.training.lightning import NexuSession
     from nexuml.training.reinforcement import NexuRLLightningModule
@@ -195,6 +199,7 @@ def _train_rl_worker(train: Any, scenario: ScenarioSpec, checkpoint_ref: Any) ->
             scenario,
             enable_loggers=train.get_context().get_world_rank() == 0,
             trainer_checkpoint=trainer_checkpoint,
+            **({"spectator_port": spectator_port} if spectator_port is not None else {}),
         )
         trainer = _prepare_session_trainer(session)
         session._log_run_metadata_artifacts()
@@ -357,7 +362,12 @@ def _connect(execution: RayClusterExecution) -> dict[str, Any]:
     return dict(ray.get_runtime_context().runtime_env)
 
 
-def run_ray(scenario: ScenarioSpec, *, trainer_checkpoint: str | Path | None = None) -> Any:
+def run_ray(
+    scenario: ScenarioSpec,
+    *,
+    trainer_checkpoint: str | Path | None = None,
+    spectator_port: int | None = None,
+) -> Any:
     """Execute one resolved scenario with Ray Train and return Ray's native Result.
 
     Returns:
@@ -374,6 +384,8 @@ def run_ray(scenario: ScenarioSpec, *, trainer_checkpoint: str | Path | None = N
     _ensure_distributed_semantics(scenario)
     execution.preflight(scenario)
     reinforcement = isinstance(scenario.training, ReinforcementLearningSpec)
+    if spectator_port is not None and not reinforcement:
+        raise RayExecutionError("Watching requires a reinforcement-learning scenario")
     if trainer_checkpoint is not None and not reinforcement:
         raise RayExecutionError("Ray Train checkpoint input is supported for RL only")
     if trainer_checkpoint is not None and not Path(trainer_checkpoint).is_file():
@@ -388,6 +400,8 @@ def run_ray(scenario: ScenarioSpec, *, trainer_checkpoint: str | Path | None = N
     worker_config: dict[str, Any] = {"scenario": lower_model(scenario)}
     torch_config = None
     if reinforcement:
+        if spectator_port is not None:
+            worker_config["spectator_port"] = spectator_port
         assert isinstance(scenario.training, ReinforcementLearningSpec)
         spec = scenario.policy_evaluation
         evaluator = (spec.process or spec.ray) if spec is not None else None

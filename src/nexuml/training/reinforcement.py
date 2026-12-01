@@ -140,6 +140,7 @@ class NexuRLLightningModule(L.LightningModule):
         if not isinstance(self.algorithm, torch.nn.Module):
             raise TypeError("RL algorithms must build a checkpointable nn.Module")
         self._collector = None
+        self.spectator_port: int | None = None
         self._evaluation_cache = None
         self._pending_evaluation: tuple[tuple, ProcessEvaluation | RayEvaluation] | None = None
         self._next_evaluation_frame = None
@@ -224,6 +225,7 @@ class NexuRLLightningModule(L.LightningModule):
                     self.device,
                     self.global_rank,
                     contract=self.policy.contract,
+                    spectator_port=self.spectator_port,
                 )
                 if world_size > 1:
                     assert seed is not None

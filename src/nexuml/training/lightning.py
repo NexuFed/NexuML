@@ -613,6 +613,7 @@ class NexuSession:
         trainer_checkpoint: str | Path | None = None,
         run_name: str | None = None,
         num_nodes: int = 1,
+        spectator_port: int | None = None,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -630,6 +631,20 @@ class NexuSession:
             raise ValueError("num_nodes must be positive.")
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
+        self.spectator_port = spectator_port
+        if spectator_port is not None:
+            from nexuml.core.components import EnvironmentBuildContext
+            from nexuml.execution.definitions import RayClusterExecution
+
+            EnvironmentBuildContext("train", spectator_port=spectator_port)
+            if not isinstance(self.scenario.training, ReinforcementLearningSpec):
+                raise ValueError("Watching requires a reinforcement-learning scenario")
+            if self.scenario.interaction is None:
+                raise ValueError("Watching requires a training environment")
+            self.scenario.interaction.environment.validate_training_spectator(
+                ray_train=isinstance(self.scenario.execution, RayClusterExecution),
+                collector_backend=self.scenario.training.collector.backend,
+            )
 
         self._runtime: RuntimeArtifacts | None = None
         self._trainer: L.Trainer | None = None
@@ -726,6 +741,10 @@ class NexuSession:
                 )
             else:
                 self._runtime = create_runtime_artifacts(self.scenario)
+            if self.spectator_port is not None:
+                module = self._runtime.lightning_module
+                assert isinstance(module, NexuRLLightningModule)
+                module.spectator_port = self.spectator_port
         return self._runtime
 
     def build_trainer(self) -> L.Trainer:

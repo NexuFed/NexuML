@@ -51,6 +51,8 @@ def fingerprint(root=ROOT):
     projects = []
     for relative in ("pyproject.toml", "library/pyproject.toml"):
         data = tomllib.loads((root / relative).read_text())
+        # This image already gets Viser from Isaac Lab, not the public RGB extra.
+        data["project"].get("optional-dependencies", {}).pop("spectator", None)
         projects.append(
             {
                 key: data["project"].get(key)

@@ -1132,3 +1132,13 @@ def test_normal_evaluate_cli_dispatches_through_sdk(jobs_client, tmp_path):
     assert jobs_client.count == 1
     entrypoint = shlex.split(jobs_client.submission["entrypoint"])[-1]
     assert "['evaluate', '/worker/policy', '--config'" in entrypoint
+
+
+def test_live_training_port_crosses_jobs_boundary_only_as_a_launch_argument(jobs_client):
+    scenario = isaac_cartpole_learning_ppo()
+    scenario.execution = RayJobsSDKExecution(setup_command=None)
+    submit_ray_job(scenario, spectator_port=8081)
+    entrypoint = shlex.split(jobs_client.submission["entrypoint"])[-1]
+    assert "'--watch', '8081'" in entrypoint
+    assert "spectator_port" not in entrypoint
+    assert scenario.interaction.environment.viewer is None

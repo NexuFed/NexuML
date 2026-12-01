@@ -23,10 +23,9 @@ The [public recipe](https://github.com/NexuFed/NexuML/blob/main/library/src/nexu
 declares the experiment. The CLI owns training, cleanup, and export. Keep the
 complete policy at `$RUN_ROOT/policy` for evaluation.
 
-Training is headless by default. To watch it, add
-`-O 'interaction.environment.viewer={"port":8080,"max_visible_envs":4,"lookat":[0,0,2]}'`.
-The read-only spectator is at **http://127.0.0.1:8080**, with at most four
-visible environments. An occupied port fails rather than replacing another server.
+Training is headless by default. To watch one collecting environment, add
+`--watch 8081`. The read-only spectator is at **http://127.0.0.1:8081**.
+An occupied port fails rather than replacing another server.
 For a remote machine, use a private SSH tunnel/port forward, not a public bind.
 The viewer closes when the job finishes. Its controls do not actuate the task.
 
@@ -49,12 +48,12 @@ not a replacement for this learning reference.
 Submit the normal CLI through [Ray Jobs SDK](/how-to/training-backends/ray/#ray-jobs-sdk-ray-jobs-sdk),
 not distributed RL. The backend installs locked dependencies into a private
 worker-local venv, then runs training; no custom image or submitter-venv change
-is needed. The [optional IKA profile](/how-to/training-backends/ray/#reuse-a-project-execution-profile)
-selects `gpu-workers`. Override its extras for Isaac and set durable per-run paths.
-This is the migration target, not evidence that the migrated code or remote runtime
-is qualified. Planned remote resume/export/evaluate routes are listed in the
-[SDK lifecycle recipe](/how-to/training-backends/ray/#submission-and-paths); implementation
-and qualification remain pending.
+is needed. The [shared profile](/how-to/training-backends/ray/#reuse-a-project-execution-profile)
+selects installation inputs. Set the Isaac extra, site pool and durable per-run
+paths at launch. See the [SDK lifecycle recipe](/how-to/training-backends/ray/#submission-and-paths)
+for resume, export, evaluation and playback. The public workflow was tested on a
+local Ray cluster with a prepared runtime; that is not a GPU-pool or clean-image
+qualification.
 
 From the repository root, with the local Ray CLI and `nexuml[ray]` installed:
 
@@ -68,6 +67,7 @@ nexuml train isaac-cartpole-learning-ppo \
   --execution-profile configs/execution/ray.yaml \
   -O 'execution.setup_command=["uv","sync","--locked","--python","3.12","--extra","isaac","--extra","ray"]' \
   -O "execution.verify=$RAY_CA_BUNDLE" \
+  -O 'execution.entrypoint_resources={"pool_gpu_workers":1}' \
   -O "execution.runtime_env.env_vars.NEXUML_LOGS_ROOT=$RUN_ROOT" \
   -O "exports=[{\"output\":\"$RUN_ROOT/policy\"}]"
 ```
@@ -148,7 +148,7 @@ One batch here is 8,192 frames across 512 environments, not one simulator step.
 
 ### Private viewer access
 
-To watch the run, add `-O 'interaction.environment.viewer={"port":8081,"max_visible_envs":4}'`.
+To watch the run, add `--watch 8081`.
 Use **8081** because KubeRay uses **8080** for Ray metrics. An
 occupied viewer port fails startup; it does not silently select another port or
 fall back to headless training.

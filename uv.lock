@@ -3023,6 +3023,9 @@ robots = [
 s3 = [
     { name = "boto3" },
 ]
+spectator = [
+    { name = "nexuml-library", extra = ["spectator"] },
+]
 tracking = [
     { name = "mlflow" },
 ]
@@ -3064,6 +3067,7 @@ requires-dist = [
     { name = "nexuml-library", extras = ["lerobot"], marker = "extra == 'lerobot'", editable = "library" },
     { name = "nexuml-library", extras = ["mujoco"], marker = "extra == 'mujoco'", editable = "library" },
     { name = "nexuml-library", extras = ["robots"], marker = "extra == 'robots'", editable = "library" },
+    { name = "nexuml-library", extras = ["spectator"], marker = "extra == 'spectator'", editable = "library" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "nvidia-dali-cuda120", marker = "sys_platform == 'linux' and extra == 'dali'", index = "https://pypi.nvidia.com/" },
     { name = "onnxscript", marker = "extra == 'export'", specifier = ">=0.1" },
@@ -3093,7 +3097,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.29,<1" },
     { name = "websockets", marker = "extra == 'api'", specifier = ">=13,<17" },
 ]
-provides-extras = ["api", "dev", "audio", "data", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "mujoco", "all"]
+provides-extras = ["api", "dev", "audio", "data", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "spectator", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "mujoco", "all"]
 
 [package.metadata.requires-dev]
 native-sources = [
@@ -3172,6 +3176,11 @@ robots = [
     { name = "lerobot", extra = ["dataset", "diffusion"] },
     { name = "nexuml", extra = ["reinforcement", "rendering", "video"] },
 ]
+spectator = [
+    { name = "gymnasium", extra = ["classic-control"] },
+    { name = "nexuml", extra = ["reinforcement", "rendering"] },
+    { name = "viser" },
+]
 video = [
     { name = "gymnasium", extra = ["classic-control"] },
     { name = "nexuml", extra = ["reinforcement", "rendering", "video"] },
@@ -3195,6 +3204,7 @@ requires-dist = [
     { name = "nexuml-library", extras = ["reinforcement"], marker = "extra == 'mujoco'", editable = "library" },
     { name = "nexuml-library", extras = ["reinforcement"], marker = "extra == 'rendering'", editable = "library" },
     { name = "nexuml-library", extras = ["reinforcement", "video"], marker = "extra == 'isaac'", editable = "library" },
+    { name = "nexuml-library", extras = ["rendering"], marker = "extra == 'spectator'", editable = "library" },
     { name = "nexuml-library", extras = ["rendering"], marker = "extra == 'video'", editable = "library" },
     { name = "scikit-learn", marker = "extra == 'eval'", specifier = ">=1.4" },
     { name = "soundfile", marker = "extra == 'audio'", specifier = ">=0.12" },
@@ -3206,8 +3216,9 @@ requires-dist = [
     { name = "tqdm", marker = "extra == 'data'", specifier = ">=4.66" },
     { name = "transformers", marker = "extra == 'pretrained'", specifier = ">=4.0" },
     { name = "umap-learn", marker = "extra == 'eval'", specifier = ">=0.5" },
+    { name = "viser", marker = "extra == 'spectator'", specifier = ">=1.1.1,<2" },
 ]
-provides-extras = ["audio", "data", "pretrained", "eval", "reinforcement", "rendering", "video", "mujoco", "isaac", "lerobot", "robots", "all"]
+provides-extras = ["audio", "data", "pretrained", "eval", "reinforcement", "rendering", "video", "spectator", "mujoco", "isaac", "lerobot", "robots", "all"]
 
 [[package]]
 name = "numba"

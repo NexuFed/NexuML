@@ -18,7 +18,7 @@ exported the complete policy. The job succeeded; temporary local artifacts and
 the test cluster were cleaned up.
 
 This proves logical multi-node placement and scoped inputs, not separate-host
-GPU execution or private SO-101 viewing. The twelve-run matrix is not complete.
+GPU execution or private SO-101 viewing.
 
 ## Installed CLI lifecycle and user component (3.3–3.4)
 
@@ -42,3 +42,58 @@ checkpoint and its exported package produced the same eight encoder features,
 action logits, and deterministic action for `[0.03, -0.02, 0.01, -0.04]`.
 The Ray export ran in `raysubmit_NAV7h8K4sz49KVpR`. Temporary artifacts were
 removed after verification.
+
+## Live training matrix (4.1–4.3, 6.2)
+
+Each cell ran `python -m nexuml.cli.main train --config scenario.yaml`, adding
+`--watch <port>` for live cells. Each config selected the recipe in its row,
+one update epoch, minibatches of half the rollout batch, and no fit evaluation.
+Headless used a batch of 16 frames; live used 64. Isaac used two native
+environments and the RTX 4080 SUPER (driver 610.43.03, Torch 2.11.0+cu130,
+Isaac Lab 3.0.0, Sim 6.2.0). Gymnasium 1.3.0 and MuJoCo 3.12.0 used CPU learners
+and native RGB; MuJoCo rendering used EGL. The Ray cells used ordinary
+`ray-jobs-sdk` on a task-owned Ray 2.57.0 cluster on the same host, with the
+prepared workstation Python. No site or private library was required.
+
+| Recipe | Target | Watch | Transitions | Optimizer steps | Exit | Checkpoint file |
+|---|---|---:|---:|---:|---|---|
+| `cartpole-ppo` | Local | — | 32 | 8 | 0 | `epoch=0-step=8.ckpt` |
+| `cartpole-ppo` | Local | 33251 | 65,536 | 4,096 | 0 | `epoch=0-step=4096.ckpt` |
+| `cartpole-ppo` | `raysubmit_sz9txwitGMSU31sZ` | — | 32 | 8 | Succeeded | `epoch=0-step=8.ckpt` |
+| `cartpole-ppo` | `raysubmit_WrXvM5Fs48ukJE8P` | 33327 | 65,536 | 4,096 | Succeeded | `epoch=0-step=4096.ckpt` |
+| `mujoco-cartpole-ppo` | Local | — | 32 | 8 | 0 | `epoch=0-step=8.ckpt` |
+| `mujoco-cartpole-ppo` | Local | 41183 | 65,536 | 4,096 | 0 | `epoch=0-step=4096.ckpt` |
+| `mujoco-cartpole-ppo` | `raysubmit_KUDE4Tm7LxATDWxp` | — | 32 | 8 | Succeeded | `epoch=0-step=8.ckpt` |
+| `mujoco-cartpole-ppo` | `raysubmit_ibv7embNnCjueeSj` | 51719 | 65,536 | 4,096 | Succeeded | `epoch=0-step=4096.ckpt` |
+| `isaac-cartpole-ppo` | Local | — | 32 | 8 | 0 | `epoch=0-step=8.ckpt` |
+| `isaac-cartpole-ppo` | Local | 40175 | 8,192 | 512 | 0 | `epoch=0-step=512.ckpt` |
+| `isaac-cartpole-ppo` | `raysubmit_VaNAdKE5ghYBrE35` | — | 32 | 8 | Succeeded | `epoch=0-step=8.ckpt` |
+| `isaac-cartpole-ppo` | `raysubmit_e8Csk2CK74nKqcxn` | 58579 | 8,192 | 512 | Succeeded | `epoch=0-step=512.ckpt` |
+
+Artifacts were under each owned run's
+`logs/.experiments/tensorboard/NexuML/<recipe>_v0/checkpoints/`; disposable
+matrix artifacts were removed after the checks. The browser connected to the
+listener announced by the training worker, showed changing canvas frames,
+disconnected and reconnected before the run ended. No live run left a listener
+after exit, and headless runs opened no spectator. The Gymnasium and MuJoCo
+provider tests also compared native seeded transitions with and without RGB
+spectating. The Isaac native tests checked isolated spectator storage,
+unchanged sensor trajectories, and cleanup after port collision and startup
+failure. These are functional results, not policy-quality measurements.
+
+## Clean dependency checks (5)
+
+The workspace-generated lock installed the public MuJoCo profile with
+`uv sync --locked --python 3.12 --extra library --extra ray --extra mujoco
+--extra spectator` into an empty environment. `mujoco-cartpole-ppo` completed
+32 transitions and eight optimizer steps. Isaac, Kit, LeRobot, and NexuLibrary
+were not installed in that environment. The existing cu128 container lock was
+regenerated with the existing uv resolver.
+
+`python scripts/refresh_robotics_profile.py --output /tmp/opencode/nexuml-nex212-cuda-candidate`
+found and tried cu134, cu132, then cu130. Isaac Lab 3.0.0 requires Torch 2.11.0,
+which the cu134 and cu132 indexes did not supply. The cu130 project lock resolved,
+but uv binary-only admission rejected `antlr4-python3-runtime==4.9.3`. Therefore
+there was no clean candidate to run on the RTX and no candidate was published.
+The prepared cu130 environment in the public matrix is not a clean binary/image
+qualification. Both private image consumers still point at the working digest.

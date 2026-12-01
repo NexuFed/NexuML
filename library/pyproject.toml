@@ -69,6 +69,10 @@ video = [
     "nexuml-library[rendering]",
     "nexuml[video]>=0.2,<0.3",
 ]
+spectator = [
+    "nexuml-library[rendering]",
+    "viser>=1.1.1,<2",
+]
 mujoco = [
     "nexuml-library[reinforcement]",
     "gymnasium[mujoco]>=1,<2",

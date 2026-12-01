@@ -1,5 +1,6 @@
 """Gymnasium reset/step/close behind the framework-neutral NexuML contract."""
 
+from importlib import import_module
 from typing import Any, cast
 
 import numpy as np
@@ -74,6 +75,9 @@ class GymnasiumEnvironment(EnvironmentDefinition):
 
     def validate_distributed_training(self, world_size: int) -> None:
         """Each rank constructs and seeds its own Gymnasium environment."""
+
+    def validate_training_spectator(self, *, ray_train: bool, collector_backend: str) -> None:
+        """Allow the first collecting slot to publish native RGB frames."""
 
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Allow simulated Gymnasium environments to use their ordinary runtime.
@@ -153,14 +157,15 @@ class _GymnasiumRuntime:
         self.envs = []
         self._observations = [None] * context.num_envs
         self._has_success = None
+        self._spectator = None
+        watch = context.spectator_port is not None and context.worker_rank == 0
         try:
             contract = definition.contract
             # ponytail: synchronous vectors; use Gym's async vector API when throughput matters.
-            for _ in range(context.num_envs):
+            for index in range(context.num_envs):
+                render_mode = "rgb_array" if watch and index == 0 else context.render_mode
                 env = (
-                    definition._make(context.render_mode)
-                    if context.render_mode is not None
-                    else definition._make()
+                    definition._make(render_mode) if render_mode is not None else definition._make()
                 )
                 self.envs.append(env)
                 observed = definition._describe_spaces(env)
@@ -169,6 +174,12 @@ class _GymnasiumRuntime:
                 else:
                     _validate_gym_spaces(contract, observed)
             self.contract = contract.model_copy(update={"num_envs": context.num_envs})
+            if watch:
+                if self.envs[0].render_mode != "rgb_array":
+                    raise ValueError("Training Viser requires native RGB-array rendering")
+                # Spectator code is not part of the portable inference package.
+                spectator = import_module("nexuml_library.environments._rgb_spectator")
+                self._spectator = spectator.RgbSpectator(context.spectator_port)
         except BaseException:
             self.close()
             raise
@@ -204,6 +215,8 @@ class _GymnasiumRuntime:
             if selected[index] or self._observations[index] is None:
                 observation, _ = env.reset(seed=None if seed is None else seed + index)
                 self._observations[index] = self._observation(env, observation)
+        if self._spectator is not None:
+            self._spectator.publish(self._render_first)
         return self._batch()
 
     def step(self, actions):
@@ -237,6 +250,8 @@ class _GymnasiumRuntime:
             rewards.append(reward)
             terminated.append(term)
             truncated.append(trunc)
+        if self._spectator is not None:
+            self._spectator.publish(self._render_first)
         shape = (1,) if len(self.envs) == 1 else (len(self.envs), 1)
         device = self.context.device
         return InteractionStep(
@@ -256,9 +271,14 @@ class _GymnasiumRuntime:
         )
 
     def close(self):
-        for env in self.envs:
-            env.close()
-        self.envs.clear()
+        try:
+            if self._spectator is not None:
+                spectator, self._spectator = self._spectator, None
+                spectator.close()
+        finally:
+            for env in self.envs:
+                env.close()
+            self.envs.clear()
 
     @property
     def render_fps(self):
@@ -267,7 +287,12 @@ class _GymnasiumRuntime:
     def render_frame(self):
         if len(self.envs) != 1 or self.envs[0].render_mode != "rgb_array":
             raise ValueError("Recording requires one RGB-array evaluation environment")
+        return self._render_first()
+
+    def _render_first(self):
         try:
             return self.envs[0].render()
         except ImportError as error:
-            raise ImportError("Evaluation rendering requires nexuml-library[rendering]") from error
+            raise ImportError(
+                "Gymnasium RGB rendering requires nexuml-library[rendering]"
+            ) from error

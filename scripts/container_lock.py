@@ -27,6 +27,8 @@ def fingerprint(root: Path) -> str:
     for relative in ("pyproject.toml", "library/pyproject.toml"):
         manifest = tomllib.loads((root / relative).read_text())
         project = manifest["project"]
+        # Training spectators are opt-in and not selected by this legacy image.
+        project.get("optional-dependencies", {}).pop("spectator", None)
         manifests.append(
             {
                 key: project.get(key)

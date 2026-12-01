@@ -24,7 +24,7 @@ from nexuml.core.components import LayerBuildContext
 from nexuml.core.types import PhysicalTensorContract
 from nexuml.interaction.playback_controls import PlaybackControls
 from nexuml.interaction.runtime import InteractionStep, InteractionTrace
-from nexuml_library.environments.isaaclab_config import IsaacPlaybackOptions
+from nexuml_library.environments.isaaclab_config import IsaacPlaybackOptions, ViserSpec
 
 
 _process_active = False
@@ -66,6 +66,22 @@ def _viser_selected(viewer, context):
         and context.purpose in viewer.purposes
         and (context.purpose != "play" or context.viewer == "viser")
         and (context.purpose != "train" or context.worker_rank == (viewer.train_rank or 0))
+    )
+
+
+def _runtime_viser(viewer, context):
+    if context.spectator_port is None:
+        return viewer
+    return (viewer or ViserSpec()).model_copy(
+        update={
+            "purposes": ("train",),
+            "train_rank": 0,
+            "port": context.spectator_port,
+            "bind_address": "127.0.0.1",
+            "visible_env_indices": (0,),
+            "camera_env_index": 0,
+            "playback_controls": False,
+        }
     )
 
 
@@ -250,7 +266,8 @@ def _create_environment(owner, definition, context):
             raise ValueError(f"{name} conflicts with Isaac crash-upload protection; unset it")
     _process_definition = definition
     device = owner.device
-    viewing = _viser_selected(definition.viewer, context)
+    viewer = _runtime_viser(definition.viewer, context)
+    viewing = _viser_selected(viewer, context)
     local = context.purpose == "play" and context.viewer == "local"
     streaming = context.purpose == "play" and context.viewer == "webrtc"
     stream_args = ""
@@ -403,7 +420,7 @@ def _create_environment(owner, definition, context):
 
         configure_rgb(cfg, owner)
     if viewing:
-        if context.purpose == "play" and definition.viewer.playback_controls:
+        if context.purpose == "play" and viewer.playback_controls:
             if owner._marl:
                 raise ValueError("Viser playback controls require a single-agent native task")
             factory = owner._bindings.playback_options
@@ -441,7 +458,7 @@ def _create_environment(owner, definition, context):
         # Viser's Newton viewer imports USD; Kit must select its own USD first when needed.
         import_module("nexuml_library.environments._isaaclab_viser").configure_spectator(
             cfg,
-            definition.viewer,
+            viewer,
             context.num_envs,
             controls=owner.playback_controls,
             kit=has_kit(),

@@ -183,6 +183,13 @@ def train_cmd(
     stage: Optional[list[str]] = typer.Option(
         None, "--stage", help="Ray Jobs: include a sibling file relative to --scenario-file."
     ),
+    watch: Optional[int] = typer.Option(
+        None,
+        "--watch",
+        min=1,
+        max=64535,
+        help="Watch live training in Viser at this loopback port.",
+    ),
     max_epochs: Optional[int] = typer.Option(None, "--max-epochs", help="Override max epochs"),
     trainer_checkpoint: Optional[Path] = typer.Option(
         None,
@@ -199,6 +206,7 @@ def train_cmd(
     """Train a pipeline from a scenario name or config file.
 
     Raises:
+        typer.BadParameter: If the selected execution backend cannot carry the spectator.
         typer.Exit: If input validation fails or training encounters an error.
     """
     _configure_runtime_warnings()
@@ -302,7 +310,16 @@ def train_cmd(
         assert trainer_checkpoint is not None
         scenario = load_scenario_from_trainer_checkpoint(trainer_checkpoint)
 
-    from nexuml.execution.definitions import RayJobsSDKExecution
+    from nexuml.execution.definitions import (
+        LocalExecution,
+        RayClusterExecution,
+        RayJobsSDKExecution,
+    )
+
+    if watch is not None and not isinstance(
+        scenario.execution, (LocalExecution, RayClusterExecution, RayJobsSDKExecution)
+    ):
+        raise typer.BadParameter("--watch requires local execution, Ray Jobs SDK, or Ray Train.")
 
     job_inputs = {}
     if isinstance(scenario.execution, RayJobsSDKExecution) and loaded_file is not None:
@@ -344,6 +361,7 @@ def train_cmd(
         trainer_checkpoint=trainer_checkpoint,
         on_trained=capture_provenance,
         on_completed=report_completed,
+        **({"spectator_port": watch} if watch is not None else {}),
         **job_inputs,
     )
     if not provenance_captured:

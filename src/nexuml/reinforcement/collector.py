@@ -78,7 +78,14 @@ def _ray_placement_init(placement: RayCollectorSpec) -> dict[str, Any]:
 
 
 def build_collector(
-    definition, training: ReinforcementLearningSpec, policy, device, rank=0, *, contract=None
+    definition,
+    training: ReinforcementLearningSpec,
+    policy,
+    device,
+    rank=0,
+    *,
+    contract=None,
+    spectator_port=None,
 ) -> Any:
     """Build TorchRL collection at the execution site, with the Ray teardown repair.
 
@@ -144,6 +151,7 @@ def build_collector(
         device=spec.env_device,
         worker_rank=rank,
         num_envs=spec.num_envs_per_collector,
+        spectator_port=spectator_port,
     )
     factories = [
         EnvironmentFactory(

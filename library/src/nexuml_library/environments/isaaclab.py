@@ -265,6 +265,12 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         if self.viewer and "train" in self.viewer.purposes and collector_backend != "process":
             raise ValueError("Ray Train Viser requires one synchronous process collector per rank")
 
+    def validate_training_spectator(self, *, ray_train: bool, collector_backend: str) -> None:
+        if self.arena_factory is not None:
+            raise ValueError("Isaac Arena does not support a training spectator")
+        if ray_train and collector_backend != "process":
+            raise ValueError("Ray Train Viser requires one synchronous process collector per rank")
+
     def _validate_direct_devices(
         self, training: ReinforcementLearningSpec, device: str | None, learner_index: int | None
     ) -> None:
