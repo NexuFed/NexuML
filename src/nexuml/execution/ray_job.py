@@ -310,9 +310,18 @@ def _validate_remote_resume(config_path: Path, checkpoint_path: str) -> None:
         ValueError: If the explicit request differs from the frozen checkpoint semantics.
     """
     from nexuml.core.config import ResolvedConfig
+    from nexuml.core.types import ReinforcementLearningSpec
     from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
 
     requested = ResolvedConfig.load(config_path).to_scenario()
+    if isinstance(requested.training, ReinforcementLearningSpec):
+        import torch
+
+        from nexuml.training.reinforcement import validate_rl_continuation
+
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        validate_rl_continuation(checkpoint, requested)
+        return
     saved = load_scenario_from_trainer_checkpoint(checkpoint_path, fallback=requested)
     for field in ("pipeline", "training", "interaction", "policy", "policy_evaluation"):
         if getattr(requested, field) != getattr(saved, field):

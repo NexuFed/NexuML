@@ -596,11 +596,14 @@ class _IsaacLabRuntime:
             self._validate_categorical_controls(action_field)
             return
         if definition.task == "Isaac-Cartpole-Direct":
+            from ._isaaclab_tasks import reference_controls
+
             if (
                 env.cfg.cart_dof_name != "slider_to_cart"
                 or env.cfg.pole_dof_name != "cart_to_pole"
                 or env.cfg.action_scale != 100.0
                 or env.cartpole.find_joints("slider_to_cart")[1] != ["slider_to_cart"]
+                or action_field.physical != reference_controls(definition.task)
             ):
                 raise ValueError("Native direct Cartpole control mapping differs from the policy")
             return
@@ -613,6 +616,10 @@ class _IsaacLabRuntime:
         else:
             self._validate_bound_controls()
             return
+        from ._isaaclab_tasks import reference_controls
+
+        if action_field.physical != reference_controls(definition.task):
+            raise ValueError("Declared Isaac physical controls differ from the native reference")
         if env.action_manager.active_terms != [name]:
             raise ValueError("Native Isaac action terms differ from the pinned control mapping")
         term = env.action_manager.get_term(name)

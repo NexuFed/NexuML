@@ -46,6 +46,10 @@ Compilation SHALL resolve policy-facing observations and actions once per build 
 - **WHEN** live observations have a different joint order, or an action uses a different unit, control mapping or bound
 - **THEN** the mismatch identifies the incompatible field and prevents policy control.
 
+#### Scenario: Native control is non-affine
+- **WHEN** a task uses a versioned mapping identifier for non-affine controls
+- **THEN** the task verifies the native mechanism before control, and a policy without the matching identifier cannot act.
+
 ### Requirement: Acting and continuation use distinct compatibility rules
 An exported policy SHALL include its inference pipeline, preprocessing and action interpretation and run without the trainer. Evaluation and playback SHALL enforce inference semantics; local and remote resume SHALL additionally enforce checkpoint task, algorithm and rollout compatibility. Spectator settings and explanatory prose SHALL NOT determine compatibility.
 

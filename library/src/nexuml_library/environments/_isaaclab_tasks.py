@@ -4,6 +4,29 @@ from __future__ import annotations
 
 from typing import Any
 
+from nexuml.core.types import PhysicalTensorContract
+
+
+def reference_controls(task: str) -> PhysicalTensorContract:
+    """Return the maintained Isaac reference's typed native control meaning."""
+    if task == "Isaac-Reach-Franka":
+        return PhysicalTensorContract(
+            units=("rad",),
+            frame="joint",
+            joints=tuple(f"panda_joint{i}" for i in range(1, 8)),
+            control_mode="relative_position",
+            scale=(0.5,),
+            offset=(0.0, -0.569, 0.0, -2.810, 0.0, 3.037, 0.741),
+        )
+    return PhysicalTensorContract(
+        units=("N",),
+        frame="joint",
+        joints=("slider_to_cart",),
+        control_mode="effort",
+        scale=(100.0,),
+        offset=(0.0,),
+    )
+
 
 def configure_state_reference(cfg: Any) -> None:
     """Retain the maintained manager references' explicitly selected state distribution."""

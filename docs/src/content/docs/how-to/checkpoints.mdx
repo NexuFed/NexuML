@@ -107,6 +107,15 @@ not raw `result.pipeline`. Complete policy packages preserve action-adapter stat
 and interaction contracts, excluding critic/optimizer/rollout/runtime state; they
 cannot resume learning. Supervised training-state sidecars remain unchanged.
 
+A spectator port or a description edit does not change policy compatibility.
+Replay requires the same typed observation and action meaning; continuation also
+requires the saved task and learner settings and the saved learner world size.
+Isaac continuation records the native task source identity in the checkpoint
+automatically; the recipe does not carry a digest.
+If an older policy describes physical controls only in prose, it cannot act on a
+task that requires structured controls or a versioned mapping ID. Re-export or
+retrain against the maintained task declaration; do not override the check.
+
 Replay creates a separate native evaluation run, not a training session. Source
 frames come from `training_frames`, not optimizer steps. New exports obtain it from
 the supplied RL module's actual `frames` buffer or its trainer; an explicit

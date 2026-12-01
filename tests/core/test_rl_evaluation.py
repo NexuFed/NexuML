@@ -364,18 +364,15 @@ def test_replay_rejects_same_shape_but_changed_control_meaning(change):
         actual = expected.model_copy(update={"control_period_s": 1 / 60})
     else:
         action = expected.actions["action"]
-        assert action.description is not None
+        physical = action.physical
+        assert physical is not None
         changes = {
             "rate": {"rate_hz": 60.0},
-            "mapping": {"description": action.description.replace("0.5 * action", "1.0 * action")},
+            "mapping": {"physical": physical.model_copy(update={"scale": (1.0,)})},
             "joint-order": {
-                "description": action.description.replace(
-                    "panda_joint1, panda_joint2", "panda_joint2, panda_joint1"
-                )
+                "physical": physical.model_copy(update={"joints": physical.joints[::-1]})
             },
-            "control-origin": {
-                "description": action.description.replace("default joint pose", "zero joint pose")
-            },
+            "control-origin": {"physical": physical.model_copy(update={"offset": (0.0,)})},
         }
         actual = expected.model_copy(
             update={"actions": {"action": action.model_copy(update=changes[change])}}

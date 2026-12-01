@@ -137,21 +137,12 @@ class IsaacMARLBoundary:
             ):
                 raise ValueError("Declared Pendulum physical controls differ from native mapping")
         elif module == "isaaclab_tasks.core.handover.handover_env":
-            implementation = import_module(module).HandoverEnv
-            cfg_module = import_module("isaaclab_tasks.core.handover.handover_env_cfg")
-            cfg = env.cfg
-            if (
-                type(env) is not implementation
-                or cfg.act_moving_average != 1.0
-                or tuple(cfg.actuated_joint_names) != tuple(cfg_module.JOINT_NAMES)
-                or tuple(cfg.actuated_tendon_names) != tuple(cfg_module.TENDON_NAMES)
-                or cfg.actuated_tendon_position_limits != cfg_module.TENDON_POSITION_LIMITS
-            ):
-                raise ValueError("Native Handover joint/tendon/target-EMA mapping mismatch")
-            if physical is not None:
-                # Joint and tendon limit decoding is not a single normalized affine joint action.
-                raise ValueError("Handover joint/tendon physical bindings are not qualified")
-        elif physical is not None:
+            from nexuml_library.scenarios.reinforcement.isaaclab_handover_task import (
+                verify_controls,
+            )
+
+            verify_controls(env, field)
+        elif physical is not None or field.mapping_id is not None:
             raise ValueError("Declared MARL physical controls need a maintained native binding")
 
     def _state(self, observations):

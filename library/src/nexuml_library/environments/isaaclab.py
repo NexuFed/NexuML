@@ -156,15 +156,38 @@ class IsaacLabEnvironment(EnvironmentDefinition):
 
         Returns:
             Task-defining declaration with spectator settings excluded.
+
+        Raises:
+            ValueError: If a declared native task source is unavailable.
         """
         identity = super().checkpoint_identity()
         identity["params"].pop("viewer", None)
         identity["params"].pop("webrtc", None)
+        from hashlib import file_digest
+        from importlib.util import find_spec
+        from pathlib import Path
+
+        modules = set()
+        if ":" in self.task:
+            modules.add(self.task.partition(":")[0])
+        for factory in (self.task_config, self.arena_factory):
+            if factory is not None:
+                modules.add(factory.factory.partition(":")[0])
+        for module in sorted(modules):
+            spec = find_spec(module)
+            if spec is None or spec.origin is None or not Path(spec.origin).is_file():
+                raise ValueError(f"Cannot establish checkpoint source identity for {module!r}")
+            with Path(spec.origin).open("rb") as stream:
+                identity.setdefault("task_sources", {})[module] = file_digest(
+                    stream, "sha256"
+                ).hexdigest()
         return identity
 
     def describe(self) -> InteractionContract:
         if self.contract is not None:
             return self.contract
+        from ._isaaclab_tasks import reference_controls
+
         obs_size, action_size, period, observation_description, mapping = _TASK_PROFILES[self.task]
         return InteractionContract(
             observations={
@@ -182,6 +205,7 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                     low=-1,
                     high=1,
                     rate_hz=1 / period,
+                    physical=reference_controls(self.task),
                     description=(
                         f"task={self.task}; physics={self.physics}; "
                         f"normalized dimensionless [-1, 1] controls; period={period} s. {mapping}"

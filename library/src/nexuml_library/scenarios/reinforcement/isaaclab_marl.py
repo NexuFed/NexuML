@@ -22,6 +22,8 @@ from nexuml_library.environments.isaaclab_config import IsaacBindings
 from nexuml_library.reinforcement.algorithms.multiagent import IPPO, MAPPO
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 
+from .isaaclab_handover_task import CONTROL_MAPPING
+
 
 _HAND_MOTORS = (
     "rh_WRJ2",
@@ -47,7 +49,7 @@ _HAND_MOTORS = (
 )
 
 
-def _group(agents, width, action_width, observation, action, physical=None):
+def _group(agents, width, action_width, observation, action, physical=None, *, mapping_id=None):
     return AgentGroupContract(
         agents=agents,
         action_space="continuous",
@@ -65,6 +67,7 @@ def _group(agents, width, action_width, observation, action, physical=None):
                 rate_hz=60.0,
                 description=action,
                 physical=physical,
+                mapping_id=mapping_id,
             )
         },
     )
@@ -122,6 +125,7 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
                 "First 16 coordinates use native asset joint limits in rad; last four tendons "
                 "use [0, 3.1415] rad. Asset: ShadowHandMultiPhysics_v0/right_hand/right_hand.usda. "
                 "No independent privileged 290D state is used by this recipe.",
+                mapping_id=CONTROL_MAPPING,
             )
         }
         ids = {"hands": ("hand_actor", "hand_actor")}

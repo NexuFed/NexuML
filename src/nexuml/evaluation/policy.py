@@ -100,20 +100,15 @@ def _validate_actor_fields(policy, actual, *, exact=False):
             raise ValueError(f"Evaluation {role} keys do not match the policy")
         for key, expected in expected_fields.items():
             found = actual_fields.get(key)
-            fields = ("shape", "dtype", "modality", "num_values")
+            fields = ("shape", "dtype", "modality", "num_values", "mapping_id")
             for name in ("low", "high", "rate_hz", "physical", "axes", "sensor"):
                 if (
                     exact
                     or getattr(expected, name) is not None
-                    or (role == "actions" and name in {"low", "high", "rate_hz"})
+                    or (role == "actions" and name in {"low", "high", "rate_hz", "physical"})
                     or (name == "rate_hz" and expected.sensor is not None)
                 ):
                     fields += (name,)
-            # An untyped action can still carry its only mapping in the existing description.
-            if role == "actions" and (
-                expected.physical is None or expected.physical.control_mode is None
-            ):
-                fields += ("description",)
             if found is None or any(
                 getattr(found, name) != getattr(expected, name) for name in fields
             ):

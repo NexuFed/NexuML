@@ -58,6 +58,7 @@ class CarlaLaneFollowingEnvironment(EnvironmentDefinition):
                     low=[-1.0, 0.0, 0.0],
                     high=[1.0, 1.0, 1.0],
                     description="steering, throttle, brake",
+                    mapping_id="carla.vehicle-control.steer-throttle-brake.v1",
                     rate_hz=1 / self.control_period_s,
                 )
             },

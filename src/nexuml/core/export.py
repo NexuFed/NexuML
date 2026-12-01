@@ -172,6 +172,12 @@ def _config_hash(config: ResolvedConfig) -> str:
     return hashlib.sha256(yaml_str.encode()).hexdigest()[:16]
 
 
+def _policy_contract_hash(contract: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def _make_json_safe(value: Any) -> Any:
     """Recursively convert common non-JSON types into plain JSON-safe values.
 
@@ -664,9 +670,7 @@ def export_package(
             {
                 "artifact_kind": "policy",
                 "interaction_contract": contract,
-                "interaction_contract_hash": hashlib.sha256(
-                    json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()
-                ).hexdigest(),
+                "interaction_contract_hash": _policy_contract_hash(contract),
                 "environment": lower_component(config.interaction.environment),
                 "action_adapter": lower_component(config.policy.action_adapter)
                 if config.policy.action_adapter is not None
@@ -915,9 +919,9 @@ def _load_artifact(
             config = _normalize_config(payload.get("resolved_config"))
             metadata = dict(payload.get("metadata", {}))
             return payload["state_dict"], config, metadata
-        state_dict = torch.load(source / "state_dict.pt", map_location="cpu", weights_only=True)
         config = ResolvedConfig.load(source / "resolved_config.yaml")
         metadata = json.loads((source / "metadata.json").read_text())
+        state_dict = _load_state_file(source / "state_dict.pt", metadata)
         return state_dict, config, metadata
 
     if source.suffix == ".safetensors":
@@ -955,6 +959,25 @@ def _load_artifact(
         }
         return state_dict, None, {}
     return raw, None, {}
+
+
+def _load_state_file(path: Path, metadata: dict):
+    with path.open("rb") as stream:
+        if metadata.get("artifact_kind") == "policy":
+            expected = metadata.get("policy_files_sha256", {}).get(path.name)
+            if expected != hashlib.file_digest(stream, "sha256").hexdigest():
+                raise ValueError(f"Policy artifact integrity check failed for {path.name}")
+            stream.seek(0)
+        return torch.load(stream, map_location="cpu", weights_only=True)
+
+
+def _load_policy_contract(metadata: dict) -> InteractionContract:
+    contract = metadata.get("interaction_contract")
+    if not isinstance(contract, dict) or metadata.get("interaction_contract_hash") != (
+        _policy_contract_hash(contract)
+    ):
+        raise ValueError("Policy artifact integrity check failed for the interaction contract")
+    return InteractionContract.model_validate(contract)
 
 
 def _matches_any(name: str, patterns: list[str]) -> bool:
@@ -1057,7 +1080,7 @@ def load_package(
     policy = None
     if metadata.get("artifact_kind") == "policy":
         assert scenario.policy is not None
-        contract = InteractionContract.model_validate(metadata["interaction_contract"])
+        contract = _load_policy_contract(metadata)
         pipeline = (
             compile_spec(
                 scenario.pipeline,
@@ -1070,9 +1093,7 @@ def load_package(
         policy = CompiledPolicy.from_pipeline(pipeline, contract)
         adapter_state = Path(path) / "action_adapter_state.pt"
         if Path(path).is_dir() and adapter_state.exists():
-            policy.action_adapter.load_state_dict(
-                torch.load(adapter_state, weights_only=True, map_location="cpu")
-            )
+            policy.action_adapter.load_state_dict(_load_state_file(adapter_state, metadata))
         else:
             package_path = Path(path) / PACKAGE_FILENAME if Path(path).is_dir() else Path(path)
             packaged_policy = _load_packaged_payload(package_path)["policy"]
@@ -1096,7 +1117,7 @@ def _restore_packaged_policy(model, metadata) -> CompiledPolicy:
         raise ValueError("Expected a complete exported policy package")
     policy = cast(CompiledPolicy, model)
     # torch.package isolates model classes; restore portable contract metadata.
-    policy.contract = InteractionContract.model_validate(metadata["interaction_contract"])
+    policy.contract = _load_policy_contract(metadata)
     return policy
 
 
@@ -1124,6 +1145,8 @@ def load_inference_package(
     else:
         pipeline.resolved_config = config
     metadata = dict(payload.get("metadata", {}))
+    if "policy" in payload:
+        _load_policy_contract(metadata)
     assert config is not None, "Config must not be None for inference package"
     return pipeline, config, metadata
 

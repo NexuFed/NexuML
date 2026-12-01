@@ -599,10 +599,8 @@ def test_grouped_checkpoint_rejects_changed_semantics_count_or_sharing_before_co
     else:
         definition = changed.interaction.environment
         group = definition.contract.groups["hands"]
-        field = group.observations["observation"].model_copy(
-            update={"description": "changed physical meaning"}
-        )
-        group = group.model_copy(update={"observations": {"observation": field}})
+        field = group.actions["action"].model_copy(update={"mapping_id": "changed.control.v2"})
+        group = group.model_copy(update={"actions": {"action": field}})
         contract = definition.contract.model_copy(update={"groups": {"hands": group}})
         changed.interaction.environment = definition.model_copy(update={"contract": contract})
     module = NexuRLLightningModule(changed)
@@ -723,18 +721,27 @@ def test_grouped_checkpoint_captures_native_task_configuration_but_not_viewer(ch
     environment = scenario.interaction.environment.model_copy(
         update={
             "task_config": IsaacTaskConfigSpec(
-                factory="operator_tasks:configure_horizon", kwargs={"seconds": 0.1}
+                factory=(
+                    "nexuml_library.scenarios.reinforcement.isaaclab_custom_task:"
+                    "configure_custom_cartpole"
+                ),
+                kwargs={"episode_length_s": 0.1, "env_spacing": 2.0},
             )
         }
     )
     scenario.interaction.environment = environment
     original = NexuRLLightningModule(scenario)
-    checkpoint = {"hyper_parameters": dict(original.hparams)}
+    checkpoint = {
+        "hyper_parameters": dict(original.hparams),
+        "rl_task_identity": environment.checkpoint_identity(),
+    }
     changed = scenario.model_copy(deep=True)
     updates = {
         "remove_config": {"task_config": None},
         "config_kwargs": {
-            "task_config": environment.task_config.model_copy(update={"kwargs": {"seconds": 5.0}})
+            "task_config": environment.task_config.model_copy(
+                update={"kwargs": {"episode_length_s": 5.0, "env_spacing": 2.0}}
+            )
         },
         "physics": {"physics": "isaacsim_physx"},
         "presets": {"presets": ("other_distribution",)},

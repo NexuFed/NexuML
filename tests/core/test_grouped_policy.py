@@ -132,6 +132,7 @@ def _policy(**kwargs):
         ("agent_order", "agents, order"),
         ("sensor_initialization", "observations.*incompatible"),
         ("control_units", "actions.*incompatible"),
+        ("missing_control_mapping", "actions.*incompatible"),
     ],
 )
 def test_grouped_compatibility_keeps_semantics_but_ignores_asset_and_prose(difference, error):
@@ -149,6 +150,8 @@ def test_grouped_compatibility_keeps_semantics_but_ignores_asset_and_prose(diffe
         runners["observations"]["observation"]["sensor"]["initialization"] = "zeros"
     elif difference == "control_units":
         runners["actions"]["action"]["physical"]["units"] = ("Nm",)
+    elif difference == "missing_control_mapping":
+        runners["actions"]["action"]["mapping_id"] = "fixture.control.v1"
     actual = InteractionContract.model_validate(data)
     if error is None:
         _validate_evaluation_contract(expected, actual)

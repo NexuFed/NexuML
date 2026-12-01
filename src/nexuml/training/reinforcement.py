@@ -13,7 +13,7 @@ from nexuml.core.compiler import compile
 from nexuml.core.components import RLAlgorithmBuildContext
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_model, restore_model_data
-from nexuml.core.types import ReinforcementLearningSpec, ScenarioSpec
+from nexuml.core.types import InteractionContract, ReinforcementLearningSpec, ScenarioSpec
 from nexuml.evaluation.policy import (
     _validate_evaluation_contract as _validate_evaluation_contract,
     evaluate_policy,
@@ -30,6 +30,84 @@ from nexuml.reinforcement.collector import (
 if TYPE_CHECKING:
     from nexuml.evaluation._process import ProcessEvaluation
     from nexuml.evaluation._ray import RayEvaluation
+
+
+def _strip_field_descriptions(value):
+    if isinstance(value, dict):
+        return {
+            key: _strip_field_descriptions(item)
+            for key, item in value.items()
+            if not (key == "description" and {"shape", "dtype"} <= value.keys())
+        }
+    if isinstance(value, list):
+        return [_strip_field_descriptions(item) for item in value]
+    return value
+
+
+def _resume_task(scenario):
+    return _strip_field_descriptions(scenario.interaction.environment.checkpoint_identity())
+
+
+def validate_rl_continuation(checkpoint, requested, *, contract=None):
+    """Apply the same learner admission rules locally and in a Ray worker.
+
+    Returns:
+        The saved world size and original frame budget.
+
+    Raises:
+        ValueError: If the requested learner would not continue the saved run.
+    """
+    saved_data = (checkpoint.get("hyper_parameters") or {}).get("scenario")
+    if saved_data is None:
+        raise ValueError("RL continuation requires serialized scenario metadata")
+    saved = ScenarioSpec.model_validate(restore_model_data(saved_data, ScenarioSpec))
+    if (
+        not isinstance(saved.training, ReinforcementLearningSpec)
+        or not isinstance(requested.training, ReinforcementLearningSpec)
+        or saved.interaction is None
+        or requested.interaction is None
+    ):
+        raise ValueError("RL continuation requires saved and requested learner and task settings")
+    training = requested.training
+    if list(saved.pipeline.stages.items()) != list(requested.pipeline.stages.items()):
+        raise ValueError("RL checkpoint requires an unchanged actor graph")
+    current_contract = contract or requested.interaction.environment.describe()
+    saved_contract = checkpoint.get("rl_interaction_contract")
+    if saved_contract is None:
+        saved_contract = lower_model(saved.interaction.environment.describe())
+    else:
+        saved_contract = lower_model(InteractionContract.model_validate(saved_contract))
+    saved_task = checkpoint.get("rl_task_identity")
+    current_task = _resume_task(requested)
+    if saved_task is None:
+        if "task_sources" in current_task:
+            raise ValueError("RL checkpoint has no saved native task source identity")
+        saved_task = _resume_task(saved)
+    if (
+        _strip_field_descriptions(saved_contract)
+        != _strip_field_descriptions(lower_model(current_contract))
+        or _strip_field_descriptions(saved_task) != current_task
+        or saved.policy != requested.policy
+        or saved.training.algorithm != training.algorithm
+        or saved.training.precision != training.precision
+        or saved.training.collector.num_envs_per_collector
+        != training.collector.num_envs_per_collector
+        or saved.training.collector.num_collectors != training.collector.num_collectors
+        or saved.training.collector.policy_sync_interval_batches
+        != training.collector.policy_sync_interval_batches
+    ):
+        kind = "Grouped" if current_contract.groups else "RL"
+        raise ValueError(
+            f"{kind} checkpoint requires unchanged task configuration, contracts, "
+            "sharing, algorithm and count"
+        )
+    world_size = checkpoint.get("rl_world_size", 1)
+    if world_size > 1 and (
+        saved.training.frames_per_batch != training.frames_per_batch
+        or saved.training.seed != training.seed
+    ):
+        raise ValueError("DDP RL checkpoint requires unchanged frame geometry and base seed")
+    return world_size, saved.training.total_frames
 
 
 class NexuRLLightningModule(L.LightningModule):
@@ -96,39 +174,15 @@ class NexuRLLightningModule(L.LightningModule):
         return self.algorithm.configure_optimizers()
 
     def on_save_checkpoint(self, checkpoint):
+        checkpoint["rl_interaction_contract"] = lower_model(self.policy.contract)
+        checkpoint["rl_task_identity"] = _resume_task(self.scenario)
         if self.trainer.world_size > 1:
             checkpoint["rl_world_size"] = self.trainer.world_size
 
     def on_load_checkpoint(self, checkpoint):
-        self._resume_world_size = checkpoint.get("rl_world_size", 1)
-        saved = ScenarioSpec.model_validate(
-            restore_model_data(checkpoint["hyper_parameters"]["scenario"], ScenarioSpec)
+        self._resume_world_size, self._resume_frame_budget = validate_rl_continuation(
+            checkpoint, self.scenario, contract=self.policy.contract
         )
-        assert saved.interaction is not None
-        assert self.scenario.interaction is not None
-        if list(saved.pipeline.stages.items()) != list(self.scenario.pipeline.stages.items()):
-            raise ValueError("RL checkpoint requires an unchanged actor graph")
-        if (
-            saved.interaction.environment.describe() != self.policy.contract
-            or saved.interaction.environment.checkpoint_identity()
-            != self.scenario.interaction.environment.checkpoint_identity()
-            or saved.policy != self.scenario.policy
-            or not isinstance(saved.training, ReinforcementLearningSpec)
-            or saved.training.algorithm != self.training_spec.algorithm
-            or saved.training.collector.num_envs_per_collector
-            != self.training_spec.collector.num_envs_per_collector
-        ):
-            kind = "Grouped" if self.policy.contract.groups else "RL"
-            raise ValueError(
-                f"{kind} checkpoint requires unchanged task configuration, contracts, "
-                "sharing, algorithm and count"
-            )
-        if self._resume_world_size > 1 and (
-            saved.training.frames_per_batch != self.training_spec.frames_per_batch
-            or saved.training.seed != self.training_spec.seed
-        ):
-            raise ValueError("DDP RL checkpoint requires unchanged frame geometry and base seed")
-        self._resume_frame_budget = saved.training.total_frames
 
     def _fit_training(self, **updates):
         spec = self.training_spec

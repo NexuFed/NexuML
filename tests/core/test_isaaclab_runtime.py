@@ -70,8 +70,8 @@ class _FakeNative:
         self.step_dt = 1 / 60
         self.cfg = SimpleNamespace(compute_final_obs=True)
         self.term: Any = _EffortAction(
-            cfg=SimpleNamespace(scale=100.0, clip=None, class_type=_EffortAction),
-            IO_descriptor=SimpleNamespace(joint_names=["slider_to_cart"], offset=0.0),
+            cfg=_EffortActionCfg(scale=100.0, clip=None, class_type=_EffortAction),
+            IO_descriptor=SimpleNamespace(joint_names=["slider_to_cart"], scale=100.0, offset=0.0),
         )
         self.action_manager = SimpleNamespace(active_terms=["joint_effort"], get_term=self.get_term)
         self.observation = torch.zeros(num_envs, 4)

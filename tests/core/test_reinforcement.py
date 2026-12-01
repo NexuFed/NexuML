@@ -7,7 +7,7 @@ import os
 import signal
 import subprocess
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -132,6 +132,28 @@ def test_policy_build_probes_once_and_worker_checks_native_bounds(build, tmp_pat
     with pytest.raises(ValueError, match="action.*field 'action'.*incompatible"):
         worker()
     assert opened == closed and len(opened) == 2
+
+
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("torchrl")
+def test_policy_reload_rejects_a_modified_adapter_sidecar(tmp_path):
+    scenario = pendulum_ppo(total_frames=32, frames_per_batch=16)
+    policy = NexuRLLightningModule(scenario).policy
+    package = export_package(policy, tmp_path / "policy")
+    torch.save({"changed": torch.tensor(1.0)}, package / "action_adapter_state.pt")
+    with pytest.raises(ValueError, match="integrity check failed for action_adapter_state.pt"):
+        load_package(package)
+
+
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("torchrl")
+def test_resume_rejects_another_learner_world_size_before_collection():
+    module = NexuRLLightningModule(pendulum_ppo(total_frames=32, frames_per_batch=16))
+    module.on_load_checkpoint({"hyper_parameters": dict(module.hparams), "rl_world_size": 2})
+    module.trainer = SimpleNamespace(world_size=1)
+    with pytest.raises(ValueError, match="saved learner world size"):
+        module.on_fit_start()
+    assert module._collector is None
 
 
 def test_copied_policy_synchronization_changes_rollout_weights():

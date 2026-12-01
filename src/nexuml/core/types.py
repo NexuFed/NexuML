@@ -265,6 +265,9 @@ class TensorFieldContract(SpecModel):
     rate_hz: float | None = Field(default=None, gt=0)
     description: str | None = None
     physical: PhysicalTensorContract | None = None
+    mapping_id: str | None = Field(
+        default=None, pattern=r"\S", exclude_if=lambda value: value is None
+    )
     axes: tuple[Annotated[str, Field(min_length=1, pattern=r"\S")], ...] | None = None
     sensor: SensorProcessingContract | None = Field(
         default=None, exclude_if=lambda value: value is None
