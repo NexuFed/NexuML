@@ -219,7 +219,7 @@ def _evaluate_episodes(
         raise ValueError("Evaluation recording requires an artifact output sink")
     returns, lengths = [], []
     grouped_returns = {}
-    successes, final_errors = [], []
+    successes = []
     task_errors, violations = {}, {}
     outcome_signature = None
     reward_signature = None
@@ -290,7 +290,7 @@ def _evaluate_episodes(
                     group: torch.zeros(len(declared.agents), dtype=torch.float64)
                     for group, declared in policy.contract.groups.items()
                 }
-                episode_success, final_error = False, None
+                episode_success = False
                 episode_errors = {}
                 trace = (
                     deque(maxlen=trace_limit)
@@ -344,24 +344,16 @@ def _evaluate_episodes(
                         raise ValueError("Evaluation requires single-environment transitions")
                     info = transition.info or {}
                     errors = info.get("task_errors", {})
-                    if (
-                        not isinstance(errors, Mapping)
-                        or any(
-                            not isinstance(name, str) or not name.isidentifier() for name in errors
-                        )
-                        or set(errors).intersection(
-                            {"joint_error_rad", "constraint_violations", "action_violations"}
-                        )
-                    ):
-                        raise ValueError("Task outcomes require named scalar task_errors")
-                    counters = {
-                        name: info[name]
-                        for name in ("constraint_violations", "action_violations")
-                        if name in info
-                    }
+                    counters = info.get("task_counts", {})
+                    for values in (errors, counters):
+                        if not isinstance(values, Mapping) or any(
+                            not isinstance(name, str) or not name.isidentifier() for name in values
+                        ):
+                            raise ValueError("Task outcomes require named scalar errors and counts")
+                    if errors.keys() & counters.keys():
+                        raise ValueError("Task outcomes cannot count and measure the same name")
                     signature = (
                         "task_success" in info,
-                        "joint_error_rad" in info,
                         tuple(sorted(errors)),
                         tuple(sorted(counters)),
                     )
@@ -372,8 +364,8 @@ def _evaluate_episodes(
                             "Task outcomes must be supplied consistently across steps/episodes"
                         )
                     outcome_signature = signature
-                    if signature[0] or signature[1]:
-                        success, error = info.get("task_success"), info.get("joint_error_rad")
+                    if signature[0]:
+                        success = info["task_success"]
                         if (
                             not isinstance(success, torch.Tensor)
                             or success.numel() != 1
@@ -384,20 +376,6 @@ def _evaluate_episodes(
                                 "Task outcomes require one boolean task_success on the task device"
                             )
                         episode_success |= bool(success.item())
-                        if signature[1]:
-                            if (
-                                not isinstance(error, torch.Tensor)
-                                or error.numel() != 1
-                                or error.device != transition.terminated.device
-                                or not error.is_floating_point()
-                                or not torch.isfinite(error).all()
-                                or (error < 0).any()
-                            ):
-                                raise ValueError(
-                                    "Task outcomes require finite nonnegative joint_error_rad "
-                                    "on the task device when supplied"
-                                )
-                            final_error = float(error.item())
                     for name, value in (*errors.items(), *counters.items()):
                         if (
                             not isinstance(value, torch.Tensor)
@@ -426,7 +404,6 @@ def _evaluate_episodes(
                             {
                                 "step": steps,
                                 "success_seen": episode_success,
-                                "joint_error_rad": final_error,
                                 "task_errors": dict(episode_errors),
                             }
                         )
@@ -459,7 +436,6 @@ def _evaluate_episodes(
                             "steps": steps,
                             "return": total if reward_signature else None,
                             "task_success": episode_success if outcome_signature[0] else None,
-                            "joint_error_rad": final_error,
                             "task_errors": episode_errors,
                             "termination_reason": (
                                 "native_terminated"
@@ -480,9 +456,6 @@ def _evaluate_episodes(
                         }
                 if outcome_signature[0]:
                     successes.append(episode_success)
-                if outcome_signature[1]:
-                    assert final_error is not None
-                    final_errors.append(final_error)
                 for name, value in episode_errors.items():
                     task_errors.setdefault(name, []).append(value)
         finally:
@@ -511,11 +484,13 @@ def _evaluate_episodes(
         metrics["eval/rl/task_success_rate"] = sum(successes) / len(successes)
     for (group, agent), values in grouped_returns.items():
         metrics[f"eval/rl/{group}/{agent}/return_mean"] = sum(values) / len(values)
-    if final_errors:
-        metrics["eval/rl/final_joint_error_rad_mean"] = sum(final_errors) / len(final_errors)
     for name, values in task_errors.items():
         metrics[f"eval/rl/final_{name}_mean"] = sum(values) / len(values)
-    metrics.update({f"eval/rl/{name}": value for name, value in violations.items()})
+    for name, value in violations.items():
+        key = f"eval/rl/{name}"
+        if key in metrics:
+            raise ValueError(f"Task outcome count {name!r} conflicts with an evaluation metric")
+        metrics[key] = value
     # Existing dashboards/packages retain their keys; new consumers use the policy namespace.
     metrics.update(
         {key.replace("eval/rl/", "eval/policy/", 1): value for key, value in metrics.items()}

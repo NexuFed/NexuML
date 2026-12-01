@@ -210,9 +210,9 @@ def test_task_outcomes_are_separate_from_returns_and_reset_per_episode(
             first_episode = len(runtime.resets) == 1
             info = {"task_success": torch.tensor(first_episode and runtime.steps == 2)}
             if with_error:
-                info["joint_error_rad"] = torch.tensor(
-                    (0.1 if first_episode else 0.2) * runtime.steps
-                )
+                info["task_errors"] = {
+                    "joint_error_rad": torch.tensor((0.1 if first_episode else 0.2) * runtime.steps)
+                }
             return replace(transition, info=info)
 
         monkeypatch.setattr(runtime, "step", step)
@@ -252,7 +252,7 @@ def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, mon
                 terminated=torch.tensor(first and runtime.steps == 3),
                 info={
                     "task_success": torch.tensor(first and runtime.steps == 2),
-                    "joint_error_rad": torch.tensor(runtime.steps / 100),
+                    "task_errors": {"joint_error_rad": torch.tensor(runtime.steps / 100)},
                 },
             )
 
@@ -274,7 +274,7 @@ def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, mon
     failure = report["selected_failure"]
     assert failure["episode_id"] == 1 and failure["omitted_initial_steps"] == 22
     assert [step["step"] for step in failure["steps"]] == list(range(23, 151))
-    assert failure["steps"][-1]["joint_error_rad"] == 1.5
+    assert failure["steps"][-1]["task_errors"]["joint_error_rad"] == 1.5
     assert FakeEnvironment.instances[-1].closed
 
 
@@ -286,12 +286,8 @@ def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, mon
         {"task_success": torch.tensor(1.0)},
         {"task_success": torch.ones(2, dtype=torch.bool)},
         {"task_success": torch.tensor(True, device="meta")},
-        {"joint_error_rad": torch.tensor(0.1)},
-        {"task_success": torch.ones(2, dtype=torch.bool), "joint_error_rad": torch.tensor(0.1)},
-        {"task_success": torch.tensor(1.0), "joint_error_rad": torch.tensor(0.1)},
-        {"task_success": True, "joint_error_rad": torch.tensor(0.1)},
         *[
-            {"task_success": torch.tensor(False), "joint_error_rad": value}
+            {"task_success": torch.tensor(False), "task_errors": {"joint_error_rad": value}}
             for value in (
                 torch.tensor(float("nan")),
                 torch.tensor(float("inf")),
@@ -342,7 +338,7 @@ def test_task_outcome_presence_cannot_change_or_reuse_stale_values(
             if signature >= 1:
                 info["task_success"] = torch.tensor(False)
             if signature == 2:
-                info["joint_error_rad"] = torch.tensor(0.1)
+                info["task_errors"] = {"joint_error_rad": torch.tensor(0.1)}
             return replace(transition, info=info)
 
         monkeypatch.setattr(runtime, "step", step)

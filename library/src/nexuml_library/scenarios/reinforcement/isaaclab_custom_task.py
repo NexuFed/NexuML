@@ -12,7 +12,8 @@ def cart_out_of_bounds(env, bounds, asset_cfg):
     from isaaclab.envs.mdp import joint_pos_out_of_manual_limit
 
     failed = joint_pos_out_of_manual_limit(env, bounds=bounds, asset_cfg=asset_cfg)
-    env.extras.setdefault("task_outcomes", {})["cart_out_of_bounds"] = failed
+    outcomes = env.extras.setdefault("task_outcomes", {})
+    outcomes.setdefault("task_counts", {})["cart_out_of_bounds"] = failed
     return failed
 
 

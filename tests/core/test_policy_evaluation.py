@@ -63,8 +63,10 @@ def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task,
                 info={
                     **transition.info,
                     "task_errors": {"distance_m": torch.tensor(0.1 * runtime.steps)},
-                    "constraint_violations": torch.tensor(int(runtime.steps == 1)),
-                    "action_violations": torch.tensor(0),
+                    "task_counts": {
+                        "track_exits": torch.tensor(int(runtime.steps == 1)),
+                        "action_violations": torch.tensor(0),
+                    },
                 },
             )
 
@@ -74,7 +76,7 @@ def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task,
     monkeypatch.setattr(FakeEnvironment, "factory", with_measurements)
     metrics = evaluate_policy(policy, scenario)
     assert metrics["eval/policy/final_distance_m_mean"] == pytest.approx(0.3)
-    assert metrics["eval/policy/constraint_violations"] == 2
+    assert metrics["eval/policy/track_exits"] == 2
     assert metrics["eval/policy/action_violations"] == 0
     assert not any("return_" in name for name in metrics)
 
@@ -102,9 +104,9 @@ def test_invalid_or_changing_measurements_fail_closed(outcome_task, monkeypatch,
             if change == "errors":
                 info["task_errors"] = {"distance_m": torch.tensor(float("nan"))}
             if change == "counter":
-                info["action_violations"] = torch.tensor(0.5)
+                info["task_counts"] = {"action_violations": torch.tensor(0.5)}
             if change == "collision":
-                info["task_errors"] = {"joint_error_rad": torch.tensor(0.1)}
+                info["task_counts"] = {"episodes": torch.tensor(1)}
             return replace(transition, info=info)
 
         monkeypatch.setattr(runtime, "step", step)

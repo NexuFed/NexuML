@@ -1472,7 +1472,7 @@ def test_task_outcomes_are_cloned_before_native_cache_reuse(make_runtime):
 
     def report(action):
         *values, info = step(action)
-        info["task_outcomes"] = {"task_success": success, "joint_error_rad": error}
+        info["task_outcomes"] = {"task_success": success, "task_errors": {"joint_error_rad": error}}
         return (*values, info)
 
     native.step = report
@@ -1484,7 +1484,7 @@ def test_task_outcomes_are_cloned_before_native_cache_reuse(make_runtime):
     assert transition.info is not None
     assert torch.equal(transition.info["task_success"], torch.tensor([[False], [True], [False]]))
     torch.testing.assert_close(
-        transition.info["joint_error_rad"], torch.tensor([[0.3], [0.01], [0.2]])
+        transition.info["task_errors"]["joint_error_rad"], torch.tensor([[0.3], [0.01], [0.2]])
     )
 
 

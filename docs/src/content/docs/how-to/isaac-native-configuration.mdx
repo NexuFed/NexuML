@@ -476,9 +476,10 @@ action field. Bindings are not configuration overrides or automatic contract
 inference. A binding declaration alone does not establish sensor support.
 
 Tasks that report per-transition outcomes can return `info["task_outcomes"]`
-from native `step`. Each value is a tensor with one scalar per environment on
-the simulator device. Record it before native autoreset so the ending
-transition keeps the correct task outcome. NexuML copies these reported
+from native `step`. Use `task_success` for boolean flags, `task_errors` for
+named ending errors, and `task_counts` for named counts summed across steps.
+Every signal is one scalar per environment on the simulator device. Capture it
+before native autoreset, independently of reward terms. NexuML copies the
 values into the interaction result; it does not infer success from reward.
 
 The installed `isaac-custom-cartpole-ppo` scenario is a real Gym-registered

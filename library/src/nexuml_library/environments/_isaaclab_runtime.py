@@ -919,16 +919,31 @@ class _IsaacLabRuntime:
         shape = (*expected_batch, 1)
         outcomes = info.get("task_outcomes")
         if outcomes is not None:
-            if not isinstance(outcomes, Mapping) or any(
-                not isinstance(key, str)
-                or not key
-                or not isinstance(value, torch.Tensor)
-                or value.shape != (count,)
-                or value.device != self.device
-                for key, value in outcomes.items()
-            ):
-                raise ValueError("Isaac task_outcomes must map names to native scalar batches")
-            outcomes = {key: value.clone().reshape(shape) for key, value in outcomes.items()}
+            if not isinstance(outcomes, Mapping):
+                raise ValueError("Isaac task_outcomes must be a mapping")
+
+            def batch(value):
+                if (
+                    not isinstance(value, torch.Tensor)
+                    or value.shape != (count,)
+                    or value.device != self.device
+                ):
+                    raise ValueError("Isaac task_outcomes must map names to native scalar batches")
+                return value.clone().reshape(shape)
+
+            packed = {}
+            for name, value in outcomes.items():
+                if name == "task_success":
+                    packed[name] = batch(value)
+                elif name in {"task_errors", "task_counts"} and isinstance(value, Mapping):
+                    if any(not isinstance(key, str) or not key.isidentifier() for key in value):
+                        raise ValueError("Isaac task outcomes require valid scalar metric names")
+                    packed[name] = {key: batch(metric) for key, metric in value.items()}
+                else:
+                    raise ValueError(
+                        "Isaac outcomes must use task_success, task_errors or task_counts"
+                    )
+            outcomes = packed
         return InteractionStep(
             observation=self._pack(final),
             reward=reward.reshape(shape),

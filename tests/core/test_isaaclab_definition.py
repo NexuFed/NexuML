@@ -83,7 +83,7 @@ def test_custom_cartpole_owns_registration_configuration_and_outcome(monkeypatch
     )
     native = SimpleNamespace(extras={})
     assert term.func(native, bounds=(-3.0, 3.0), asset_cfg=None) is failed
-    assert native.extras["task_outcomes"]["cart_out_of_bounds"] is failed
+    assert native.extras["task_outcomes"]["task_counts"]["cart_out_of_bounds"] is failed
 
 
 def test_isaac_play_rejects_unqualified_modes_before_native_startup():
