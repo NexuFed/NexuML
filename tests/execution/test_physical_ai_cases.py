@@ -136,7 +136,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         self.assertEqual(len(self.g["RECIPES"]), 20)
         self.assertEqual(
             names - self.g["RECIPES"],
-            {"isaac-custom-direct-cartpole-ppo"},
+            {"isaac-custom-direct-cartpole-ppo", "mujoco-cartpole-ppo"},
         )
         self.assertLessEqual(self.g["RECIPES"], names)
         self.assertTrue(all(f"`{name}`" in matrix.read_text() for name in self.g["RECIPES"]))
@@ -151,8 +151,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         for filename in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / filename).write_text(filename)
         (source / "configs/robotics").mkdir(parents=True)
-        for name in ("isaac_cartpole.py", "so101_public_bc.py"):
-            (source / "configs/robotics" / name).write_text(name)
+        (source / "configs/robotics/so101_public_bc.py").write_text("so101_public_bc.py")
         (source / "src/module").mkdir()
         (source / "src/module/nested.py").write_text("sort by relative string, not Path components")
         for name in ("tests/browser.cjs", "scripts/browser.js"):
@@ -168,7 +167,6 @@ class PhysicalAICasesTest(unittest.TestCase):
             "pyproject.toml",
             "library/pyproject.toml",
             "uv.lock",
-            "configs/robotics/isaac_cartpole.py",
             "configs/robotics/so101_public_bc.py",
         ]
         for name in sorted(names):
@@ -221,8 +219,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"):
             (source / name).write_text("uploaded identity")
         (source / "configs/robotics").mkdir(parents=True)
-        for name in ("isaac_cartpole.py", "so101_public_bc.py"):
-            (source / "configs/robotics" / name).write_text("uploaded scenario")
+        (source / "configs/robotics/so101_public_bc.py").write_text("uploaded scenario")
         self.patch_globals(
             _require_current_source=self.source_admission,
             _module_inventory=self.module_inventory,

@@ -1,8 +1,7 @@
 """The learning reference is explicit and does not alter the sensor smoke recipe."""
 
 from nexuml.core.config import ResolvedConfig
-from nexuml.core.scenario_loader import load_scenario_file
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml.core.scenario_registry import get_scenario_registry
 from nexuml_library.scenarios.reinforcement.isaaclab import (
     isaac_cartpole_learning_ppo,
     isaac_cartpole_ppo,
@@ -45,19 +44,8 @@ def test_learning_configuration_does_not_change_existing_recipes():
     assert sensor.interaction.environment.task == "NexuML-Cartpole-Sensors"
 
 
-def test_declarative_example_has_private_bounded_viewer_and_unique_export():
-    first = load_scenario_file("configs/robotics/isaac_cartpole.py").scenario
-    second = load_scenario_file("configs/robotics/isaac_cartpole.py").scenario
-    assert first.interaction is not None
-    environment = first.interaction.environment
-    assert isinstance(environment, IsaacLabEnvironment)
-    viewer = environment.viewer
-    assert viewer is not None
-    assert viewer.bind_address == "127.0.0.1" and viewer.port == 8080
-    assert viewer.max_visible_envs == 4 and viewer.purposes == ("train",)
-    output = first.exports[0].output
-    assert output is not None
-    assert output.startswith("rl-runs/cartpole-")
-    assert output.endswith("/policy")
-    assert first.exports[0].output != second.exports[0].output
-    assert first.training == second.training
+def test_named_learning_recipe_is_headless_and_leaves_export_path_to_the_launch():
+    spec = get_scenario_registry().get("isaac-cartpole-learning-ppo")()
+    assert spec == isaac_cartpole_learning_ppo()
+    assert spec.interaction.environment.viewer is None
+    assert not spec.exports

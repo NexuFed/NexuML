@@ -20,6 +20,7 @@ from nexuml.training.reinforcement import evaluate_policy
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
+from nexuml_library.scenarios.reinforcement.mujoco import mujoco_cartpole_ppo
 from nexuml_library.scenarios.reinforcement.simulation import (
     visual_cartpole_ppo,
     mujoco_humanoid_ppo,
@@ -56,7 +57,7 @@ def test_optional_scenario_compiles_without_simulator_materialization(factory, m
 
 
 @pytest.mark.requires_optional("gymnasium")
-@pytest.mark.parametrize("factory", [mujoco_humanoid_ppo, mujoco_reacher_ppo])
+@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_humanoid_ppo, mujoco_reacher_ppo])
 def test_missing_mujoco_reports_the_simulator_extra(factory, monkeypatch):
     import gymnasium
 
@@ -108,9 +109,46 @@ def test_visual_policy_smoke(tmp_path, monkeypatch):
 @pytest.mark.requires_simulator
 @pytest.mark.requires_optional("torchrl")
 @pytest.mark.requires_optional("mujoco")
-@pytest.mark.parametrize("factory", [mujoco_humanoid_ppo, mujoco_reacher_ppo])
+@pytest.mark.parametrize("factory", [mujoco_cartpole_ppo, mujoco_humanoid_ppo, mujoco_reacher_ppo])
 def test_mujoco_policy_smoke(factory, tmp_path):
     _fit_smoke(factory, tmp_path)
+
+
+@pytest.mark.requires_optional("gymnasium")
+def test_gym_cartpole_maps_actions_to_opposite_cart_motion():
+    definition = cartpole_ppo().interaction.environment
+    runtime = definition.build(EnvironmentBuildContext(purpose="train"))
+    try:
+        velocities = []
+        for action in (0, 1):
+            runtime.reset(seed=0)
+            transition = runtime.step(TensorDict({"action": torch.tensor(action)}, []))
+            velocities.append(transition.observation["observation"][1].item())
+        assert velocities[0] < 0 < velocities[1]
+    finally:
+        runtime.close()
+
+
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("mujoco")
+def test_mujoco_cartpole_maps_continuous_action_to_native_cart_motor():
+    spec = mujoco_cartpole_ppo()
+    definition = spec.interaction.environment
+    contract = definition.describe()
+    assert contract.observations["observation"].shape == (4,)
+    assert contract.actions["action"].low == [-3.0]
+    assert contract.actions["action"].high == [3.0]
+    runtime = definition.build(EnvironmentBuildContext(purpose="train"))
+    try:
+        runtime.reset(seed=0)
+        native = runtime.envs[0].unwrapped
+        runtime.step(TensorDict({"action": torch.tensor([1.25])}, batch_size=[]))
+        assert native.data.ctrl[0] == pytest.approx(1.25)
+        assert native.data.qfrc_actuator[native.model.joint("slider").dofadr[0]] == pytest.approx(
+            125
+        )
+    finally:
+        runtime.close()
 
 
 def _fit_smoke(factory, tmp_path):

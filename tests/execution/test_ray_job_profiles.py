@@ -34,7 +34,7 @@ def test_profile_and_example_scenarios_survive_ray_upload_ignore_matching():
         "configs/execution",
         str(PROFILE),
         "configs/robotics",
-        "configs/robotics/isaac_cartpole.py",
+        "library/src/nexuml_library/scenarios/reinforcement/isaaclab.py",
         "configs/robotics/so101_public_bc.py",
     ):
         assert not spec.match_file(path)
@@ -520,5 +520,4 @@ def test_documented_cartpole_submission_keeps_setup_and_outputs_explicit(monkeyp
 
     assert scenario.interaction is not None
     assert isinstance(scenario.interaction.environment, IsaacLabEnvironment)
-    assert scenario.interaction.environment.viewer is not None
-    assert scenario.interaction.environment.viewer.port == 8081
+    assert scenario.interaction.environment.viewer is None

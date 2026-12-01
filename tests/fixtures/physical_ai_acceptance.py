@@ -125,9 +125,7 @@ def _source_identity():
         for path in Path(directory).rglob(pattern)
         if path.is_file() and "__pycache__" not in path.parts
     }
-    paths.update(
-        Path("configs/robotics") / name for name in ("isaac_cartpole.py", "so101_public_bc.py")
-    )
+    paths.add(Path("configs/robotics/so101_public_bc.py"))
     paths.update(Path(name) for name in ("pyproject.toml", "library/pyproject.toml", "uv.lock"))
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.as_posix()):

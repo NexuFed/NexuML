@@ -43,16 +43,10 @@ class GymnasiumEnvironment(EnvironmentDefinition):
         try:
             return gym.make(self.env_name, **kwargs)
         except gym.error.DependencyNotInstalled as error:
-            extra = (
-                "mujoco"
-                if "mujoco" in self.env_name.lower()
-                or "Humanoid" in self.env_name
-                or "Reacher" in self.env_name
-                else "reinforcement"
-            )
-            raise ImportError(
-                f"{self.env_name} requires nexuml-library[{extra}]: {error}"
-            ) from error
+            entry_point = gym.spec(self.env_name).entry_point
+            if isinstance(entry_point, str) and entry_point.startswith("gymnasium.envs.mujoco."):
+                raise ImportError(f"{self.env_name} requires nexuml-library[mujoco]") from error
+            raise ImportError(f"Missing dependency for {self.env_name}: {error}") from error
 
     def describe(self) -> InteractionContract:
         if self.contract is not None:

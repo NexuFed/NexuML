@@ -590,6 +590,7 @@ ROS/CARLA reference runs use a single direct collector.
 | `cartpole-ppo` | vector / categorical | `reinforcement` extras |
 | `visual-cartpole-ppo` | uint8 CHW image / categorical | library `rendering` extra; SDL rendering |
 | `mujoco-humanoid-ppo` | 45 proprioceptive values / 17 joint controls | library `mujoco` extra |
+| `mujoco-cartpole-ppo` | `InvertedPendulum-v5`: 4 state values / 1 continuous cart motor command | `nexuml[mujoco]` and `nexuml[reinforcement]` |
 | `mujoco-reacher-ppo` | 10 proprioceptive values / 2 joint controls | library `mujoco` extra |
 | `ros2-gazebo-joint-reach-ppo` | joint positions/velocities/target / bounded position targets | sourced ROS 2, Gazebo, `ros2_control`, reset hook |
 | `carla-lane-following-ppo` | uint8 camera + ego state / steer, throttle, brake | matching CARLA client/server; rendering-capable simulator |

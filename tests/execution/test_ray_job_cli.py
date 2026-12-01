@@ -384,8 +384,7 @@ def test_cli_selects_ray_job_without_changing_the_local_scenario(submit_only):
         main.app,
         [
             "train",
-            "--scenario-file",
-            "configs/robotics/isaac_cartpole.py",
+            "isaac-cartpole-learning-ppo",
             "-O",
             'execution={"type":"ray-jobs-sdk","version":"1","params":'
             '{"entrypoint_num_gpus":1,"setup_command":["uv","sync","--locked"],'
@@ -393,7 +392,7 @@ def test_cli_selects_ray_job_without_changing_the_local_scenario(submit_only):
             "-O",
             "execution.verify=/certs/ca.pem",
             "-O",
-            "interaction.environment.viewer.port=8081",
+            'interaction.environment.viewer={"port":8081}',
         ],
     )
 
@@ -421,8 +420,7 @@ def test_invalid_execution_override_is_rejected_before_dispatch(submit_only, exe
         main.app,
         [
             "train",
-            "--scenario-file",
-            "configs/robotics/isaac_cartpole.py",
+            "isaac-cartpole-learning-ppo",
             "-O",
             f"execution={json.dumps(execution)}",
         ],

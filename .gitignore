@@ -255,7 +255,6 @@ configs/execution/*
 !configs/execution/ika-isaac.sh
 !configs/robotics
 configs/robotics/*
-!configs/robotics/isaac_cartpole.py
 !configs/robotics/so101_public_bc.py
 
 # Studio build/test dependencies (production assets are included only in npm packs)

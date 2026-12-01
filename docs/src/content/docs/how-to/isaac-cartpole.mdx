@@ -10,24 +10,27 @@ not camera pixels or Gymnasium's categorical CartPole actions.
 
 ## Train and export
 
-From the repository root:
+Run the installed `isaac-cartpole-learning-ppo` scenario:
 
 ```bash
-source .venv/bin/activate
+RUN_ROOT="rl-runs/cartpole-$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
 CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  nexuml train --scenario-file configs/robotics/isaac_cartpole.py
+  nexuml train isaac-cartpole-learning-ppo \
+    -O "exports=[{\"output\":\"$RUN_ROOT/policy\"}]"
 ```
 
-The file only declares a `scenario()`. The CLI owns training, native lifetime,
-logger cleanup and export. On completion it prints a unique complete policy path:
-`rl-runs/cartpole-<id>/policy`. Keep that path for evaluation; reruns do not reuse it.
+The [public recipe](https://github.com/NexuFed/NexuML/blob/main/library/src/nexuml_library/scenarios/reinforcement/isaaclab.py)
+declares the experiment. The CLI owns training, cleanup, and export. Keep the
+complete policy at `$RUN_ROOT/policy` for evaluation.
 
-The private read-only spectator is at **http://127.0.0.1:8080**, with at most four
+Training is headless by default. To watch it, add
+`-O 'interaction.environment.viewer={"port":8080,"max_visible_envs":4,"lookat":[0,0,2]}'`.
+The read-only spectator is at **http://127.0.0.1:8080**, with at most four
 visible environments. An occupied port fails rather than replacing another server.
 For a remote machine, use a private SSH tunnel/port forward, not a public bind.
 The viewer closes when the job finishes. Its controls do not actuate the task.
 
-This is the separate `isaac-cartpole-learning-ppo` reference:
+The recipe uses:
 
 - Native `Isaac-Cartpole`, **Newton mjwarp**, unchanged native reward/reset rules
   and five-second horizon (300 control steps at 60 Hz).
@@ -61,13 +64,12 @@ export RAY_CA_BUNDLE=/workspaces/ika-k8s-cluster/platform/apps/cert-manager/rub-
 RUN_ID="cartpole-$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
 RUN_ROOT="/mnt/data/nexuml-runs/$RUN_ID"
 
-nexuml train --scenario-file configs/robotics/isaac_cartpole.py \
+nexuml train isaac-cartpole-learning-ppo \
   --execution-profile configs/execution/ray.yaml \
   -O 'execution.setup_command=["uv","sync","--locked","--python","3.12","--extra","isaac","--extra","ray"]' \
   -O "execution.verify=$RAY_CA_BUNDLE" \
   -O "execution.runtime_env.env_vars.NEXUML_LOGS_ROOT=$RUN_ROOT" \
-  -O "exports=[{\"output\":\"$RUN_ROOT/policy\"}]" \
-  -O interaction.environment.viewer.port=8081
+  -O "exports=[{\"output\":\"$RUN_ROOT/policy\"}]"
 ```
 
 This returns a **submission ID**, not training success, without waiting or tailing
@@ -146,7 +148,8 @@ One batch here is 8,192 frames across 512 environments, not one simulator step.
 
 ### Private viewer access
 
-The override selects **8081** because KubeRay uses **8080** for Ray metrics. An
+To watch the run, add `-O 'interaction.environment.viewer={"port":8081,"max_visible_envs":4}'`.
+Use **8081** because KubeRay uses **8080** for Ray metrics. An
 occupied viewer port fails startup; it does not silently select another port or
 fall back to headless training.
 
@@ -169,9 +172,7 @@ a healthy Ray worker alone does not mean a viewer or training loop is running.
 For a completed RL result with a training viewer configured, CLI completion now
 labels the **configured training viewer** as belonging to a finished run. This is
 not proof that a viewer actually opened (an exhausted resume can allocate none),
-and it does not keep physics running or start replay automatically. The exact
-produced-policy evaluation command remains separate; watching requires the
-explicit replay viewer opt-in below and an approved private worker route.
+and it does not keep physics running or start replay automatically.
 
 ## Evaluate the exported policy
 
@@ -194,18 +195,11 @@ returns approach **5**, not 300. A zero-weight `success_rate` reward plot remain
 zero and is **not** a learning score. Mean per-transition training reward is also
 not the same as an episode return.
 
-Training viewing does not automatically enable viewing during evaluation. To
-watch a bounded replay explicitly:
+To play the fixed exported policy for 120 native steps without scoring:
 
 ```bash
-nexuml evaluate rl-runs/cartpole-<id>/policy --device cuda:0 \
-  --scenario-file configs/robotics/isaac_cartpole.py \
-  -O policy_evaluation.episodes=128 -O policy_evaluation.seed=20000 \
-  -O 'interaction.evaluation_environment.viewer.purposes=["eval"]'
+nexuml play "$RUN_ROOT/policy" --device cuda:0 --steps 120 --seed 20000
 ```
-
-Simulation runs faster than real time; 128 episodes leave time to open the browser.
-The server still closes at the end of this finite replay.
 
 See [private Viser ownership](/how-to/isaac-read-only-viser/) and
 [native configuration](/how-to/isaac-native-configuration/) for customization. Keep the
