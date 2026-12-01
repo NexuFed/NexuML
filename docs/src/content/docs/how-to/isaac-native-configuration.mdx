@@ -482,8 +482,10 @@ transition keeps the correct task outcome. NexuML copies these reported
 values into the interaction result; it does not infer success from reward.
 
 The installed `isaac-custom-cartpole-ppo` scenario is a real Gym-registered
-`NexuML-Custom-Cartpole` manager task, not a renamed built-in. Its registration
-starts with a 3-second horizon and spacing 2; the scenario customizes the resolved
+`NexuML-Custom-Cartpole` manager task, not a renamed built-in. The companion
+`isaaclab_custom_task.py` owns registration, native configuration, and the
+track-exit outcome. Its registration starts with a 3-second horizon and spacing 2;
+the scenario customizes the resolved
 config to **2 seconds** and **spacing 3** with `newton_mjwarp`. It explicitly reuses
 the maintained Cartpole contract (float32 state `[4]`, continuous action `[1]`,
 100-N effort scale, 60-Hz control) and binds `observation` to `("policy",)`:
@@ -497,7 +499,7 @@ scenario = isaac_custom_cartpole_ppo(
     total_frames=32, frames_per_batch=16, num_envs=2,
 )
 definition = scenario.interaction.environment
-assert definition.task == "NexuML-Custom-Cartpole"
+assert definition.task.endswith(":NexuML-Custom-Cartpole")
 assert definition.task_config.kwargs == {
     "episode_length_s": 2.0, "env_spacing": 3.0,
 }

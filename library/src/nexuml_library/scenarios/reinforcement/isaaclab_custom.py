@@ -8,16 +8,21 @@ from nexuml.core.types import (
     InteractionContract,
     PhysicalSystemContract,
     PhysicalTensorContract,
+    PolicySpec,
     ScenarioSpec,
     TensorFieldContract,
 )
+from nexuml_library.action_adapters.adapters import GaussianActionAdapter
 from nexuml_library.environments.isaaclab import (
     IsaacBindings,
     IsaacLabEnvironment,
     isaac_task_config,
 )
-from nexuml_library.environments._isaaclab_tasks import configure_custom_cartpole
+from nexuml_library.reinforcement.algorithms.ppo import PPO
+from nexuml_library.reinforcement.isaaclab import isaac_ppo
+from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
+from .isaaclab_custom_task import configure_custom_cartpole
 
 
 @scenario("isaac-custom-cartpole-ppo")
@@ -27,21 +32,27 @@ def isaac_custom_cartpole_ppo(
     """Configure the installed custom task without loading its native configuration.
 
     Returns:
-        Ordinary PPO with explicit native I/O and replacement-config customization.
+        Ordinary PPO with explicit native I/O and task-owned customization.
     """
-    spec = isaac_cartpole_ppo(total_frames, frames_per_batch, num_envs)
     contract = IsaacLabEnvironment(physics="newton_mjwarp").describe()
-    spec.name = "isaac-custom-cartpole-ppo"
-    spec.interaction.environment = IsaacLabEnvironment(
-        task="NexuML-Custom-Cartpole",
-        physics="newton_mjwarp",
-        contract=contract,
-        bindings=IsaacBindings(observations={"observation": ("policy",)}),
-        task_config=isaac_task_config(
-            configure_custom_cartpole, episode_length_s=2.0, env_spacing=3.0
+    return isaac_ppo(
+        "isaac-custom-cartpole-ppo",
+        IsaacLabEnvironment(
+            task=f"{configure_custom_cartpole.__module__}:NexuML-Custom-Cartpole",
+            physics="newton_mjwarp",
+            contract=contract,
+            bindings=IsaacBindings(observations={"observation": ("policy",)}),
+            task_config=isaac_task_config(
+                configure_custom_cartpole, episode_length_s=2.0, env_spacing=3.0
+            ),
         ),
+        total_frames,
+        frames_per_batch,
+        num_envs,
+        pipeline=continuous_policy_mlp(action_dim=1),
+        policy=PolicySpec(action_adapter=GaussianActionAdapter()),
+        algorithm=PPO(),
     )
-    return spec
 
 
 def describe_centering_controls(native: Any) -> PhysicalTensorContract:

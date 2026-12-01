@@ -7,6 +7,7 @@ import sys
 import textwrap
 from inspect import signature
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -52,6 +53,37 @@ _REFERENCES = [
     (isaac_cartpole_ppo, "isaac-cartpole-ppo", "Isaac-Cartpole", 4, 1, 1 / 60),
     (isaac_franka_reach_ppo, "isaac-franka-reach-ppo", "Isaac-Reach-Franka", 32, 7, 1 / 30),
 ]
+
+
+def test_custom_cartpole_owns_registration_configuration_and_outcome(monkeypatch):
+    import gymnasium
+
+    from nexuml_library.scenarios.reinforcement.isaaclab_custom import isaac_custom_cartpole_ppo
+    from nexuml_library.scenarios.reinforcement.isaaclab_custom_task import cart_out_of_bounds
+
+    environment = isaac_custom_cartpole_ppo().interaction.environment
+    module, task = environment.task.split(":")
+    assert module == cart_out_of_bounds.__module__
+    assert gymnasium.spec(task).kwargs["env_cfg_entry_point"].startswith(f"{module}:")
+    term = SimpleNamespace(func=None)
+    cfg = SimpleNamespace(
+        observations=SimpleNamespace(policy=SimpleNamespace()),
+        scene=SimpleNamespace(),
+        terminations=SimpleNamespace(cart_out_of_bounds=term),
+    )
+    assert environment.task_config.build(cfg) is cfg
+    assert cfg.episode_length_s == 2.0 and cfg.scene.env_spacing == 3.0
+    assert term.func is cart_out_of_bounds
+
+    failed = torch.tensor([True, False])
+    monkeypatch.setitem(
+        sys.modules,
+        "isaaclab.envs.mdp",
+        SimpleNamespace(joint_pos_out_of_manual_limit=lambda *args, **kwargs: failed),
+    )
+    native = SimpleNamespace(extras={})
+    assert term.func(native, bounds=(-3.0, 3.0), asset_cfg=None) is failed
+    assert native.extras["task_outcomes"]["cart_out_of_bounds"] is failed
 
 
 def test_isaac_play_rejects_unqualified_modes_before_native_startup():

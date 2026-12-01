@@ -195,6 +195,15 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
         i >= num_envs for i in spec.visible_env_indices
     ):
         raise ValueError("Spectator environment selection exceeds the native environment count")
+    eye, lookat = spec.eye, spec.lookat
+    if spec.camera_env_index is not None:
+        if spec.camera_env_index >= num_envs:
+            raise ValueError("Spectator camera environment exceeds the native environment count")
+        from isaaclab.cloner import grid_transforms
+
+        origin = grid_transforms(num_envs, spacing=cfg.scene.env_spacing)[0][spec.camera_env_index]
+        eye = tuple(float(value + offset) for value, offset in zip(eye, origin, strict=True))
+        lookat = tuple(float(value + offset) for value, offset in zip(lookat, origin, strict=True))
     # Explicit spectator settings must not be overwritten by shared native viewer defaults.
     cfg.sim.default_visualizer_cfg = None
     cfg.sim.visualizer_cfgs = [
@@ -205,8 +214,8 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
             share=False,
             open_browser=False,
             verbose=False,
-            eye=spec.eye,
-            lookat=spec.lookat,
+            eye=eye,
+            lookat=lookat,
             visible_env_indices=spec.visible_env_indices,
             max_visible_envs=spec.max_visible_envs,
             randomly_sample_visible_envs=False,

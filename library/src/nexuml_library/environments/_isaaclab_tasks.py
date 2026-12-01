@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from importlib import import_module
 from typing import Any
 
 
@@ -10,35 +9,6 @@ def configure_state_reference(cfg: Any) -> None:
     """Retain the maintained manager references' explicitly selected state distribution."""
     cfg.observations.policy.enable_corruption = False
     cfg.observations.policy.history_length = 0
-
-
-def configure_custom_cartpole(cfg: Any, *, episode_length_s: float, env_spacing: float) -> Any:
-    """Customize the registered example while retaining its native control semantics.
-
-    Returns:
-        The configured native task instance.
-
-    Raises:
-        ValueError: If horizon or spacing is nonpositive.
-    """
-    if episode_length_s <= 0 or env_spacing <= 0:
-        raise ValueError("Custom Cartpole horizon and environment spacing must be positive")
-    configure_state_reference(cfg)
-    cfg.episode_length_s = episode_length_s
-    cfg.scene.env_spacing = env_spacing
-    return cfg
-
-
-def make_custom_cartpole_config() -> Any:
-    """Build the installed custom task's native config only when Gym resolves it.
-
-    Returns:
-        Its maintained manager-based native configuration.
-    """
-    cfg = import_module("isaaclab_tasks.core.cartpole.cartpole_manager_env_cfg").CartpoleEnvCfg()
-    cfg.episode_length_s = 3.0
-    cfg.scene.env_spacing = 2.0
-    return cfg
 
 
 def register_reference_tasks() -> None:
@@ -51,11 +21,6 @@ def register_reference_tasks() -> None:
 
     manager = "isaaclab.envs:ManagerBasedRLEnv"
     for task, entry, config in (
-        (
-            "NexuML-Custom-Cartpole",
-            manager,
-            "nexuml_library.environments._isaaclab_tasks:make_custom_cartpole_config",
-        ),
         (
             "NexuML-Cartpole-Categorical",
             "nexuml_library.environments._isaaclab_categorical:make_categorical_cartpole_environment",

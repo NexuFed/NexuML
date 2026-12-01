@@ -197,6 +197,9 @@ class ViserSpec(SpecModel):
     port: Annotated[StrictInt, Field(ge=1, le=64535)] = 8080
     eye: tuple[float, float, float] = (4.0, -4.0, 3.0)
     lookat: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    camera_env_index: Annotated[StrictInt, Field(ge=0)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     visible_env_indices: tuple[Annotated[StrictInt, Field(ge=0)], ...] | None = None
     max_visible_envs: Annotated[StrictInt, Field(gt=0)] | None = None
     enable_markers: bool = True

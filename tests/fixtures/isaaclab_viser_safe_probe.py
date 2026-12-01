@@ -139,6 +139,23 @@ def main(mode):
                 assert configured.sim.default_visualizer_cfg is None
                 assert selected.eye == (3.0, 2.0, 1.0) and selected.bind_address == "127.0.0.1"
                 assert selected.port == port and not selected.share
+                from isaaclab.cloner import grid_transforms
+
+                configured.scene = SimpleNamespace(env_spacing=2.5)
+                origin = grid_transforms(4, spacing=2.5)[0][0]
+                adapter.configure_spectator(
+                    configured,
+                    ViserSpec(
+                        port=port,
+                        camera_env_index=0,
+                        eye=(3.0, 2.0, 1.0),
+                        lookat=(0.0, 0.0, 0.0),
+                    ),
+                    4,
+                )
+                (selected,) = configured.sim.visualizer_cfgs
+                assert selected.lookat == tuple(origin)
+                assert selected.eye == tuple(origin + (3.0, 2.0, 1.0))
                 expect_error(
                     ValueError,
                     lambda: adapter.configure_spectator(

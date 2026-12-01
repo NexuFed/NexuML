@@ -582,14 +582,6 @@ def native_launch(monkeypatch, tmp_path):
         SimpleNamespace(
             make=lambda *args, **kwargs: SimpleNamespace(unwrapped=native),
             registry={
-                "NexuML-Custom-Cartpole": SimpleNamespace(
-                    entry_point="isaaclab.envs:ManagerBasedRLEnv",
-                    kwargs={
-                        "env_cfg_entry_point": (
-                            "nexuml_library.environments._isaaclab_tasks:make_custom_cartpole_config"
-                        )
-                    },
-                ),
                 "NexuML-Cartpole-Categorical": SimpleNamespace(
                     entry_point=(
                         "nexuml_library.environments._isaaclab_categorical:make_categorical_cartpole_environment"
