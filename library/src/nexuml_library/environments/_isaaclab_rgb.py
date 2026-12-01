@@ -5,12 +5,6 @@ from importlib import import_module
 import torch
 
 
-_VIEWS = {
-    "Isaac-Cartpole": ((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
-    "Isaac-Reach-Franka": ((1.6, -1.6, 1.3), (0.0, 0.0, 0.45)),
-}
-
-
 def configure_rgb(cfg, owner) -> None:
     """Attach one fixed-size RTX camera and a non-exporting pre-reset frame cache."""
     camera = import_module("isaaclab.sensors").CameraCfg
@@ -51,10 +45,10 @@ def configure_rgb(cfg, owner) -> None:
     setattr(cfg.recorders, "terminal_rgb", managers.RecorderTermCfg(class_type=TerminalFrame))
 
 
-def position_camera(env, task) -> None:
-    """Position the supported task's spectator camera without changing observations."""
-    if task in _VIEWS:
-        eye, target = _VIEWS[task]
+def position_camera(env, replay_view) -> None:
+    """Position the task's replay camera without changing policy observations."""
+    if replay_view is not None:
+        eye, target = replay_view
     else:
         view = env.cfg.sim.default_visualizer_cfg or env.cfg.viewer
         eye, target = view.eye, view.lookat

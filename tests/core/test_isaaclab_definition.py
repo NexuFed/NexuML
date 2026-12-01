@@ -138,8 +138,13 @@ def test_static_contract_identity_configuration_and_inference(
     assert list(signature(factory).parameters) == ["total_frames", "frames_per_batch", "num_envs"]
     spec = factory()
     definition = spec.interaction.environment
+    replay_view = (
+        ((4.0, -6.0, 3.0), (0.0, 0.0, 1.5))
+        if task == "Isaac-Cartpole"
+        else ((1.6, -1.6, 1.3), (0.0, 0.0, 0.45))
+    )
     assert definition == IsaacLabEnvironment(
-        task=task, task_config=isaac_task_config(configure_state_reference)
+        task=task, task_config=isaac_task_config(configure_state_reference), replay_view=replay_view
     )
     assert definition.model_dump() == {
         "task": task,
@@ -149,6 +154,7 @@ def test_static_contract_identity_configuration_and_inference(
         "task_config": isaac_task_config(configure_state_reference).model_dump(),
         "contract": None,
         "bindings": None,
+        "replay_view": replay_view,
         "viewer": None,
     }
     with pytest.raises(ValidationError, match="frozen"):

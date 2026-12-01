@@ -12,10 +12,6 @@ from nexuml.core.types import (
     TensorFieldContract,
 )
 from nexuml_library.action_adapters.adapters import GaussianActionAdapter
-from nexuml_library.environments._isaaclab_sensors import (
-    camera_geometry_identity,
-    configure_sensor_cartpole,
-)
 from nexuml_library.environments.isaaclab import (
     IsaacBindings,
     IsaacLabEnvironment,
@@ -24,6 +20,12 @@ from nexuml_library.environments.isaaclab import (
 from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
+from .isaaclab_sensor_cartpole_task import (
+    LABEL_SET,
+    LABELS,
+    camera_geometry_identity,
+    configure_sensor_cartpole,
+)
 
 
 def _sensor_cartpole_ppo(
@@ -109,8 +111,8 @@ def _sensor_cartpole_ppo(
                 raw_dtype="int32",
                 raw_layout="HWC",
                 units="class_id",
-                labels=((0, "BACKGROUND"), (1, "UNLABELLED"), (2, "cartpole")),
-                label_set_id="cartpole-class-v1",
+                labels=LABELS,
+                label_set_id=LABEL_SET,
                 history_length=2,
                 initialization="repeat_first",
                 history_order="oldest_first",

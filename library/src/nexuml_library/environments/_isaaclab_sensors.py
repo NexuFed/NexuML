@@ -1,4 +1,4 @@
-"""Raw Cartpole camera configuration; native imports belong to the owned job."""
+"""Validate raw Newton camera sources and their observed calibration."""
 
 from __future__ import annotations
 
@@ -12,14 +12,6 @@ import torch
 if TYPE_CHECKING:
     from nexuml.core.types import InteractionContract
     from nexuml_library.environments.isaaclab_config import IsaacBindings
-
-
-CAMERA_POSITION = (-5.0, 0.0, 2.0)
-CAMERA_ROTATION_XYZW = (0.0, 0.0, 0.0, 1.0)
-CAMERA_CONVENTION = "world"
-CAMERA_FOCAL_LENGTH = 24.0
-CAMERA_HORIZONTAL_APERTURE = 20.955
-CAMERA_CLIPPING_RANGE = (0.1, 100.0)
 
 
 def _validate_resolution(width: int, height: int) -> None:
@@ -52,25 +44,6 @@ def _geometry_digest(
     return sha256(
         json.dumps(geometry, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
-
-
-def camera_geometry_identity(width: int, height: int) -> str:
-    """Identify the fixed camera projection and pose at the selected resolution.
-
-    Returns:
-        Canonical SHA-256 of the declared primitive geometry values.
-
-    """
-    return _geometry_digest(
-        width=width,
-        height=height,
-        position=CAMERA_POSITION,
-        rotation_xyzw=CAMERA_ROTATION_XYZW,
-        convention=CAMERA_CONVENTION,
-        focal_length=CAMERA_FOCAL_LENGTH,
-        horizontal_aperture=CAMERA_HORIZONTAL_APERTURE,
-        clipping_range=CAMERA_CLIPPING_RANGE,
-    )
 
 
 def validate_camera_geometry(cfg: Any, expected: str) -> None:
@@ -189,6 +162,7 @@ def validate_native_sensors(
                 data.intrinsic_matrices.torch,
             )
             focal = cfg.width * cfg.spawn.focal_length / cfg.spawn.horizontal_aperture
+            expected_rotation = origins.new_tensor(cfg.offset.rot)
             expected_intrinsics = origins.new_tensor(
                 [
                     [focal, 0.0, cfg.width * 0.5],
@@ -206,12 +180,11 @@ def validate_native_sensors(
                     rtol=0,
                     atol=1e-4,
                 )
-                or not torch.allclose(
-                    rotations.abs(),
-                    origins.new_tensor(CAMERA_ROTATION_XYZW).expand_as(rotations),
-                    rtol=0,
-                    atol=1e-5,
-                )
+                or cfg.offset.convention != "world"
+                or not (
+                    torch.isclose(rotations, expected_rotation, rtol=0, atol=1e-5).all(dim=-1)
+                    | torch.isclose(rotations, -expected_rotation, rtol=0, atol=1e-5).all(dim=-1)
+                ).all()
                 or not torch.allclose(intrinsics, expected_intrinsics, rtol=1e-6, atol=1e-5)
             ):
                 raise ValueError("actual camera pose/intrinsics differ from declared calibration")
@@ -261,13 +234,12 @@ def validate_native_sensors(
                     "class_id",
                     ("1",),
                 )
-                expected_labels = {0: "BACKGROUND", 1: "UNLABELLED", 2: "cartpole"}
                 if (
                     renderer.colorize_semantic_segmentation is not False
-                    or sensor.label_set_id != "cartpole-class-v1"
-                    or dict(sensor.labels) != expected_labels
+                    or not sensor.label_set_id
+                    or not sensor.labels
                 ):
-                    raise ValueError("segmentation requires uncolorized cartpole-class-v1 labels")
+                    raise ValueError("segmentation requires uncolorized and declared labels")
                 actual_labels = camera.data.info["semantic_segmentation"]["idToLabels"]
                 if not isinstance(actual_labels, dict):
                     raise ValueError("segmentation idToLabels must be a dictionary")
@@ -290,7 +262,7 @@ def validate_native_sensors(
                         )
                     normalized[native_id] = label
                 if normalized != {
-                    identifier: {"class": label} for identifier, label in expected_labels.items()
+                    identifier: {"class": label} for identifier, label in sensor.labels
                 }:
                     raise ValueError("actual segmentation idToLabels differs from declared labels")
 
@@ -311,79 +283,3 @@ def validate_native_sensors(
                 )
         except Exception as error:
             raise ValueError(f"Native sensor {key!r}: {error}") from error
-
-
-def configure_sensor_cartpole(cfg: Any, *, modalities: list[str], width: int, height: int) -> None:
-    """Configure a resolved upstream camera task, without creating native resources.
-
-    The four-control-step horizon deliberately exercises bounded reset qualification.
-
-    Raises:
-        ValueError: If modalities, dimensions or the explicitly selected renderer differ.
-    """
-    _validate_resolution(width, height)
-    if (
-        not isinstance(modalities, list)
-        or not modalities
-        or any(name not in ("rgb", "depth", "segmentation") for name in modalities)
-        or len(set(modalities)) != len(modalities)
-    ):
-        raise ValueError("Camera modalities must be unique rgb, depth or segmentation names")
-    camera = cfg.scene.tiled_camera
-    if camera.renderer_cfg.renderer_type != "newton_warp":
-        raise ValueError("Sensor Cartpole requires explicit renderer_type='newton_warp'")
-
-    from isaaclab.managers import ObservationGroupCfg, ObservationTermCfg
-    from isaaclab.utils import configclass
-
-    camera.width, camera.height = width, height
-    camera.data_types = [
-        "semantic_segmentation" if name == "segmentation" else name for name in modalities
-    ]
-    camera.update_period = cfg.sim.dt * cfg.decimation
-    camera.renderer_cfg.colorize_semantic_segmentation = False
-    camera.renderer_cfg.depth_clipping_behavior = "zero"
-    camera.spawn.focal_length = CAMERA_FOCAL_LENGTH
-    camera.spawn.horizontal_aperture = CAMERA_HORIZONTAL_APERTURE
-    camera.spawn.clipping_range = CAMERA_CLIPPING_RANGE
-    camera.offset.pos = CAMERA_POSITION
-    camera.offset.rot = CAMERA_ROTATION_XYZW
-    camera.offset.convention = CAMERA_CONVENTION
-    cfg.scene.robot.spawn.semantic_tags = [("class", "cartpole")]
-
-    state_group = cfg.observations.critic
-    state_group.enable_corruption = False
-    state_group.history_length = 0
-
-    @configclass
-    class RawFrames(ObservationGroupCfg):
-        """Selected raw terms only; portable processing owns all frame history."""
-
-        rgb = (
-            ObservationTermCfg(func=camera_frame, params={"data_type": "rgb"})
-            if "rgb" in modalities
-            else None
-        )
-        depth = (
-            ObservationTermCfg(func=camera_frame, params={"data_type": "depth"})
-            if "depth" in modalities
-            else None
-        )
-        segmentation = (
-            ObservationTermCfg(func=camera_frame, params={"data_type": "semantic_segmentation"})
-            if "segmentation" in modalities
-            else None
-        )
-        concatenate_terms = False
-        enable_corruption = False
-        history_length = 0
-
-    @configclass
-    class NewObservations:
-        """Expose explicit reference state separately from raw camera terms."""
-
-        policy = state_group
-        images = RawFrames()
-
-    cfg.observations = NewObservations()
-    cfg.episode_length_s = 4 * cfg.sim.dt * cfg.decimation

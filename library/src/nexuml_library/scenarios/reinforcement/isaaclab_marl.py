@@ -4,6 +4,7 @@ from nexuml.core.discovery import scenario
 from nexuml.core.types import (
     AgentGroupContract,
     CollectorSpec,
+    FactorySpec,
     GroupPolicySpec,
     InteractionContract,
     InteractionSpec,
@@ -14,7 +15,6 @@ from nexuml.core.types import (
     ReinforcementLearningSpec,
     ScenarioSpec,
     TensorFieldContract,
-    PhysicalTensorContract,
 )
 from nexuml_library.action_adapters.adapters import GaussianActionAdapter
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
@@ -22,7 +22,7 @@ from nexuml_library.environments.isaaclab_config import IsaacBindings
 from nexuml_library.reinforcement.algorithms.multiagent import IPPO, MAPPO
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 
-from .isaaclab_handover_task import CONTROL_MAPPING
+from . import isaaclab_handover_task, isaaclab_pendulum_task
 
 
 _HAND_MOTORS = (
@@ -76,6 +76,7 @@ def _group(agents, width, action_width, observation, action, physical=None, *, m
 def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_envs):
     if family == "pendulum":
         task = "Isaac-Pendulum-MARL-Direct"
+        verify_controls = isaaclab_pendulum_task.verify_controls
         groups = {
             "cart": _group(
                 ("cart",),
@@ -83,14 +84,7 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
                 1,
                 "Cart position m/velocity m/s; normalized pole angle rad and pole velocity rad/s.",
                 "slider_to_cart effort = 100 * normalized action N.",
-                PhysicalTensorContract(
-                    units=("N",),
-                    frame="joint",
-                    joints=("slider_to_cart",),
-                    control_mode="effort",
-                    scale=(100.0,),
-                    offset=(0.0,),
-                ),
+                isaaclab_pendulum_task.pendulum_controls("cart"),
             ),
             "pendulum": _group(
                 ("pendulum",),
@@ -99,19 +93,13 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
                 "Sum of normalized pole and pendulum angles rad; "
                 "pendulum angle rad and velocity rad/s.",
                 "pole_to_pendulum effort = 50 * normalized action Nm.",
-                PhysicalTensorContract(
-                    units=("Nm",),
-                    frame="joint",
-                    joints=("pole_to_pendulum",),
-                    control_mode="effort",
-                    scale=(50.0,),
-                    offset=(0.0,),
-                ),
+                isaaclab_pendulum_task.pendulum_controls("pendulum"),
             ),
         }
         ids = {"cart": ("cart_actor",), "pendulum": ("pendulum_actor",)}
     else:
         task = "Isaac-Shadow-Handover-Direct"
+        verify_controls = isaaclab_handover_task.verify_controls
         groups = {
             "hands": _group(
                 ("right_hand", "left_hand"),
@@ -125,7 +113,7 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
                 "First 16 coordinates use native asset joint limits in rad; last four tendons "
                 "use [0, 3.1415] rad. Asset: ShadowHandMultiPhysics_v0/right_hand/right_hand.usda. "
                 "No independent privileged 290D state is used by this recipe.",
-                mapping_id=CONTROL_MAPPING,
+                mapping_id=isaaclab_handover_task.CONTROL_MAPPING,
             )
         }
         ids = {"hands": ("hand_actor", "hand_actor")}
@@ -137,7 +125,8 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
         physics="newton_mjwarp",
         contract=contract,
         bindings=IsaacBindings(
-            groups={group: IsaacBindings(observations={"observation": ()}) for group in groups}
+            groups={group: IsaacBindings(observations={"observation": ()}) for group in groups},
+            verify_group_controls=FactorySpec.from_factory(verify_controls),
         ),
     )
     policies = {

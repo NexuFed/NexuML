@@ -7,7 +7,7 @@ from nexuml.core.types import TensorFieldContract
 CONTROL_MAPPING = "isaac.shadow-handover.normalized-joint-tendon-limits.v1"
 
 
-def verify_controls(env, action: TensorFieldContract) -> None:
+def verify_controls(env, agent: str, action: TensorFieldContract) -> None:
     """Verify the qualified non-affine joint and tendon mapping.
 
     Raises:
@@ -18,7 +18,8 @@ def verify_controls(env, action: TensorFieldContract) -> None:
 
     cfg = env.cfg
     if (
-        action.mapping_id != CONTROL_MAPPING
+        agent not in ("right_hand", "left_hand")
+        or action.mapping_id != CONTROL_MAPPING
         or action.physical is not None
         or type(env) is not implementation
         or cfg.act_moving_average != 1.0

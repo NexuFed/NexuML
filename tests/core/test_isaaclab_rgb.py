@@ -139,14 +139,14 @@ def test_pre_reset_cache_retains_terminal_scene_not_native_reset_scene(configure
         runtime.render_frame()
 
 
-@pytest.mark.parametrize("task", list(rgb._VIEWS))
-def test_camera_uses_the_declared_task_view(task):
+def test_camera_uses_the_declared_task_view():
     env = _env()
-    rgb.position_camera(env, task)
+    view = ((4.0, -6.0, 3.0), (0.0, 0.0, 1.5))
+    rgb.position_camera(env, view)
     name, (eyes, targets) = env.events[0]
     assert name == "camera.pose"
-    torch.testing.assert_close(eyes, torch.tensor([rgb._VIEWS[task][0]]))
-    torch.testing.assert_close(targets, torch.tensor([rgb._VIEWS[task][1]]))
+    torch.testing.assert_close(eyes, torch.tensor([view[0]]))
+    torch.testing.assert_close(targets, torch.tensor([view[1]]))
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -157,7 +157,7 @@ def test_custom_task_owns_its_camera_pose(legacy):
         sim=SimpleNamespace(default_visualizer_cfg=None if legacy else view),
         viewer=view if legacy else None,
     )
-    rgb.position_camera(env, "external-task")
+    rgb.position_camera(env, None)
     _, (eye, target) = env.events[0]
     torch.testing.assert_close(eye, torch.tensor([view.eye]))
     torch.testing.assert_close(target, torch.tensor([view.lookat]))

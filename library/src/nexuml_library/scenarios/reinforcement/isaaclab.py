@@ -20,7 +20,9 @@ def isaac_cartpole_ppo(total_frames=50_000, frames_per_batch=1_024, num_envs=32)
     return isaac_ppo(
         "isaac-cartpole-ppo",
         IsaacLabEnvironment(
-            task="Isaac-Cartpole", task_config=isaac_task_config(configure_state_reference)
+            task="Isaac-Cartpole",
+            task_config=isaac_task_config(configure_state_reference),
+            replay_view=((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
         ),
         total_frames,
         frames_per_batch,
@@ -46,6 +48,7 @@ def isaac_cartpole_learning_ppo(
             task="Isaac-Cartpole",
             physics="newton_mjwarp",
             task_config=isaac_task_config(configure_state_reference),
+            replay_view=((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
         ),
         total_frames,
         frames_per_batch,
@@ -85,7 +88,9 @@ def isaac_franka_reach_ppo(
     return isaac_ppo(
         "isaac-franka-reach-ppo",
         IsaacLabEnvironment(
-            task="Isaac-Reach-Franka", task_config=isaac_task_config(configure_state_reference)
+            task="Isaac-Reach-Franka",
+            task_config=isaac_task_config(configure_state_reference),
+            replay_view=((1.6, -1.6, 1.3), (0.0, 0.0, 0.45)),
         ),
         total_frames,
         frames_per_batch,

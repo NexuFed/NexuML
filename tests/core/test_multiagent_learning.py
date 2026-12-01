@@ -579,12 +579,18 @@ def test_registered_marl_actor_packages_run_cleanly_without_learner_or_native_im
 
 
 @pytest.mark.parametrize("change", ["semantics", "count", "sharing"])
-def test_grouped_checkpoint_rejects_changed_semantics_count_or_sharing_before_collection(change):
+def test_grouped_checkpoint_rejects_changed_semantics_count_or_sharing_before_collection(
+    change, monkeypatch
+):
+    from types import SimpleNamespace
+
     from nexuml.training.reinforcement import NexuRLLightningModule
 
     scenario = isaac_handover_mappo(total_frames=32, frames_per_batch=16, num_envs=2)
     original = NexuRLLightningModule(scenario)
+    monkeypatch.setattr(original, "_trainer", SimpleNamespace(world_size=1))
     checkpoint = {"hyper_parameters": dict(original.hparams)}
+    original.on_save_checkpoint(checkpoint)
     original.on_load_checkpoint(checkpoint)
     changed = scenario.model_copy(deep=True)
     if change == "count":
@@ -637,14 +643,13 @@ def test_serialized_lightning_grouped_counters_and_updates_continue_exactly(
     module, optimizers = wire()
     data = rollout(module.policy, module.algorithm)
     module.training_step(data, 0)
-    torch.save(
-        {
-            "hyper_parameters": dict(module.hparams),
-            "state_dict": module.state_dict(),
-            "optimizer_states": [optimizer.state_dict() for optimizer in optimizers],
-        },
-        tmp_path / "current.ckpt",
-    )
+    saved = {
+        "hyper_parameters": dict(module.hparams),
+        "state_dict": module.state_dict(),
+        "optimizer_states": [optimizer.state_dict() for optimizer in optimizers],
+    }
+    module.on_save_checkpoint(saved)
+    torch.save(saved, tmp_path / "current.ckpt")
     checkpoint = torch.load(tmp_path / "current.ckpt", weights_only=False)
     restored, restored_optimizers = wire()
     restored.on_load_checkpoint(checkpoint)

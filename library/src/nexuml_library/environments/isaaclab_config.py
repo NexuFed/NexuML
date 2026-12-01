@@ -132,6 +132,9 @@ class IsaacBindings(SpecModel):
     direct_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    verify_group_controls: FactorySpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     playback_options: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -152,6 +155,8 @@ class IsaacBindings(SpecModel):
                 raise ValueError(
                     "Procedural control verification requires a single-agent direct task"
                 )
+        elif self.verify_group_controls:
+            raise ValueError("Group control verification belongs to the grouped root binding")
         elif not self.observations:
             raise ValueError("Native bindings require observations or groups")
         return self

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml_library.environments import _isaaclab_rgb as rgb
 from nexuml_library.environments._isaaclab_runtime import _IsaacLabRuntime
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
 
 def main():
@@ -34,7 +34,7 @@ def main():
 
     # Extend only our config seam; the native recorder manager and camera are unmodified.
     with patch.object(rgb, "configure_rgb", with_oracle):
-        runtime = IsaacLabEnvironment().build(
+        runtime = isaac_cartpole_ppo().interaction.environment.build(
             EnvironmentBuildContext(
                 purpose="eval",
                 device="cuda:0",

@@ -21,6 +21,7 @@ from nexuml_library.environments import _isaaclab_sensors as sensors
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
 from nexuml_library.environments.isaaclab_config import IsaacBindings
 from nexuml_library.reinforcement.policies import PolicyHead
+from nexuml_library.scenarios.reinforcement import isaaclab_sensor_cartpole_task as sensor_task
 from nexuml_library.scenarios.reinforcement import isaaclab_sensors as recipes
 from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
@@ -100,7 +101,8 @@ def test_static_imports_and_typed_capture_are_native_and_cuda_inert():
         task_config = definition.task_config
         assert task_config is not None
         assert task_config.factory == (
-            "nexuml_library.environments._isaaclab_sensors:configure_sensor_cartpole"
+            "nexuml_library.scenarios.reinforcement.isaaclab_sensor_cartpole_task:"
+            "configure_sensor_cartpole"
         )
         assert task_config.kwargs == {
             "modalities": [key for key in definition.describe().observations if key != "state"],
@@ -217,7 +219,7 @@ def test_sensor_descriptors_retain_raw_meaning_and_processed_interfaces(owner):
         assert sensor.raw_shape == (32, 32, raw_channels)
         assert (sensor.raw_dtype, sensor.raw_layout, sensor.units) == (dtype, "HWC", units)
         assert (sensor.processor_id, sensor.processor_version) == ("SensorHistoryProcessor", "1")
-        assert sensor.assets == {"camera_geometry": sensors.camera_geometry_identity(32, 32)}
+        assert sensor.assets == {"camera_geometry": sensor_task.camera_geometry_identity(32, 32)}
         assert (sensor.history_length, sensor.history_order) == (2, "oldest_first")
         assert (sensor.initialization, sensor.timing, sensor.latency_steps) == (
             "repeat_first",
@@ -637,21 +639,20 @@ def test_native_sensor_admission_does_not_coerce_bad_segmentation_ids(identifier
         sensors.validate_native_sensors(env, contract, bindings)
 
 
-def test_native_sensor_admission_rejects_duplicate_normalized_ids_and_fabricated_label_identity():
+def test_native_sensor_admission_verifies_the_task_owned_labels():
     env, contract, bindings = _native_sensor_case("segmentation")
     info = env.scene["tiled_camera"].data.info["semantic_segmentation"]
     info["idToLabels"]["0"] = {"class": "BACKGROUND"}
     with pytest.raises(ValueError, match="Native sensor.*duplicate ID"):
         sensors.validate_native_sensors(env, contract, bindings)
     del info["idToLabels"]["0"]
-    _change_sensor(contract, "segmentation", label_set_id="another-vocabulary")
-    with pytest.raises(ValueError, match="Native sensor.*cartpole-class-v1"):
-        sensors.validate_native_sensors(env, contract, bindings)
     _change_sensor(
-        contract, "segmentation", label_set_id="cartpole-class-v1", labels=((0, "different"),)
+        contract, "segmentation", label_set_id="another-vocabulary", labels=((0, "different"),)
     )
-    with pytest.raises(ValueError, match="Native sensor.*cartpole-class-v1"):
+    with pytest.raises(ValueError, match="Native sensor.*differs from declared labels"):
         sensors.validate_native_sensors(env, contract, bindings)
+    info["idToLabels"] = {"0": {"class": "different"}}
+    sensors.validate_native_sensors(env, contract, bindings)
 
 
 def test_native_sensor_admission_rejects_colorized_segmentation():
@@ -737,9 +738,9 @@ def test_camera_geometry_projection_is_stable_and_numeric_types_do_not_change_id
         "clipping_range": [0.1, 100.0],
     }
     expected = _hash(projection)
-    assert sensors.camera_geometry_identity(32, 32) == expected
+    assert sensor_task.camera_geometry_identity(32, 32) == expected
     sensors.validate_camera_geometry(_camera_cfg(), expected)
-    assert sensors.camera_geometry_identity(64, 32) != expected
+    assert sensor_task.camera_geometry_identity(64, 32) != expected
 
 
 @pytest.mark.parametrize(
@@ -759,14 +760,14 @@ def test_actual_changed_geometry_rejects_instead_of_trusting_identity(part, attr
     cfg = _camera_cfg()
     setattr(getattr(cfg, part) if part else cfg, attribute, value)
     with pytest.raises(ValueError, match="Camera geometry differs"):
-        sensors.validate_camera_geometry(cfg, sensors.camera_geometry_identity(32, 32))
+        sensors.validate_camera_geometry(cfg, sensor_task.camera_geometry_identity(32, 32))
 
 
 def test_missing_geometry_rejects():
     cfg = _camera_cfg()
     del cfg.spawn.focal_length
     with pytest.raises(ValueError, match="Camera geometry is missing or invalid"):
-        sensors.validate_camera_geometry(cfg, sensors.camera_geometry_identity(32, 32))
+        sensors.validate_camera_geometry(cfg, sensor_task.camera_geometry_identity(32, 32))
 
 
 @pytest.mark.parametrize(
@@ -784,15 +785,15 @@ def test_equal_shape_camera_cannot_change_undeclared_projection(attribute, value
     cfg = _camera_cfg()
     setattr(cfg.spawn, attribute, value)
     with pytest.raises(ValueError, match="Camera geometry"):
-        sensors.validate_camera_geometry(cfg, sensors.camera_geometry_identity(32, 32))
+        sensors.validate_camera_geometry(cfg, sensor_task.camera_geometry_identity(32, 32))
 
 
 @pytest.mark.parametrize("width,height", [(0, 32), (32, -1), (True, 32), (32, False), (32.0, 32)])
 def test_invalid_resolution_rejects_before_native_import(width, height):
     with pytest.raises(ValueError, match="positive integers"):
-        sensors.camera_geometry_identity(width, height)
+        sensor_task.camera_geometry_identity(width, height)
     with pytest.raises(ValueError, match="positive integers"):
-        sensors.configure_sensor_cartpole(
+        sensor_task.configure_sensor_cartpole(
             SimpleNamespace(), modalities=["rgb"], width=width, height=height
         )
 
@@ -803,7 +804,7 @@ def test_invalid_resolution_rejects_before_native_import(width, height):
 )
 def test_invalid_modalities_reject_before_native_import(modalities):
     with pytest.raises(ValueError, match="modalities"):
-        sensors.configure_sensor_cartpole(
+        sensor_task.configure_sensor_cartpole(
             SimpleNamespace(), modalities=modalities, width=32, height=32
         )
 
@@ -815,7 +816,7 @@ def test_renderer_selection_never_falls_back():
         )
     )
     with pytest.raises(ValueError, match="explicit renderer_type='newton_warp'"):
-        sensors.configure_sensor_cartpole(cfg, modalities=["rgb"], width=32, height=32)
+        sensor_task.configure_sensor_cartpole(cfg, modalities=["rgb"], width=32, height=32)
     assert cfg.scene.tiled_camera.renderer_cfg.renderer_type == "isaac_rtx"
 
 

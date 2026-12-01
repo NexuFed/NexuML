@@ -483,7 +483,7 @@ def _create_environment(owner, definition, context):
     if owner._rendering:
         from nexuml_library.environments._isaaclab_rgb import position_camera
 
-        position_camera(owner.native, definition.task)
+        position_camera(owner.native, definition.replay_view)
 
 
 class _IsaacLabRuntime:

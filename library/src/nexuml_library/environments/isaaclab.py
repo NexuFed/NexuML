@@ -4,7 +4,7 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Literal
 
 import torch
-from pydantic import Field, model_validator
+from pydantic import Field, FiniteFloat, model_validator
 
 from nexuml.core.components import EnvironmentBuildContext, EnvironmentDefinition, PlaybackViewer
 from nexuml.core.discovery import environment
@@ -67,6 +67,13 @@ class IsaacLabEnvironment(EnvironmentDefinition):
     task_config: IsaacTaskConfigSpec | None = None
     contract: InteractionContract | None = None
     bindings: IsaacBindings | None = None
+    replay_view: (
+        tuple[
+            tuple[FiniteFloat, FiniteFloat, FiniteFloat],
+            tuple[FiniteFloat, FiniteFloat, FiniteFloat],
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
     viewer: ViserSpec | None = None
     webrtc: WebRTCSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     arena_factory: FactorySpec | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -163,6 +170,7 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         """
         identity = super().checkpoint_identity()
         identity["params"].pop("viewer", None)
+        identity["params"].pop("replay_view", None)
         identity["params"].pop("webrtc", None)
         from hashlib import file_digest
         from importlib.util import find_spec
@@ -171,7 +179,13 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         modules = set()
         if ":" in self.task:
             modules.add(self.task.partition(":")[0])
-        for factory in (self.task_config, self.arena_factory):
+        bindings = self.native_bindings()
+        for factory in (
+            self.task_config,
+            self.arena_factory,
+            bindings.direct_controls,
+            bindings.verify_group_controls,
+        ):
             if factory is not None:
                 modules.add(factory.factory.partition(":")[0])
         for module in sorted(modules):

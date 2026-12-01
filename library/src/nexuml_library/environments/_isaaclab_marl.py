@@ -1,7 +1,6 @@
 """Fixed-agent translation only; the existing runtime owns all native resources."""
 
 from collections.abc import Mapping
-from importlib import import_module
 import math
 
 import torch
@@ -106,44 +105,11 @@ class IsaacMARLBoundary:
                         raise ValueError("Declared actions exceed actual native action limits")
 
     def _validate_controls(self, agent, field):
-        env = self.owner.native
-        module = type(env).__module__
-        physical = field.physical
-        if module == "isaaclab_tasks.core.pendulum.pendulum_marl_env":
-            implementation = import_module(module).PendulumMARLEnv
-            cfg = env.cfg
-            if (
-                type(env) is not implementation
-                or cfg.cart_dof_name != "slider_to_cart"
-                or cfg.pole_dof_name != "cart_to_pole"
-                or cfg.pendulum_dof_name != "pole_to_pendulum"
-                or cfg.cart_action_scale != 100.0
-                or cfg.pendulum_action_scale != 50.0
-            ):
-                raise ValueError("Native Pendulum control implementation/mapping mismatch")
-            joint, scale, unit = (
-                ("slider_to_cart", 100.0, "N")
-                if agent == "cart"
-                else ("pole_to_pendulum", 50.0, "Nm")
-            )
-            if env.robot.find_joints(joint)[1] != [joint]:
-                raise ValueError("Native Pendulum joint order mismatch")
-            if physical is not None and (
-                physical.control_mode != "effort"
-                or physical.joints != (joint,)
-                or physical.scale != (scale,)
-                or physical.offset not in (None, (0.0,))
-                or physical.units != (unit,)
-            ):
-                raise ValueError("Declared Pendulum physical controls differ from native mapping")
-        elif module == "isaaclab_tasks.core.handover.handover_env":
-            from nexuml_library.scenarios.reinforcement.isaaclab_handover_task import (
-                verify_controls,
-            )
-
-            verify_controls(env, field)
-        elif physical is not None or field.mapping_id is not None:
-            raise ValueError("Declared MARL physical controls need a maintained native binding")
+        verifier = self.bindings.verify_group_controls
+        if verifier is not None:
+            verifier.build(self.owner.native, agent, field)
+        elif field.physical is not None or field.mapping_id is not None:
+            raise ValueError("Declared MARL physical controls need a native control verifier")
 
     def _state(self, observations):
         self._membership(observations)
