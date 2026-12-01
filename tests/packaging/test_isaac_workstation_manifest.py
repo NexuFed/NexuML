@@ -23,7 +23,7 @@ def test_isaac_workstation_manifest():
     assert "kubernetes.io/hostname" not in spec["nodeSelector"]
     assert pod["metadata"]["annotations"]["netbird.io/setup-key"] == "isaac-workstation"
     assert spec["imagePullSecrets"] == [{"name": "regcred"}]
-    assert spec["restartPolicy"] == "Never"
+    assert spec["restartPolicy"] == "OnFailure"
     assert spec["automountServiceAccountToken"] is False
     assert "runAsUser" not in spec["securityContext"]
     assert "fsGroup" not in spec["securityContext"]
@@ -141,6 +141,7 @@ def test_training_job_reuses_the_editor_image_and_pvc_without_streaming():
     assert job["kind"] == "Job"
     assert job["spec"]["backoffLimit"] == 0
     spec = job["spec"]["template"]["spec"]
+    assert spec["restartPolicy"] == "Never"
     assert spec["volumes"] == editor["volumes"]
     assert spec["securityContext"]["runAsUser"] == 1234
     assert spec["securityContext"]["seccompProfile"] == editor["securityContext"]["seccompProfile"]

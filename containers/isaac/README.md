@@ -44,6 +44,12 @@ The output directory's parent must exist. It writes the selected manifests and
 local image ID only after headless CartPole trains on the target GPU. It does
 not upload an image or change either Kubernetes manifest.
 
+The [private cluster workflow](../../.k8s/isaac/README.md#qualify-a-replacement)
+uses the same workspace resolver and a disposable GPU Job when the build
+runner has no GPU. Its decoder is a separate verification tool, not a
+dependency of the editor, public recipes or Ray workers. The cu128 build
+remains independent of this CUDA 13 refresh.
+
 ## Use the image
 
 With GPU access and the NVIDIA license accepted, run a training job with the

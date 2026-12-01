@@ -130,10 +130,26 @@ The exact-image refresh on the RTX 4080 SUPER rejected cu134 and cu132
 `sha256:e7be014c21cd6af84190962ba7a03391a1d9704fc7c60654aafaab91115f5706`
 reported Torch 2.11.0+cu130, CUDA 13.0, Lab 3.0.0 and Kit
 `6.2.0-rc.14+release.52805.02189a84.gl`. Its installed CLI completed 32
-physical Isaac CartPole frames with optimizer updates. Chromium also decoded
+physical Isaac CartPole frames with eight optimizer steps. Chromium also decoded
 the editor from that same image over loopback WebRTC: live 1920×1080 video,
 consecutive presented frames 1169→1170, advancing RTP timestamps, and 18
 distinct quantized red levels. This is runtime evidence, not a registry digest.
+
+The private refresh workflow adapts the protected-default-branch refresh,
+source bounds and commit verification from `feature/container-build-profiles`
+(`d5495635`). The Python inputs are the workspace declarations and generated
+lock. The general-purpose container branch's Python/toolkit matrices and
+parallel lockfiles are not inputs to this Kit overlay.
+
+Harbor manifest `sha256:945c93876354a4174520e0a68bc658ce13a05e41891420c5223b3d36e9f2be6e`
+was read back from `library/nexuml-isaac`; its bytes hashed to this digest and
+its config digest matched the tested Docker image ID above. Running the Job's
+exact training command locally returned 32 frames and 8 optimizer steps. The
+packaged Chromium decoder also passed against that image, using the editor
+container's network namespace and no published port (1920×1080, frames 4→5).
+The CIP verification Job `isaac-verify-pc8cg` was admitted but initially
+Pending: the eligible RTX was allocated. Neither the previous deployment pin
+nor the public CUDA release workflow was changed by submission.
 
 ## Fresh policy and checkpoint continuation (6.3)
 

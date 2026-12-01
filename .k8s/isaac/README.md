@@ -18,6 +18,34 @@ preload, host networking, public Service, or node firewall change is needed.
   needs write access to `/mnt/persistent/nexuml/isaac-workstation`. Do not
   recursively change ownership on an existing shared volume.
 
+## Qualify a replacement
+
+The **Refresh private Isaac image** workflow builds on the CPU runner and sends
+the candidate digest to a short-lived Job on a compatible `cip-gpu` node. It
+runs CartPole first, then starts the editor on the same GPU. Chromium decodes
+the stream inside that pod. The check needs no Service, NetBird enrollment,
+node access or persistent volume. Deleting the Job also deletes its editor.
+
+Configure the `isaac-harbor` Actions environment for the protected default
+branch only: `HARBOR_USERNAME` and `HARBOR_TOKEN` for the two internal image
+repositories, and `ISAAC_KUBECONFIG` for namespaced Job creation, observation,
+logs, deletion and reading the workstation network policy. Use the existing
+site CA. Harbor's `library` project allows anonymous reads from the site
+network; this workflow publishes no image to GHCR or Docker Hub.
+
+The workflow tries the official CUDA families newest first. A changed
+`pyproject.toml`/`uv.lock` pair is returned for review. Scheduled and manual
+runs stage and verify candidates. Only a protected default-branch push tags
+an image `verified-<commit>` after the checked-in pair passes on the GPU.
+Update `pod.yaml` and `job.yaml` together using the reported **manifest digest**.
+Neither publishing a candidate nor failing a check modifies a running workload.
+
+To recheck two existing private digests from a site checkout:
+
+```bash
+bash .k8s/isaac/verify-job.sh "$ISAAC_IMAGE_REF" "$DECODER_IMAGE_REF"
+```
+
 ## Enroll a pod-local NetBird peer
 
 The installed operator supports `netbird.io/setup-key` and `NBSetupKey`.

@@ -105,6 +105,13 @@ dataset-oriented `smoke` command is not an RL acceptance path.
 
 ## Optional robotics dependencies
 
+For the public CartPole recipes, select just the provider you run from the
+workspace lock: `--extra library --extra reinforcement` for Gymnasium, `--extra library --extra mujoco`
+for `InvertedPendulum-v5`, or `--extra isaac` for Isaac Lab. Add `--extra ray`
+for Ray submission and `--extra spectator` for live Viser. The full Kit editor
+uses the `isaac-image` group on the NVIDIA base; MuJoCo does not need it, and
+none of the three tasks needs LeRobot.
+
 The Physical AI dependency group is `nexuml[robots]` (forwarded to
 `nexuml-library[robots]`), deliberately **not** included in `all`. It selects
 Isaac Lab/Sim, standalone physics, robot datasets and small imitation-policy
