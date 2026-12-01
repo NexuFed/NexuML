@@ -180,6 +180,9 @@ def train_cmd(
         "--execution-profile",
         help="Trusted Ray Jobs YAML profile; wraps training execution before -O overrides.",
     ),
+    stage: Optional[list[str]] = typer.Option(
+        None, "--stage", help="Ray Jobs: include a sibling file relative to --scenario-file."
+    ),
     max_epochs: Optional[int] = typer.Option(None, "--max-epochs", help="Override max epochs"),
     trainer_checkpoint: Optional[Path] = typer.Option(
         None,
@@ -299,6 +302,15 @@ def train_cmd(
         assert trainer_checkpoint is not None
         scenario = load_scenario_from_trainer_checkpoint(trainer_checkpoint)
 
+    from nexuml.execution.definitions import RayJobsSDKExecution
+
+    job_inputs = {}
+    if isinstance(scenario.execution, RayJobsSDKExecution) and loaded_file is not None:
+        job_inputs = {"scenario_file": scenario_file, "stage_files": tuple(stage or ())}
+    elif stage:
+        console.print("[red]--stage requires --scenario-file and Ray Jobs execution[/red]")
+        raise typer.Exit(1)
+
     provenance_captured = False
 
     def capture_provenance(result):
@@ -332,6 +344,7 @@ def train_cmd(
         trainer_checkpoint=trainer_checkpoint,
         on_trained=capture_provenance,
         on_completed=report_completed,
+        **job_inputs,
     )
     if not provenance_captured:
         capture_provenance(result)

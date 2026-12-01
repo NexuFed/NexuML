@@ -112,8 +112,11 @@ UV_CONCURRENT_DOWNLOADS=4
 
 `{run_id}` is resolved in the Python command and environment values for each
 submission, even when reusing a spec. The caller's spec is not mutated.
-Source upload defaults to `working_dir="."`; relative paths use the submission
-directory, not a profile file's directory. Address, CA and pool are not hardcoded.
+`runtime_env.working_dir` selects the local project root, not a directory to
+upload wholesale. Locked uv setup stages `pyproject.toml` and `uv.lock`; use
+`project_files` to select any editable packages or build inputs they require.
+Relative paths use the submission directory, not the profile's directory.
+Address, CA and pool are not hardcoded.
 
 The project's lockfile owns dependencies and Python compatibility. Select extras
 through `setup_command`; the optional profile below supplies this checkout's values.
@@ -146,6 +149,7 @@ type: ray-jobs-sdk
 version: "1"
 params:
   setup_command: [uv, sync, --locked, --python, "3.12", --extra, library, --extra, ray]
+  project_files: [README.md, LICENSE, src/nexuml, library/pyproject.toml, library/README.md, library/src]
   entrypoint_resources: {pool_gpu_workers: 1}
 ```
 
@@ -196,14 +200,18 @@ export outputs remain requested paths until a terminal result proves they exist.
 The actual worker allocation and setup-versus-learning phase are unknown at
 submission; inspect the job logs rather than infer learning from a running status.
 
-The backend sends the resolved scenario after overrides, resets execution to
-`LocalExecution`, and invokes the normal remote CLI. It does not rerun the factory,
-compile locally, write local staging files or recursively submit.
+The backend sends the resolved scenario after overrides and invokes the normal
+remote CLI with the selected inner execution. It does not rerun the factory,
+compile locally, or recursively submit. Ray Train workers use the same locked uv
+profile on each node. A prepared environment must be available on every worker.
 `--artifact-dir` snapshots remain local and include the submission ID.
 
-Datasets, importable components, trainer checkpoints and selective
-`scenario.checkpoint.source` must be worker-accessible; they are not implicitly
-transported. Set unique absolute `exports[].output` paths on durable storage.
+For `--scenario-file`, submit sibling modules or assets with repeated `--stage`
+options, for example `--stage task.py`. A relative `scenario.checkpoint.source`
+is included from that same directory. Symlinks and paths outside it are rejected.
+Installed components come from the selected project dependencies. Datasets,
+absolute weight paths, and `--trainer-checkpoint` must already be worker-accessible;
+the submitter does not read them. Set unique absolute `exports[].output` paths on durable storage.
 `NEXUML_LOGS_ROOT` redirects relative logs, **not policy exports**. Nothing infers
 persistent output storage.
 

@@ -76,6 +76,14 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
                 "--extra",
                 "ray",
             ],
+            "project_files": [
+                "README.md",
+                "LICENSE",
+                "src/nexuml",
+                "library/pyproject.toml",
+                "library/README.md",
+                "library/src",
+            ],
             "entrypoint_resources": {"pool_gpu_workers": 1},
         },
     }
@@ -397,6 +405,11 @@ def test_profile_reaches_sdk_without_reentering_profile_selection(monkeypatch):
             assert address is None and kwargs == {"verify": True}
 
         def submit_job(self, **kwargs):
+            root = Path(kwargs["runtime_env"]["working_dir"])
+            assert (root / "uv.lock").is_file()
+            assert (root / "src/nexuml/cli/main.py").is_file()
+            assert (root / "library/pyproject.toml").is_file()
+            assert not (root / "tests").exists()
             calls.append(kwargs)
             return "ray_profile"
 

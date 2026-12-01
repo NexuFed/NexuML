@@ -7,6 +7,7 @@ import math
 import shlex
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -271,6 +272,8 @@ def submit_ray_job(
     device: str | None = None,
     overrides: Sequence[str] = (),
     playback: dict[str, Any] | None = None,
+    scenario_file: Path | None = None,
+    stage_files: tuple[str, ...] = (),
 ) -> str:
     """Submit through shared execution dispatch without constructing a local runtime.
 
@@ -300,6 +303,11 @@ def submit_ray_job(
         device=device,
         overrides=overrides,
         playback=playback,
+        **(
+            {"scenario_file": scenario_file, "stage_files": stage_files}
+            if scenario_file is not None or stage_files
+            else {}
+        ),
     )
 
 
@@ -328,7 +336,13 @@ def _validate_remote_resume(config_path: Path, checkpoint_path: str) -> None:
             raise ValueError(f"Remote resume requires unchanged checkpoint {field} settings")
 
 
-def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
+def _submit_ray_job(
+    scenario: ScenarioSpec,
+    *,
+    scenario_file: Path | None = None,
+    stage_files: tuple[str, ...] = (),
+    **kwargs: Any,
+) -> str:
     """Launch once after shared preflight; never re-enter the execution service.
 
     Returns:
@@ -338,16 +352,13 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
         ValueError: If execution or command inputs are invalid.
         RuntimeError: If the optional Jobs SDK is unavailable.
     """
-    from nexuml.core.config import ResolvedConfig
-    from nexuml.core.serialization import lower_model, restore_model_data
+    from nexuml.execution._ray_job_inputs import stage_job_inputs
     from nexuml.execution.definitions import RayClusterExecution, RayJobsSDKExecution
 
     if not isinstance(scenario.execution, RayJobsSDKExecution):
         raise ValueError("Ray Jobs transport requires registered execution type='ray-jobs-sdk'")
     argv = _ray_job_argv("<remote-config>", **kwargs)
-    execution = RayJobsSDKExecution.model_validate(
-        restore_model_data(lower_model(scenario.execution), RayJobsSDKExecution)
-    )
+    execution = scenario.execution.model_copy(deep=True)
     run_id = uuid4().hex
     python = execution.py_executable.replace("{run_id}", run_id)
     runtime_env = execution.runtime_env
@@ -368,10 +379,61 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
     # The outer transport never crosses the worker configuration boundary.
     inner = execution.inner
     if isinstance(inner, RayClusterExecution):
-        target = inner.target.model_copy(update={"working_dir": None})
+        if scenario_file is not None:
+            # Keep Ray's unpacked working directory when Train starts each rank.
+            runtime_env.setdefault("env_vars", {})["RAY_CHDIR_TO_TRIAL_DIR"] = "0"
+        worker_python = inner.target.py_executable
+        if execution.setup_command is not None:
+            worker_python = shlex.join(
+                ["uv", "run", "--exact", *execution.setup_command[2:], "python"]
+            )
+        elif worker_python is None and python != "python":
+            worker_python = python
+        target = inner.target.model_copy(
+            update={"working_dir": None, "py_executable": worker_python}
+        )
         inner = inner.model_copy(update={"target": target})
     remote = scenario.model_copy(update={"execution": inner})
-    config = ResolvedConfig.from_scenario(remote).to_yaml()
+    acceptance = argv[0] == "acceptance"
+    with TemporaryDirectory(prefix="nexuml-ray-inputs-") as directory:
+        if not acceptance:
+            remote = stage_job_inputs(
+                Path(directory),
+                remote,
+                execution,
+                runtime_env,
+                scenario_file=scenario_file,
+                stage_files=stage_files,
+            )
+        entrypoint = _remote_entrypoint(
+            remote, argv, command, execution.setup_command, kwargs.get("trainer_checkpoint")
+        )
+        client = JobSubmissionClient(execution.address, verify=execution.verify)
+        return client.submit_job(
+            entrypoint=entrypoint,
+            runtime_env=runtime_env,
+            entrypoint_num_cpus=execution.entrypoint_num_cpus,
+            entrypoint_num_gpus=execution.entrypoint_num_gpus,
+            entrypoint_memory=execution.entrypoint_memory,
+            entrypoint_resources=execution.entrypoint_resources,
+            **(
+                {"submission_id": kwargs["submission_id"]}
+                if acceptance and kwargs.get("submission_id") is not None
+                else {}
+            ),
+        )
+
+
+def _remote_entrypoint(
+    scenario: ScenarioSpec,
+    argv: list[str],
+    command: list[str],
+    setup_command: list[str] | None,
+    trainer_checkpoint: str | Path | None,
+) -> str:
+    from nexuml.core.config import ResolvedConfig
+
+    config = ResolvedConfig.from_scenario(scenario).to_yaml()
     acceptance = argv[0] == "acceptance"
     config_index = 3 if argv[0] in {"evaluate", "play"} else 2
     bootstrap = "\n".join(
@@ -409,10 +471,9 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
                     *(
                         [
                             "    from nexuml.execution.ray_job import _validate_remote_resume",
-                            "    _validate_remote_resume(config, "
-                            f"{str(kwargs['trainer_checkpoint'])!r})",
+                            f"    _validate_remote_resume(config, {str(trainer_checkpoint)!r})",
                         ]
-                        if argv[0] == "train" and kwargs.get("trainer_checkpoint") is not None
+                        if argv[0] == "train" and trainer_checkpoint is not None
                         else []
                     ),
                     "    if cancel_signal: raise SystemExit(128 + cancel_signal)",
@@ -431,8 +492,8 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
         ]
     )
     entrypoint = shlex.join([*command, "-c", bootstrap])
-    if execution.setup_command is not None:
-        entrypoint = f"{shlex.join(execution.setup_command)} && exec {entrypoint}"
+    if setup_command is not None:
+        entrypoint = f"{shlex.join(setup_command)} && exec {entrypoint}"
     if acceptance:
         entrypoint = shlex.join(
             [
@@ -454,17 +515,4 @@ def _submit_ray_job(scenario: ScenarioSpec, **kwargs: Any) -> str:
                 entrypoint,
             ]
         )
-    client = JobSubmissionClient(execution.address, verify=execution.verify)
-    return client.submit_job(
-        entrypoint=entrypoint,
-        runtime_env=runtime_env,
-        entrypoint_num_cpus=execution.entrypoint_num_cpus,
-        entrypoint_num_gpus=execution.entrypoint_num_gpus,
-        entrypoint_memory=execution.entrypoint_memory,
-        entrypoint_resources=execution.entrypoint_resources,
-        **(
-            {"submission_id": kwargs["submission_id"]}
-            if acceptance and kwargs.get("submission_id") is not None
-            else {}
-        ),
-    )
+    return entrypoint

@@ -129,6 +129,7 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
     # Schema-driven callers must omit this conditional default rather than force base Python.
     py_executable: str = Field(default_factory=lambda: "python", min_length=1)
     runtime_env: dict[str, Any] = Field(default_factory=lambda: {"working_dir": "."})
+    project_files: tuple[str, ...] = ()
     entrypoint_num_cpus: float = Field(default=0, ge=0, allow_inf_nan=False)
     entrypoint_num_gpus: float = Field(default=1, ge=0, allow_inf_nan=False)
     entrypoint_memory: int | None = Field(default=None, ge=0)
@@ -216,6 +217,10 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
                 raise ValueError(
                     "Ray Train learners own GPUs; Ray Jobs entrypoint_num_gpus must be 0"
                 )
+            if self.setup_command is not None and (
+                self.setup_command[:2] != ["uv", "sync"] or "--locked" not in self.setup_command
+            ):
+                raise ValueError("Ray Jobs with Ray Train requires uv sync --locked or no setup")
         if not shlex.split(self.py_executable):
             raise ValueError("ray-jobs-sdk py_executable must contain a Python command")
         if argv[0] == "acceptance" and self.setup_command is not None:

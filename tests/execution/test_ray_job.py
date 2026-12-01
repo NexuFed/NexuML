@@ -104,7 +104,7 @@ def test_submission_preserves_native_sdk_options_and_caller(jobs_client, monkeyp
         address="https://jobs.example.test",
         verify="/certs/ca.pem",
         setup_command=None,
-        py_executable="uv run --locked --python 3.12 --extra isaac --extra ray python",
+        py_executable="prepared-python -u",
         runtime_env={
             "working_dir": ".",
             "excludes": ["private/"],
@@ -122,9 +122,9 @@ def test_submission_preserves_native_sdk_options_and_caller(jobs_client, monkeyp
 
     assert jobs_client.connection == {"address": execution.address, "verify": execution.verify}
     kwargs = jobs_client.submission
-    assert kwargs["runtime_env"] == execution.runtime_env
+    assert kwargs["runtime_env"] == {"env_vars": execution.runtime_env["env_vars"]}
     assert kwargs["runtime_env"] is not execution.runtime_env
-    assert kwargs["runtime_env"]["excludes"] is not execution.runtime_env["excludes"]
+    assert kwargs["runtime_env"]["env_vars"] is not execution.runtime_env["env_vars"]
     assert kwargs["entrypoint_resources"] is not execution.entrypoint_resources
     assert kwargs["entrypoint_num_cpus"] == 2
     assert kwargs["entrypoint_num_gpus"] == 1
@@ -280,8 +280,89 @@ def test_reusing_default_spec_creates_a_private_environment_for_each_job(jobs_cl
 def test_prepared_environment_opt_out_reaches_sdk_without_uv_setup(jobs_client):
     scenario = ScenarioSpec(name="prepared", execution=RayJobsSDKExecution(setup_command=None))
     submit_ray_job(scenario)
-    assert jobs_client.submission["runtime_env"] == {"working_dir": "."}
+    assert jobs_client.submission["runtime_env"] == {}
     assert shlex.split(jobs_client.submission["entrypoint"])[:2] == ["python", "-c"]
+
+
+def test_job_stages_only_selected_inputs_and_keeps_resume_remote(
+    jobs_client, tmp_path, monkeypatch
+):
+    from nexuml.core.types import CheckpointLoadSpec
+
+    project = tmp_path / "project"
+    project.mkdir()
+    for name in ("pyproject.toml", "uv.lock", "README.md", ".env", "private.py"):
+        (project / name).write_text(name)
+    author = tmp_path / "author"
+    author.mkdir()
+    scenario_file = author / "scenario.py"
+    scenario_file.write_text("from task import configure")
+    (author / "task.py").write_text("def configure(): pass")
+    (author / "weights.safetensors").write_bytes(b"selected weights")
+    (author / "results").write_text("not selected")
+    execution = RayJobsSDKExecution(
+        runtime_env={"working_dir": str(project)},
+        project_files=("README.md",),
+        inner=RayClusterExecution(workers=2),
+    )
+    scenario = ScenarioSpec(
+        name="scoped",
+        execution=execution,
+        checkpoint=CheckpointLoadSpec(source="weights.safetensors"),
+    )
+
+    import ray.job_submission as sdk
+
+    original_submit = sdk.JobSubmissionClient.submit_job
+
+    def submit(client, **kwargs):
+        root = Path(kwargs["runtime_env"]["working_dir"])
+        assert {
+            file.relative_to(root).as_posix() for file in root.rglob("*") if file.is_file()
+        } == {
+            "pyproject.toml",
+            "uv.lock",
+            "README.md",
+            "_nexuml_scenario/scenario.py",
+            "_nexuml_scenario/task.py",
+            "_nexuml_scenario/weights.safetensors",
+        }
+        assert (root / "_nexuml_scenario/weights.safetensors").read_bytes() == b"selected weights"
+        assert kwargs["runtime_env"]["env_vars"]["PYTHONPATH"] == "_nexuml_scenario"
+        assert kwargs["runtime_env"]["env_vars"]["RAY_CHDIR_TO_TRIAL_DIR"] == "0"
+        return original_submit(client, **kwargs)
+
+    monkeypatch.setattr(sdk.JobSubmissionClient, "submit_job", submit)
+    submit_ray_job(
+        scenario,
+        scenario_file=scenario_file,
+        stage_files=("task.py",),
+        trainer_checkpoint="/worker/run/checkpoint.ckpt",
+    )
+    supplied = jobs_client.submission
+    bootstrap = shlex.split(supplied["entrypoint"])[-1]
+    assert str(tmp_path) not in bootstrap
+    assert "uv run --exact --locked python" in bootstrap
+    assert "_nexuml_scenario/weights.safetensors" in bootstrap
+    assert "/worker/run/checkpoint.ckpt" in bootstrap
+    assert not Path(supplied["runtime_env"]["working_dir"]).exists()
+    assert scenario.checkpoint.source == "weights.safetensors"
+
+
+@pytest.mark.parametrize("requested", ["../private.py", "escape.py", ".env"])
+def test_job_rejects_escaping_and_hidden_siblings(jobs_client, tmp_path, requested):
+    author = tmp_path / "author"
+    author.mkdir()
+    file = author / "scenario.py"
+    file.touch()
+    secret = tmp_path / "private.py"
+    secret.touch()
+    (author / "escape.py").symlink_to(secret)
+    (author / ".env").touch()
+    scenario = ScenarioSpec(name="scoped", execution=RayJobsSDKExecution(setup_command=None))
+    with pytest.raises(ValueError, match="Ray Jobs input"):
+        submit_ray_job(scenario, scenario_file=file, stage_files=(requested,))
+    assert jobs_client.connection is None
 
 
 def test_job_submission_failure_propagates_without_retry(jobs_client):
