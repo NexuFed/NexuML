@@ -722,7 +722,7 @@ def test_grouped_checkpoint_captures_native_task_configuration_but_not_viewer(ch
         update={
             "task_config": IsaacTaskConfigSpec(
                 factory=(
-                    "nexuml_library.scenarios.reinforcement.isaaclab_custom_task:"
+                    "nexuml_library.scenarios.reinforcement.native_tasks.cartpole:"
                     "configure_custom_cartpole"
                 ),
                 kwargs={"episode_length_s": 0.1, "env_spacing": 2.0},

@@ -23,6 +23,7 @@ from nexuml.core.types import (
     DataSpec,
     InteractionSpec,
     PolicySpec,
+    RLEvaluationSchedule,
     RLEvaluationSpec,
     RLVideoSpec,
     ScenarioSpec,
@@ -91,8 +92,6 @@ def test_lowered_and_yaml_round_trips_keep_offline_training_and_dataset_evaluati
         episodes=2,
         seed=seed,
         max_steps_per_episode=3,
-        every_n_frames=16,
-        at_start=True,
         video=RLVideoSpec(enabled=True, format="both", fps=15, max_frames=2, max_size=8),
     )
     original = lower_model(scenario)
@@ -140,28 +139,24 @@ def test_top_level_block_reuses_episode_media_and_schedule_validation(options):
     [
         ("offline", True, None, None, None),
         ("offline", True, 0, None, 0),
-        ("rl", True, None, 91, None),
+        ("rl", True, None, 91, 91),
         ("rl", True, 0, 91, 0),
         ("rl", True, 7, 91, 7),
         ("rl", False, None, 91, 91),
         ("rl", False, None, None, None),
-        ("rl", False, 0, 91, 0),
-        ("rl", False, 7, 91, 7),
     ],
 )
-def test_resolution_precedence_and_seed_fallback_are_training_mode_independent(
+def test_scoring_settings_and_seed_default_are_training_mode_independent(
     mode, explicit, episode_seed, training_seed, expected
 ):
     scenario = offline_scenario() if mode == "offline" else cartpole_ppo()
     options = RLEvaluationSpec(episodes=2, seed=episode_seed, max_steps_per_episode=3)
     if mode == "rl":
         scenario.training.seed = training_seed
-        scenario.training.evaluation = (
-            RLEvaluationSpec(episodes=9, seed=83, max_steps_per_episode=1) if explicit else options
-        )
     scenario.policy_evaluation = options if explicit else None
-    # Exercise old YAML that does not contain the new field at all.
+    # Omitted RL scoring settings resolve to the default scoring block.
     if not explicit:
+        options = RLEvaluationSpec()
         values = lower_model(scenario)
         del values["policy_evaluation"]
         scenario = ResolvedConfig.model_validate(restore_model_data(values, ResolvedConfig))
@@ -208,11 +203,10 @@ def test_missing_inputs_fail_actionably_before_runtime_or_training_allocation(
 
 
 @pytest.mark.parametrize("mode", ["offline", "rl"])
-def test_explicit_zero_episodes_overrides_legacy_and_allocates_nothing(fake, monkeypatch, mode):
+def test_zero_episodes_allocates_nothing(fake, monkeypatch, mode):
     scenario, policy = fake
     if mode == "rl":
         scenario.training = cartpole_ppo().training
-        scenario.training.evaluation = RLEvaluationSpec(episodes=9)
     scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
     before = lower_model(scenario)
     forbid_training(monkeypatch)
@@ -412,17 +406,15 @@ def test_offline_failure_closes_runtime_without_masking_error_or_leaking_state(
 def test_rl_current_evaluation_cache_and_hooks_follow_authoritative_block(fake, monkeypatch):
     scenario, policy = fake
     scenario.training = cartpole_ppo().training
-    scenario.training.evaluation = RLEvaluationSpec(episodes=0)
+    schedule = RLEvaluationSchedule(at_start=True, every_n_frames=16)
+    scenario.training.evaluation = schedule
     scenario.policy_evaluation = RLEvaluationSpec(
         episodes=2,
         seed=None,
         max_steps_per_episode=3,
-        every_n_frames=16,
-        at_start=True,
         video=RLVideoSpec(enabled=True, max_frames=2),
     )
-    legacy = scenario.training.evaluation
-    legacy_before = legacy.model_dump()
+    schedule_before = schedule.model_dump()
     # Only evaluator hooks/cache are under test, not a fake PPO training proof.
     monkeypatch.setattr(PPO, "build", lambda self, context: nn.Identity())
     module = NexuRLLightningModule(scenario, policy=policy)
@@ -444,38 +436,35 @@ def test_rl_current_evaluation_cache_and_hooks_follow_authoritative_block(fake, 
     first = module.evaluate_current_policy()
     module.on_fit_end()
     assert len(FakeEnvironment.instances) == len(media) == 1
-    assert FakeEnvironment.instances[0].resets == [None, None]
-    scenario.training.seed = 99
+    assert FakeEnvironment.instances[0].resets == [0, 1]
     assert module.evaluate_current_policy() == first
     assert len(FakeEnvironment.instances) == 1
-    scenario.policy_evaluation.seed = 0
+    scenario.training.seed = 99
     module.evaluate_current_policy()
     assert len(FakeEnvironment.instances) == len(media) == 2
-    assert FakeEnvironment.instances[-1].resets == [0, 1]
+    assert FakeEnvironment.instances[-1].resets == [99, 100]
     assert media[-1][1] == scenario.policy_evaluation.video
-    scenario.policy_evaluation = None
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
     assert module.evaluate_current_policy() == {}
     assert len(FakeEnvironment.instances) == 2
-    assert scenario.training.evaluation is legacy and legacy.model_dump() == legacy_before
+    assert scenario.training.evaluation is schedule and schedule.model_dump() == schedule_before
 
 
 @pytest.mark.requires_optional("gymnasium")
 @pytest.mark.requires_optional("torchrl")
-def test_explicit_block_controls_real_rl_cadence_without_rewriting_legacy(tmp_path, monkeypatch):
+def test_scheduled_and_standalone_rl_scoring_use_the_same_settings(tmp_path, monkeypatch):
     from nexuml.training.lightning import NexuSession
     import nexuml.training.reinforcement as module
 
     scenario = cartpole_ppo(total_frames=32, frames_per_batch=16)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(episodes=0)
+    schedule = RLEvaluationSchedule(at_start=True, every_n_frames=16)
+    scenario.training.evaluation = schedule
     scenario.policy_evaluation = RLEvaluationSpec(
         episodes=1,
         seed=0,
         max_steps_per_episode=2,
-        at_start=True,
-        every_n_frames=16,
     )
-    legacy = scenario.training.evaluation
     calls = []
     original = module.evaluate_policy
 
@@ -492,4 +481,5 @@ def test_explicit_block_controls_real_rl_cadence_without_rewriting_legacy(tmp_pa
     ).run()
     assert calls == [0, 16, 32]
     assert result.interaction_results["eval/rl/length_mean"] == 2
-    assert scenario.training.evaluation is legacy and legacy.episodes == 0
+    assert original(result.policy, scenario) == result.interaction_results
+    assert scenario.training.evaluation is schedule

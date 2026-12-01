@@ -317,7 +317,7 @@ def test_headless_gazebo_production_transport_controls_robot(headless_ros_gazebo
     assert spec.interaction is not None and isinstance(spec.training, ReinforcementLearningSpec)
     spec.interaction.environment = definition
     spec.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    spec.training.evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
     result = NexuSession(
         spec, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False
     ).run()

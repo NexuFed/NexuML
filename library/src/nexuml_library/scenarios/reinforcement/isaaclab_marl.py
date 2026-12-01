@@ -155,6 +155,7 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
         pipeline=PipelineSpec(stages={}),
         interaction=InteractionSpec(environment=definition),
         policy=PolicySpec(groups=policies),
+        policy_evaluation=RLEvaluationSpec(episodes=0),
         logging=LoggingSpec(tensorboard=None),
         training=ReinforcementLearningSpec(
             algorithm=(MAPPO if centralized else IPPO)(update_epochs=2, minibatch_size=64),
@@ -171,7 +172,6 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
                 env_device="cuda:0",
                 storing_device="cuda:0",
             ),
-            evaluation=RLEvaluationSpec(episodes=0, at_start=False, every_n_frames=None),
         ),
     )
 

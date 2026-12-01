@@ -22,7 +22,7 @@ def test_learning_recipe_keeps_native_task_and_declares_learning_budget():
     assert training.frames_per_batch == 8192
     assert training.total_frames == 2097152
     assert training.seed == 0
-    assert training.evaluation.episodes == 0
+    assert spec.policy_evaluation.episodes == 0
     algorithm = training.algorithm
     assert algorithm.actor_lr == algorithm.critic_lr == 0.001
     assert algorithm.update_epochs == 5

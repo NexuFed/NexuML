@@ -59,7 +59,7 @@ def test_custom_cartpole_owns_registration_configuration_and_outcome(monkeypatch
     import gymnasium
 
     from nexuml_library.scenarios.reinforcement.isaaclab_custom import isaac_custom_cartpole_ppo
-    from nexuml_library.scenarios.reinforcement.isaaclab_custom_task import cart_out_of_bounds
+    from nexuml_library.scenarios.reinforcement.native_tasks.cartpole import cart_out_of_bounds
 
     environment = isaac_custom_cartpole_ppo().interaction.environment
     module, task = environment.task.split(":")
@@ -183,7 +183,7 @@ def test_static_contract_identity_configuration_and_inference(
     assert training.collector == CollectorSpec(
         num_envs_per_collector=32, env_device="cuda:0", storing_device="cuda:0"
     )
-    assert training.evaluation == RLEvaluationSpec(episodes=0)
+    assert spec.policy_evaluation == RLEvaluationSpec(episodes=0)
     assert spec.logging.tensorboard is not None
     definition.validate_training(training)
 
@@ -417,19 +417,16 @@ def test_preflight_rejects_non_cuda_or_mismatched_resolved_learner(training, dev
     "changes",
     [
         {"episodes": 1},
-        {"at_start": True},
-        {"every_n_frames": 64},
         {"video": RLVideoSpec(enabled=True)},
     ],
 )
 def test_preflight_rejects_every_automatic_evaluation_setting(training, changes):
-    # A copied spec also exercises video=True independently of the episodes guard.
-    training.evaluation = training.evaluation.model_copy(update=changes)
+    evaluation = RLEvaluationSpec().model_copy(update=changes)
     with pytest.raises(ValueError, match="automatic fit evaluation") as error:
-        IsaacLabEnvironment().validate_training(training)
+        IsaacLabEnvironment().validate_training(training, evaluation=evaluation)
     assert "fresh-process" in str(error.value)
     assert "nexuml evaluate <policy-package> --device cuda:0" in str(error.value)
-    assert "--override training.evaluation.episodes=3" in str(error.value)
+    assert "--override policy_evaluation.episodes=3" in str(error.value)
 
 
 def test_explicit_policy_evaluation_cannot_bypass_isaac_training_preflight(monkeypatch):
@@ -437,7 +434,8 @@ def test_explicit_policy_evaluation_cannot_bypass_isaac_training_preflight(monke
     from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
     scenario = isaac_cartpole_ppo()
-    scenario.policy_evaluation = RLEvaluationSpec(episodes=1, at_start=True)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=1)
+    scenario.training.evaluation.at_start = True
 
     def forbidden(*args, **kwargs):
         pytest.fail("Isaac preflight must reject automatic evaluation before compile/native build")
@@ -544,7 +542,9 @@ def test_fresh_discovery_yaml_compile_and_inference_forbid_native_imports():
         class BlockNative(importlib.abc.MetaPathFinder):
             def find_spec(self, fullname, path=None, target=None):
                 root = fullname.split('.')[0]
-                if root.startswith(('isaaclab', 'isaacsim')) or root in {'omni', 'pxr'}:
+                if root.startswith(('isaaclab', 'isaacsim')) or root in {
+                    'omni', 'pxr', 'gymnasium'
+                }:
                     attempts.append(fullname)
                     raise AssertionError('unexpected native import: ' + fullname)
         sys.meta_path.insert(0, BlockNative())

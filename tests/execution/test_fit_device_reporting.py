@@ -32,14 +32,14 @@ def test_fit_hook_captures_device_before_teardown_without_changing_state(kind, d
     if kind == "supervised":
         owner.pipeline = SimpleNamespace(call_layer_hook=Mock())
     else:
-        from nexuml.core.types import RLEvaluationSpec
+        from nexuml.core.types import RLEvaluationSchedule, RLEvaluationSpec
         from nexuml.tracking import logger
 
         monkeypatch.setattr(logger, "preflight_evaluation_media", Mock())
         owner.scenario = SimpleNamespace(
             interaction=SimpleNamespace(environment=SimpleNamespace(validate_training=validate))
         )
-        owner.training_spec = SimpleNamespace(model_copy=lambda **kwargs: kwargs)
+        owner.training_spec = SimpleNamespace(evaluation=RLEvaluationSchedule())
         owner.evaluation_spec = RLEvaluationSpec(episodes=0)
         owner._resume_world_size = None
         owner._rank_guard = lambda _phase: nullcontext()

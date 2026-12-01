@@ -124,15 +124,8 @@ class NexuRLLightningModule(L.LightningModule):
         if not isinstance(scenario.training, ReinforcementLearningSpec):
             raise ValueError("NexuRLLightningModule requires reinforcement training")
         assert scenario.interaction is not None and scenario.policy is not None
-        evaluation = (
-            scenario.policy_evaluation
-            if scenario.policy_evaluation is not None
-            else scenario.training.evaluation
-        )
-        scenario.interaction.environment.validate_training(
-            scenario.training.model_copy(update={"evaluation": evaluation})
-        )
-        resolve_policy_evaluation(scenario)
+        _, evaluation, _ = resolve_policy_evaluation(scenario)
+        scenario.interaction.environment.validate_training(scenario.training, evaluation=evaluation)
         self.scenario = scenario
         self.fit_device: str | None = None
         self.training_spec = scenario.training
@@ -164,8 +157,7 @@ class NexuRLLightningModule(L.LightningModule):
 
     @property
     def evaluation_spec(self):
-        spec = self.scenario.policy_evaluation
-        return self.training_spec.evaluation if spec is None else spec
+        return self.scenario.policy_evaluation
 
     def forward(self, observation: TensorDict, *, deterministic=True):
         return self.policy(observation, deterministic=deterministic)
@@ -195,9 +187,7 @@ class NexuRLLightningModule(L.LightningModule):
                     "storing_device": str(self.device),
                 }
             )
-        return spec.model_copy(
-            update={"collector": collector, "evaluation": self.evaluation_spec, **updates}
-        )
+        return spec.model_copy(update={"collector": collector, **updates})
 
     def _rank_guard(self, phase):
         return (
@@ -301,8 +291,8 @@ class NexuRLLightningModule(L.LightningModule):
         if not shared_actor and (sync_interval == 1 or int(self.batches) % sync_interval == 0):
             with self._rank_guard("policy synchronization"):
                 synchronize_policy(self._collector, self.algorithm.rollout_policy)
-        interval = self.evaluation_spec.every_n_frames
-        if interval is not None:
+        interval = self.training_spec.evaluation.every_n_frames
+        if self.evaluation_spec.episodes and interval is not None:
             with self._rank_guard("periodic evaluation"):
                 if self.trainer.is_global_zero:
                     if (
@@ -350,9 +340,10 @@ class NexuRLLightningModule(L.LightningModule):
         from nexuml.tracking.logger import preflight_evaluation_media
 
         spec = self.evaluation_spec
+        schedule = self.training_spec.evaluation
         with self._rank_guard("fit setup"):
             self.scenario.interaction.environment.validate_training(
-                self._fit_training(), device=str(self.device)
+                self._fit_training(), device=str(self.device), evaluation=spec
             )
             if not self.trainer.is_global_zero:
                 return
@@ -392,19 +383,20 @@ class NexuRLLightningModule(L.LightningModule):
 
                 require_ray_runtime()
             preflight_evaluation_media(self.trainer.loggers, spec.video)
-            if spec.every_n_frames is not None:
+            if schedule.every_n_frames is not None:
                 self._next_evaluation_frame = (
-                    int(self.frames) // spec.every_n_frames + 1
-                ) * spec.every_n_frames
-            if spec.at_start and int(self.frames) == 0:
+                    int(self.frames) // schedule.every_n_frames + 1
+                ) * schedule.every_n_frames
+            if spec.episodes and schedule.at_start and int(self.frames) == 0:
                 self._request_fit_evaluation()
 
     def on_fit_end(self):
         spec = self.evaluation_spec
+        schedule = self.training_spec.evaluation
         # Fit-end also runs when a resumed checkpoint has no remaining training batches.
         if spec.episodes and (
-            spec.at_start
-            or spec.every_n_frames
+            schedule.at_start
+            or schedule.every_n_frames
             or spec.video.enabled
             or spec.ray is not None
             or spec.process is not None

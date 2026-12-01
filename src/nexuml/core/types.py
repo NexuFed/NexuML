@@ -765,8 +765,6 @@ class RLEvaluationSpec(SpecModel):
     deterministic: bool = True
     seed: int | None = None
     max_steps_per_episode: int | None = Field(default=None, gt=0)
-    every_n_frames: int | None = Field(default=None, gt=0, strict=True)
-    at_start: bool = False
     video: RLVideoSpec = Field(default_factory=RLVideoSpec)
     process: ProcessEvaluationSpec | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -790,13 +788,20 @@ PolicyEvaluationSpec = RLEvaluationSpec
 PolicyVideoSpec = RLVideoSpec
 
 
+class RLEvaluationSchedule(SpecModel):
+    """When fit evaluates; episode and placement settings belong to policy_evaluation."""
+
+    every_n_frames: int | None = Field(default=None, gt=0, strict=True)
+    at_start: bool = False
+
+
 class ReinforcementLearningSpec(SpecModel):
     """Finite-frame Lightning learning; interaction owns the environment."""
 
     mode: Literal["reinforcement"] = "reinforcement"
     algorithm: RLAlgorithmDefinition
     collector: CollectorSpec = Field(default_factory=CollectorSpec)
-    evaluation: RLEvaluationSpec = Field(default_factory=RLEvaluationSpec)
+    evaluation: RLEvaluationSchedule = Field(default_factory=RLEvaluationSchedule)
     total_frames: int = Field(default=100_000, gt=0)
     frames_per_batch: int = Field(default=2_048, gt=0)
     seed: int | None = None
@@ -1119,6 +1124,8 @@ class ScenarioSpec(SpecModel):
         if isinstance(self.training, ReinforcementLearningSpec):
             if self.interaction is None or self.policy is None:
                 raise ValueError("reinforcement training requires scenario.interaction and policy")
+            if self.policy_evaluation is None:
+                self.policy_evaluation = PolicyEvaluationSpec()
             self.training.validate_learner_devices(self.training.devices, self.training.accelerator)
             if self.execution.component_name not in {"local", "ray-jobs-sdk", "ray-cluster"}:
                 raise ValueError("RL requires Local, Ray Jobs or Ray Train execution")

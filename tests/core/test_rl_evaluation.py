@@ -23,6 +23,7 @@ from nexuml.core.types import (
     LoggingSpec,
     MLflowSpec,
     PhysicalSystemContract,
+    RLEvaluationSchedule,
     RLEvaluationSpec,
     RLVideoSpec,
     ReinforcementLearningSpec,
@@ -126,7 +127,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(FakeEnvironment, "factory", FakeRuntime)
     scenario = cartpole_ppo(total_frames=32, frames_per_batch=16)
     scenario.interaction.environment = FakeEnvironment()
-    scenario.training.evaluation = RLEvaluationSpec(episodes=2, seed=7, max_steps_per_episode=5)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=2, seed=7, max_steps_per_episode=5)
     return scenario, FakePolicy()
 
 
@@ -199,7 +200,7 @@ def test_task_outcomes_are_separate_from_returns_and_reset_per_episode(
     fake, monkeypatch, with_error, record
 ):
     scenario, policy = fake
-    scenario.training.evaluation.video = RLVideoSpec(enabled=record)
+    scenario.policy_evaluation.video = RLVideoSpec(enabled=record)
 
     def factory():
         runtime = FakeRuntime()
@@ -238,7 +239,7 @@ def test_task_outcomes_are_separate_from_returns_and_reset_per_episode(
 
 def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, monkeypatch):
     scenario, policy = fake
-    scenario.training.evaluation.max_steps_per_episode = 150
+    scenario.policy_evaluation.max_steps_per_episode = 150
 
     def factory():
         runtime = FakeRuntime()
@@ -386,8 +387,8 @@ def test_configuration_round_trip_and_ordinary_overrides(format):
         [
             "training.evaluation.every_n_frames=20",
             "training.evaluation.at_start=true",
-            "training.evaluation.video.enabled=true",
-            f"training.evaluation.video.format={format}",
+            "policy_evaluation.video.enabled=true",
+            f"policy_evaluation.video.format={format}",
         ],
     )
     restored = ResolvedConfig.from_yaml(
@@ -396,16 +397,16 @@ def test_configuration_round_trip_and_ordinary_overrides(format):
     assert isinstance(restored.training, ReinforcementLearningSpec)
     assert restored.training.evaluation.every_n_frames == 20
     assert restored.training.evaluation.at_start
-    assert restored.training.evaluation.video.format == format
-    assert restored.training.evaluation.video.enabled
+    assert restored.policy_evaluation.video.format == format
+    assert restored.policy_evaluation.video.enabled
     assert RLEvaluationSpec().video == RLVideoSpec()
-    assert RLEvaluationSpec().every_n_frames is None and not RLEvaluationSpec().at_start
+    assert RLEvaluationSchedule().every_n_frames is None and not RLEvaluationSchedule().at_start
 
 
 @pytest.mark.parametrize("deterministic", [True, False])
 def test_evaluation_preserves_rng_parameters_gradients_and_mixed_modes(fake, deterministic):
     scenario, policy = fake
-    scenario.training.evaluation.deterministic = deterministic
+    scenario.policy_evaluation.deterministic = deterministic
     policy.net[1].eval()
     for parameter in policy.parameters():
         parameter.grad = torch.ones_like(parameter)
@@ -502,9 +503,9 @@ def test_required_contract_fields_rejected_before_build(fake, monkeypatch, chang
 
 def test_override_contract_rejection_and_disabled_evaluation(fake, monkeypatch):
     scenario, policy = fake
-    scenario.training.evaluation.episodes = 0
+    scenario.policy_evaluation.episodes = 0
     assert evaluate_policy(policy, scenario) == {} and not FakeEnvironment.instances
-    scenario.training.evaluation.episodes = 1
+    scenario.policy_evaluation.episodes = 1
     wrong = contract().model_copy(update={"action_space": "continuous"})
     monkeypatch.setattr(FakeEnvironment, "describe", lambda self: wrong)
     with pytest.raises(ValueError, match="action-space"):
@@ -536,7 +537,7 @@ def test_invalid_episode_reward_is_not_reported_as_success(fake, monkeypatch, re
 
 def test_capture_copies_resizes_bounds_and_continues_all_episodes(fake):
     scenario, policy = fake
-    scenario.training.evaluation.video = RLVideoSpec(enabled=True, max_frames=2, max_size=8)
+    scenario.policy_evaluation.video = RLVideoSpec(enabled=True, max_frames=2, max_size=8)
     recordings = []
     metrics = evaluate_policy(
         policy,
@@ -559,12 +560,12 @@ def test_capture_copies_resizes_bounds_and_continues_all_episodes(fake):
 
 def test_terminal_frame_capture_and_horizon_statistics(fake, monkeypatch):
     scenario, policy = fake
-    scenario.training.evaluation.video = RLVideoSpec(enabled=True)
+    scenario.policy_evaluation.video = RLVideoSpec(enabled=True)
     recordings = []
     evaluate_policy(policy, scenario, media_sink=lambda f, m: recordings.append((f, m)))
     assert len(recordings[0][0]) == 4 and recordings[0][0][-1].min() == 150
     assert not recordings[0][1]["capture_capped"]
-    scenario.training.evaluation.max_steps_per_episode = 2
+    scenario.policy_evaluation.max_steps_per_episode = 2
     metrics = evaluate_policy(policy, scenario, media_sink=lambda f, m: None)
     assert metrics["eval/rl/length_mean"] == 2 and metrics["eval/rl/truncated"] == 2
     assert metrics["eval/rl/native_truncated"] == 0
@@ -590,7 +591,7 @@ def test_native_truncation_is_not_an_evaluator_horizon_or_measured_timeout(fake,
 @pytest.mark.parametrize("error", ["fps", "empty", "dtype", "render"])
 def test_invalid_rendering_prerequisites(fake, monkeypatch, error):
     scenario, policy = fake
-    scenario.training.evaluation.video = RLVideoSpec(enabled=True)
+    scenario.policy_evaluation.video = RLVideoSpec(enabled=True)
     runtime = FakeRuntime()
     if error == "fps":
         runtime.render_fps = None
@@ -609,8 +610,8 @@ def test_invalid_rendering_prerequisites(fake, monkeypatch, error):
 def test_explicit_fps_and_training_seed_fallback(fake, monkeypatch):
     scenario, policy = fake
     scenario.training.seed = 9
-    scenario.training.evaluation.seed = None
-    scenario.training.evaluation.video = RLVideoSpec(enabled=True, fps=15)
+    scenario.policy_evaluation.seed = None
+    scenario.policy_evaluation.video = RLVideoSpec(enabled=True, fps=15)
     runtime = FakeRuntime()
     runtime.render_fps = None
     monkeypatch.setattr(FakeEnvironment, "factory", lambda: runtime)
@@ -633,9 +634,8 @@ def test_scheduled_evaluation_follows_sync_before_next_collection(tmp_path, monk
     scenario = cartpole_ppo(total_frames=32, frames_per_batch=16)
     scenario.training.collector.backend = backend
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(
-        episodes=1, max_steps_per_episode=2, every_n_frames=16
-    )
+    scenario.training.evaluation = RLEvaluationSchedule(every_n_frames=16)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
     session = NexuSession(
         scenario, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False
     )
@@ -688,9 +688,8 @@ def test_cadence_actual_frames_final_dedup_and_default_fit(
     monkeypatch.setattr(module, "evaluate_policy", evaluate)
     scenario = cartpole_ppo(total_frames=32, frames_per_batch=16)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(
-        episodes=1, max_steps_per_episode=3, at_start=True, every_n_frames=interval
-    )
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=interval)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=3)
     result = NexuSession(
         scenario, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False
     ).run()
@@ -698,16 +697,16 @@ def test_cadence_actual_frames_final_dedup_and_default_fit(
     assert isinstance(result.lightning_module, NexuRLLightningModule)
     result.lightning_module.evaluate_current_policy()
     assert calls == expected
-    scenario.training.evaluation.seed = 6
+    scenario.policy_evaluation.seed = 6
     result.lightning_module.evaluate_current_policy()
     assert calls[-1] == 32 and len(calls) == len(expected) + 1
-    scenario.training.evaluation.seed = None
+    scenario.policy_evaluation.seed = None
     result.lightning_module.evaluate_current_policy()
     scenario.training.seed = 9
     result.lightning_module.evaluate_current_policy()
     assert len(calls) == len(expected) + 3
     calls.clear()
-    scenario.training.evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=3)
+    scenario.training.evaluation = RLEvaluationSchedule()
     session = NexuSession(
         scenario, log_dir=tmp_path / "default", enable_loggers=False, enable_progress_bar=False
     )
@@ -725,12 +724,13 @@ def test_evaluation_does_not_change_training_continuation(factory, tmp_path):
     for scheduled in (False, True):
         scenario = factory(total_frames=32, frames_per_batch=16)
         scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-        scenario.training.evaluation = RLEvaluationSpec(
+        scenario.training.evaluation = RLEvaluationSchedule(
+            at_start=scheduled, every_n_frames=16 if scheduled else None
+        )
+        scenario.policy_evaluation = RLEvaluationSpec(
             episodes=2,
             max_steps_per_episode=3,
             deterministic=False,
-            at_start=scheduled,
-            every_n_frames=16 if scheduled else None,
         )
         session = NexuSession(
             scenario,
@@ -769,9 +769,8 @@ def test_scheduled_partial_and_full_budget_resume(factory, tmp_path, monkeypatch
 
     scenario = factory(total_frames=32, frames_per_batch=16)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(
-        episodes=1, max_steps_per_episode=3, at_start=True, every_n_frames=20
-    )
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=20)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=3)
     session = NexuSession(
         scenario, log_dir=tmp_path / "first", enable_loggers=False, enable_progress_bar=False
     )
@@ -811,11 +810,10 @@ def test_real_headless_recordings(factory, format, backend, tmp_path, monkeypatc
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     scenario = factory(total_frames=32, frames_per_batch=16)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=16)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=2,
         max_steps_per_episode=3,
-        at_start=True,
-        every_n_frames=16,
         video=RLVideoSpec(enabled=True, format=format, max_frames=4, max_size=65),
     )
     scenario.logging = LoggingSpec(
@@ -880,11 +878,10 @@ def test_recorded_interrupt_resume_export_reload_and_cli_replay(factory, tmp_pat
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     scenario = factory(total_frames=32, frames_per_batch=16)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=16)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=1,
         max_steps_per_episode=3,
-        every_n_frames=16,
-        at_start=True,
         video=RLVideoSpec(enabled=True, format="both", max_frames=4, max_size=64),
     )
     scenario.logging = LoggingSpec(
@@ -925,7 +922,7 @@ def test_recorded_interrupt_resume_export_reload_and_cli_replay(factory, tmp_pat
     assert torch.equal(policy(observation)["action"], result.policy(observation)["action"])
     before = set((tmp_path / "tensorboard").glob("**/artifacts/evaluation/*.json"))
     replay = CliRunner().invoke(
-        app, ["evaluate", str(package), "-O", "training.evaluation.video.format=mp4"]
+        app, ["evaluate", str(package), "-O", "policy_evaluation.video.format=mp4"]
     )
     assert replay.exit_code == 0, replay.output + repr(replay.exception)
     created = set((tmp_path / "tensorboard").glob("**/artifacts/evaluation/*.json")) - before

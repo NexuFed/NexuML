@@ -135,6 +135,7 @@ class LoggingTests(unittest.TestCase):
             "nexuml.core.types": {
                 "LoggingSpec": Model,
                 "PolicyEvaluationSpec": Model,
+                "RLEvaluationSchedule": Model,
                 "ReinforcementLearningSpec": Model,
             },
             "nexuml_library.reinforcement.algorithms.ppo": {"PPO": Model},
@@ -160,14 +161,13 @@ class LoggingTests(unittest.TestCase):
                     training.algorithm.model_dump(), {"update_epochs": 1, "minibatch_size": 16}
                 )
                 self.assertEqual(
-                    (training.evaluation.episodes, training.evaluation.seed), (2, 10000)
+                    (config.policy_evaluation.episodes, config.policy_evaluation.seed), (2, 10000)
                 )
-                self.assertIsNone(training.evaluation.max_steps_per_episode)
+                self.assertIsNone(config.policy_evaluation.max_steps_per_episode)
                 self.assertTrue(training.evaluation.at_start)
                 self.assertEqual(training.evaluation.every_n_frames, 32)
                 replay = config.snapshots["eval-case.yaml"].policy_evaluation
-                self.assertFalse(replay.at_start)
-                self.assertIsNone(replay.every_n_frames)
+                self.assertEqual(replay.model_dump(), config.policy_evaluation.model_dump())
                 self.assertEqual(replay.video.enabled, mode != "disabled")
                 self.assertFalse(
                     config.snapshots["scalar-case.yaml"].policy_evaluation.video.enabled

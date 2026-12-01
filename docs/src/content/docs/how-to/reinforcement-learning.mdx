@@ -74,7 +74,7 @@ for SCENARIO in pendulum-ppo cartpole-ppo; do
   nexuml train --config "$NEXUML_RL_DEMO/$SCENARIO.yaml" \
     -O training.total_frames=32 -O training.frames_per_batch=16 \
     -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
-    -O training.evaluation.episodes=1 -O training.evaluation.max_steps_per_episode=8
+    -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8
 
   # Discover the actual newest checkpoint; do not assume a version_0 path.
   CHECKPOINT=$(python -c 'import os; from pathlib import Path; print(max(Path(os.environ["NEXUML_LOGS_ROOT"]).rglob("*.ckpt"), key=lambda p: p.stat().st_mtime))')
@@ -82,7 +82,7 @@ for SCENARIO in pendulum-ppo cartpole-ppo; do
   nexuml export "$SCENARIO" --checkpoint "$CHECKPOINT" \
     --output "$NEXUML_RL_DEMO/$SCENARIO-policy"
   nexuml evaluate "$NEXUML_RL_DEMO/$SCENARIO-policy" \
-    -O training.evaluation.episodes=1 -O training.evaluation.max_steps_per_episode=8
+    -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8
   nexuml train --trainer-checkpoint "$CHECKPOINT"
 done
 ```
@@ -150,7 +150,7 @@ Isaac-first campaign.
 nexuml train cartpole-ppo \
   -O training.total_frames=32 -O training.frames_per_batch=16 \
   -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
-  -O training.evaluation.episodes=1 -O training.evaluation.max_steps_per_episode=8 \
+  -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8 \
   -O training.evaluation.at_start=true -O training.evaluation.every_n_frames=16
 ```
 
@@ -167,8 +167,8 @@ an off-interval end or a checkpoint with no remaining batches. Evaluation is syn
 more episodes, longer horizons and more frequent checks cost wall time/storage.
 
 Each evaluation owns a fresh single environment, never resets the training collector, and
-restores policy modes and random streams. `training.evaluation.seed` falls back to
-`training.seed` on the legacy RL path; episode seeds increment from that seed. The default deterministic action
+restores policy modes and random streams. `policy_evaluation.seed` falls back to
+`training.seed` for RL; episode seeds increment from that seed. The default deterministic action
 mode and a fixed seed make CPU comparisons useful, not a cross-platform determinism promise.
 `episodes=0` disables scalar episodes without allocating an environment; recording then
 fails validation. Evaluation-environment overrides must retain compatible observation/action
@@ -177,7 +177,7 @@ fields and action semantics.
 ### Evaluate snapshots in a fresh process
 
 For a CPU-capable task and one learner process, add
-`-O 'training.evaluation.process={"timeout_s":120}'` to the training command.
+`-O 'policy_evaluation.process={"timeout_s":120}'` to the training command.
 The existing start, periodic and final schedule then exports a complete
 inference-only policy at each selected update boundary and waits for one
 fresh CPU evaluator. Metrics and the episode report are attributed to that
@@ -185,7 +185,7 @@ snapshot's frame and update, not the learner's later state. A worker error
 or timeout fails the fit; required final evaluation is not skipped.
 
 Blocking is the default. To let training continue during CPU evaluation, use
-`-O 'training.evaluation.process={"timeout_s":120,"scheduling":"skip_if_busy"}'`.
+`-O 'policy_evaluation.process={"timeout_s":120,"scheduling":"skip_if_busy"}'`.
 At most one worker runs at a time. If it is still busy at the next scheduled
 frame, the learner records `eval/rl/snapshot_skipped` at that frame and does
 not queue a backlog. Fit completion waits for any in-flight result and
@@ -223,7 +223,7 @@ caller's connection.
 from nexuml.core.types import RayEvaluationSpec
 from nexuml.training.lightning import NexuSession
 
-scenario.training.evaluation.ray = RayEvaluationSpec(
+scenario.policy_evaluation.ray = RayEvaluationSpec(
     scheduling="skip_if_busy",
     resources={"evaluation_cpu": 1},
 )
@@ -275,18 +275,18 @@ metrics = evaluate_policy(policy, scenario)
 The scenario must declare its `policy` and `interaction.environment`; an
 `interaction.evaluation_environment`, when present, takes precedence. Contracts
 are checked before constructing that fresh environment. The episode runner does
-not construct a session, learner, optimizer or collector. A supplied
-`policy_evaluation` block is authoritative, including on RL scenarios. Only old
-RL scenarios without it use `training.evaluation` and its training-seed fallback.
-On the explicit path, `seed=0` is preserved and `seed=None` means unseeded; it
-never inherits another training seed. Episode seeds increment only when seeded.
+not construct a session, learner, optimizer or collector. `policy_evaluation`
+owns the episode budget, seed, placement and recording for both standalone and
+fit evaluation. Only `at_start` and `every_n_frames` belong to
+`training.evaluation`. In RL, a missing evaluation seed uses the training seed;
+an explicit `seed=0` stays zero. Episode seeds increment only when seeded.
 
 The explicit block serializes with the original scenario and complete policy
 package. Its `episodes=0` allocates no runtime; missing offline evaluation inputs
 produce an error instead of inventing RL settings. Existing `eval/rl/*` metric
 names remain unchanged for logger compatibility. The same bounded recording
-options require a media sink and working renderer. During RL training, schedule,
-cache and provider preflight also use the authoritative block; Isaac's
+options require a media sink and working renderer. During RL training, metric
+caching and provider preflight also use that block; Isaac's
 fresh-process-only restriction cannot be bypassed through it.
 
 The ordinary CLI also accepts complete offline policy packages with their
@@ -301,12 +301,10 @@ nexuml evaluate /approved/local/complete-policy \
 Use `policy_evaluation.video.*` for recording such a package. If an otherwise
 complete offline package has no episode block, supply a whole
 `-O 'policy_evaluation={"episodes":3,"seed":0,"max_steps_per_episode":120}'`
-override. This also explicitly switches a legacy RL package to the new path.
-Nested overrides cannot traverse an absent block. Mixing new and legacy
-evaluation override paths is rejected before logger/runtime creation. With an
-embedded explicit block, `training.evaluation.*` overrides are rejected rather
-than silently ignored. Legacy RL packages without the new block retain their
-existing override path and seed fallback.
+override. Nested overrides cannot traverse an absent block. Older RL configs
+must move scoring fields from `training.evaluation` to `policy_evaluation`
+before loading. Replay packages with the old scoring shape using the producing
+version, or recreate them with the updated recipe.
 
 This support does not establish ACT, VLA or stateful policy integration. Those
 model, preprocessing, training and closed-loop gates remain independent.
@@ -324,17 +322,17 @@ export SDL_VIDEODRIVER=dummy
 for SCENARIO in pendulum-ppo cartpole-ppo; do
   for FORMAT in gif mp4 both; do
     nexuml evaluate "$NEXUML_RL_DEMO/$SCENARIO-policy" \
-      -O training.evaluation.episodes=2 -O training.evaluation.seed=7 \
-      -O training.evaluation.max_steps_per_episode=16 \
-      -O training.evaluation.video.enabled=true \
-      -O training.evaluation.video.format="$FORMAT" \
-      -O training.evaluation.video.max_frames=12 \
-      -O training.evaluation.video.max_size=128
+      -O policy_evaluation.episodes=2 -O policy_evaluation.seed=7 \
+      -O policy_evaluation.max_steps_per_episode=16 \
+      -O policy_evaluation.video.enabled=true \
+      -O policy_evaluation.video.format="$FORMAT" \
+      -O policy_evaluation.video.max_frames=12 \
+      -O policy_evaluation.video.max_size=128
   done
 done
 ```
 
-The same `training.evaluation.video.*` overrides work with `train`, including initial and
+The same `policy_evaluation.video.*` overrides work with `train`, including initial and
 16-frame periodic checks. Recording requests `rgb_array` at environment construction;
 **Pendulum and CartPole still feed vectors to the policy**, not images. Only the first
 episode is captured. Other episodes, and steps after capture stops, still contribute full
@@ -348,7 +346,7 @@ The existing `truncated` metric retains its combined meaning. Action violations 
 not relabelled as rejected actions; absent rejection measurements remain unavailable.
 Recording is labelled first-episode-only, never aggregate evidence of success.
 
-| Setting under `training.evaluation.video` | Default | Meaning |
+| Setting under `policy_evaluation.video` | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Explicit capture/encoding opt-in |
 | `format` | `gif` | Downloadable `gif`, `mp4`, or `both` |
@@ -356,7 +354,7 @@ Recording is labelled first-episode-only, never aggregate evidence of success.
 | `max_size` | `256` | Positive maximum captured edge; aspect ratio preserved before buffering |
 | `fps` | `null` | Renderer FPS; otherwise supply a finite positive override |
 
-For example, `-O training.evaluation.video.fps=25` explicitly sets playback timing. GIF
+For example, `-O policy_evaluation.video.fps=25` explicitly sets playback timing. GIF
 timing is quantized to centiseconds. MP4 uses H.264/yuv420p, no audio, and at most one padded
 pixel per axis for even encoded dimensions, without stretching/cropping or implicit
 macroblock scaling. JSON records timing, bounds, captured count and any padding. One
@@ -466,8 +464,8 @@ logging. To select MLflow-only directly for replay, replacing the logging block 
 uv pip install -e ".[tracking]"
 nexuml evaluate "$NEXUML_RL_DEMO/pendulum-ppo-policy" \
   -O 'logging={"experiment_name":"RL-evaluation","mlflow":{"tracking_uri":"sqlite:///mlflow.db","artifact_location":"mlflow-artifacts","auto_nested_runs":false}}' \
-  -O training.evaluation.episodes=1 -O training.evaluation.max_steps_per_episode=16 \
-  -O training.evaluation.video.enabled=true -O training.evaluation.video.format=both
+  -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=16 \
+  -O policy_evaluation.video.enabled=true -O policy_evaluation.video.format=both
 ```
 
 Add `"tensorboard":{}` to that JSON for both backends. `-O 'logging={}'` disables replay
@@ -483,7 +481,7 @@ cannot be transactionally rolled back.
 `nexuml evaluate` uses `load_inference_package`, embedded config restoration and the shared
 evaluator directly. It constructs no session, learner, optimizer or collector and does not
 execute configured exports. Episode overrides use `policy_evaluation.*` when its
-explicit block is selected, or `training.evaluation.*` on the legacy RL path.
+scoring block is selected. `training.evaluation` sets fit cadence only.
 Both paths also allow `logging.*` and compatible
 `interaction.evaluation_environment` overrides. It cannot replace loaded
 pipeline weights or action adapters. A whole environment definition uses its ordinary
@@ -547,7 +545,7 @@ nexuml train pendulum-ppo \
   -O training.collector.backend=ray -O training.collector.num_collectors=2 \
   -O training.total_frames=32 -O training.frames_per_batch=16 \
   -O training.algorithm.minibatch_size=8 -O training.algorithm.update_epochs=1 \
-  -O training.evaluation.episodes=0
+  -O policy_evaluation.episodes=0
 ```
 
 The receipt should show 32 physical training frames, 8 optimizer steps,

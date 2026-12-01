@@ -11,6 +11,7 @@ from nexuml.core.discovery import environment
 from nexuml.core.types import (
     FactorySpec,
     InteractionContract,
+    PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     TensorFieldContract,
 )
@@ -227,7 +228,11 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             raise ValueError("Interactive local fit requires headless simulation")
 
     def validate_training(
-        self, training: ReinforcementLearningSpec, *, device: str | None = None
+        self,
+        training: ReinforcementLearningSpec,
+        *,
+        device: str | None = None,
+        evaluation: PolicyEvaluationSpec | None = None,
     ) -> None:
         collector = training.collector
         ray_gpu = (
@@ -290,21 +295,19 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             raise ValueError(
                 "Isaac Lab frames_per_batch must be divisible by collector.num_envs_per_collector"
             )
-        evaluation = training.evaluation
         if (
-            evaluation.episodes
-            or evaluation.at_start
-            or evaluation.every_n_frames
-            or evaluation.video.enabled
-        ) and not (
-            (evaluation.process is not None and evaluation.process.device.startswith("cuda:"))
-            or (evaluation.ray is not None and evaluation.ray.num_gpus == 1)
+            evaluation is not None
+            and evaluation.episodes
+            and not (
+                (evaluation.process is not None and evaluation.process.device.startswith("cuda:"))
+                or (evaluation.ray is not None and evaluation.ray.num_gpus == 1)
+            )
         ):
             raise ValueError(
                 "Isaac Lab does not support automatic fit evaluation in-process. "
                 "Select an independent GPU evaluator or use fresh-process replay: "
                 "nexuml evaluate <policy-package> --device cuda:0 "
-                "--override training.evaluation.episodes=3"
+                "--override policy_evaluation.episodes=3"
             )
 
     def validate_distributed_training(self, world_size: int) -> None:

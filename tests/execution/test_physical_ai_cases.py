@@ -1493,9 +1493,7 @@ class PhysicalAICasesTest(unittest.TestCase):
             def model_dump(self):
                 return dict(self.__dict__)
 
-        config.training.evaluation = PolicyEvaluation(
-            episodes=0, seed=0, at_start=False, every_n_frames=None
-        )
+        config.policy_evaluation = PolicyEvaluation(episodes=0, seed=0)
         modules = {
             "nexuml.core.config": SimpleNamespace(
                 ResolvedConfig=SimpleNamespace(load=lambda path: config)
@@ -1564,7 +1562,7 @@ class PhysicalAICasesTest(unittest.TestCase):
             (config.training.total_frames, config.training.frames_per_batch, config.training.seed),
             (64, 16, 4),
         )
-        self.assertEqual(config.training.evaluation.episodes, 0)
+        self.assertEqual(config.policy_evaluation.episodes, 0)
         config.name = "unapproved-factory"
         with self.assertRaisesRegex(self.g["Blocked"], "21 matrix"):
             self.g["_prepare_recipe"](self.config, self.root, {})

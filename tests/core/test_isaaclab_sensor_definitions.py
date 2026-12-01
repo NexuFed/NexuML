@@ -141,7 +141,7 @@ def test_recipe_roundtrip_exact_contract_and_complete_policy(family, keys, owner
     reference = isaac_cartpole_ppo(total_frames=256, frames_per_batch=64, num_envs=4)
     assert restored.training == reference.training
     assert isinstance(restored.training, ReinforcementLearningSpec)
-    assert restored.training.evaluation.episodes == 0
+    assert restored.policy_evaluation.episodes == 0
     assert restored.pipeline.stages["policy"][0].keys_in == list(keys)
     head = restored.pipeline.stages["policy"][0].component
     assert isinstance(head, PolicyHead) and head.hidden_dims == (32,)

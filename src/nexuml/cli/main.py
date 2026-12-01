@@ -818,34 +818,7 @@ def _evaluate_local(
                         "with "
                         "interaction, policy and policy_evaluation configuration"
                     )
-                keys = [item.partition("=")[0] for item in override or []]
-                new_path = any(
-                    key == "policy_evaluation" or key.startswith("policy_evaluation.")
-                    for key in keys
-                )
-                legacy_path = any(
-                    key == "training.evaluation" or key.startswith("training.evaluation.")
-                    for key in keys
-                )
-                if new_path and legacy_path:
-                    raise ValueError(
-                        "Cannot mix policy_evaluation and training.evaluation overrides"
-                    )
-                evaluation_path = (
-                    "policy_evaluation"
-                    if scenario.policy_evaluation is not None or new_path
-                    else "training.evaluation"
-                )
-                if (
-                    scenario.policy_evaluation is None
-                    and new_path
-                    and "policy_evaluation" not in keys
-                ):
-                    raise ValueError(
-                        "Missing policy_evaluation block; "
-                        "supply a whole policy_evaluation={...} override"
-                    )
-                allowed = (evaluation_path, "logging", "interaction.evaluation_environment")
+                allowed = ("policy_evaluation", "logging", "interaction.evaluation_environment")
                 operation = "replay"
             else:
                 if metadata.get("artifact_kind") not in (None, "pipeline") or not all(

@@ -68,8 +68,8 @@ def ensure_distributed_semantics(
         )
     if training.total_frames % training.frames_per_batch:
         raise ExecutionError("DDP RL total_frames must be a multiple of global frames_per_batch")
-    spec = scenario.policy_evaluation or training.evaluation
-    if spec.episodes and spec.process is None and spec.ray is None:
+    spec = scenario.policy_evaluation
+    if spec is not None and spec.episodes and spec.process is None and spec.ray is None:
         raise ExecutionError("DDP RL fit evaluation requires independent process or Ray placement")
     assert scenario.interaction is not None
     environment = scenario.interaction.environment

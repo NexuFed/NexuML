@@ -16,13 +16,15 @@ from nexuml_library.action_adapters.adapters import GaussianActionAdapter
 from nexuml_library.environments.isaaclab import (
     IsaacBindings,
     IsaacLabEnvironment,
-    isaac_task_config,
 )
+from nexuml_library.environments.isaaclab_config import IsaacTaskConfigSpec
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.reinforcement.isaaclab import isaac_ppo
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
-from .isaaclab_custom_task import configure_custom_cartpole
+
+
+_CARTPOLE_MODULE = f"{__package__}.native_tasks.cartpole"
 
 
 @scenario("isaac-custom-cartpole-ppo")
@@ -38,12 +40,13 @@ def isaac_custom_cartpole_ppo(
     return isaac_ppo(
         "isaac-custom-cartpole-ppo",
         IsaacLabEnvironment(
-            task=f"{configure_custom_cartpole.__module__}:NexuML-Custom-Cartpole",
+            task=f"{_CARTPOLE_MODULE}:NexuML-Custom-Cartpole",
             physics="newton_mjwarp",
             contract=contract,
             bindings=IsaacBindings(observations={"observation": ("policy",)}),
-            task_config=isaac_task_config(
-                configure_custom_cartpole, episode_length_s=2.0, env_spacing=3.0
+            task_config=IsaacTaskConfigSpec(
+                factory=f"{_CARTPOLE_MODULE}:configure_custom_cartpole",
+                kwargs={"episode_length_s": 2.0, "env_spacing": 3.0},
             ),
         ),
         total_frames,

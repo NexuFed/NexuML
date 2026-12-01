@@ -179,8 +179,8 @@ In a fresh process, replace the placeholder with the path printed by training:
 
 ```bash
 nexuml evaluate rl-runs/cartpole-<id>/policy --device cuda:0 \
-  -O training.evaluation.episodes=32 \
-  -O training.evaluation.seed=10000
+  -O policy_evaluation.episodes=32 \
+  -O policy_evaluation.seed=10000
 ```
 
 This uses the same native task, complete exported policy and held-out reset seeds
@@ -200,7 +200,7 @@ watch a bounded replay explicitly:
 ```bash
 nexuml evaluate rl-runs/cartpole-<id>/policy --device cuda:0 \
   --scenario-file configs/robotics/isaac_cartpole.py \
-  -O training.evaluation.episodes=128 -O training.evaluation.seed=20000 \
+  -O policy_evaluation.episodes=128 -O policy_evaluation.seed=20000 \
   -O 'interaction.evaluation_environment.viewer.purposes=["eval"]'
 ```
 

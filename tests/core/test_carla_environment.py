@@ -259,7 +259,7 @@ def test_live_carla_collection_evaluation_and_policy_export(tmp_path):
         port=int(os.environ.get("NEXUML_CARLA_PORT", "2000")),
     )
     spec.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    spec.training.evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
     result = NexuSession(
         spec, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False
     ).run()

@@ -12,7 +12,7 @@ from unittest.mock import patch
 import torch
 from lightning.pytorch.callbacks import Callback
 
-from nexuml.core.types import ProcessEvaluationSpec, RLEvaluationSpec
+from nexuml.core.types import ProcessEvaluationSpec, RLEvaluationSchedule, RLEvaluationSpec
 from nexuml.execution.worker import launch_options
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
@@ -31,10 +31,10 @@ def scenario():
             "algorithm": result.training.algorithm.model_copy(
                 update={"minibatch_size": 8, "update_epochs": 2}
             ),
-            "evaluation": RLEvaluationSpec(episodes=0),
         }
     )
     result.logging = None
+    result.policy_evaluation = RLEvaluationSpec(episodes=0)
     return result
 
 
@@ -57,9 +57,9 @@ def run(directory, mode):
     if mode in ("process", "sync-failure"):
         config.training.collector.backend = "process"
     if mode == "cancel":
-        config.training.evaluation = RLEvaluationSpec(
+        config.training.evaluation = RLEvaluationSchedule(every_n_frames=16)
+        config.policy_evaluation = RLEvaluationSpec(
             episodes=1,
-            every_n_frames=16,
             process=ProcessEvaluationSpec(scheduling="skip_if_busy"),
         )
     if mode == "overbudget":

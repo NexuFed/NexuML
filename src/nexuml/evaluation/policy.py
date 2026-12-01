@@ -128,15 +128,12 @@ def resolve_policy_evaluation(
     """
     if scenario.interaction is None or scenario.policy is None:
         raise ValueError("Policy evaluation requires scenario.interaction and scenario.policy")
-    spec = getattr(scenario, "policy_evaluation", None)
-    if spec is not None:
-        spec = PolicyEvaluationSpec.model_validate(lower_model(spec))
-        seed = spec.seed
-    elif isinstance(scenario.training, ReinforcementLearningSpec):
-        spec = PolicyEvaluationSpec.model_validate(lower_model(scenario.training.evaluation))
-        seed = spec.seed if spec.seed is not None else scenario.training.seed
-    else:
-        raise ValueError("Offline policy evaluation requires scenario.policy_evaluation")
+    if scenario.policy_evaluation is None:
+        raise ValueError("Evaluation requires scenario.policy_evaluation")
+    spec = PolicyEvaluationSpec.model_validate(lower_model(scenario.policy_evaluation))
+    seed = spec.seed
+    if seed is None and isinstance(scenario.training, ReinforcementLearningSpec):
+        seed = scenario.training.seed
     definition = scenario.interaction.evaluation_environment or scenario.interaction.environment
     return definition, spec, seed
 

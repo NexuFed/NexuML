@@ -199,9 +199,9 @@ def test_declarative_python_file_trains_exports_and_evaluates(tmp_path, monkeypa
     if kind == "policy":
         command += [
             "-O",
-            "training.evaluation.episodes=1",
+            "policy_evaluation.episodes=1",
             "-O",
-            "training.evaluation.max_steps_per_episode=3",
+            "policy_evaluation.max_steps_per_episode=3",
         ]
     result = runner.invoke(app, command)
     assert result.exit_code == 0, (result.output, result.exception)

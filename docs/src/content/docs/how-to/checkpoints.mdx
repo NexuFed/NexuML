@@ -99,7 +99,7 @@ shows small batch-level checkpoint creation and continuation.
 ```bash
 nexuml export pendulum-ppo --checkpoint "$CHECKPOINT" --output /tmp/opencode/pendulum-policy
 nexuml evaluate /tmp/opencode/pendulum-policy \
-  -O training.evaluation.episodes=1 -O training.evaluation.max_steps_per_episode=16
+  -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=16
 ```
 
 Use the matching scenario for the checkpoint. Python callers export `result.policy`,

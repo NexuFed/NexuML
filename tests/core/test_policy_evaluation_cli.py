@@ -45,6 +45,7 @@ def fail_training(*args, **kwargs):
 def test_replay_moves_portable_cpu_policy_only_with_explicit_device(
     monkeypatch, tmp_path, env_device, policy_device, expected, episodes, explicit_device, provider
 ):
+    from nexuml.core.export import _policy_contract_hash
     from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
     scenario = isaac_cartpole_ppo() if provider == "isaac" else cartpole_ppo()
@@ -60,22 +61,27 @@ def test_replay_moves_portable_cpu_policy_only_with_explicit_device(
     placements = []
     expected_placements = [expected] if episodes and explicit_device else []
     monkeypatch.setattr(policy, "to", lambda device: placements.append(device) or policy)
+    contract_data = contract.model_dump(mode="json")
     monkeypatch.setattr(
         "nexuml.core.export.load_inference_package",
         lambda path: (
             policy,
             ResolvedConfig.from_scenario(scenario),
-            {"artifact_kind": "policy", "interaction_contract": contract.model_dump(mode="json")},
+            {
+                "artifact_kind": "policy",
+                "interaction_contract": contract_data,
+                "interaction_contract_hash": _policy_contract_hash(contract_data),
+            },
         ),
     )
 
     def evaluate(loaded, restored, **kwargs):
         assert loaded is policy and placements == expected_placements
-        assert restored.training.evaluation.episodes == episodes
+        assert restored.policy_evaluation.episodes == episodes
         return {"eval/rl/return_mean": 1.0}
 
     monkeypatch.setattr("nexuml.evaluation.policy.evaluate_policy", evaluate)
-    command = ["evaluate", str(tmp_path), "-O", f"training.evaluation.episodes={episodes}"]
+    command = ["evaluate", str(tmp_path), "-O", f"policy_evaluation.episodes={episodes}"]
     if explicit_device:
         command += ["--device", expected]
     result = runner.invoke(app, command)
@@ -149,7 +155,7 @@ def test_reference_logging_defaults_round_trip(factory):
     assert isinstance(scenario.training, ReinforcementLearningSpec)
     assert scenario.logging.tensorboard is not None
     assert scenario.logging.mlflow is None
-    assert not scenario.training.evaluation.video.enabled
+    assert not scenario.policy_evaluation.video.enabled
     assert not scenario.training.evaluation.at_start
     assert scenario.training.evaluation.every_n_frames is None
 
@@ -175,7 +181,7 @@ def test_checkpoint_replay_materializes_weight_parity_without_trainer(
     from nexuml.training.reinforcement import NexuRLLightningModule
 
     scenario = pendulum_ppo(total_frames=32, frames_per_batch=16)
-    scenario.training.evaluation.episodes = 1
+    scenario.policy_evaluation.episodes = 1
     module = NexuRLLightningModule(scenario)
     module.frames.fill_(16)
     with torch.no_grad():
@@ -265,11 +271,11 @@ def test_mlflow_policy_replay_publishes_episode_results(policy_packages, native_
             "-O",
             "logging.mlflow={}",
             "-O",
-            "training.evaluation.episodes=2",
+            "policy_evaluation.episodes=2",
             "-O",
-            "training.evaluation.seed=17",
+            "policy_evaluation.seed=17",
             "-O",
-            "training.evaluation.max_steps_per_episode=1",
+            "policy_evaluation.max_steps_per_episode=1",
         ],
     )
     assert result.exit_code == 0, (result.output, result.exception)
@@ -309,9 +315,9 @@ def test_packaged_scalar_replay_without_training_or_encoders(
             "evaluate",
             str(policy_packages[name]),
             "-O",
-            "training.evaluation.episodes=1",
+            "policy_evaluation.episodes=1",
             "-O",
-            "training.evaluation.max_steps_per_episode=3",
+            "policy_evaluation.max_steps_per_episode=3",
         ],
     )
     assert result.exit_code == 0, (result.output, result.exception)
@@ -330,13 +336,13 @@ def test_packaged_scalar_replay_without_training_or_encoders(
         ("training.total_frames=32", "not supported for replay"),
         ("interaction.environment.env_name=Pendulum-v1", "not supported for replay"),
         ("exports=[]", "not supported for replay"),
-        ("training.evaluation.unknown=1", "Override path not found"),
-        ("training.evaluation..episodes=1", "empty segment"),
-        ("training.evaluation.episodes", "expected key=value"),
-        ("training.evaluation.episodes=-1", "greater than or equal to 0"),
-        ("training.evaluation.video.format=avi", "gif"),
-        ("training.evaluation.video.max_frames=0", "greater than 0"),
-        ("training.evaluation.video.fps=nan", "finite"),
+        ("policy_evaluation.unknown=1", "Override path not found"),
+        ("policy_evaluation..episodes=1", "empty segment"),
+        ("policy_evaluation.episodes", "expected key=value"),
+        ("policy_evaluation.episodes=-1", "greater than or equal to 0"),
+        ("policy_evaluation.video.format=avi", "gif"),
+        ("policy_evaluation.video.max_frames=0", "greater than 0"),
+        ("policy_evaluation.video.fps=nan", "finite"),
     ],
 )
 def test_invalid_replay_override_fails_before_execution(
@@ -358,9 +364,9 @@ def test_recording_with_zero_episodes_is_revalidated(replay_source, monkeypatch)
             "evaluate",
             "package",
             "-O",
-            "training.evaluation.episodes=0",
+            "policy_evaluation.episodes=0",
             "-O",
-            "training.evaluation.video.enabled=true",
+            "policy_evaluation.video.enabled=true",
         ],
     )
     assert result.exit_code != 0
@@ -407,7 +413,7 @@ def test_evaluation_environment_override_uses_serialized_definition(
             "evaluate",
             "package",
             "-O",
-            "training.evaluation.episodes=1",
+            "policy_evaluation.episodes=1",
             "-O",
             f"interaction.evaluation_environment={json.dumps(definition)}",
         ],
@@ -506,7 +512,7 @@ def test_media_uses_same_native_loggers_after_preflight(
             "-O",
             f"logging={json.dumps(logging)}",
             "-O",
-            'training.evaluation.video={"enabled":true,"format":"both","max_frames":2}',
+            'policy_evaluation.video={"enabled":true,"format":"both","max_frames":2}',
         ],
     )
     assert result.exit_code == 0, (result.output, result.exception)
@@ -536,7 +542,7 @@ def test_failure_finalizes_all_loggers_without_masking_primary(
 
 def test_finalization_failure_is_not_success(replay_source, native_logging):
     native_logging.loggers = [RecordingLogger(RuntimeError("close failure")), RecordingLogger()]
-    result = runner.invoke(app, ["evaluate", "package", "-O", "training.evaluation.episodes=0"])
+    result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=0"])
     assert result.exit_code != 0
     assert "close failure" in result.output and "Evaluation complete" not in result.output
     assert all(logger.statuses == ["success"] for logger in native_logging.loggers)
@@ -564,7 +570,7 @@ def test_failed_media_preflight_prevents_evaluation(replay_source, native_loggin
     monkeypatch.setattr("nexuml.tracking.logger.preflight_evaluation_media", preflight)
     monkeypatch.setattr("nexuml.evaluation.policy.evaluate_policy", fail_training)
     result = runner.invoke(
-        app, ["evaluate", "package", "-O", "training.evaluation.video.enabled=true"]
+        app, ["evaluate", "package", "-O", "policy_evaluation.video.enabled=true"]
     )
     assert result.exit_code != 0 and "missing media target" in result.output
     assert native_logging.loggers[0].statuses == ["failed"]

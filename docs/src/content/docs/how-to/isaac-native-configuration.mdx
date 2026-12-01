@@ -484,7 +484,7 @@ values into the interaction result; it does not infer success from reward.
 
 The installed `isaac-custom-cartpole-ppo` scenario is a real Gym-registered
 `NexuML-Custom-Cartpole` manager task, not a renamed built-in. The companion
-`isaaclab_custom_task.py` owns registration, native configuration, and the
+`native_tasks/cartpole.py` owns registration, native configuration, and the
 track-exit outcome. Its registration starts with a 3-second horizon and spacing 2;
 the scenario customizes the resolved
 config to **2 seconds** and **spacing 3** with `newton_mjwarp`. It explicitly reuses
@@ -556,7 +556,7 @@ export NEXUML_LOGS_ROOT=/tmp/opencode/isaac-custom-job
 .venv/bin/python -m nexuml train --trainer-checkpoint /approved/run/intermediate.ckpt
 # Separately exported complete policy; replay runs in a fresh process.
 .venv/bin/python -m nexuml evaluate /approved/run/policy --device cuda:0 \
-  -O training.evaluation.episodes=2 -O training.evaluation.max_steps_per_episode=120
+  -O policy_evaluation.episodes=2 -O policy_evaluation.max_steps_per_episode=120
 ```
 
 These are bounded execution instructions, not evidence of native acceptance.

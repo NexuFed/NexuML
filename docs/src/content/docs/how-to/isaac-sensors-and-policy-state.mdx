@@ -199,7 +199,7 @@ recipe=isaac-rgb-cartpole-ppo
   -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8
 # Separately exported complete policy; run replay in a fresh process after training.
 .venv/bin/python -m nexuml evaluate /approved/run/policy --device cuda:0 \
-  -O training.evaluation.episodes=2 -O training.evaluation.max_steps_per_episode=120
+  -O policy_evaluation.episodes=2 -O policy_evaluation.max_steps_per_episode=120
 ```
 
 Use the explicit small overrides even for the categorical recipe's larger

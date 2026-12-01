@@ -22,6 +22,7 @@ from nexuml.core.types import (
     RayCollectorSpec,
     RayEvaluationSpec,
     ReinforcementLearningSpec,
+    RLEvaluationSchedule,
     RLEvaluationSpec,
 )
 from nexuml.reinforcement.collector import EnvironmentFactory, build_collector, synchronize_policy
@@ -157,9 +158,8 @@ def test_snapshot_evaluation_uses_fresh_ray_workers_and_preserves_runtime(
     monkeypatch.setenv("NEXUML_LOGS_ROOT", str(tmp_path / "logs"))
     scenario = pendulum_ppo(total_frames=64, frames_per_batch=32)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=16)
-    scenario.training.evaluation = RLEvaluationSpec(
-        at_start=True,
-        every_n_frames=32,
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=32)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=2,
         max_steps_per_episode=4,
         seed=23,
@@ -391,7 +391,7 @@ def test_ray_lightning_fit_and_failure_close_workers(
     spec.interaction.environment = definition
     spec.training.collector = CollectorSpec(backend="ray", num_collectors=2)
     spec.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    spec.training.evaluation = RLEvaluationSpec(episodes=0)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=0)
     session = NexuSession(spec, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False)
     assert session.lightning_module._collector is None and not Path(definition.events).exists()
     synchronized = []
@@ -446,7 +446,7 @@ def test_ray_cuda_learner_synchronizes_cpu_workers(local_ray, tmp_path, monkeypa
         backend="ray", num_collectors=2, policy_device="cpu", ray=RayCollectorSpec()
     )
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(episodes=0)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
     versions = []
 
     def checked_sync(collector, policy):
@@ -539,7 +539,7 @@ def test_ray_checkpoint_resumes_with_fresh_workers(local_ray, tmp_path, request,
     expected_device = "cuda:0" if spec.training.accelerator == "gpu" else "cpu"
     worker_count = spec.training.collector.num_collectors
     spec.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    spec.training.evaluation = RLEvaluationSpec(episodes=0)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=0)
     checkpoint = tmp_path / "partial.ckpt"
     previous_workers = set()
 

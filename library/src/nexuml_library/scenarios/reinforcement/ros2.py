@@ -24,5 +24,5 @@ def ros2_joint_reach_ppo(total_frames=10_000, frames_per_batch=128) -> ScenarioS
         action_dim=2,
     )
     spec.policy = PolicySpec(action_adapter=GaussianActionAdapter(action_key="joint_command"))
-    spec.training.evaluation = RLEvaluationSpec(episodes=3, max_steps_per_episode=200)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=3, max_steps_per_episode=200)
     return spec

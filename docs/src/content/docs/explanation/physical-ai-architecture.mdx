@@ -53,8 +53,8 @@ Physical AI plan—not separate `RobotPolicy` or `VLAPolicy` classes.
 Use `nexuml.evaluation.policy.evaluate_policy` with
 `ScenarioSpec.policy_evaluation`. `PolicyEvaluationSpec` and `PolicyVideoSpec`
 are aliases of the original configuration classes, preserving their identities
-and serialization. Old imports from `training.reinforcement`, old
-`training.evaluation` configuration and seed precedence remain supported.
+and serialization. `policy_evaluation` owns scoring settings.
+`training.evaluation` only controls cadence.
 
 The runner preserves policy modes, random streams, cleanup, episode limits,
 termination versus truncation, bounded recording and physical compatibility.

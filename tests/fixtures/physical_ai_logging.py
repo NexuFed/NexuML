@@ -56,7 +56,12 @@ def _logging_settings(mode, root):
 def _prepare_mode(mode, root, prepare_recipe):
     from nexuml.core.config import ResolvedConfig
     from nexuml.core.scenario_registry import get_scenario_registry
-    from nexuml.core.types import LoggingSpec, PolicyEvaluationSpec, ReinforcementLearningSpec
+    from nexuml.core.types import (
+        LoggingSpec,
+        PolicyEvaluationSpec,
+        RLEvaluationSchedule,
+        ReinforcementLearningSpec,
+    )
     from nexuml_library.reinforcement.algorithms.ppo import PPO
 
     scenario = get_scenario_registry().get("cartpole-ppo")()
@@ -67,14 +72,13 @@ def _prepare_mode(mode, root, prepare_recipe):
     scenario.training.accelerator = "cpu"
     scenario.training.devices = 1
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=16)
-    scenario.training.evaluation = PolicyEvaluationSpec.model_validate(
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=32)
+    scenario.policy_evaluation = PolicyEvaluationSpec.model_validate(
         {
             "episodes": 2,
             "seed": 10000,
             "deterministic": True,
             "max_steps_per_episode": None,
-            "at_start": True,
-            "every_n_frames": 32,
             "video": {
                 "enabled": mode != "disabled",
                 "format": "both",
@@ -83,7 +87,6 @@ def _prepare_mode(mode, root, prepare_recipe):
             },
         }
     )
-    scenario.policy_evaluation = None
     canonical = ResolvedConfig.from_scenario(scenario)
     canonical.save(root / "logging-input.yaml")
     config = prepare_recipe(root / "logging-input.yaml", root, {"recipe": "cartpole-ppo"})
@@ -94,9 +97,6 @@ def _prepare_mode(mode, root, prepare_recipe):
     config.logging = None if settings is None else LoggingSpec.model_validate(settings)
     config.save(root / "case.yaml")
     replay = config.model_copy(deep=True)
-    replay.policy_evaluation = PolicyEvaluationSpec.model_validate(
-        {**config.training.evaluation.model_dump(), "at_start": False, "every_n_frames": None}
-    )
     replay.save(root / "eval-case.yaml")
     replay.policy_evaluation.video.enabled = False
     replay.save(root / "scalar-case.yaml")

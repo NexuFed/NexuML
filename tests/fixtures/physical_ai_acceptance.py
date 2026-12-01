@@ -1027,14 +1027,12 @@ def _prepare_recipe(config_path, root, options):
             logging.mlflow.run_id = logging.mlflow.parent_run_id = None
     config.save(root / "case.yaml")
     evaluation = config.model_copy(deep=True)
-    existing = config.policy_evaluation or config.training.evaluation
+    existing = config.policy_evaluation
     evaluation.policy_evaluation = PolicyEvaluationSpec.model_validate(
         {
             **existing.model_dump(),
             "episodes": 2,
             "seed": 10000,
-            "at_start": False,
-            "every_n_frames": None,
         }
     )
     evaluation.save(root / "eval-case.yaml")

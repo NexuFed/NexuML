@@ -35,11 +35,11 @@ it, and never fits pipeline components on the test split.
 nexuml evaluate /approved/model -O data.loader.batch_size=128
 nexuml evaluate /approved/model -O evaluation.test_result_metrics=all
 nexuml evaluate /approved/policy --device cuda:0 \
-  -O training.evaluation.episodes=20 -O training.evaluation.seed=123
+  -O policy_evaluation.episodes=20 -O policy_evaluation.seed=123
 ```
 
 Model overrides are limited to `data`, `evaluation` and `logging`. Policy overrides
-use `policy_evaluation` or `training.evaluation`, logging and
+use `policy_evaluation`, logging and
 `interaction.evaluation_environment`; do not mix the evaluation namespaces. Native
 recipes may save zero in-fit episodes: request standalone episodes explicitly.
 Both paths default to CPU; `--device` selects evaluation placement without changing

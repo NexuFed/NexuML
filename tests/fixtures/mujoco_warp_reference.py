@@ -29,7 +29,9 @@ class MujocoWarpCartpole(EnvironmentDefinition):
 
         return _contract("mujoco-warp:paired-cartpole", ASSET_SHA)
 
-    def validate_training(self, training: ReinforcementLearningSpec, *, device=None):
+    def validate_training(
+        self, training: ReinforcementLearningSpec, *, device=None, evaluation=None
+    ):
         spec = training.collector
         if (
             spec.backend != "direct"

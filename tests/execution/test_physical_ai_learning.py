@@ -142,7 +142,7 @@ class LearningWorkerTest(unittest.TestCase):
         self.env = {"CUDA_VISIBLE_DEVICES": "", "TMPDIR": str(self.root)}
         self.config = FakeConfig(
             name="isaac-cartpole-learning-ppo",
-            policy_evaluation=None,
+            policy_evaluation=SimpleNamespace(episodes=0, video=SimpleNamespace(enabled=False)),
             pipeline={"canonical": "unchanged"},
             interaction=SimpleNamespace(
                 environment=SimpleNamespace(
@@ -158,10 +158,8 @@ class LearningWorkerTest(unittest.TestCase):
                 algorithm={"canonical": "unchanged"},
                 collector=SimpleNamespace(num_collectors=1, num_envs_per_collector=512),
                 evaluation=SimpleNamespace(
-                    episodes=0,
                     at_start=False,
                     every_n_frames=None,
-                    video=SimpleNamespace(enabled=False),
                 ),
             ),
         )

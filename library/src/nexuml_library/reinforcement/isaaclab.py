@@ -37,6 +37,7 @@ def isaac_ppo(
         pipeline=pipeline,
         interaction=InteractionSpec(environment=definition),
         policy=policy,
+        policy_evaluation=RLEvaluationSpec(episodes=0),
         logging=LoggingSpec(tensorboard=TensorBoardSpec()),
         training=ReinforcementLearningSpec(
             algorithm=algorithm,
@@ -53,6 +54,5 @@ def isaac_ppo(
                 env_device="cuda:0",
                 storing_device="cuda:0",
             ),
-            evaluation=RLEvaluationSpec(episodes=0, at_start=False, every_n_frames=None),
         ),
     )

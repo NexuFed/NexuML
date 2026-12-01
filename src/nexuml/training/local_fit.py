@@ -237,12 +237,12 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
         or training.frames_per_batch % collector.num_envs_per_collector
     ):
         raise ValueError("Interactive local fit requires a fresh direct synchronous local recipe")
-    evaluation = recipe.policy_evaluation or training.evaluation
+    evaluation = recipe.policy_evaluation
+    schedule = training.evaluation
     if (
-        evaluation.episodes
-        or evaluation.at_start
-        or evaluation.every_n_frames
-        or evaluation.video.enabled
+        (evaluation is not None and evaluation.episodes)
+        or schedule.at_start
+        or schedule.every_n_frames
     ):
         raise ValueError("Interactive local fit does not perform evaluation or recording")
     contract = env.describe()

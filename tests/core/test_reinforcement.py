@@ -53,7 +53,7 @@ def smoke_scenario(factory):
     scenario = factory(total_frames=32, frames_per_batch=16)
     assert isinstance(scenario.training, ReinforcementLearningSpec)
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    scenario.training.evaluation = RLEvaluationSpec(episodes=2, max_steps_per_episode=10, seed=3)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=2, max_steps_per_episode=10, seed=3)
     return scenario
 
 
@@ -477,10 +477,8 @@ def test_partial_checkpoint_resumes_remaining_frames_and_optimizer_state(
     assert int(session.lightning_module.frames) == 16
     assert session.lightning_module._collector is None
     checkpoint_data = torch.load(checkpoint, weights_only=False)
-    # Simulate pre-scheduling checkpoints: all new evaluation fields must stay optional.
-    saved_evaluation = checkpoint_data["hyper_parameters"]["scenario"]["training"]["evaluation"]
-    for key in ("at_start", "every_n_frames", "video"):
-        saved_evaluation.pop(key)
+    # Cadence is optional when no evaluation was scheduled.
+    checkpoint_data["hyper_parameters"]["scenario"]["training"].pop("evaluation")
     torch.save(checkpoint_data, checkpoint)
     optimizer_step = max(
         float(state["step"]) for state in checkpoint_data["optimizer_states"][0]["state"].values()
@@ -494,7 +492,7 @@ def test_partial_checkpoint_resumes_remaining_frames_and_optimizer_state(
     assert isinstance(resumed.lightning_module, NexuRLLightningModule)
     assert int(resumed.lightning_module.frames) == 16
     assert isinstance(resumed.scenario.training, ReinforcementLearningSpec)
-    assert not resumed.scenario.training.evaluation.video.enabled
+    assert not resumed.scenario.policy_evaluation.video.enabled
     assert not resumed.scenario.training.evaluation.at_start
     assert resumed.scenario.training.evaluation.every_n_frames is None
     result = resumed.run()
@@ -564,9 +562,9 @@ def test_cli_discovery_config_train_and_export_checkpoint(name, tmp_path, monkey
             "-O",
             "training.algorithm.minibatch_size=8",
             "-O",
-            "training.evaluation.episodes=2",
+            "policy_evaluation.episodes=2",
             "-O",
-            "training.evaluation.max_steps_per_episode=10",
+            "policy_evaluation.max_steps_per_episode=10",
         ],
     )
     assert result.exit_code == 0, result.output + repr(result.exception)

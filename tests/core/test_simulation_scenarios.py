@@ -117,7 +117,7 @@ def _fit_smoke(factory, tmp_path):
     spec = factory(total_frames=16, frames_per_batch=16)
     assert isinstance(spec.training, ReinforcementLearningSpec)
     spec.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
-    spec.training.evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=1, max_steps_per_episode=2)
     result = NexuSession(
         spec, log_dir=tmp_path, enable_loggers=False, enable_progress_bar=False
     ).run()
@@ -284,7 +284,7 @@ def test_native_outcome_reaches_evaluation_and_failures_close_runtime(
     runtime, natives, _ = outcome_runtime([{"success": success}])
     scenario = cartpole_ppo(total_frames=16, frames_per_batch=16)
     scenario.interaction.environment = GymnasiumEnvironment(contract=runtime.contract)
-    scenario.training.evaluation = RLEvaluationSpec(episodes=2, max_steps_per_episode=3)
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=2, max_steps_per_episode=3)
     monkeypatch.setattr(GymnasiumEnvironment, "build", lambda self, context: runtime)
     policy = CompiledPolicy(
         compile(scenario), scenario.policy.action_adapter.build(runtime.contract), runtime.contract

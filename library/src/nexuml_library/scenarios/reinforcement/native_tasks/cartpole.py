@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import gymnasium as gym
+
 
 def cart_out_of_bounds(env, bounds, asset_cfg):
     """Capture a track exit before same-step reset.
@@ -45,25 +47,18 @@ def make_custom_cartpole_config() -> Any:
     return cfg
 
 
-try:
-    import gymnasium as gym
-except ModuleNotFoundError as error:
-    if error.name != "gymnasium":
-        raise
-else:
-    task = "NexuML-Custom-Cartpole"
-    entry_point = "isaaclab.envs:ManagerBasedRLEnv"
-    config = f"{__name__}:make_custom_cartpole_config"
-    registered = gym.registry.get(task)
-    if registered is None:
-        gym.register(
-            id=task,
-            entry_point=entry_point,
-            kwargs={"env_cfg_entry_point": config},
-            disable_env_checker=True,
-        )
-    elif (
-        registered.entry_point != entry_point
-        or registered.kwargs.get("env_cfg_entry_point") != config
-    ):
-        raise ValueError(f"The native task registration was replaced: {task}")
+task = "NexuML-Custom-Cartpole"
+entry_point = "isaaclab.envs:ManagerBasedRLEnv"
+config = f"{__name__}:make_custom_cartpole_config"
+registered = gym.registry.get(task)
+if registered is None:
+    gym.register(
+        id=task,
+        entry_point=entry_point,
+        kwargs={"env_cfg_entry_point": config},
+        disable_env_checker=True,
+    )
+elif (
+    registered.entry_point != entry_point or registered.kwargs.get("env_cfg_entry_point") != config
+):
+    raise ValueError(f"The native task registration was replaced: {task}")

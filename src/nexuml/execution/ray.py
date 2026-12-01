@@ -389,8 +389,8 @@ def run_ray(scenario: ScenarioSpec, *, trainer_checkpoint: str | Path | None = N
     torch_config = None
     if reinforcement:
         assert isinstance(scenario.training, ReinforcementLearningSpec)
-        spec = scenario.policy_evaluation or scenario.training.evaluation
-        evaluator = spec.process or spec.ray
+        spec = scenario.policy_evaluation
+        evaluator = (spec.process or spec.ray) if spec is not None else None
         timeout = max(180, int(evaluator.timeout_s) + 30) if evaluator else 180
         torch_config = TorchConfig(timeout_s=timeout)
         if trainer_checkpoint is not None:

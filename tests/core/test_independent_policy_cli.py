@@ -29,14 +29,14 @@ def independent_packages(tmp_path_factory):
     pytest.importorskip("gymnasium")
     root = tmp_path_factory.mktemp("independent_cli_packages")
     packages = {}
-    for name in ("offline", "offline-no-evaluation", "legacy"):
+    for name in ("offline", "offline-no-evaluation", "rl"):
         scenario = offline_scenario()
         if name != "offline":
             scenario.policy_evaluation = None
-        if name == "legacy":
+        if name == "rl":
             scenario.training = cartpole_ppo().training
             scenario.training.seed = 91
-            scenario.training.evaluation = RLEvaluationSpec(episodes=0)
+            scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
         contract = scenario.interaction.environment.describe()
         with torch.random.fork_rng(devices=[]):
             torch.random.default_generator.manual_seed(0)
@@ -148,15 +148,18 @@ def test_offline_checkpoint_replay_does_not_open_training_data(
     assert native_logging.loggers[0].metrics[0][0]["eval/rl/episodes"] == 1
 
 
-@pytest.mark.parametrize("name", ["offline-no-evaluation", "legacy"])
+@pytest.mark.parametrize("name", ["offline-no-evaluation", "rl"])
 @pytest.mark.parametrize("seed", [None, 0])
-def test_whole_block_repairs_offline_or_explicitly_migrates_legacy_without_seed_fallback(
+def test_whole_block_replaces_scoring_settings(
     name, seed, independent_packages, native_logging, runtime_builds, monkeypatch
 ):
     package = independent_packages[name]
     source_yaml = (package / "resolved_config.yaml").read_bytes()
     source = ResolvedConfig.load(package / "resolved_config.yaml")
-    assert source.policy_evaluation is None
+    if name == "rl":
+        assert source.policy_evaluation.episodes == 0
+    else:
+        assert source.policy_evaluation is None
     block = {"episodes": 1, "max_steps_per_episode": 2, "seed": seed}
     forbid_training(monkeypatch)
     result = runner.invoke(
@@ -165,22 +168,23 @@ def test_whole_block_repairs_offline_or_explicitly_migrates_legacy_without_seed_
     assert result.exit_code == 0, (result.output, result.exception)
     assert len(runtime_builds) == 1
     _, context, runtime = runtime_builds[0]
-    assert context.seed == seed and not runtime.envs
+    assert context.seed == (91 if name == "rl" and seed is None else seed)
+    assert not runtime.envs
     assert native_logging.loggers[0].metrics[0][0]["eval/rl/length_mean"] == 2
     artifacts = {name: text for _, text, name in native_logging.artifacts}
     effective = ResolvedConfig.from_yaml(artifacts["config.yaml"])
     assert lower_model(effective.training) == lower_model(source.training)
     assert effective.policy_evaluation is not None
     assert effective.policy_evaluation.seed == seed
-    if name == "legacy":
+    if name == "rl":
         assert isinstance(effective.training, ReinforcementLearningSpec)
-        assert effective.training.seed == 91 and effective.training.evaluation.episodes == 0
+        assert effective.training.seed == 91
     else:
         assert type(effective.training) is TrainingSpec
     assert (package / "resolved_config.yaml").read_bytes() == source_yaml
 
 
-def test_actual_legacy_package_keeps_training_evaluation_override_path(
+def test_rl_package_scoring_overrides_preserve_training_seed(
     independent_packages, native_logging, runtime_builds, monkeypatch
 ):
     forbid_training(monkeypatch)
@@ -188,25 +192,25 @@ def test_actual_legacy_package_keeps_training_evaluation_override_path(
         app,
         [
             "evaluate",
-            str(independent_packages["legacy"]),
+            str(independent_packages["rl"]),
             "-O",
-            "training.evaluation.episodes=1",
+            "policy_evaluation.episodes=1",
             "-O",
-            "training.evaluation.max_steps_per_episode=2",
+            "policy_evaluation.max_steps_per_episode=2",
         ],
     )
     assert result.exit_code == 0, (result.output, result.exception)
     assert runtime_builds[0][1].seed == 91
     assert native_logging.loggers[0].metrics[0][0]["eval/rl/length_mean"] == 2
     artifacts = {name: text for _, text, name in native_logging.artifacts}
-    assert ResolvedConfig.from_yaml(artifacts["config.yaml"]).policy_evaluation is None
+    assert ResolvedConfig.from_yaml(artifacts["config.yaml"]).policy_evaluation.episodes == 1
 
 
 @pytest.mark.parametrize(
     "override,diagnostic",
     [
         ("policy_evaluation.episodes=-1", "greater than or equal to 0"),
-        ("policy_evaluation.every_n_frames=0", "greater than 0"),
+        ("policy_evaluation.every_n_frames=0", "Override path not found"),
         ("policy_evaluation.video.format=avi", "gif"),
         ("policy_evaluation.video.max_frames=0", "greater than 0"),
         ("policy_evaluation.video.fps=nan", "finite"),
@@ -284,20 +288,17 @@ def test_mixed_override_namespaces_fail_before_runtime_even_for_old_configuratio
     monkeypatch.setattr("nexuml.tracking.logger.create_loggers", forbidden)
     monkeypatch.setattr("nexuml.evaluation.policy.evaluate_policy", forbidden)
     result = runner.invoke(app, ["evaluate", "package", "-O", overrides[0], "-O", overrides[1]])
-    assert result.exit_code != 0 and "mix" in result.output.lower()
+    assert result.exit_code != 0 and "not supported" in result.output.lower()
     assert "policy_evaluation" in result.output and "training.evaluation" in result.output
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_nested_new_override_does_not_initialize_missing_block(legacy, offline_source, monkeypatch):
+def test_nested_override_requires_offline_scoring_block(offline_source, monkeypatch):
     offline_source.config.policy_evaluation = None
-    if legacy:
-        offline_source.config.training = cartpole_ppo().training
     monkeypatch.setattr("nexuml.tracking.logger.create_loggers", forbidden)
     monkeypatch.setattr("nexuml.evaluation.policy.evaluate_policy", forbidden)
     result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=1"])
     assert result.exit_code != 0
-    assert "policy_evaluation=" in "".join(result.output.split())
+    assert "policy_evaluation" in result.output
 
 
 @pytest.mark.parametrize("missing", ["interaction", "policy", "policy_evaluation"])
@@ -321,9 +322,6 @@ def test_policy_placement_uses_selected_episode_budget_without_disabled_allocati
 ):
     if legacy:
         offline_source.config.training = cartpole_ppo().training
-        offline_source.config.training.evaluation = RLEvaluationSpec(
-            episodes=9 if not episodes else 0
-        )
     placements = []
     monkeypatch.setattr(offline_source.policy, "to", lambda device: placements.append(device))
     monkeypatch.setattr(GymnasiumEnvironment, "describe", forbidden)
@@ -383,7 +381,7 @@ def test_selected_block_controls_media_preflight_and_native_logger_sink(
 ):
     if legacy:
         offline_source.config.training = cartpole_ppo().training
-        assert not offline_source.config.training.evaluation.video.enabled
+        assert not offline_source.config.policy_evaluation.video.enabled
     calls = []
     frames, metadata = object(), {"captured_frames": 2}
 

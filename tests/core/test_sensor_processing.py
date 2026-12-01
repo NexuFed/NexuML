@@ -686,10 +686,10 @@ def test_actual_trainer_checkpoint_restores_processor_and_export_reset_parity(tm
         algorithm=PPO(update_epochs=1),
         total_frames=4,
         frames_per_batch=4,
-        evaluation=RLEvaluationSpec(episodes=0),
         accelerator="cpu",
         devices=1,
     )
+    scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
     reference = CompiledPolicy.from_pipeline(compile(scenario))
     module = NexuRLLightningModule(scenario, policy=reference)
     trainer = Trainer(

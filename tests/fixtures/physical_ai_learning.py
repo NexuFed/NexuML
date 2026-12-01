@@ -79,7 +79,8 @@ def _sha256(path):
 
 def _assert_defaults(config):
     training = config.training
-    evaluation = training.evaluation
+    evaluation = config.policy_evaluation
+    schedule = training.evaluation
     environment = config.interaction.environment
     if (
         config.name != RECIPE
@@ -92,10 +93,9 @@ def _assert_defaults(config):
         or environment.physics != "newton_mjwarp"
         or environment.viewer is not None
         or evaluation.episodes != 0
-        or evaluation.at_start
-        or evaluation.every_n_frames is not None
+        or schedule.at_start
+        or schedule.every_n_frames is not None
         or evaluation.video.enabled
-        or config.policy_evaluation is not None
     ):
         raise AssertionError("canonical L1 defaults changed; explicit requalification required")
 

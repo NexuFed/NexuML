@@ -7,7 +7,7 @@ import torch
 import lightning as L
 
 from nexuml.core.components import EnvironmentDefinition
-from nexuml.core.types import RLEvaluationSpec, RLVideoSpec, ReinforcementLearningSpec
+from nexuml.core.types import RLEvaluationSchedule, RLEvaluationSpec, ReinforcementLearningSpec
 from nexuml.execution.definitions import RayClusterExecution
 from nexuml.execution.semantics import ExecutionError
 from nexuml.reinforcement.collector import build_collector
@@ -58,10 +58,6 @@ def no_native_runtime(monkeypatch):
         (None, {"devices": 0}, "positive count"),
         (None, {"strategy": "fsdp"}, "strategy='auto' or 'ddp'"),
         (None, {"frames_per_batch": 1_025}, "frames_per_batch must be divisible"),
-        (None, {"evaluation": RLEvaluationSpec()}, "fresh-process replay"),
-        ("evaluation", {"at_start": True}, "fresh-process replay"),
-        ("evaluation", {"every_n_frames": 64}, "fresh-process replay"),
-        ("evaluation", {"video": RLVideoSpec(enabled=True)}, "fresh-process replay"),
     ],
 )
 def test_invalid_training_fails_before_allocation(
@@ -273,7 +269,6 @@ def test_fit_start_revalidates_mutated_training(monkeypatch):
     "field,value,match",
     [
         ("frames_per_batch", 1_025, "frames_per_batch must be divisible"),
-        ("evaluation", RLEvaluationSpec(), "fresh-process replay"),
     ],
 )
 def test_collector_revalidates_postconstructor_mutations(field, value, match, monkeypatch):
@@ -308,5 +303,6 @@ def test_gymnasium_keeps_optional_noop_validation_and_evaluation_defaults(tmp_pa
     assert isinstance(module.training_spec, ReinforcementLearningSpec)
     module.trainer = session.trainer
     module.on_fit_start()
-    assert module.training_spec.evaluation == RLEvaluationSpec()
+    assert module.training_spec.evaluation == RLEvaluationSchedule()
+    assert module.evaluation_spec == RLEvaluationSpec()
     assert module._collector is None

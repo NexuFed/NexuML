@@ -17,6 +17,7 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.types import (
     ProcessEvaluationSpec,
     RayEvaluationSpec,
+    RLEvaluationSchedule,
     RLEvaluationSpec,
     RLVideoSpec,
 )
@@ -105,9 +106,8 @@ def test_fit_evaluates_start_periodic_and_required_final_snapshots(tmp_path, mon
     scenario.training.algorithm = scenario.training.algorithm.model_copy(
         update={"minibatch_size": 16, "update_epochs": 1}
     )
-    scenario.training.evaluation = RLEvaluationSpec(
-        at_start=True,
-        every_n_frames=64,
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=True, every_n_frames=64)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=2,
         max_steps_per_episode=4,
         seed=23,
@@ -174,9 +174,8 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
     scenario.training.algorithm = scenario.training.algorithm.model_copy(
         update={"minibatch_size": 16, "update_epochs": 1}
     )
-    scenario.training.evaluation = RLEvaluationSpec(
-        at_start=device == "cpu",
-        every_n_frames=32,
+    scenario.training.evaluation = RLEvaluationSchedule(at_start=device == "cpu", every_n_frames=32)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=2,
         max_steps_per_episode=4,
         seed=23,
@@ -236,7 +235,7 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
         from PIL import Image
 
         baseline = scenario.model_copy(deep=True)
-        baseline.training.evaluation = RLEvaluationSpec(episodes=0)
+        baseline.policy_evaluation = RLEvaluationSpec(episodes=0)
         reference = NexuSession(
             baseline, log_dir=tmp_path, enable_progress_bar=False, enable_loggers=False
         )
@@ -291,8 +290,8 @@ def test_async_evaluator_reaped_on_cancel_or_worker_failure(
         update={"minibatch_size": 16, "update_epochs": 1}
     )
     # The only periodic request is also the required final frame.
-    scenario.training.evaluation = RLEvaluationSpec(
-        every_n_frames=32,
+    scenario.training.evaluation = RLEvaluationSchedule(every_n_frames=32)
+    scenario.policy_evaluation = RLEvaluationSpec(
         episodes=1,
         max_steps_per_episode=4,
         process=ProcessEvaluationSpec(scheduling="skip_if_busy", device=device),
@@ -359,7 +358,7 @@ def test_process_evaluation_rejects_unavailable_gpu_before_collection(monkeypatc
     pytest.importorskip("gymnasium")
     scenario = pendulum_ppo(total_frames=32, frames_per_batch=32)
     scenario.training.accelerator = "cpu"
-    scenario.training.evaluation = RLEvaluationSpec(process=ProcessEvaluationSpec(device="cuda:0"))
+    scenario.policy_evaluation = RLEvaluationSpec(process=ProcessEvaluationSpec(device="cuda:0"))
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 0)
     session = NexuSession(
         scenario, log_dir=tmp_path, enable_progress_bar=False, enable_loggers=False

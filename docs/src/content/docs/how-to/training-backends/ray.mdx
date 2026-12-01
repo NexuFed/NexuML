@@ -274,7 +274,7 @@ the approved deployment's native routes and ownership checks.
 
 For policy evaluation, configure top-level `policy_evaluation` and override,
 for example, `-O policy_evaluation.episodes=2`. Older configurations without that
-setting use `-O training.evaluation.episodes=2`. `evaluation.episodes` is invalid.
+setting use `-O policy_evaluation.episodes=2`. `evaluation.episodes` is invalid.
 Remote continuation checks requested pipeline, learner, task, policy and evaluation
 semantics against the checkpoint on the worker before native allocation. Changes
 fail rather than silently replacing the saved run. Saved scenario metadata remains
@@ -506,13 +506,13 @@ shutdown/version adapter. A separate direct PPO install may use a newer
 TorchRL version. Do not mix Ray collectors with co-located DDP.
 
 For independent native snapshot evaluation, set
-`training.evaluation.ray.num_gpus: 1`, choose evaluator resources separately,
-and, if needed, select `training.evaluation.ray.py_executable`. Reserve
+`policy_evaluation.ray.num_gpus: 1`, choose evaluator resources separately,
+and, if needed, select `policy_evaluation.ray.py_executable`. Reserve
 capacity for the evaluator in addition to the learner(s) and any collectors.
 `scheduling: skip_if_busy` coalesces periodic snapshots; the final
 evaluation still has to succeed. Ray evaluation currently reports metrics
 without video. A single learner can also use
-`training.evaluation.process.device: cuda:1` (on a different GPU from the
+`policy_evaluation.process.device: cuda:1` (on a different GPU from the
 learner and the training simulator).
 
 Budget physics and rendering separately from the policy. Inference needs

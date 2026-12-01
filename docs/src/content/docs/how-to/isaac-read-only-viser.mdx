@@ -50,7 +50,7 @@ the environment, then explicitly enable its evaluation viewer:
 
 ```bash
 nexuml evaluate /approved/run/policy --scenario-file cartpole_live.py --device cuda:0 \
-  -O training.evaluation.episodes=10 \
+  -O policy_evaluation.episodes=10 \
   -O 'interaction.evaluation_environment.viewer.purposes=["eval"]'
 ```
 

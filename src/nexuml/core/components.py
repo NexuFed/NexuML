@@ -233,7 +233,11 @@ class EnvironmentDefinition(ComponentDefinition):
         """Describe tensor I/O without hardware connections or retained resources."""
 
     def validate_training(
-        self, training: "ReinforcementLearningSpec", *, device: str | None = None
+        self,
+        training: "ReinforcementLearningSpec",
+        *,
+        device: str | None = None,
+        evaluation: "PolicyEvaluationSpec | None" = None,
     ) -> None:
         """Optionally reject unsupported training settings before runtime allocation."""
 

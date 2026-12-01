@@ -22,5 +22,5 @@ def carla_lane_following_ppo(total_frames=10_000, frames_per_batch=128) -> Scena
         observation_keys=tuple(definition.describe().observations),
         action_dim=3,
     )
-    spec.training.evaluation = RLEvaluationSpec(episodes=3, max_steps_per_episode=300)
+    spec.policy_evaluation = RLEvaluationSpec(episodes=3, max_steps_per_episode=300)
     return spec
