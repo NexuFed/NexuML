@@ -1546,3 +1546,51 @@ NEXUML_RUN_SYSTEM_TESTS=1 NEXUML_TEST_RAY_TRAIN=1 \
   tests/execution/test_rl_ddp.py tests/core/test_ray_collectors.py \
   -k 'ddp or ray_train_round_trip or admission'
 ```
+
+### SO-101 pick-and-place quickstart, clean clone (2026-12-01)
+
+Cloned NexuLibrary `6bcab233` from its local branch, exported the locked
+requirements and submitted `configs/robotics/so101_pick_place/ray.yaml`
+without source or scenario overrides. Ray job `so101-clean-oflYD3`
+**succeeded**: two ranks on distinct GPU workers, 262,144 physical frames,
+64 batches and 4,096 optimizer steps. The checkpoint landed under
+`/mnt/data/nexuml-runs/so101-pick-place-20261201T163131Z-8df97699`.
+
+Rank zero printed `Viser host: ray-cluster-kuberay-gpu-workers-worker-2md2d`.
+A Kubernetes loopback port-forward reached the browser canvas; two live
+WebSocket frames showed `/model/shapes/shape_19` change position from
+`(6.457, -6.203, 0.130)` to `(6.424, -6.269, 0.148)`. The viewer closed
+after capture. Logs, motion receipt and screenshot: `/tmp/opencode/so101-clean-oflYD3/`.
+
+The worker's checkpoint and local replay copy had identical SHA-256
+`841f3c937e0e37d7e57cec5c33a5a0d1d092a053c002e9960a35b6a7e2088a46`.
+All six actor tensors changed from the shipped imitation weights. Both Adam
+optimizers took 2,048 steps; all model and optimizer tensors were finite.
+
+On local GPU replay with the clean clone's task definition, the checkpoint
+placed the red cube on blue in **38/64** episodes (59.4%, seeds 9000–9063),
+with 26 native truncations and no evaluator horizon limits. The shipped
+initial actor previously scored 10/64 on those same seeds. On a disjoint
+set (9100–9131), 20/32 had native success; **19/32** also passed the
+pre-reset lift, carry, jaw-release and final-pose checks. Seed 9110 missed
+the 2 cm horizontal tolerance in the last sampled pre-step pose. Per-seed
+poses and scalar evaluation are in `ray-checkpoint-physical.log` and
+`ray-checkpoint-evaluation.log` in the receipt directory above.
+
+### SO-101 joint-reach relocation (2026-12-01)
+
+NexuLibrary `68bb487` owns the fixed-gripper task, Arena and demonstration
+recipes. The documented direct PhysX recipe completed **50,176 frames** and
+**3,920 optimizer steps**. Separately, a fresh process restored a 128-frame
+checkpoint: the 12-step replay reached its evaluation horizon (0/1 successes).
+RTX capture produced six changing frames (320×240 source, 256×192 GIF).
+These check training, restoration and recording, not learned reaching accuracy.
+
+Against installed wheels, 148 private robotics tests passed, including the
+Arena recipe tests; the opt-in GPU test also passed backend selection, signed
+controls, fixed gripper, held success and timeout checks. The archived learning
+receipts revalidated against their original source. Public checks passed for
+1,042 affected tests, the opt-in two-base native local fit, isolated installed-wheel
+local fit and rendered documentation links. Native Arena was not rerun after
+the move: the retained Arena checkout has no working interpreter or attached
+container. [Earlier native Arena evidence](arena-native-evidence.md) predates the move.
