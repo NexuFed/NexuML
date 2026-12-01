@@ -13,4 +13,12 @@ def test_all_includes_general_extras_but_not_native_robotics():
     assert len(extras["all"]) == 1
     aggregate = Requirement(extras["all"][0])
     assert aggregate.name == project["name"]
-    assert aggregate.extras == set(extras) - {"dev", "all", "robots", "isaac", "lerobot", "mujoco"}
+    assert aggregate.extras == set(extras) - {
+        "dev",
+        "all",
+        "robots",
+        "isaac",
+        "lerobot",
+        "mujoco",
+        "spectator",
+    }

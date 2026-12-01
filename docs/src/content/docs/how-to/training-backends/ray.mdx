@@ -209,6 +209,8 @@ profile on each node. A prepared environment must be available on every worker.
 For `--scenario-file`, submit sibling modules or assets with repeated `--stage`
 options, for example `--stage task.py`. A relative `scenario.checkpoint.source`
 is included from that same directory. Symlinks and paths outside it are rejected.
+Ray Train keeps the unpacked job directory for these ranks instead of switching
+to its log directory, so the same sibling paths work on every worker.
 Installed components come from the selected project dependencies. Datasets,
 absolute weight paths, and `--trainer-checkpoint` must already be worker-accessible;
 the submitter does not read them. Set unique absolute `exports[].output` paths on durable storage.

@@ -34,6 +34,19 @@ artifacts. Do not install a second pip simulator.
 
 ## Refresh dependencies
 
+The clean replacement is currently blocked upstream. Check candidate workspace
+profiles without changing the existing image or deployments:
+
+```bash
+python scripts/refresh_robotics_profile.py \
+  --output /tmp/opencode/nexuml-isaac-candidate
+```
+
+In the current Isaac Lab 3.0 profile, official cu134 and cu132 have no
+`torch==2.11.0` wheel. Cu130 resolves, but binary-only installation rejects
+`antlr4-python3-runtime==4.9.3`. A failed run writes no candidate lock and never
+replaces the deployed digest. Do not substitute a rebuilt dependency wheel.
+
 Both `pyproject.toml` files define the application dependency ranges. The image
 has its own `external-requirements.txt`: the simulator comes from the NVIDIA
 base rather than the pip packages in the developer `uv.lock`. Running `uv sync`

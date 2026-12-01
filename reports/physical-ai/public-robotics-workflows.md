@@ -97,3 +97,17 @@ but uv binary-only admission rejected `antlr4-python3-runtime==4.9.3`. Therefore
 there was no clean candidate to run on the RTX and no candidate was published.
 The prepared cu130 environment in the public matrix is not a clean binary/image
 qualification. Both private image consumers still point at the working digest.
+
+## Fresh policy and checkpoint continuation (6.3)
+
+For each public recipe, a 32-frame training run was exported through
+`nexuml export <recipe> --checkpoint <ckpt> --output <policy>`. Fresh native
+processes ran `nexuml evaluate <policy>` for two bounded episodes and
+`nexuml play <policy> --steps 16 --seed 7`. With the same task and seed, the
+checkpoint-built and exported policies produced identical actions, rewards,
+termination flags and truncation flags in fresh processes. Gymnasium reached
+three terminations in 32 steps, MuJoCo reached six in 32, and Isaac reached two
+in 320. `nexuml train --config <scenario> --trainer-checkpoint <ckpt>` with a
+64-frame target advanced all three from 32 to 64 frames and from eight to
+16 optimizer steps. Temporary outputs were cleaned up. No WebRTC or policy
+quality claim is needed for these functional checks.
