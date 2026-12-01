@@ -76,6 +76,9 @@ The [NexuML Tutorial repository](https://github.com/NexuFed/NexuMLTutorial) is t
 
 The learning path starts with MNIST library basics, then adds file-backed Speech Commands audio with native DALI loading and demonstrates pipeline composition by swapping a CNN encoder for a Transformer while reusing the rest of the system.
 
+For simulated SO-101 pick and place on Ray with a live Viser view, see
+`configs/robotics/so101_pick_place/` in [NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
+
 ## Documentation
 
 - **[Start here](https://nexufed.github.io/NexuML/latest/start/)** — install NexuML and inspect your first scenario.
