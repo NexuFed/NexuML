@@ -11,7 +11,7 @@ from tensordict import TensorDict
 
 from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.config import ResolvedConfig
-from nexuml.core.types import OptimizerSpec, SchedulerSpec
+from nexuml.core.types import InteractionContract, OptimizerSpec, SchedulerSpec
 
 
 class CompiledPipeline(nn.Module):
@@ -37,6 +37,7 @@ class CompiledPipeline(nn.Module):
         self.loss_keys = loss_keys
         self.metric_keys = metric_keys
         self.resolved_config = resolved_config
+        self.interaction_contract: InteractionContract | None = None
         self._optimizer_spec = optimizer_spec or {
             "factory": "torch.optim.adam:Adam",
             "args": [],

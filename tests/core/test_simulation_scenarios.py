@@ -127,7 +127,12 @@ def _fit_smoke(factory, tmp_path):
 
 @pytest.fixture
 def outcome_runtime(monkeypatch):
+    from gymnasium import spaces
+
     class Native:
+        observation_space = spaces.Box(-1, 1, shape=(1,), dtype=np.float32)
+        action_space = spaces.Discrete(2)
+
         def __init__(self, info):
             self.info = info
             self.closed = False

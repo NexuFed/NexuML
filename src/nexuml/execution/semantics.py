@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from nexuml.core.types import ReinforcementLearningSpec
+from nexuml.core.types import InteractionContract, ReinforcementLearningSpec
 
 
 class ExecutionError(RuntimeError):
@@ -10,7 +10,11 @@ class ExecutionError(RuntimeError):
 
 
 def ensure_distributed_semantics(
-    scenario: Any, *, world_size: int | None = None, accelerator: str | None = None
+    scenario: Any,
+    *,
+    world_size: int | None = None,
+    accelerator: str | None = None,
+    contract: InteractionContract | None = None,
 ) -> None:
     """Reject stateful phases until global distributed finalization exists.
 
@@ -69,7 +73,7 @@ def ensure_distributed_semantics(
         raise ExecutionError("DDP RL fit evaluation requires independent process or Ray placement")
     assert scenario.interaction is not None
     environment = scenario.interaction.environment
-    if environment.describe().groups:
+    if (contract or environment.describe()).groups:
         raise ExecutionError("DDP RL does not yet support grouped environment contracts")
     try:
         training.algorithm.validate_distributed_training(training.frames_per_batch, world_size)

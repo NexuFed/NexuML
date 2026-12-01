@@ -50,7 +50,7 @@ class CompiledPolicy(nn.Module):
     def from_pipeline(
         cls, pipeline: CompiledPipeline, contract: InteractionContract | None = None
     ) -> "CompiledPolicy":
-        """Attach declared action semantics without constructing an environment.
+        """Attach action semantics, reusing the interaction contract from compilation.
 
         Returns:
             Complete policy sharing the supplied pipeline and its trained weights.
@@ -63,7 +63,7 @@ class CompiledPolicy(nn.Module):
         if scenario.interaction is None or scenario.policy is None:
             raise ValueError("Policy assembly requires scenario.interaction and scenario.policy")
         if contract is None:
-            contract = scenario.interaction.environment.describe()
+            contract = pipeline.interaction_contract or scenario.interaction.environment.describe()
         if contract.groups or scenario.policy.groups:
             return cls._from_grouped_pipeline(pipeline, contract)
         if isinstance(scenario.training, TrainingSpec):

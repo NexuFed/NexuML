@@ -59,25 +59,24 @@ class GymnasiumEnvironment(EnvironmentDefinition):
             return self.contract
         probe = self._make()
         try:
-            observations = _observation_fields(probe.observation_space)
-            if self.image_shape is not None:
-                observations = {
-                    "image": TensorFieldContract(
-                        shape=self.image_shape,
-                        dtype="uint8",
-                        modality="image",
-                        low=0,
-                        high=255,
-                    )
-                }
-            action, semantics = _action_field(probe.action_space)
-            return InteractionContract(
-                observations=observations,
-                actions={"action": action},
-                action_space=semantics,
-            )
+            return self._describe_spaces(probe)
         finally:
             probe.close()
+
+    def _describe_spaces(self, env):
+        observations = (
+            _observation_fields(env.observation_space)
+            if self.image_shape is None
+            else {
+                "image": TensorFieldContract(
+                    shape=self.image_shape, dtype="uint8", modality="image", low=0, high=255
+                )
+            }
+        )
+        action, semantics = _action_field(env.action_space)
+        return InteractionContract(
+            observations=observations, actions={"action": action}, action_space=semantics
+        )
 
     def validate_distributed_training(self, world_size: int) -> None:
         """Each rank constructs and seeds its own Gymnasium environment."""
@@ -129,21 +128,53 @@ def _action_field(space):
     raise ValueError(f"Unsupported action field 'action': {type(space).__name__}")
 
 
+def _validate_gym_spaces(declared, native):
+    if declared.action_space != native.action_space:
+        raise ValueError("Native Gym action space differs from the declared contract")
+    for role in ("observations", "actions"):
+        expected, actual = getattr(declared, role), getattr(native, role)
+        if tuple(expected) != tuple(actual):
+            raise ValueError(f"Native Gym {role} keys or order differ from the declared contract")
+        for key, field in expected.items():
+            observed = actual[key]
+            for name in ("shape", "dtype", "num_values"):
+                if getattr(field, name) != getattr(observed, name):
+                    raise ValueError(
+                        f"Native Gym {role} {key!r} {name} differs from its declaration"
+                    )
+            for name in ("low", "high") if role == "actions" else ():
+                bound = getattr(field, name)
+                if (
+                    bound is not None
+                    and not np.equal(
+                        np.asarray(bound, dtype=observed.dtype), getattr(observed, name)
+                    ).all()
+                ):
+                    raise ValueError(f"Native Gym action {key!r} {name} bound differs")
+
+
 class _GymnasiumRuntime:
     def __init__(self, definition, context):
         self.definition, self.context = definition, context
-        self.contract = definition.describe().model_copy(update={"num_envs": context.num_envs})
         self.envs = []
         self._observations = [None] * context.num_envs
         self._has_success = None
         try:
+            contract = definition.contract
             # ponytail: synchronous vectors; use Gym's async vector API when throughput matters.
             for _ in range(context.num_envs):
-                self.envs.append(
+                env = (
                     definition._make(context.render_mode)
                     if context.render_mode is not None
                     else definition._make()
                 )
+                self.envs.append(env)
+                observed = definition._describe_spaces(env)
+                if contract is None:
+                    contract = observed
+                else:
+                    _validate_gym_spaces(contract, observed)
+            self.contract = contract.model_copy(update={"num_envs": context.num_envs})
         except BaseException:
             self.close()
             raise

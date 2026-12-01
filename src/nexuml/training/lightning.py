@@ -784,8 +784,12 @@ class NexuSession:
 
                 world_size = resolved_devices * self.num_nodes
                 if world_size > 1:
+                    policy = self.runtime.policy
                     ensure_distributed_semantics(
-                        self.scenario, world_size=world_size, accelerator=resolved_accelerator
+                        self.scenario,
+                        world_size=world_size,
+                        accelerator=resolved_accelerator,
+                        contract=policy.contract if policy is not None else None,
                     )
         resolved_strategy = (
             cast(Any, tr.strategy.build()) if isinstance(tr.strategy, StrategySpec) else tr.strategy
@@ -1260,17 +1264,8 @@ def create_runtime_artifacts(
     if isinstance(scenario.training, ReinforcementLearningSpec):
         if scenario.training.seed is not None:
             L.seed_everything(scenario.training.seed, workers=True)
-        assert scenario.interaction is not None and scenario.policy is not None
-        contract = scenario.interaction.environment.describe()
-        from nexuml.core.compiler import compile_context_from_interaction, compile_pipeline
-        from nexuml.core.config import ResolvedConfig
-
-        pipeline = compile_pipeline(
-            scenario.pipeline,
-            context=compile_context_from_interaction(contract),
-            resolved_config=ResolvedConfig.from_scenario(scenario),
-        )
-        policy = CompiledPolicy.from_pipeline(pipeline, contract)
+        pipeline = compile(scenario)
+        policy = CompiledPolicy.from_pipeline(pipeline)
         load_report = None
         if apply_selective_checkpoint and scenario.checkpoint and scenario.checkpoint.source:
             from nexuml.core.export import load_weights

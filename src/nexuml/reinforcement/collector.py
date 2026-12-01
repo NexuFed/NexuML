@@ -10,7 +10,7 @@ from torch.utils.data import IterableDataset
 from tensordict import TensorDict
 
 from nexuml.core.components import EnvironmentBuildContext, EnvironmentDefinition
-from nexuml.core.types import RayCollectorSpec, ReinforcementLearningSpec
+from nexuml.core.types import InteractionContract, RayCollectorSpec, ReinforcementLearningSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +21,7 @@ class EnvironmentFactory:
     context: EnvironmentBuildContext
     owns_job_scope: bool = False
     expects_ray_gpu: bool = False
+    contract: InteractionContract | None = None
 
     def __call__(self):
         from nexuml.reinforcement.torchrl_env import _TorchRLEnvironmentAdapter
@@ -34,6 +35,14 @@ class EnvironmentFactory:
                     torch.manual_seed(self.context.seed)
             runtime = self.definition.build(self.context)
             resources.callback(runtime.close)
+            if self.contract is not None:
+                from nexuml.evaluation.policy import _validate_evaluation_contract
+
+                _validate_evaluation_contract(
+                    self.contract, runtime.contract, num_envs=self.context.num_envs
+                )
+                if tuple(runtime.contract.observations) != tuple(self.contract.observations):
+                    raise ValueError("Collecting runtime observation keys or order differ")
             adapter = _TorchRLEnvironmentAdapter(runtime, self.context.device, self.context.seed)
             adapter._owned_resources = resources.pop_all()
             return adapter
@@ -68,7 +77,9 @@ def _ray_placement_init(placement: RayCollectorSpec) -> dict[str, Any]:
     return {"address": target}
 
 
-def build_collector(definition, training: ReinforcementLearningSpec, policy, device, rank=0) -> Any:
+def build_collector(
+    definition, training: ReinforcementLearningSpec, policy, device, rank=0, *, contract=None
+) -> Any:
     """Build TorchRL collection at the execution site, with the Ray teardown repair.
 
     Returns:
@@ -146,6 +157,7 @@ def build_collector(definition, training: ReinforcementLearningSpec, policy, dev
             ),
             owns_job_scope=spec.backend != "direct",
             expects_ray_gpu=spec.ray is not None and spec.ray.num_gpus == 1,
+            contract=contract,
         )
         for index in range(spec.num_collectors)
     ]

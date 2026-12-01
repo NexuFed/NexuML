@@ -61,8 +61,7 @@ class NexuRLLightningModule(L.LightningModule):
         if policy is None:
             if scenario.training.seed is not None:
                 L.seed_everything(scenario.training.seed, workers=True)
-            contract = scenario.interaction.environment.describe()
-            policy = CompiledPolicy.from_pipeline(compile(scenario), contract)
+            policy = CompiledPolicy.from_pipeline(compile(scenario))
         self.policy: CompiledPolicy = policy
         self.algorithm: Any = scenario.training.algorithm.build(
             RLAlgorithmBuildContext(policy, policy.contract)
@@ -180,6 +179,7 @@ class NexuRLLightningModule(L.LightningModule):
                     self.algorithm.rollout_policy,
                     self.device,
                     self.global_rank,
+                    contract=self.policy.contract,
                 )
                 if world_size > 1:
                     assert seed is not None
@@ -278,7 +278,10 @@ class NexuRLLightningModule(L.LightningModule):
             from lightning.pytorch.strategies import DDPStrategy
 
             ensure_distributed_semantics(
-                self.scenario, world_size=world_size, accelerator=self.device.type
+                self.scenario,
+                world_size=world_size,
+                accelerator=self.device.type,
+                contract=self.policy.contract,
             )
             if not isinstance(self.trainer.strategy, DDPStrategy):
                 raise ValueError("Distributed RL requires Lightning DDP")

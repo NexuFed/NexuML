@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from torch import nn
 from tensordict import TensorDict
 
+from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.export import (
     export_package,
@@ -23,7 +24,6 @@ from nexuml.core.export import (
     load_inference_package,
     load_package_for_training,
 )
-from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.types import (
     CollectorSpec,
     LayerSpec,
@@ -39,7 +39,7 @@ from nexuml.reinforcement.collector import (
     build_collector,
     synchronize_policy,
 )
-from nexuml.training.lightning import NexuSession
+from nexuml.training.lightning import NexuSession, create_runtime_artifacts
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.reinforcement import evaluate_policy
 from nexuml_library.action_adapters.adapters import CategoricalActionAdapter
@@ -88,6 +88,50 @@ def test_rl_configuration_requires_interaction_and_nested_components_round_trip(
     assert isinstance(restored.policy, PolicySpec)
     assert isinstance(restored.policy.action_adapter, CategoricalActionAdapter)
     assert "mode: reinforcement" in text
+
+
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("torchrl")
+@pytest.mark.parametrize("build", [NexuRLLightningModule, create_runtime_artifacts])
+def test_policy_build_probes_once_and_worker_checks_native_bounds(build, tmp_path, monkeypatch):
+    from gymnasium import spaces
+    import numpy as np
+
+    opened, closed = [], []
+    make = GymnasiumEnvironment._make
+
+    def tracked_make(self):
+        env = make(self)
+        if opened:
+            env.action_space = spaces.Box(-1, 1, shape=(1,), dtype=np.float32)
+        original_close = env.close
+
+        def close():
+            closed.append(env)
+            original_close()
+
+        env.close = close
+        opened.append(env)
+        return env
+
+    monkeypatch.setattr(GymnasiumEnvironment, "_make", tracked_make)
+    scenario = pendulum_ppo(total_frames=32, frames_per_batch=16)
+    policy = build(scenario).policy
+    assert policy.contract is policy.pipeline.interaction_contract
+    assert opened == closed and len(opened) == 1
+    package = export_package(policy, tmp_path / "policy")
+    _, _, metadata = load_inference_package(package)
+    assert metadata["interaction_contract"] == policy.contract.model_dump(mode="json")
+    assert len(opened) == 1
+
+    worker = EnvironmentFactory(
+        scenario.interaction.environment,
+        EnvironmentBuildContext(purpose="train"),
+        contract=policy.contract,
+    )
+    with pytest.raises(ValueError, match="action.*field 'action'.*incompatible"):
+        worker()
+    assert opened == closed and len(opened) == 2
 
 
 def test_copied_policy_synchronization_changes_rollout_weights():

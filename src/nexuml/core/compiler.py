@@ -110,17 +110,21 @@ def compile(scenario: ScenarioSpec) -> CompiledPipeline:
         Compiled pipeline ready for training or inference.
     """
     training = scenario.training if isinstance(scenario.training, TrainingSpec) else None
+    contract = None
     if training is None:
         assert scenario.interaction is not None
-        context = compile_context_from_interaction(scenario.interaction.environment.describe())
+        contract = scenario.interaction.environment.describe()
+        context = compile_context_from_interaction(contract)
     else:
         context = compile_context_from_data(scenario.data)
-    return compile_pipeline(
+    pipeline = compile_pipeline(
         scenario.pipeline,
         context=context,
         resolved_config=ResolvedConfig.from_scenario(scenario),
         training=training,
     )
+    pipeline.interaction_contract = contract
+    return pipeline
 
 
 def compile_pipeline(

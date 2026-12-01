@@ -448,7 +448,9 @@ def test_custom_physical_contract_validates_executed_action_not_only_config(
         assert native.close_calls == 1 and native.step_calls == []
 
 
-@pytest.mark.parametrize("result", ["match", "wrong-scale", "not-descriptor", "manager", "unbound"])
+@pytest.mark.parametrize(
+    "result", ["match", "wrong-scale", "wrong-unit", "not-descriptor", "manager", "unbound"]
+)
 def test_procedural_controls_are_verified_before_native_steps(make_runtime, monkeypatch, result):
     reference = IsaacLabEnvironment().describe()
     physical = PhysicalTensorContract(
@@ -469,6 +471,7 @@ def test_procedural_controls_are_verified_before_native_steps(make_runtime, monk
     observed = {
         "match": physical,
         "wrong-scale": physical.model_copy(update={"scale": (150.0,)}),
+        "wrong-unit": physical.model_copy(update={"units": ("rad",)}),
         "not-descriptor": None,
     }
     calls = []
@@ -486,7 +489,7 @@ def test_procedural_controls_are_verified_before_native_steps(make_runtime, monk
         del native.action_manager
     with pytest.raises(ValueError, match="native direct task|physical controls|physical control"):
         make_runtime(native, direct=result != "manager", definition=definition)
-    assert calls == ([native] if result in {"wrong-scale", "not-descriptor"} else [])
+    assert calls == ([native] if result in {"wrong-scale", "wrong-unit", "not-descriptor"} else [])
     assert native.reset_calls == native.step_calls == []
     assert native.close_calls == 1
 
