@@ -2,6 +2,10 @@
 
 All implementation tasks start unchecked. Native/shared-environment acceptance requires the user's prepared compatible interpreter, consumer lock and graphics prerequisites; proposal validation is not runtime proof. Do not edit NexuVibe/NexuFL or the concurrent Isaac change, install packages, replace `/env` or rebuild the container without separate user direction.
 
+Run Humanoid checks from an installation of NexuLibrary and retain their evidence
+there. The public tasks and Phase 6 report cover Reacher and Meta-World without
+that dependency. Public CartPole remains tracked by `simplify-public-robotics-workflows`.
+
 ## 1. NexuML-owned dependencies and readiness handoff
 
 - [ ] 1.1 Re-read current manifests, native scenario/runtime/evaluator code and pending work; start `reports/physical-ai/phase-6-mujoco.md` with commit/import origins, package versions and scoped baseline commands/results. Verify unrelated edits and baseline failures are recorded, not overwritten or repaired.
@@ -29,7 +33,7 @@ All implementation tasks start unchecked. Native/shared-environment acceptance r
 ## 4. Complete native policy round trips
 
 - [ ] 4.1 Prove Reacher training with changed actor weights/finite losses, partial-budget checkpoint resume, export and deterministic clean-process inference with simulator/learner/encoder imports blocked. Verify fresh native evaluation and checkpoint counters using the shared prepared environment; retain exact commands and artifacts.
-- [ ] 4.2 Prove the same full Humanoid round trip with its explicit observation settings and bounded 17-action policy. Verify native contract parity and actual updates rather than equating a short run with learned locomotion.
+- [ ] 4.2 Prove the same full Humanoid round trip privately with its explicit observation settings and bounded 17-action policy. Verify native contract parity and actual updates rather than equating a short run with learned locomotion.
 - [ ] 4.3 Prove the same full Meta-World reaching round trip with separate task success and no fabricated joint error. Verify matched task/control/reset metadata survives export and incompatible same-shape replay overrides are rejected.
 - [ ] 4.4 Exercise scheduled evaluation, process synchronization, completed-budget resume and failure/cancellation around these references. Verify existing ownership/finite-budget tests and focused native cleanup checks leave no owned simulator/collector workers running or hidden primary failures.
 - [ ] 4.5 Publish tested resolve/train/resume/export/evaluate examples and actual checkpoint/package outputs in the RL guide/report. Verify each command uses ordinary APIs and the same prepared interpreter, without user source edits or a new launcher/trainer.
@@ -52,7 +56,7 @@ All implementation tasks start unchecked. Native/shared-environment acceptance r
 
 - [ ] 7.1 Run scoped and broader relevant CPU regression, lock, lint, formatting, typing and strict documentation gates after integration. Verify each capability's tests have already landed with its implementation group and baseline failures/diagnostics are reported separately rather than hidden or repaired outside scope.
 - [ ] 7.2 Build/check wheel and sdist artifacts and run existing package/import-isolation proofs for the supported Python range. Verify published Python bounds/extras, base supervised/import behavior without simulator dependencies and inference-only policy boundaries agree with editable shared-environment behavior.
-- [ ] 7.3 Reconcile the Phase 6 report with actual shared-resolution, all-three round-trip, both-renderer, media and benchmark evidence. Verify no required acceptance is satisfied by skips or static configuration; update only proved Phase 6/partial Phase 4 roadmap items, leaving unrelated live-system/Isaac work unchanged.
+- [ ] 7.3 Reconcile the public Phase 6 report with actual shared-resolution, Reacher/Meta-World round-trip, both-renderer, media and benchmark evidence. Verify the corresponding private Humanoid evidence separately. Verify no required acceptance is satisfied by skips or static configuration; update only proved Phase 6/partial Phase 4 roadmap items, leaving unrelated live-system/Isaac work unchanged.
 - [ ] 7.4 Run `openspec validate add-mujoco-reference-workflows --strict` and review the final scoped diff. Verify proposal/design/spec/task consistency, no new simulator deployment environment and no sibling-repository or unrelated changes before implementation completion is reported.
 
 ## Workflow follow-up

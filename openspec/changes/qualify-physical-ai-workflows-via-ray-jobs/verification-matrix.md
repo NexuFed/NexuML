@@ -2,6 +2,9 @@
 
 This is a planned inventory, not a result ledger. Reconcile it with the candidate's discovered scenarios before execution. All application, native, browser and SDK executions use this branch's SDK Jobs transport ported into `dev`'s registered `ray-jobs-sdk` backend, only on `pool_gpu_workers`. Never use DGX or a separate CPU-worker pool; CPU control workloads still execute inside default one-GPU jobs. Local work is CPU-only control-plane/static validation. Each attempt records candidate/source/wheel identity, actual job and allocation, commands, budgets, exits and durable artifact locations.
 
+These are site campaign constraints, not requirements for the public CartPole
+local/Ray tutorial matrix in `simplify-public-robotics-workflows`.
+
 ## Gate labels
 
 - **C — CLI:** real resolve/train/partial-resume/checkpoint-export/fresh-evaluate, changed parameters, finite metrics and correct physical-frame counters. Dedicated top-level remote dispatch cases prove resume/export/evaluate do not read their worker inputs locally.

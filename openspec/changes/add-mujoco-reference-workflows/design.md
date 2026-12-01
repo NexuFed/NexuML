@@ -6,7 +6,7 @@ See `proposal.md` for scope and the three capability deltas for acceptance. This
 
 The inspected branch already has:
 
-- Static `Humanoid-v5` and `Reacher-v5` scenarios in `library/src/nexuml_library/scenarios/reinforcement/simulation.py`. Humanoid explicitly disables four additional observation groups and declares 45 observations/17 actions; Reacher declares 10/2. Preserve those settings rather than copying an obsolete default Humanoid dimension.
+- The static `Reacher-v5` scenario is in `library/src/nexuml_library/scenarios/reinforcement/simulation.py` and declares 10 observations/2 actions. `Humanoid-v5` lives in NexuLibrary, disables four additional observation groups, and retains 45 observations/17 actions. Preserve those settings rather than copying an obsolete default Humanoid dimension. Keep its artifacts private; public discovery and CI do not depend on NexuLibrary.
 - `GymnasiumEnvironment` with lazy native construction, synchronous CPU/NumPy stepping, explicit reset/step/close and replay RGB support. Its `step()` currently discards native `info`.
 - The execution-local TorchRL adapter/Collector, Lightning-owned PPO, frame-budget resume, complete policy exports, scheduled evaluation and native GIF/MP4 logging. Reuse them.
 - `evaluate_policy()` currently couples boolean `task_success` to floating `joint_error_rad`. Existing tests reject success-only data. The shared evaluator already compares control periods and action descriptions as well as shapes/bounds.

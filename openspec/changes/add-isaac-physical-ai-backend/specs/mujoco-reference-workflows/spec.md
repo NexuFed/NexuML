@@ -8,10 +8,10 @@ Provide reproducible native MuJoCo and Meta-World policy workflows through NexuM
 
 ### Requirement: All three references use the ordinary workflow
 
-The existing `mujoco-humanoid-ppo` and `mujoco-reacher-ppo` and new `metaworld-reach-ppo` SHALL support discovery, configuration round trips, ordinary overrides, training, evaluation, interrupted resume and complete-policy export/load without user source edits or an alternate trainer.
+Public `mujoco-reacher-ppo` and `metaworld-reach-ppo`, and private `mujoco-humanoid-ppo` in NexuLibrary, SHALL support discovery, configuration round trips, ordinary overrides, training, evaluation, interrupted resume and complete-policy export/load without user source edits or an alternate trainer. Public installs SHALL NOT require NexuLibrary. Public `mujoco-cartpole-ppo` and its local/Ray spectator workflow belong to `simplify-public-robotics-workflows`.
 
 #### Scenario: A reference is discovered without simulator dependencies
-- **WHEN** any of the three scenarios is discovered, resolved or compiled with simulation imports blocked
+- **WHEN** any of the three scenarios is discovered, resolved or compiled from an installation containing its owning library with simulation imports blocked
 - **THEN** its explicit contract and configuration remain usable without allocating simulation or rendering resources
 
 #### Scenario: A native training smoke completes

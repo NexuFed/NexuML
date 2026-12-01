@@ -18,7 +18,7 @@ Viser SHALL reuse the existing native read-only training/evaluation implementati
 
 ### Requirement: Native WebRTC and local Kit viewing use prepared infrastructure
 
-WebRTC SHALL use native Kit streaming with qualified GPU, encoder, graphics and private connectivity. Local mode SHALL use a native Kit window on a prepared display. Neither mode SHALL provision networking, forwarding, VNC or graphical sessions, expose a viewer publicly by default or silently substitute another viewer.
+WebRTC SHALL use native Kit streaming with qualified GPU, encoder, graphics and private connectivity. Local mode SHALL use a native Kit window on a prepared display. Neither mode SHALL provision networking, forwarding, VNC or graphical sessions, expose a viewer publicly by default or silently substitute another viewer. These private viewer modes are separate from the public CartPole Viser spectator.
 
 #### Scenario: A remote operator uses the native streaming client
 - **WHEN** an approved private connection provides the required native TCP and UDP reachability and a standalone graphics pod starts WebRTC play outside Ray training
