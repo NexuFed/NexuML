@@ -136,12 +136,15 @@ def test_policy_build_probes_once_and_worker_checks_native_bounds(build, tmp_pat
 
 @pytest.mark.requires_optional("gymnasium")
 @pytest.mark.requires_optional("torchrl")
-def test_policy_reload_rejects_a_modified_adapter_sidecar(tmp_path):
+@pytest.mark.parametrize("filename", ["state_dict.pt", "action_adapter_state.pt"])
+def test_policy_reload_rejects_modified_weights(tmp_path, filename):
     scenario = pendulum_ppo(total_frames=32, frames_per_batch=16)
     policy = NexuRLLightningModule(scenario).policy
     package = export_package(policy, tmp_path / "policy")
-    torch.save({"changed": torch.tensor(1.0)}, package / "action_adapter_state.pt")
-    with pytest.raises(ValueError, match="integrity check failed for action_adapter_state.pt"):
+    if filename == "state_dict.pt":
+        (package / "pipeline.package").unlink()  # Read the raw actor instead of the archive.
+    torch.save({"changed": torch.tensor(1.0)}, package / filename)
+    with pytest.raises(ValueError, match=f"integrity check failed for {filename}"):
         load_package(package)
 
 
