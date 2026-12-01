@@ -4,10 +4,14 @@ from nexuml.core.types import (
     InteractionContract,
     PhysicalSystemContract,
     PhysicalTensorContract,
+    PolicySpec,
     TensorFieldContract,
 )
+from nexuml_library.action_adapters.adapters import GaussianActionAdapter
 from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-from nexuml_library.scenarios.reinforcement.isaaclab import isaac_ppo
+from nexuml_library.reinforcement.algorithms.ppo import PPO
+from nexuml_library.reinforcement.isaaclab import isaac_ppo
+from nexuml_library.reinforcement.policies import continuous_policy_mlp
 
 
 def physical_contract():
@@ -62,6 +66,16 @@ def physical_environment():
 
 
 def physical_ppo(total_frames=256, frames_per_batch=128, num_envs=8):
+    environment = physical_environment()
     return isaac_ppo(
-        "synthetic-arm-ppo", physical_environment(), total_frames, frames_per_batch, num_envs
+        "synthetic-arm-ppo",
+        environment,
+        total_frames,
+        frames_per_batch,
+        num_envs,
+        pipeline=continuous_policy_mlp(
+            action_dim=environment.describe().actions["action"].shape[0]
+        ),
+        policy=PolicySpec(action_adapter=GaussianActionAdapter()),
+        algorithm=PPO(),
     )
