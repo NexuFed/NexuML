@@ -124,6 +124,17 @@ Kit's bundled legacy `idna_ssl` shim itself cannot be imported on Python 3.12
 (`ssl.match_hostname` was removed); ordinary `aiohttp` imports successfully
 without it. The overlay does not replace or call the shim.
 
+The exact-image refresh on the RTX 4080 SUPER rejected cu134 and cu132
+(no Torch 2.11.0) and selected cu130. The candidate's `pyproject.toml` and
+`uv.lock` matched this checkout. Local Docker image
+`sha256:e7be014c21cd6af84190962ba7a03391a1d9704fc7c60654aafaab91115f5706`
+reported Torch 2.11.0+cu130, CUDA 13.0, Lab 3.0.0 and Kit
+`6.2.0-rc.14+release.52805.02189a84.gl`. Its installed CLI completed 32
+physical Isaac CartPole frames with optimizer updates. Chromium also decoded
+the editor from that same image over loopback WebRTC: live 1920×1080 video,
+consecutive presented frames 1169→1170, advancing RTP timestamps, and 18
+distinct quantized red levels. This is runtime evidence, not a registry digest.
+
 ## Fresh policy and checkpoint continuation (6.3)
 
 For each public recipe, a 32-frame training run was exported through
@@ -151,5 +162,5 @@ The tutorial library was installed without pulling its unrelated example
 extras. The documented tensor probe printed CartPole width 8 and Pendulum
 width 16. Editing only the CartPole scenario width and reinstalling the same
 library changed the results to 12 and 16. No component, task, framework, or
-package registration changed. Isaac's documented path uses a prepared runtime;
-the clean binary-only path remains blocked as described above.
+package registration changed. This walkthrough used a prepared Isaac runtime;
+the separate binary-only vendor-base image passed the RTX check above.

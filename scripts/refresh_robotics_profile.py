@@ -55,7 +55,9 @@ def select_candidate(families, verify):
             versions = verify(family)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             diagnostic = error.stdout if isinstance(error.stdout, str) else str(error)
-            attempts.append({"family": family, "result": "rejected", "diagnostic": diagnostic})
+            attempts.append(
+                {"family": family, "result": "rejected", "diagnostic": diagnostic[-8000:]}
+            )
         else:
             attempts.append({"family": family, "result": "verified", "runtime": versions})
             return family, attempts
@@ -63,7 +65,7 @@ def select_candidate(families, verify):
 
 
 def verify_candidate(root, scratch, family, gpu, output):
-    """Install only upstream dependency binaries, then run native training.
+    """Build the private Kit image and run native training on that exact image.
 
     Returns:
         The device and package versions observed on a successful candidate.
@@ -91,21 +93,20 @@ def verify_candidate(root, scratch, family, gpu, output):
         shutil.copytree(
             root / "library/src", work / "library/src", ignore=shutil.ignore_patterns("__pycache__")
         )
+        image_dir = work / "containers/isaac"
+        image_dir.mkdir(parents=True)
+        for name in ("Dockerfile", "Dockerfile.dockerignore", "environment.sh"):
+            shutil.copyfile(root / "containers/isaac" / name, image_dir / name)
         env = {
             key: value
             for key, value in os.environ.items()
             if not key.startswith(("UV_", "PIP_")) and key not in {"VIRTUAL_ENV", "PYTHONPATH"}
         }
-        env.update(
-            UV_PROJECT_ENVIRONMENT=str(work / ".venv"),
-            NEXUML_LOGS_ROOT=str(work / "logs"),
-            OMP_NUM_THREADS="1",
-            MKL_NUM_THREADS="1",
-        )
+        env["UV_PROJECT_ENVIRONMENT"] = str(work / ".venv")
 
         def run(*command):
             return subprocess.check_output(
-                command, cwd=work, env=env, text=True, stderr=subprocess.STDOUT, timeout=900
+                command, cwd=work, env=env, text=True, stderr=subprocess.STDOUT, timeout=3600
             )
 
         def evidence(command, condition, diagnostic):
@@ -113,40 +114,81 @@ def verify_candidate(root, scratch, family, gpu, output):
                 raise subprocess.CalledProcessError(1, command, output=diagnostic)
 
         run("uv", "lock", "--python", "3.12")
-        sync = (
+        run(
             "uv",
             "sync",
             "--locked",
             "--python",
             "3.12",
-            "--extra",
-            "isaac",
+            "--group",
+            "isaac-image",
             "--no-install-workspace",
             "--no-build",
+            "--dry-run",
         )
-        run(*sync, "--dry-run")
-        run(*sync)
-        python = str(work / ".venv/bin/python")
-        # Only the application packages are built locally. The dependency sync above is binary-only.
-        run("uv", "pip", "install", "--python", python, "--no-deps", ".", "./library")
-        info = run(
-            python,
+        # A local, unique tag retains the same successful artifact for editor verification.
+        tag = f"nexuml-isaac:{work.name.lower()}"
+        run(
+            "docker",
+            "buildx",
+            "build",
+            "--platform",
+            "linux/amd64",
+            "--load",
+            "-f",
+            "containers/isaac/Dockerfile",
+            "-t",
+            tag,
+            ".",
+        )
+        image_id = run("docker", "image", "inspect", "--format", "{{.Id}}", tag).strip()
+        container = (
+            "docker",
+            "create",
+            "--gpus",
+            "device=0",
+            "--shm-size=2g",
+            "-e",
+            "ACCEPT_EULA=Y",
+            "-e",
+            "OMNI_KIT_ACCEPT_EULA=YES",
+            "-e",
+            "NEXUML_LOGS_ROOT=/tmp/runs",
+            "-w",
+            "/tmp",
+            image_id,
+        )
+
+        def image_command(*args):
+            # Kit processes can terminate before an attached Docker client drains stdout.
+            cid = run(*container, *args).strip()
+            try:
+                run("docker", "start", cid)
+                status = run("docker", "wait", cid).strip()
+                logs = run("docker", "logs", cid)
+                evidence("image process", status == "0", logs)
+                return logs
+            finally:
+                run("docker", "rm", "-f", cid)
+
+        info = image_command(
+            "python",
+            "-u",
             "-c",
-            "import json, torch; from importlib.metadata import version; "
+            "import json, torch; from importlib.metadata import version; from pathlib import Path; "
             "print(json.dumps(dict(gpu=torch.cuda.get_device_name(0), cuda=torch.version.cuda, "
             "torch=torch.__version__, isaaclab=version('isaaclab'), "
-            "isaacsim=version('isaacsim'))))",
+            "isaacsim=Path('/isaac-sim/VERSION').read_text().strip())))",
         )
+        evidence("runtime identity", bool(info.strip()), "Image produced no runtime identity")
         versions = json.loads(info.splitlines()[-1])
         evidence(
             "runtime identity",
             versions["gpu"] == gpu and versions["cuda"].replace(".", "") == family[2:],
             info,
         )
-        result = run(
-            python,
-            "-m",
-            "nexuml.cli.main",
+        result = image_command(
+            "nexuml",
             "train",
             "isaac-cartpole-ppo",
             "-O",
@@ -171,7 +213,8 @@ def verify_candidate(root, scratch, family, gpu, output):
         output.mkdir()
         for name in ("pyproject.toml", "uv.lock"):
             shutil.copyfile(work / name, output / name)
-        return versions
+        (output / "image-id").write_text(image_id + "\n")
+        return {**versions, "image_id": image_id, "local_tag": tag}
 
 
 def main():
@@ -189,9 +232,7 @@ def main():
         parser.error("--output must be a new directory; existing selections will not be replaced")
     family, attempts = select_candidate(
         published_families(),
-        lambda candidate: verify_candidate(
-            ROOT, Path("/tmp/opencode"), candidate, args.gpu, output
-        ),
+        lambda candidate: verify_candidate(ROOT, output.parent, candidate, args.gpu, output),
     )
     print(json.dumps({"selected": family, "attempts": attempts}, indent=2))
     return 0 if family is not None else 1
