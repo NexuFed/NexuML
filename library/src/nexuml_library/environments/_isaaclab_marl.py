@@ -16,7 +16,7 @@ class IsaacMARLBoundary:
     def __init__(self, owner, definition):
         self.owner = owner
         self.contract = owner.contract
-        self.bindings = definition.native_bindings()
+        self.bindings = definition.bindings
         self.agents = tuple(
             agent for group in self.contract.groups.values() for agent in group.agents
         )

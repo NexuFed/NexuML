@@ -20,6 +20,7 @@ from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.reinforcement.isaaclab import isaac_ppo
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
+from .isaaclab_state_task import reference_environment
 
 
 _CARTPOLE_MODULE = f"{__package__}.native_tasks.cartpole"
@@ -35,7 +36,7 @@ def isaac_custom_cartpole_ppo(
     Returns:
         Ordinary PPO with explicit native I/O and task-owned customization.
     """
-    contract = IsaacLabEnvironment(physics="newton_mjwarp").describe()
+    contract = reference_environment(physics="newton_mjwarp").describe()
     return isaac_ppo(
         "isaac-custom-cartpole-ppo",
         IsaacLabEnvironment(

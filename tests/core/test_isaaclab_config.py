@@ -312,12 +312,15 @@ def test_invalid_bindings_are_rejected(fields):
 
 def test_whole_agent_tensor_path_is_group_only_not_a_single_agent_mapping():
     from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
     local = IsaacBindings(observations={"observation": ()})
     grouped = IsaacBindings(groups={"agents": local})
     assert grouped.groups["agents"].observations["observation"] == ()
     with pytest.raises(ValueError, match="Single-agent native observation paths"):
-        IsaacLabEnvironment(bindings=local)
+        IsaacLabEnvironment(
+            task="Custom", contract=reference_environment().contract, bindings=local
+        )
 
 
 def test_viser_defaults_and_explicit_selection_are_portable():

@@ -23,7 +23,11 @@ from nexuml.core.types import (
 from nexuml.evaluation.policy import evaluate_policy
 from nexuml.training import local_fit, local_fit_manifest
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment, isaac_task_config
+from nexuml_library.environments.isaaclab import (
+    IsaacBindings,
+    IsaacLabEnvironment,
+    isaac_task_config,
+)
 from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
 
@@ -148,6 +152,9 @@ def _scenario(domain, root):
             physics="isaacsim_physx",
             task_config=isaac_task_config(configure_isaac_reference),
             contract=_contract(ISAAC_URL, ISAAC_SHA),
+            bindings=IsaacBindings(
+                observations={"observation": ("policy",)}, manager_action_term="joint_effort"
+            ),
         )
     elif domain == "mujoco":
         model = root / "cartpole.xml"

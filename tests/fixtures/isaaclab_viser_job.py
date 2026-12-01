@@ -260,9 +260,10 @@ def snapshot(output, viewing, port, noisy=False):
     definition = scenario.interaction.environment
     if noisy:
         from isaaclab_viser_noisy import configure_noisy
-        from nexuml_library.environments.isaaclab import IsaacLabEnvironment, isaac_task_config
+        from nexuml_library.environments.isaaclab import isaac_task_config
+        from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-        definition = IsaacLabEnvironment(
+        definition = reference_environment(
             physics="newton_mjwarp", task_config=isaac_task_config(configure_noisy)
         )
     if viewing:
@@ -363,7 +364,8 @@ def snapshot(output, viewing, port, noisy=False):
 
 def startup_failure(mode, output, port):
     from isaaclab_viser_noisy import configure_failure
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment, isaac_task_config
+    from nexuml_library.environments.isaaclab import isaac_task_config
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
     assert shutil.disk_usage(".").free > 4 * 2**30
     output.mkdir(parents=True, exist_ok=False)
@@ -372,7 +374,7 @@ def startup_failure(mode, output, port):
     if mode == "port-conflict":
         reservation.bind(("127.0.0.1", port))
         reservation.listen()
-    definition = IsaacLabEnvironment(
+    definition = reference_environment(
         physics="newton_mjwarp",
         viewer=ViserSpec(port=port),
         task_config=isaac_task_config(configure_failure, receipt_path=str(output / "started.json")),

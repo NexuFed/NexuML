@@ -3,11 +3,12 @@
 from nexuml.core.discovery import scenario
 from nexuml.core.types import LayerSpec, PipelineSpec, PolicySpec, ScenarioSpec
 from nexuml_library.action_adapters.adapters import GaussianActionAdapter
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment, isaac_task_config
+from nexuml_library.environments.isaaclab import isaac_task_config
 from nexuml_library.environments._isaaclab_tasks import configure_state_reference
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.reinforcement.isaaclab import isaac_ppo
 from nexuml_library.reinforcement.policies import PolicyHead, continuous_policy_mlp
+from .isaaclab_state_task import reference_environment
 
 
 @scenario("isaac-cartpole-ppo")
@@ -19,10 +20,8 @@ def isaac_cartpole_ppo(total_frames=50_000, frames_per_batch=1_024, num_envs=32)
     """
     return isaac_ppo(
         "isaac-cartpole-ppo",
-        IsaacLabEnvironment(
-            task="Isaac-Cartpole",
+        reference_environment(
             task_config=isaac_task_config(configure_state_reference),
-            replay_view=((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
         ),
         total_frames,
         frames_per_batch,
@@ -44,11 +43,9 @@ def isaac_cartpole_learning_ppo(
     """
     return isaac_ppo(
         "isaac-cartpole-learning-ppo",
-        IsaacLabEnvironment(
-            task="Isaac-Cartpole",
+        reference_environment(
             physics="newton_mjwarp",
             task_config=isaac_task_config(configure_state_reference),
-            replay_view=((4.0, -6.0, 3.0), (0.0, 0.0, 1.5)),
         ),
         total_frames,
         frames_per_batch,
@@ -87,10 +84,9 @@ def isaac_franka_reach_ppo(
     """
     return isaac_ppo(
         "isaac-franka-reach-ppo",
-        IsaacLabEnvironment(
+        reference_environment(
             task="Isaac-Reach-Franka",
             task_config=isaac_task_config(configure_state_reference),
-            replay_view=((1.6, -1.6, 1.3), (0.0, 0.0, 0.45)),
         ),
         total_frames,
         frames_per_batch,

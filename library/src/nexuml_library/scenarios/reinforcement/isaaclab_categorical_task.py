@@ -5,6 +5,7 @@ from importlib import import_module
 from typing import Any
 
 import torch
+from nexuml.core.types import PhysicalTensorContract
 
 
 ACTION_FORCES = (-100.0, 0.0, 100.0)
@@ -67,3 +68,40 @@ def make_categorical_cartpole_environment(cfg, **kwargs):
         One owned native direct environment batch.
     """
     return categorical_cartpole_type()(cfg=cfg, **kwargs)
+
+
+def controls() -> PhysicalTensorContract:
+    """Declare the scalar class-to-effort mapping.
+
+    Returns:
+        Physical meaning of the three commands.
+    """
+    return PhysicalTensorContract(
+        units=("N",),
+        frame="joint",
+        joints=("slider_to_cart",),
+        control_mode="effort",
+        scale=(1.0,),
+        offset=(0.0,),
+        class_controls=tuple((force,) for force in ACTION_FORCES),
+    )
+
+
+def describe_controls(env) -> PhysicalTensorContract:
+    """Verify the actual categorical Cartpole joint and force decoder.
+
+    Returns:
+        The qualified physical action mapping.
+
+    Raises:
+        ValueError: If the native task or applied control mapping differs.
+    """
+    if (
+        type(env) is not categorical_cartpole_type()
+        or env.action_forces != ACTION_FORCES
+        or env.cfg.cart_dof_name != "slider_to_cart"
+        or env.cfg.pole_dof_name != "cart_to_pole"
+        or env.cartpole.find_joints("slider_to_cart")[1] != ["slider_to_cart"]
+    ):
+        raise ValueError("Native categorical class-to-effort mapping differs from the policy")
+    return controls()

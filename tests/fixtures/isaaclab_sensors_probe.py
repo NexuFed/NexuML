@@ -39,7 +39,7 @@ def _save_diagnostics(output, owner, definition, samples):
     metadata = {
         "scope": "controlled native sensor oracle; not policy behavior/learning/viewer proof",
         "owner": owner,
-        "task": definition.task,
+        "task": definition.task.split(":")[-1],
         "physics": definition.physics,
         "seed": 0,
         "num_envs": 2,

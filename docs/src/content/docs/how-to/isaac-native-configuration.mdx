@@ -124,9 +124,9 @@ from tensordict import TensorDict
 
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml.interaction import TraceableEnvironmentRuntime
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
-definition = IsaacLabEnvironment(task="Isaac-Cartpole", physics="isaacsim_physx")
+definition = isaac_cartpole_ppo().interaction.environment
 with definition.job_scope():
     runtime = definition.build(EnvironmentBuildContext(purpose="play", device="cuda:0"))
     try:
@@ -531,6 +531,15 @@ implemented actuator, joint order, scale and other control semantics, not
 echo the expected policy contract. NexuML calls it only in the native job and
 rejects mismatches before interaction. Manager and grouped tasks do not use
 this binding.
+
+Grouped tasks declare `verify_group_controls` on the root `IsaacBindings`.
+The verifier receives the live native environment, agent name and declared
+action field, and raises if the implemented mapping differs.
+
+`IsaacLabEnvironment` requires explicit `task`, `contract` and `bindings`, even
+for stock tasks. Start from the maintained scenario to get those declarations.
+Resolve older configs again; the runtime no longer supplies bindings from a
+task name.
 
 Direct tasks must expose pre-reset final observations alongside same-step
 autoreset. NexuML can acknowledge those reset rows without resetting twice.

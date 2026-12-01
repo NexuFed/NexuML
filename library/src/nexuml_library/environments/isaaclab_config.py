@@ -112,8 +112,9 @@ class IsaacBindings(SpecModel):
 
     Source paths index mappings only; an empty group path selects the whole agent
     tensor. Components are never evaluated as configuration overrides. The action
-    names the declared local action field. For procedural direct controls,
-    ``direct_controls`` describes the live native mechanism for contract checking.
+    names the declared local action field. ``manager_action_term`` can name the
+    expected native term. For procedural controls, ``direct_controls`` returns
+    the live action description; ``verify_group_controls`` checks each agent.
     """
 
     model_config = ConfigDict(frozen=True, validate_default=True, allow_inf_nan=False)
@@ -129,6 +130,9 @@ class IsaacBindings(SpecModel):
         default_factory=dict, exclude_if=lambda value: not value
     )
     action: str = Field(default="action", min_length=1)
+    manager_action_term: str | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
     direct_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -159,6 +163,10 @@ class IsaacBindings(SpecModel):
             raise ValueError("Group control verification belongs to the grouped root binding")
         elif not self.observations:
             raise ValueError("Native bindings require observations or groups")
+        if self.manager_action_term and (self.groups or self.direct_controls):
+            raise ValueError("A manager action term requires single-agent manager bindings")
+        if any(group.manager_action_term for group in self.groups.values()):
+            raise ValueError("A grouped binding cannot select a manager action term")
         return self
 
 

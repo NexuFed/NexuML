@@ -354,9 +354,9 @@ def test_task_outcome_presence_cannot_change_or_reuse_stale_values(
 @pytest.mark.parametrize("change", ["period", "rate", "mapping", "joint-order", "control-origin"])
 def test_replay_rejects_same_shape_but_changed_control_meaning(change):
     from nexuml.training.reinforcement import _validate_evaluation_contract
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-    expected = IsaacLabEnvironment(task="Isaac-Reach-Franka").describe()
+    expected = reference_environment("Isaac-Reach-Franka").contract
     if change == "period":
         actual = expected.model_copy(update={"control_period_s": 1 / 60})
     else:

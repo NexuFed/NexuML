@@ -64,11 +64,11 @@ def test_process_cleanup_failure_preserves_primary(monkeypatch):
 
 @pytest.mark.parametrize("primary", [ValueError("worker build failed"), KeyboardInterrupt()])
 def test_rollout_scope_closes_native_app_and_returns_failure_to_worker(monkeypatch, primary):
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
     exits = []
     launcher = SimpleNamespace(__exit__=lambda *args: exits.append(args))
-    definition = IsaacLabEnvironment()
+    definition = reference_environment()
     with pytest.raises(type(primary)) as caught, definition.rollout_scope():
         monkeypatch.setattr(runtime, "_process_launcher", launcher)
         raise primary
@@ -109,10 +109,10 @@ def test_native_allocation_requires_process_boundary_before_cuda_probe():
 
 
 def test_conflicting_nested_definitions_reject_before_native_allocation():
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-    first = IsaacLabEnvironment()
-    second = IsaacLabEnvironment(task="Isaac-Reach-Franka")
+    first = reference_environment()
+    second = reference_environment("Isaac-Reach-Franka")
     with first.job_scope():
         with first.job_scope():
             assert runtime._process_definition == first

@@ -20,6 +20,7 @@ from nexuml_library.environments.isaaclab import (
 from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
 from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
+from .isaaclab_state_task import reference_environment
 from .isaaclab_sensor_cartpole_task import (
     LABEL_SET,
     LABELS,
@@ -124,9 +125,7 @@ def _sensor_cartpole_ppo(
     observations = {key: fields[key] for key in modalities}
     paths: dict[str, tuple[str, ...]] = {key: ("images", key) for key in modalities}
     if len(modalities) == 3:
-        observations["state"] = (
-            IsaacLabEnvironment(task="Isaac-Cartpole").describe().observations["observation"]
-        )
+        observations["state"] = reference_environment().contract.observations["observation"]
         paths["state"] = ("policy",)
     contract = InteractionContract(
         observations=observations,
@@ -154,7 +153,7 @@ def _sensor_cartpole_ppo(
     assert spec.interaction is not None
     spec.name = name
     spec.interaction.environment = IsaacLabEnvironment(
-        task="NexuML-Cartpole-Sensors",
+        task=f"{__package__}.native_tasks.sensor_cartpole:NexuML-Cartpole-Sensors",
         physics="newton_mjwarp",
         presets=("rgb", "newton_renderer"),
         task_config=isaac_task_config(

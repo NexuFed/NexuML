@@ -24,6 +24,7 @@ from nexuml_library.reinforcement.policies import PolicyHead
 from nexuml_library.scenarios.reinforcement import isaaclab_sensor_cartpole_task as sensor_task
 from nexuml_library.scenarios.reinforcement import isaaclab_sensors as recipes
 from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
 FAMILIES = (
@@ -123,7 +124,7 @@ def test_recipe_roundtrip_exact_contract_and_complete_policy(family, keys, owner
     assert restored.interaction is not None and restored.policy is not None
     definition = cast(IsaacLabEnvironment, restored.interaction.environment)
     contract = definition.describe()
-    assert definition.task == "NexuML-Cartpole-Sensors"
+    assert definition.task.endswith(":NexuML-Cartpole-Sensors")
     assert definition.physics == "newton_mjwarp"
     assert definition.presets == ("rgb", "newton_renderer")
     assert tuple(contract.observations) == keys
@@ -205,7 +206,7 @@ def test_sensor_descriptors_retain_raw_meaning_and_processed_interfaces(owner):
     recipe = _recipe("mixed", owner)
     assert recipe.interaction is not None
     fields = recipe.interaction.environment.describe().observations
-    assert fields["state"] == IsaacLabEnvironment().describe().observations["observation"]
+    assert fields["state"] == reference_environment().contract.observations["observation"]
     for key, channels, raw_channels, dtype, units, physical_units, high in (
         ("rgb", 6, 3, "uint8", "uint8_sRGB", "1", 1),
         ("depth", 4, 1, "float32", "m", "m", 100),
@@ -359,7 +360,7 @@ def test_native_sensor_admission_accepts_only_configured_raw_snapshots_without_r
 
 
 def test_native_sensor_admission_leaves_vector_and_undescribed_images_unchanged():
-    contract = IsaacLabEnvironment().describe()
+    contract = reference_environment().contract
     sensors.validate_native_sensors(object(), contract, IsaacBindings(observations={"x": ("x",)}))
     image = _native_sensor_case("rgb")[1]
     image.observations["rgb"] = image.observations["rgb"].model_copy(update={"sensor": None})

@@ -1,12 +1,13 @@
 """Distinct scalar categorical effort reference using the ordinary PPO path."""
 
 from nexuml.core.discovery import scenario
-from nexuml.core.types import PhysicalTensorContract, PolicySpec, ScenarioSpec, TensorFieldContract
+from nexuml.core.types import FactorySpec, PolicySpec, ScenarioSpec, TensorFieldContract
 from nexuml_library.action_adapters.adapters import CategoricalActionAdapter
-from nexuml_library.environments._isaaclab_categorical import ACTION_FORCES
 from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
 from nexuml_library.reinforcement.policies import discrete_policy_mlp
 from .isaaclab import isaac_cartpole_ppo
+from .isaaclab_categorical_task import controls
+from .isaaclab_state_task import reference_environment
 
 
 @scenario("isaac-categorical-cartpole-ppo")
@@ -19,9 +20,7 @@ def isaac_categorical_cartpole_ppo(
         Ordinary categorical PPO over the distinctly registered direct native task.
     """
     spec = isaac_cartpole_ppo(total_frames, frames_per_batch, num_envs)
-    reference = IsaacLabEnvironment(
-        task="Isaac-Cartpole-Direct", physics="newton_mjwarp"
-    ).describe()
+    reference = reference_environment("Isaac-Cartpole-Direct", physics="newton_mjwarp").describe()
     action = TensorFieldContract(
         shape=(),
         dtype="int64",
@@ -30,15 +29,7 @@ def isaac_categorical_cartpole_ppo(
         high=2,
         rate_hz=60,
         description="Classes 0, 1, 2 command -100, 0, 100 N on slider_to_cart.",
-        physical=PhysicalTensorContract(
-            units=("N",),
-            frame="joint",
-            joints=("slider_to_cart",),
-            control_mode="effort",
-            scale=(1.0,),
-            offset=(0.0,),
-            class_controls=tuple((force,) for force in ACTION_FORCES),
-        ),
+        physical=controls(),
     )
     contract = reference.model_copy(
         update={"action_space": "discrete", "actions": {"action": action}}
@@ -46,10 +37,15 @@ def isaac_categorical_cartpole_ppo(
     assert spec.interaction is not None
     spec.name = "isaac-categorical-cartpole-ppo"
     spec.interaction.environment = IsaacLabEnvironment(
-        task="NexuML-Cartpole-Categorical",
+        task=f"{__package__}.native_tasks.categorical_cartpole:NexuML-Cartpole-Categorical",
         physics="newton_mjwarp",
         contract=contract,
-        bindings=IsaacBindings(observations={"observation": ("policy",)}),
+        bindings=IsaacBindings(
+            observations={"observation": ("policy",)},
+            direct_controls=FactorySpec(
+                factory=f"{__package__}.isaaclab_categorical_task:describe_controls"
+            ),
+        ),
     )
     spec.pipeline = discrete_policy_mlp(num_actions=3)
     spec.policy = PolicySpec(action_adapter=CategoricalActionAdapter())

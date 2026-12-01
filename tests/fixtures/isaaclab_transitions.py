@@ -9,13 +9,13 @@ from torchrl.objectives.value.functional import generalized_advantage_estimate
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml.reinforcement.torchrl_env import _TorchRLEnvironmentAdapter
 from nexuml_library.environments._isaaclab_runtime import _IsaacLabRuntime
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
 def main():
     """Compare real native end/reset states to the generic TorchRL handoff and GAE."""
     task, physics = sys.argv[1:]
-    definition = IsaacLabEnvironment.model_validate({"task": task, "physics": physics})
+    definition = reference_environment(task, physics=physics)
     runtime = definition.build(
         EnvironmentBuildContext(
             purpose="train",

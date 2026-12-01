@@ -612,9 +612,9 @@ def test_evaluation_rejects_equal_shape_sensor_semantic_mismatches(change):
 
 
 def test_ordinary_policy_contract_omits_optional_sensor_metadata():
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-    contract = IsaacLabEnvironment().describe()
+    contract = reference_environment().contract
     assert "sensor" not in contract.observations["observation"].model_dump()
     assert "processor" not in PolicySpec(action_adapter=DirectActionAdapter()).model_dump()
 

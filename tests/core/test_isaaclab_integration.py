@@ -28,14 +28,14 @@ def test_upstream_native_learning_baseline(tmp_path, task):
     import torch
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
     checkout_path = os.environ.get("NEXUML_ISAAC_CHECKOUT")
     if checkout_path is None:
         pytest.skip("NEXUML_ISAAC_CHECKOUT must identify the pinned upstream source checkout")
     checkout = Path(checkout_path).resolve()
     revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True)
-    assert revision.strip() == IsaacLabEnvironment().revision
+    assert revision.strip() == reference_environment().revision
     result = subprocess.run(
         [
             sys.executable,

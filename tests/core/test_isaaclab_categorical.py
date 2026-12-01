@@ -7,7 +7,7 @@ import pytest
 import torch
 from tensordict import TensorDict
 
-from nexuml_library.environments import _isaaclab_categorical as categorical
+from nexuml_library.scenarios.reinforcement import isaaclab_categorical_task as categorical
 
 
 def test_classes_decode_to_exact_declared_effort_without_changing_inputs():

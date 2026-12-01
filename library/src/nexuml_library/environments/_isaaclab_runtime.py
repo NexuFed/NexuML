@@ -329,7 +329,6 @@ def _create_environment(owner, definition, context):
             "An Isaac application is already active; use fresh-process replay/training"
         )
     _active_runtime = owner
-    from nexuml_library.environments._isaaclab_tasks import register_reference_tasks
     import gymnasium as gym
 
     composition = definition.arena_factory is not None
@@ -343,7 +342,6 @@ def _create_environment(owner, definition, context):
         cfg.compute_final_obs = True
         resolved_task = definition.task
     else:
-        register_reference_tasks()
         # Resolve Gym's supported module:task form before Isaac strips the module prefix.
         module, separator, task = definition.task.partition(":")
         if separator:
@@ -504,7 +502,7 @@ class _IsaacLabRuntime:
         self._direct = False
         self._marl = False
         self._marl_boundary = None
-        self._bindings = definition.native_bindings()
+        self._bindings = definition.bindings
         self._rendering = context.render_mode == "rgb_array"
         self._terminal_frame = None
         self._in_step = False
@@ -592,82 +590,7 @@ class _IsaacLabRuntime:
                     "Native direct physical controls differ from the declared contract"
                 )
             return
-        if getattr(self, "resolved_task", definition.task) == "NexuML-Cartpole-Categorical":
-            self._validate_categorical_controls(action_field)
-            return
-        if definition.task == "Isaac-Cartpole-Direct":
-            from ._isaaclab_tasks import reference_controls
-
-            if (
-                env.cfg.cart_dof_name != "slider_to_cart"
-                or env.cfg.pole_dof_name != "cart_to_pole"
-                or env.cfg.action_scale != 100.0
-                or env.cartpole.find_joints("slider_to_cart")[1] != ["slider_to_cart"]
-                or action_field.physical != reference_controls(definition.task)
-            ):
-                raise ValueError("Native direct Cartpole control mapping differs from the policy")
-            return
-        if definition.task == "Isaac-Cartpole":
-            name, joints, scale = "joint_effort", ["slider_to_cart"], 100.0
-            offset = torch.tensor(0.0)
-        elif definition.task == "Isaac-Reach-Franka":
-            name, joints, scale = "arm_action", [f"panda_joint{i}" for i in range(1, 8)], 0.5
-            offset = torch.tensor([0.0, -0.569, 0.0, -2.810, 0.0, 3.037, 0.741])
-        else:
-            self._validate_bound_controls()
-            return
-        from ._isaaclab_tasks import reference_controls
-
-        if action_field.physical != reference_controls(definition.task):
-            raise ValueError("Declared Isaac physical controls differ from the native reference")
-        if env.action_manager.active_terms != [name]:
-            raise ValueError("Native Isaac action terms differ from the pinned control mapping")
-        term = env.action_manager.get_term(name)
-        mdp = import_module("isaaclab.envs.mdp")
-        implementation = (
-            mdp.JointEffortAction
-            if definition.task == "Isaac-Cartpole"
-            else mdp.JointPositionAction
-        )
-        self._validate_action_implementation(term, implementation)
-        descriptor = term.IO_descriptor
-        native_offset = torch.as_tensor(descriptor.offset)
-        offset = offset.to(device=native_offset.device, dtype=native_offset.dtype)
-        if (
-            descriptor.joint_names != joints
-            or term.cfg.scale != scale
-            or term.cfg.clip is not None
-            or not torch.allclose(native_offset, offset, rtol=0, atol=1e-6)
-            or (definition.task == "Isaac-Reach-Franka" and not term.cfg.use_default_offset)
-        ):
-            raise ValueError(
-                "Native Isaac joint order/scale/offset/clipping differs from the policy"
-            )
-
-    def _validate_categorical_controls(self, field):
-        from nexuml_library.environments._isaaclab_categorical import (
-            ACTION_FORCES,
-            categorical_cartpole_type,
-        )
-
-        physical = field.physical
-        env = self.native
-        if (
-            type(env) is not categorical_cartpole_type()
-            or env.action_forces != ACTION_FORCES
-            or env.cfg.cart_dof_name != "slider_to_cart"
-            or env.cfg.pole_dof_name != "cart_to_pole"
-            or env.cartpole.find_joints("slider_to_cart")[1] != ["slider_to_cart"]
-            or physical is None
-            or physical.control_mode != "effort"
-            or physical.units != ("N",)
-            or physical.frame != "joint"
-            or physical.joints != ("slider_to_cart",)
-            or physical.class_controls != tuple((force,) for force in ACTION_FORCES)
-            or physical.scale != (1.0,)
-            or physical.offset != (0.0,)
-        ):
-            raise ValueError("Native categorical class-to-effort mapping differs from the policy")
+        self._validate_bound_controls()
 
     @staticmethod
     def _validate_action_implementation(term, implementation):
@@ -681,10 +604,15 @@ class _IsaacLabRuntime:
 
     def _validate_bound_controls(self):
         field = self.contract.actions[self._bindings.action]
+        if field.mapping_id is not None:
+            raise ValueError("A non-affine control mapping needs a native task verifier")
         physical = field.physical
         if physical is None:
             return
         manager = getattr(self.native, "action_manager", None)
+        name = self._bindings.manager_action_term
+        if name is not None and (manager is None or tuple(manager.active_terms) != (name,)):
+            raise ValueError("Native Isaac action terms differ from the declared binding")
         if manager is None or len(manager.active_terms) != 1:
             raise ValueError("Declared physical controls require a verifiable native action term")
         term = manager.get_term(manager.active_terms[0])
@@ -713,15 +641,20 @@ class _IsaacLabRuntime:
         if (
             tuple(descriptor.joint_names) != physical.joints
             or not torch.allclose(
-                scale, torch.tensor(physical.scale, device=scale.device, dtype=scale.dtype)
+                scale,
+                torch.tensor(physical.scale, device=scale.device, dtype=scale.dtype),
+                rtol=0,
+                atol=1e-6,
             )
             or not torch.allclose(
                 offset,
                 torch.tensor(physical.offset or (0.0,), device=offset.device, dtype=offset.dtype),
+                rtol=0,
+                atol=1e-6,
             )
             or term.cfg.clip is not None
         ):
-            raise ValueError("Native physical control binding differs from the declared contract")
+            raise ValueError("Native joint order/scale/offset/clipping differs from the policy")
 
     def _validate_sensors(self):
         if any(

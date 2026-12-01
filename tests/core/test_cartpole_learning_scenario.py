@@ -41,7 +41,7 @@ def test_learning_configuration_does_not_change_existing_recipes():
     assert state.training.algorithm.actor_lr == 0.0003
     assert sensor.training.total_frames == 256
     assert sensor.training.frames_per_batch == 64
-    assert sensor.interaction.environment.task == "NexuML-Cartpole-Sensors"
+    assert sensor.interaction.environment.task.endswith(":NexuML-Cartpole-Sensors")
 
 
 def test_named_learning_recipe_is_headless_and_leaves_export_path_to_the_launch():

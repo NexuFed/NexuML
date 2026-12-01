@@ -11,13 +11,13 @@ from torchrl.objectives.value.functional import generalized_advantage_estimate
 
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml_library.environments._isaaclab_runtime import _IsaacLabRuntime
-from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
 def main():
     """Probe genuine native class wiring and the documented public info reader."""
     task, mode = sys.argv[1:]
-    definition = IsaacLabEnvironment.model_validate({"task": task, "physics": "newton_mjwarp"})
+    definition = reference_environment(task, physics="newton_mjwarp")
     runtime = definition.build(
         EnvironmentBuildContext(purpose="train", device="cuda:0", num_envs=4, seed=17)
     )

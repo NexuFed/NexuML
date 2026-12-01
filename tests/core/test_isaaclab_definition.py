@@ -40,6 +40,7 @@ from nexuml_library.environments.isaaclab import (
     ViserSpec,
     isaac_task_config,
 )
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 from nexuml_library.environments._isaaclab_tasks import configure_state_reference
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.isaaclab import (
@@ -87,15 +88,15 @@ def test_custom_cartpole_owns_registration_configuration_and_outcome(monkeypatch
 
 
 def test_isaac_play_rejects_unqualified_modes_before_native_startup():
-    definition = IsaacLabEnvironment(viewer=ViserSpec())
+    definition = reference_environment(viewer=ViserSpec())
     with pytest.raises(ValueError, match="explicit ViserSpec"):
         definition.build(EnvironmentBuildContext(purpose="play", device="cuda:0", viewer="viser"))
     with pytest.raises(ValueError, match="recording requires headless N=1 Kit PhysX"):
-        IsaacLabEnvironment(physics="newton_mjwarp").build(
+        reference_environment(physics="newton_mjwarp").build(
             EnvironmentBuildContext(purpose="play", device="cuda:0", render_mode="rgb_array")
         )
     with pytest.raises(ValueError, match="local playback requires single-agent PhysX state"):
-        IsaacLabEnvironment(physics="newton_mjwarp").build(
+        reference_environment(physics="newton_mjwarp").build(
             EnvironmentBuildContext(purpose="play", viewer="local")
         )
     with pytest.raises(ValueError, match="requires explicit private network settings"):
@@ -105,7 +106,7 @@ def test_isaac_play_rejects_unqualified_modes_before_native_startup():
 def test_isaac_local_play_requires_prepared_display(monkeypatch):
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("LIVESTREAM", raising=False)
-    definition = IsaacLabEnvironment(physics="isaacsim_physx")
+    definition = reference_environment(physics="isaacsim_physx")
     with definition.job_scope(), pytest.raises(ValueError, match="requires a prepared X11 display"):
         definition.build(EnvironmentBuildContext(purpose="play", viewer="local", device="cuda:0"))
 
@@ -114,7 +115,7 @@ def test_isaac_local_play_requires_prepared_display(monkeypatch):
 def test_isaac_local_play_rejects_conflicting_launch_modes(monkeypatch, returning_close):
     monkeypatch.setenv("DISPLAY", ":99")
     monkeypatch.delenv("LIVESTREAM", raising=False)
-    definition = IsaacLabEnvironment(physics="isaacsim_physx")
+    definition = reference_environment(physics="isaacsim_physx")
     if returning_close:
         scope = definition.rollout_scope()
         message = "requires a direct job scope"
@@ -143,8 +144,8 @@ def test_static_contract_identity_configuration_and_inference(
         if task == "Isaac-Cartpole"
         else ((1.6, -1.6, 1.3), (0.0, 0.0, 0.45))
     )
-    assert definition == IsaacLabEnvironment(
-        task=task, task_config=isaac_task_config(configure_state_reference), replay_view=replay_view
+    assert definition == reference_environment(
+        task=task, task_config=isaac_task_config(configure_state_reference)
     )
     assert definition.model_dump() == {
         "task": task,
@@ -152,8 +153,8 @@ def test_static_contract_identity_configuration_and_inference(
         "physics": "isaacsim_physx",
         "presets": (),
         "task_config": isaac_task_config(configure_state_reference).model_dump(),
-        "contract": None,
-        "bindings": None,
+        "contract": definition.contract.model_dump(),
+        "bindings": definition.bindings.model_dump(),
         "replay_view": replay_view,
         "viewer": None,
     }
@@ -233,17 +234,17 @@ def test_static_contract_identity_configuration_and_inference(
 
 
 def test_control_descriptions_preserve_physical_mapping_and_joint_order():
-    cartpole = IsaacLabEnvironment().describe().actions["action"].description
+    cartpole = reference_environment().contract.actions["action"].description
     assert cartpole is not None
     assert "slider_to_cart" in cartpole and "continuous joint effort = 100 * action N" in cartpole
-    franka = IsaacLabEnvironment(task="Isaac-Reach-Franka").describe().actions["action"].description
+    franka = reference_environment("Isaac-Reach-Franka").contract.actions["action"].description
     assert franka is not None
     assert ", ".join(f"panda_joint{index}" for index in range(1, 8)) in franka
     assert "default joint pose + 0.5 * action rad" in franka
 
 
 def test_custom_task_keeps_explicit_contract_and_literal_bindings_without_resolution():
-    contract = IsaacLabEnvironment().describe()
+    contract = reference_environment().contract
     definition = IsaacLabEnvironment(
         task="installed_tasks:Custom-Cartpole",
         physics="custom_backend",
@@ -257,7 +258,7 @@ def test_custom_task_keeps_explicit_contract_and_literal_bindings_without_resolu
 
 @pytest.mark.parametrize("physics", ["newton_mjwarp", "isaacsim_physx", "ovphysx"])
 def test_direct_cartpole_has_explicit_portable_control_and_backend_identity(physics):
-    definition = IsaacLabEnvironment(task="Isaac-Cartpole-Direct", physics=physics)
+    definition = reference_environment("Isaac-Cartpole-Direct", physics=physics)
     contract = definition.describe()
     assert contract.observations["observation"].shape == (4,)
     assert contract.actions["action"].shape == (1,)
@@ -391,7 +392,7 @@ def training(monkeypatch):
 def test_preflight_rejects_collector_topology_and_devices(training, changes, match):
     training.collector = training.collector.model_copy(update=changes)
     with pytest.raises(ValueError, match=match):
-        IsaacLabEnvironment().validate_training(training)
+        reference_environment().validate_training(training)
 
 
 @pytest.mark.parametrize(
@@ -410,13 +411,13 @@ def test_preflight_rejects_collector_topology_and_devices(training, changes, mat
 def test_preflight_rejects_learner_topology_and_frame_geometry(training, changes, match):
     training = training.model_copy(update=changes)
     with pytest.raises(ValueError, match=match):
-        IsaacLabEnvironment().validate_training(training)
+        reference_environment().validate_training(training)
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps", "auto", "cuda:1"])
 def test_preflight_rejects_non_cuda_or_mismatched_resolved_learner(training, device):
     with pytest.raises(ValueError, match="CUDA"):
-        IsaacLabEnvironment().validate_training(training, device=device)
+        reference_environment().validate_training(training, device=device)
 
 
 @pytest.mark.parametrize(
@@ -429,7 +430,7 @@ def test_preflight_rejects_non_cuda_or_mismatched_resolved_learner(training, dev
 def test_preflight_rejects_every_automatic_evaluation_setting(training, changes):
     evaluation = RLEvaluationSpec().model_copy(update=changes)
     with pytest.raises(ValueError, match="automatic fit evaluation") as error:
-        IsaacLabEnvironment().validate_training(training, evaluation=evaluation)
+        reference_environment().validate_training(training, evaluation=evaluation)
     assert "fresh-process" in str(error.value)
     assert "nexuml evaluate <policy-package> --device cuda:0" in str(error.value)
     assert "--override policy_evaluation.episodes=3" in str(error.value)
@@ -469,7 +470,7 @@ def test_preflight_accepts_same_cuda_device_without_probing(
         storing_device=storage,
         policy_device=policy,
     )
-    assert IsaacLabEnvironment().validate_training(training, device=learner) is None
+    assert reference_environment().validate_training(training, device=learner) is None
 
 
 def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
@@ -484,7 +485,7 @@ def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
             "ray": {"num_gpus": 1},
         }
     )
-    definition = IsaacLabEnvironment()
+    definition = reference_environment()
     definition.validate_training(training, device="cpu")
     with pytest.raises(ValueError, match="differs from its configured accelerator"):
         definition.validate_training(training, device="cuda:0")
@@ -505,7 +506,7 @@ def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
 def test_distributed_viser_requires_one_explicit_in_range_rank(rank, expected):
     from nexuml_library.environments.isaaclab_config import ViserSpec
 
-    definition = IsaacLabEnvironment(viewer=ViserSpec(train_rank=rank))
+    definition = reference_environment(viewer=ViserSpec(train_rank=rank))
     if expected:
         definition.validate_distributed_training(2)
     else:
@@ -528,7 +529,7 @@ def test_viser_is_only_selected_for_the_training_rank_and_explicit_play():
 def test_base_provider_validation_remains_optional_no_op():
     class PortableEnvironment(EnvironmentDefinition):
         def describe(self):
-            return IsaacLabEnvironment().describe()
+            return reference_environment().contract
 
         def build(self, context):
             raise AssertionError("validation must not build")

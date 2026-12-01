@@ -22,7 +22,7 @@ def sample():
     definition = scenario.interaction.environment
     contract = definition.describe()
     policy = CompiledPolicy.from_pipeline(compile(scenario), contract).eval()
-    return policy, contract, definition.native_bindings()
+    return policy, contract, definition.bindings
 
 
 def native(num_envs=1, period=1 / 30):

@@ -24,7 +24,6 @@ def _infer(output):
         "nexuml_library.environments._isaaclab_runtime",
         "nexuml_library.environments._isaaclab_viser",
         "nexuml_library.environments._isaaclab_sensors",
-        "nexuml_library.environments._isaaclab_categorical",
     }
 
     class BlockOptional(importlib.abc.MetaPathFinder):
@@ -185,9 +184,11 @@ def _train(task, stage, root):
                 update={"physics": "ovphysx" if task == "cartpole-ovphysx" else "newton_mjwarp"}
             )
         elif task == "cartpole-direct":
-            from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+            from nexuml_library.scenarios.reinforcement.isaaclab_state_task import (
+                reference_environment,
+            )
 
-            scenario.interaction.environment = IsaacLabEnvironment(
+            scenario.interaction.environment = reference_environment(
                 task="Isaac-Cartpole-Direct",
                 physics="newton_mjwarp",
             )
@@ -455,9 +456,9 @@ def _cancel_native():
     import asyncio
 
     from nexuml.core.components import EnvironmentBuildContext
-    from nexuml_library.environments.isaaclab import IsaacLabEnvironment
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-    runtime = IsaacLabEnvironment().build(
+    runtime = reference_environment().build(
         EnvironmentBuildContext(purpose="eval", device="cuda:0", num_envs=1, seed=17)
     )
     try:

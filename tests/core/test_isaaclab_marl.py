@@ -18,6 +18,7 @@ from nexuml.core.types import AgentGroupContract, InteractionContract, TensorFie
 from nexuml.reinforcement.torchrl_env import _TorchRLEnvironmentAdapter
 from nexuml_library.environments import _isaaclab_runtime
 from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
 def _definition(*, team_reward=False, nested=False):
@@ -490,7 +491,6 @@ def test_native_admission_uses_config_and_environment_types_without_launching_na
     monkeypatch, tmp_path, marl_config, marl_env, grouped, error
 ):
     import gymnasium as gym
-    from nexuml_library.environments import _isaaclab_tasks
 
     class ManagerConfig(SimpleNamespace):
         pass
@@ -510,7 +510,7 @@ def test_native_admission_uses_config_and_environment_types_without_launching_na
     class MARLEnv:
         pass
 
-    definition = _definition() if grouped else IsaacLabEnvironment()
+    definition = _definition() if grouped else reference_environment()
     cfg = (MARLConfig if marl_config else DirectConfig)(
         sim=SimpleNamespace(device="cuda:0", physics=object()),
         scene=SimpleNamespace(num_envs=3),
@@ -557,7 +557,6 @@ def test_native_admission_uses_config_and_environment_types_without_launching_na
             locate_file=lambda _: source,
         ),
     )
-    monkeypatch.setattr(_isaaclab_tasks, "register_reference_tasks", lambda: None)
     monkeypatch.setattr(gym, "spec", lambda _: SimpleNamespace(id=definition.task))
     monkeypatch.setattr(
         gym,

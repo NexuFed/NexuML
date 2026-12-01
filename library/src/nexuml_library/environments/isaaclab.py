@@ -13,7 +13,6 @@ from nexuml.core.types import (
     InteractionContract,
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
-    TensorFieldContract,
 )
 from .isaaclab_config import (
     IsaacBindings,
@@ -27,46 +26,19 @@ if TYPE_CHECKING:
     from nexuml.interaction.runtime import EnvironmentRuntime
 
 
-_TASK_PROFILES: dict[str, tuple[int, int, float, str, str]] = {
-    "Isaac-Cartpole": (
-        4,
-        1,
-        1 / 60,
-        "Pinned Cartpole state-only policy observations.",
-        "Joint order: slider_to_cart; continuous joint effort = 100 * action N.",
-    ),
-    "Isaac-Cartpole-Direct": (
-        4,
-        1,
-        1 / 60,
-        "Relative cart/pole positions followed by relative cart/pole velocities.",
-        "Joint order: slider_to_cart; continuous joint effort = 100 * action N.",
-    ),
-    "Isaac-Reach-Franka": (
-        32,
-        7,
-        1 / 30,
-        "Pinned Franka Reach state-only policy observations.",
-        "Joint order: panda_joint1, panda_joint2, panda_joint3, panda_joint4, "
-        "panda_joint5, panda_joint6, panda_joint7; joint-position targets = "
-        "pinned default joint pose + 0.5 * action rad (default-pose offsets).",
-    ),
-}
-
-
 @environment("IsaacLabEnvironment", version="2")
 class IsaacLabEnvironment(EnvironmentDefinition):
     """Trusted registered task plus explicit portable configuration and I/O meaning."""
 
-    task: str = Field(default="Isaac-Cartpole", min_length=1, pattern=r"\S")
+    task: str = Field(min_length=1, pattern=r"\S")
     revision: Literal["70ab24fec3eabf51222817db0cdb5a4e7133bd7e",] = (
         "70ab24fec3eabf51222817db0cdb5a4e7133bd7e"
     )
     physics: str | None = "isaacsim_physx"
     presets: tuple[str, ...] = ()
     task_config: IsaacTaskConfigSpec | None = None
-    contract: InteractionContract | None = None
-    bindings: IsaacBindings | None = None
+    contract: InteractionContract
+    bindings: IsaacBindings
     replay_view: (
         tuple[
             tuple[FiniteFloat, FiniteFloat, FiniteFloat],
@@ -81,16 +53,13 @@ class IsaacLabEnvironment(EnvironmentDefinition):
     @model_validator(mode="after")
     def _validate_profile(self):
         if self.arena_factory is not None and (
-            self.task in _TASK_PROFILES
-            or ":" in self.task
+            ":" in self.task
             or self.physics != "isaacsim_physx"
             or self.presets
             or self.task_config is not None
             or self.viewer is not None
-            or self.contract is None
             or self.contract.groups
             or any(field.modality != "vector" for field in self.contract.observations.values())
-            or self.bindings is None
         ):
             raise ValueError(
                 "Arena composition requires a distinct task, explicit state contract/bindings, "
@@ -105,59 +74,44 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             )
         if len(set(self.presets)) != len(self.presets):
             raise ValueError("Native presets must be unique and ordered")
-        if self.task not in _TASK_PROFILES and (self.contract is None or self.bindings is None):
-            raise ValueError("Custom native tasks require an explicit contract and bindings")
-        if (
-            self.bindings is not None
-            and not self.bindings.groups
-            and any(not path for path in self.bindings.observations.values())
-        ):
+        bindings = self.bindings
+        if not bindings.groups and any(not path for path in bindings.observations.values()):
             raise ValueError("Single-agent native observation paths must be nonempty")
-        if self.contract is not None:
-            if self.contract.num_envs != 1:
+        if self.contract.num_envs != 1:
+            raise ValueError("Environment count belongs to the collector, not the task contract")
+        if self.contract.control_period_s is None:
+            raise ValueError("Native tasks require an explicit control period")
+        if self.contract.groups:
+            if tuple(bindings.groups) != tuple(self.contract.groups):
+                raise ValueError("Native group bindings must match ordered contract groups")
+            if self.contract.critic_observations or bindings.critic_observations:
                 raise ValueError(
-                    "Environment count belongs to the collector, not the task contract"
+                    "Privileged critic state has no qualified pre-reset final-state source"
                 )
-            if self.contract.control_period_s is None:
-                raise ValueError("Native tasks require an explicit control period")
-            bindings = self.native_bindings()
-            if self.contract.groups:
-                if tuple(bindings.groups) != tuple(self.contract.groups):
-                    raise ValueError("Native group bindings must match ordered contract groups")
-                if self.contract.critic_observations or bindings.critic_observations:
-                    raise ValueError(
-                        "Privileged critic state has no qualified pre-reset final-state source"
-                    )
-                for name, group in self.contract.groups.items():
-                    binding = bindings.groups[name]
-                    if set(binding.observations) != set(group.observations):
-                        raise ValueError(
-                            "Native group observation bindings must match the contract"
-                        )
-                    if set(group.actions) != {binding.action}:
-                        raise ValueError("Native groups require one explicitly bound action")
-                    if binding.critic_observations or binding.processing != "processed":
-                        raise ValueError("Native grouped raw/privileged processing is unsupported")
-                if bindings.processing != "processed":
-                    raise ValueError("Native grouped raw processing is unsupported")
-                return self
-            if bindings.groups:
-                raise ValueError("Grouped native bindings require a grouped contract")
-            if set(bindings.observations) != set(self.contract.observations):
-                raise ValueError("Native observation bindings must exactly match the contract")
-            if set(self.contract.actions) != {bindings.action}:
-                raise ValueError("Native single-agent tasks require one explicitly bound action")
-            if bindings.direct_controls is not None:
-                physical = self.contract.actions[bindings.action].physical
-                if physical is None or physical.control_mode is None:
-                    raise ValueError(
-                        "Procedural direct controls require a typed physical action contract"
-                    )
+            for name, group in self.contract.groups.items():
+                binding = bindings.groups[name]
+                if set(binding.observations) != set(group.observations):
+                    raise ValueError("Native group observation bindings must match the contract")
+                if set(group.actions) != {binding.action}:
+                    raise ValueError("Native groups require one explicitly bound action")
+                if binding.critic_observations or binding.processing != "processed":
+                    raise ValueError("Native grouped raw/privileged processing is unsupported")
+            if bindings.processing != "processed":
+                raise ValueError("Native grouped raw processing is unsupported")
+            return self
+        if bindings.groups:
+            raise ValueError("Grouped native bindings require a grouped contract")
+        if set(bindings.observations) != set(self.contract.observations):
+            raise ValueError("Native observation bindings must exactly match the contract")
+        if set(self.contract.actions) != {bindings.action}:
+            raise ValueError("Native single-agent tasks require one explicitly bound action")
+        if bindings.direct_controls is not None:
+            physical = self.contract.actions[bindings.action].physical
+            if physical is None or physical.control_mode is None:
+                raise ValueError(
+                    "Procedural direct controls require a typed physical action contract"
+                )
         return self
-
-    def native_bindings(self) -> IsaacBindings:
-        """Return declared native paths, with the maintained reference's explicit mapping."""
-        return self.bindings or IsaacBindings(observations={"observation": ("policy",)})
 
     def checkpoint_identity(self) -> dict:
         """Retain native task meaning while permitting display-only viewer changes.
@@ -179,12 +133,11 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         modules = set()
         if ":" in self.task:
             modules.add(self.task.partition(":")[0])
-        bindings = self.native_bindings()
         for factory in (
             self.task_config,
             self.arena_factory,
-            bindings.direct_controls,
-            bindings.verify_group_controls,
+            self.bindings.direct_controls,
+            self.bindings.verify_group_controls,
         ):
             if factory is not None:
                 modules.add(factory.factory.partition(":")[0])
@@ -199,38 +152,7 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         return identity
 
     def describe(self) -> InteractionContract:
-        if self.contract is not None:
-            return self.contract
-        from ._isaaclab_tasks import reference_controls
-
-        obs_size, action_size, period, observation_description, mapping = _TASK_PROFILES[self.task]
-        return InteractionContract(
-            observations={
-                "observation": TensorFieldContract(
-                    shape=(obs_size,),
-                    dtype="float32",
-                    modality="vector",
-                    description=observation_description,
-                )
-            },
-            actions={
-                "action": TensorFieldContract(
-                    shape=(action_size,),
-                    dtype="float32",
-                    low=-1,
-                    high=1,
-                    rate_hz=1 / period,
-                    physical=reference_controls(self.task),
-                    description=(
-                        f"task={self.task}; physics={self.physics}; "
-                        f"normalized dimensionless [-1, 1] controls; period={period} s. {mapping}"
-                    ),
-                )
-            },
-            action_space="continuous",
-            num_envs=1,
-            control_period_s=period,
-        )
+        return self.contract
 
     def validate_local_fit(self) -> None:
         """Allow local simulation learning without viewer access.

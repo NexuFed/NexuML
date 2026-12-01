@@ -20,6 +20,7 @@ from nexuml_library.environments.isaaclab import (
     IsaacBindings,
     isaac_task_config,
 )
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
 class _FakeLauncher:
@@ -200,7 +201,7 @@ def make_runtime(monkeypatch):
         if launcher is None:
             launcher = _FakeLauncher(native.events)
         if definition is None:
-            definition = IsaacLabEnvironment()
+            definition = reference_environment()
         context = EnvironmentBuildContext(
             purpose="eval" if num_envs == 1 else "train",
             device=device,
@@ -252,7 +253,7 @@ def test_constructor_owns_one_validated_native_batch(make_runtime):
 
 
 def _history_definition(*, owner="package"):
-    reference = IsaacLabEnvironment().describe()
+    reference = reference_environment().contract
     field = reference.observations["observation"].model_copy(
         update={
             "shape": (8,),
@@ -364,12 +365,13 @@ def test_direct_task_validates_its_public_control_mapping_without_a_manager(make
     native.cfg.cart_dof_name = "slider_to_cart"
     native.cfg.pole_dof_name = "cart_to_pole"
     native.cfg.action_scale = scale
+    native.action_scale = scale
     setattr(native, "cartpole", SimpleNamespace(find_joints=lambda name: ([0], ["slider_to_cart"])))
     original_reset = native.reset
     setattr(
         native, "reset", lambda *, seed=None: original_reset(seed=seed, env_ids=torch.arange(3))
     )
-    definition = IsaacLabEnvironment(task="Isaac-Cartpole-Direct", physics="newton_mjwarp")
+    definition = reference_environment("Isaac-Cartpole-Direct", physics="newton_mjwarp")
     if scale == 100:
         runtime = make_runtime(native, definition=definition)
         assert "action.validate" not in native.events
@@ -381,7 +383,7 @@ def test_direct_task_validates_its_public_control_mapping_without_a_manager(make
         runtime.reset(mask=torch.tensor([True, False, False]))
         assert len(native.reset_calls) == 1
     else:
-        with pytest.raises(ValueError, match="direct Cartpole control mapping"):
+        with pytest.raises(TypeError, match="direct Cartpole control mapping"):
             make_runtime(native, definition=definition)
         assert native.close_calls == 1
 
@@ -392,14 +394,15 @@ def test_reference_rejects_same_shape_wrong_control_implementation(
     make_runtime, task, substitution
 ):
     native = _FakeNative()
-    definition = IsaacLabEnvironment(task=task)
+    definition = reference_environment(task)
     contract = definition.describe()
     native.single_observation_space["policy"].shape = contract.observations["observation"].shape
     native.single_action_space.shape = contract.actions["action"].shape
     assert contract.control_period_s is not None
     native.step_dt = contract.control_period_s
     expected = _EffortAction if task == "Isaac-Cartpole" else _PositionAction
-    cfg = SimpleNamespace(class_type=_VelocityAction)
+    cfg_type = _EffortActionCfg if task == "Isaac-Cartpole" else _PositionActionCfg
+    cfg = cfg_type(class_type=_VelocityAction, use_default_offset=True)
     native.term = (_VelocityAction if substitution == "velocity" else expected)(
         cfg=cfg,
         IO_descriptor=native.term.IO_descriptor,
@@ -418,7 +421,7 @@ def test_custom_physical_contract_validates_executed_action_not_only_config(
     make_runtime, implementation
 ):
     native = _FakeNative()
-    reference = IsaacLabEnvironment().describe()
+    reference = reference_environment().contract
     field = reference.actions["action"].model_copy(
         update={
             "physical": PhysicalTensorContract(
@@ -452,7 +455,7 @@ def test_custom_physical_contract_validates_executed_action_not_only_config(
     "result", ["match", "wrong-scale", "wrong-unit", "not-descriptor", "manager", "unbound"]
 )
 def test_procedural_controls_are_verified_before_native_steps(make_runtime, monkeypatch, result):
-    reference = IsaacLabEnvironment().describe()
+    reference = reference_environment().contract
     physical = PhysicalTensorContract(
         units=("N",), frame="joint", joints=("test_joint",), control_mode="effort", scale=(100.0,)
     )
@@ -511,7 +514,7 @@ def native_launch(monkeypatch, tmp_path):
     source = tmp_path / "site-packages/isaaclab/__init__.py"
     state = SimpleNamespace(
         module=SimpleNamespace(__file__=str(source)),
-        origin={"vcs_info": {"commit_id": IsaacLabEnvironment().revision}},
+        origin={"vcs_info": {"commit_id": reference_environment().revision}},
         version="3.0.0",
         has_kit=False,
         launchers=[],
@@ -563,6 +566,8 @@ def native_launch(monkeypatch, tmp_path):
         "isaaclab.envs.mdp": SimpleNamespace(
             JointEffortAction=_EffortAction,
             JointPositionAction=_PositionAction,
+            JointEffortActionCfg=_EffortActionCfg,
+            JointPositionActionCfg=_PositionActionCfg,
         ),
     }
     monkeypatch.setattr(
@@ -584,32 +589,12 @@ def native_launch(monkeypatch, tmp_path):
         "gymnasium",
         SimpleNamespace(
             make=lambda *args, **kwargs: SimpleNamespace(unwrapped=native),
-            registry={
-                "NexuML-Cartpole-Categorical": SimpleNamespace(
-                    entry_point=(
-                        "nexuml_library.environments._isaaclab_categorical:make_categorical_cartpole_environment"
-                    ),
-                    kwargs={
-                        "env_cfg_entry_point": (
-                            "nexuml_library.environments._isaaclab_categorical:make_categorical_cartpole_config"
-                        )
-                    },
-                ),
-                "NexuML-Cartpole-Sensors": SimpleNamespace(
-                    entry_point="isaaclab.envs:ManagerBasedRLEnv",
-                    kwargs={
-                        "env_cfg_entry_point": (
-                            "isaaclab_tasks.core.cartpole.cartpole_manager_camera_env_cfg:CartpoleCameraEnvCfg"
-                        )
-                    },
-                ),
-            },
             spec=lambda task: SimpleNamespace(id=task),
         ),
     )
     context = EnvironmentBuildContext(purpose="train", device="cuda:0", num_envs=3, seed=17)
     state.build = lambda context=context, **kwargs: _isaaclab_runtime._IsaacLabRuntime(
-        IsaacLabEnvironment(**kwargs), context
+        reference_environment(**kwargs), context
     )
     state.native = native
     state.modules = modules
@@ -944,7 +929,7 @@ def test_actual_source_checkout_revision_is_used_without_wheel_vcs_metadata(
 
     def revision(command, *, text):
         calls.append(command)
-        return IsaacLabEnvironment().revision + "\n"
+        return reference_environment().revision + "\n"
 
     monkeypatch.setattr(_isaaclab_runtime.subprocess, "check_output", revision)
     with _isaaclab_runtime.isaaclab_process():
@@ -974,7 +959,7 @@ def test_kit_ownership_is_detected_after_launch_not_inferred_from_physics(native
 
 
 def test_build_cannot_bypass_a_conflicting_job_definition(native_launch):
-    with IsaacLabEnvironment(task="Isaac-Reach-Franka").job_scope():
+    with reference_environment("Isaac-Reach-Franka").job_scope():
         with pytest.raises(RuntimeError, match="conflicts with the active"):
             native_launch.build()
     assert not native_launch.parsed and not native_launch.launchers
@@ -998,7 +983,7 @@ def test_custom_nested_observations_and_named_action_use_explicit_bindings(
 
     monkeypatch.setattr(native, "reset", reset)
     monkeypatch.setattr(native, "step", step)
-    reference = IsaacLabEnvironment().describe()
+    reference = reference_environment().contract
     contract = reference.model_copy(
         update={
             "observations": {"state": reference.observations["observation"]},
@@ -1298,9 +1283,9 @@ def test_constructor_rejects_native_contract_mismatches_and_closes_owners(
     target = native
     if field == "active_terms":
         target = native.action_manager
-    elif field in {"joint_names", "offset"}:
+    elif field in {"joint_names", "offset", "scale"}:
         target = native.term.IO_descriptor
-    elif field in {"scale", "clip"}:
+    elif field == "clip":
         target = native.term.cfg
     setattr(target, field, value)
     launcher = _FakeLauncher(native.events)
