@@ -252,6 +252,7 @@ configs/*
 !configs/execution
 configs/execution/*
 !configs/execution/ray.yaml
+!configs/execution/ika-isaac.sh
 
 # Studio build/test dependencies (production assets are included only in npm packs)
 studio/node_modules/
