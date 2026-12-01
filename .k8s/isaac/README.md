@@ -46,6 +46,11 @@ To recheck two existing private digests from a site checkout:
 bash .k8s/isaac/verify-job.sh "$ISAAC_IMAGE_REF" "$DECODER_IMAGE_REF"
 ```
 
+On a busy cluster, pass an optional third argument: extra seconds to allow
+for scheduling (default 600). The pod still gets at most 40 minutes on the
+node. If the Job deadline expires, refresh stops without selecting an older
+CUDA family.
+
 ## Enroll a pod-local NetBird peer
 
 The installed operator supports `netbird.io/setup-key` and `NBSetupKey`.

@@ -12,7 +12,14 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = "harbor.ika.rub.de/library/nexuml-isaac"
 
 
-@pytest.mark.parametrize("condition,expected", [("FailureTarget", 1), ("SuccessCriteriaMet", 0)])
+@pytest.mark.parametrize(
+    "condition,expected",
+    [
+        ("FailureTarget/BackoffLimitExceeded", 1),
+        ("Failed/DeadlineExceeded", 75),
+        ("SuccessCriteriaMet/CompletionsReached", 0),
+    ],
+)
 def test_private_job_verdict(tmp_path, condition, expected):
     kubectl = tmp_path / "kubectl"
     kubectl.write_text(
@@ -35,7 +42,13 @@ esac
     kubectl.chmod(0o755)
     digest = "@sha256:" + "a" * 64
     result = subprocess.run(
-        ["bash", ROOT / ".k8s/isaac/verify-job.sh", REPO + digest, REPO + "-verify" + digest],
+        [
+            "bash",
+            ROOT / ".k8s/isaac/verify-job.sh",
+            REPO + digest,
+            REPO + "-verify" + digest,
+            "86400",
+        ],
         env=dict(
             os.environ,
             PATH=f"{tmp_path}:{os.environ['PATH']}",
@@ -48,6 +61,9 @@ esac
     assert result.returncode == expected, result.stderr
     assert ("Decoded Isaac editor" in result.stdout) == (expected == 0)
     assert (tmp_path / "cleaned").is_file()
-    pod = YAML(typ="safe").load(tmp_path / "job.yaml")["spec"]["template"]["spec"]
+    job = YAML(typ="safe").load(tmp_path / "job.yaml")["spec"]
+    pod = job["template"]["spec"]
+    assert job["activeDeadlineSeconds"] == 86400 + 2400
+    assert pod["activeDeadlineSeconds"] == 2400
     assert [c["image"] for c in pod["initContainers"]] == [REPO + digest] * 2
     assert pod["containers"][0]["image"] == REPO + "-verify" + digest

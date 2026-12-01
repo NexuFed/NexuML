@@ -34,3 +34,15 @@ def test_no_candidate_is_selected_when_all_fail():
     winner, attempts = select_candidate(["cu134", "cu132"], verify)
     assert winner is None
     assert [attempt["result"] for attempt in attempts] == ["rejected", "rejected"]
+
+
+def test_cluster_deadline_cannot_downgrade_the_cuda_selection():
+    def verify(family):
+        assert family == "cu134"
+        raise subprocess.CalledProcessError(75, "verify-job.sh", output="DeadlineExceeded")
+
+    winner, attempts = select_candidate(["cu134", "cu132"], verify)
+    assert winner is None
+    assert attempts == [
+        {"family": "cu134", "result": "inconclusive", "diagnostic": "DeadlineExceeded"}
+    ]

@@ -6,7 +6,7 @@ metadata:
   namespace: rglitza
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 2400
+  activeDeadlineSeconds: JOB_DEADLINE
   ttlSecondsAfterFinished: 3600
   template:
     metadata:
@@ -15,6 +15,7 @@ spec:
       annotations:
         sidecar.istio.io/inject: "false"
     spec:
+      activeDeadlineSeconds: 2400 # starts on the node, not in the scheduler queue
       restartPolicy: Never
       runtimeClassName: nvidia
       automountServiceAccountToken: false

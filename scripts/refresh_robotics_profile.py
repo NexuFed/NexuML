@@ -68,6 +68,11 @@ def select_candidate(families, verify):
             versions = verify(family)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             diagnostic = error.stdout if isinstance(error.stdout, str) else str(error)
+            if isinstance(error, subprocess.CalledProcessError) and error.returncode == 75:
+                attempts.append(
+                    {"family": family, "result": "inconclusive", "diagnostic": diagnostic[-8000:]}
+                )
+                return None, attempts
             attempts.append(
                 {"family": family, "result": "rejected", "diagnostic": diagnostic[-8000:]}
             )

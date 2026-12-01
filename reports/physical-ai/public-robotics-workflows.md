@@ -147,9 +147,11 @@ its config digest matched the tested Docker image ID above. Running the Job's
 exact training command locally returned 32 frames and 8 optimizer steps. The
 packaged Chromium decoder also passed against that image, using the editor
 container's network namespace and no published port (1920×1080, frames 4→5).
-The CIP verification Job `isaac-verify-pc8cg` was admitted but initially
-Pending: the eligible RTX was allocated. Neither the previous deployment pin
-nor the public CUDA release workflow was changed by submission.
+The CIP verification Job `isaac-verify-pc8cg` stayed Pending until its
+40-minute Job deadline (2026-12-01 23:12 UTC). The scheduler reported
+insufficient GPU capacity on the eligible node. Kubernetes removed the
+unscheduled pod and the verifier deleted the Job. Neither container path
+ran on CIP; both deployment digests were retained.
 
 ## Fresh policy and checkpoint continuation (6.3)
 
