@@ -7,8 +7,11 @@ RL uses the ordinary `NexuSession` and Lightning trainer. TorchRL supplies colle
 GAE and clipped PPO losses; NexuML does not add another trainer.
 
 For a state-only native GPU learning example rather than a wiring smoke test, use
-[Train state-only Isaac Cartpole](/how-to/isaac-cartpole/): one declarative scenario file,
-private read-only Viser, automatic policy export and fresh-process evaluation.
+[Train state-only Isaac Cartpole](/how-to/isaac-cartpole/): a named scenario,
+optional live Viser, automatic policy export and fresh-process evaluation.
+
+Start with the [local and Ray CartPole tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/main/tutorials/09_cartpole_local_and_ray.md)
+for the same workflow with Gymnasium, MuJoCo, or Isaac Lab.
 
 For simulated SO-101 joint reach and pick and place, see
 `configs/robotics/so101_joint_reach/README.md` and

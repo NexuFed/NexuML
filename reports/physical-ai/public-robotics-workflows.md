@@ -111,3 +111,19 @@ in 320. `nexuml train --config <scenario> --trainer-checkpoint <ckpt>` with a
 64-frame target advanced all three from 32 to 64 frames and from eight to
 16 optimizer steps. Temporary outputs were cleaned up. No WebRTC or policy
 quality claim is needed for these functional checks.
+
+## Clean walkthrough and component authoring (6.1)
+
+In empty Python 3.12 environments, the tutorial's local Gymnasium and MuJoCo
+commands each completed 512 frames and 320 optimizer steps. MuJoCo also trained
+in a separately synced job-owned environment on a local Ray Jobs cluster
+(`raysubmit_iqe7eRf3YsVjFZhg`): 32,768 frames, checkpoint written, Viser connected
+from the browser, and the listener closed after exit. No private checkout,
+worker image or site profile supplied dependencies.
+
+The tutorial library was installed without pulling its unrelated example
+extras. The documented tensor probe printed CartPole width 8 and Pendulum
+width 16. Editing only the CartPole scenario width and reinstalling the same
+library changed the results to 12 and 16. No component, task, framework, or
+package registration changed. Isaac's documented path uses a prepared runtime;
+the clean binary-only path remains blocked as described above.
