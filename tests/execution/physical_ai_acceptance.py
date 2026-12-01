@@ -1,4 +1,4 @@
-"""Submit fixed qualification cases through the registered SDK backend; inert by default."""
+"""Submit fixed qualification fixtures through Ray's SDK; inert by default."""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import signal
 import subprocess
 import sys
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 from urllib.parse import urlsplit
 
 
@@ -131,6 +132,97 @@ def case_result(logs: str) -> dict | None:
     return None
 
 
+def _submit_case(scenario, *, case, attempt_root, wall_seconds, case_options, submission_id) -> str:
+    """Run the campaign guard and fixtures outside the installed execution backend.
+
+    Returns:
+        The Ray submission ID for the guarded case.
+
+    Raises:
+        ValueError: If campaign inputs do not describe an owned attempt.
+    """
+    from ray.job_submission import JobSubmissionClient
+
+    from nexuml.core.config import ResolvedConfig
+    from nexuml.execution.definitions import LocalExecution
+
+    root = Path(attempt_root)
+    if (
+        not root.is_relative_to("/mnt/data/nexuml-qualification")
+        or root == Path("/mnt/data/nexuml-qualification")
+        or ".." in root.parts
+        or "\0" in str(root)
+    ):
+        raise ValueError("attempt_root must be a private child of /mnt/data/nexuml-qualification")
+    if case not in CASES or not math.isfinite(wall_seconds) or wall_seconds <= 0:
+        raise ValueError("Expected a fixed case and a positive finite wall budget")
+    if UUID(submission_id).version != 4 or UUID(submission_id).hex != submission_id:
+        raise ValueError("submission_id must be an owned UUID4 hex identifier")
+    document = ResolvedConfig.from_scenario(
+        scenario.model_copy(update={"execution": LocalExecution()})
+    ).to_yaml()
+    options = json.dumps(case_options, sort_keys=True, allow_nan=False)
+    execution = scenario.execution.model_copy(deep=True)
+    runtime_env = execution.runtime_env
+    env = runtime_env.setdefault("env_vars", {})
+    if execution.setup_command is not None:
+        venv = env.get("UV_PROJECT_ENVIRONMENT")
+        if (
+            not isinstance(venv, str)
+            or "\0" in venv
+            or "{run_id}" not in venv
+            or not Path(venv).is_relative_to("/tmp/ray")
+            or ".." in Path(venv).parts
+        ):
+            raise ValueError("Acceptance setup requires a private UV_PROJECT_ENVIRONMENT")
+    run_id = uuid4().hex
+    for key, value in env.items():
+        if isinstance(value, str):
+            env[key] = value.replace("{run_id}", run_id)
+    python = shlex.split(execution.py_executable.replace("{run_id}", run_id))
+    code = (
+        "import json, runpy\n"
+        "from pathlib import Path\n"
+        "from tempfile import TemporaryDirectory\n"
+        "with TemporaryDirectory(prefix='nexuml-ray-case-') as directory:\n"
+        "    config = Path(directory) / 'scenario.yaml'\n"
+        f"    config.write_text({document!r}, encoding='utf-8')\n"
+        "    run_case = runpy.run_path('tests/fixtures/physical_ai_acceptance.py')['run_case']\n"
+        f"    options = json.loads({options!r})\n"
+        f"    raise SystemExit(run_case({case!r}, Path({str(root)!r}), config, options))"
+    )
+    entrypoint = shlex.join([*python, "-c", code])
+    if execution.setup_command is not None:
+        entrypoint = f"{shlex.join(execution.setup_command)} && exec {entrypoint}"
+    guard = [
+        "python",
+        "tests/fixtures/physical_ai_guard.py",
+        "--attempt-root",
+        str(root),
+        "--receipt",
+        str(root / "guard.json"),
+        "--deadline-seconds",
+        str(wall_seconds),
+        "--disk-floor-bytes",
+        str(4 * 1024**3),
+        "--disk-path",
+        "/tmp/ray",
+        "--",
+        "sh",
+        "-c",
+        entrypoint,
+    ]
+    return JobSubmissionClient(execution.address, verify=execution.verify).submit_job(
+        entrypoint=shlex.join(guard),
+        runtime_env=runtime_env,
+        entrypoint_num_cpus=execution.entrypoint_num_cpus,
+        entrypoint_num_gpus=execution.entrypoint_num_gpus,
+        entrypoint_memory=execution.entrypoint_memory,
+        entrypoint_resources=execution.entrypoint_resources,
+        submission_id=submission_id,
+    )
+
+
 def run_campaign(
     attempts: list[dict],
     client,
@@ -149,8 +241,6 @@ def run_campaign(
         ValueError: If the budget or attempt ownership is invalid.
         RuntimeError: If an owned deadline cancellation remains unconfirmed.
     """
-    from nexuml.execution import run
-
     if type(concurrency) is not int or not 1 <= concurrency <= 4:
         raise ValueError("concurrency must be between one and four")
     if any(not math.isfinite(value) or value <= 0 for value in (queue_seconds, poll_seconds)):
@@ -238,10 +328,9 @@ def run_campaign(
                 save()  # Persist ownership before an RPC can accept the job and lose its response.
                 try:
                     returned_id = _bounded_rpc(
-                        run,
+                        _submit_case,
                         scenario,
                         timeout_seconds=120,
-                        operation="acceptance",
                         case=attempt["case"],
                         attempt_root=attempt["attempt_root"],
                         wall_seconds=attempt["wall_seconds"],

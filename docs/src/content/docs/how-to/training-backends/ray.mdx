@@ -223,6 +223,7 @@ nexuml train --config CASE_JOB.yaml
 nexuml train --config CASE_JOB.yaml --trainer-checkpoint /mnt/data/run/model.ckpt
 nexuml export --config CASE_JOB.yaml --checkpoint /mnt/data/run/model.ckpt --output /mnt/data/run/policy
 nexuml evaluate /mnt/data/run/policy --config EVALUATION_JOB.yaml --device cuda:0
+nexuml play /mnt/data/run/policy --config EVALUATION_JOB.yaml --viewer headless --steps 100
 ```
 
 Remote resume needs an explicit scenario/config; checkpoint-only local resume is
@@ -263,7 +264,9 @@ While training, the banner labels the spectator's configured worker port and
 prints separate loopback commands for tracking UIs. It does not start those
 UIs or verify that the spectator is listening.
 
-The test-owned acceptance driver prints `NEXUML_CASE_SUBMITTED` and
+The test-owned acceptance driver submits its own campaign fixtures directly to
+Ray. The installed NexuML backend does not recognize campaign cases or require a
+`tests/` checkout. The driver prints `NEXUML_CASE_SUBMITTED` and
 `NEXUML_CASE_TERMINAL` JSON lines. They link the case, unique attempt root, Ray
 submission ID and candidate source-tree hash without dumping runtime variables
 or arbitrary case options. Submission labels GPU/pool/wall budgets as requested

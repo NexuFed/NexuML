@@ -223,19 +223,6 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
                 raise ValueError("Ray Jobs with Ray Train requires uv sync --locked or no setup")
         if not shlex.split(self.py_executable):
             raise ValueError("ray-jobs-sdk py_executable must contain a Python command")
-        if argv[0] == "acceptance" and self.setup_command is not None:
-            project_environment = self.runtime_env.get("env_vars", {}).get("UV_PROJECT_ENVIRONMENT")
-            if (
-                not isinstance(project_environment, str)
-                or "\0" in project_environment
-                or "{run_id}" not in project_environment
-                or not Path(project_environment).is_relative_to("/tmp/ray")
-                or ".." in Path(project_environment).parts
-            ):
-                raise ValueError(
-                    "Acceptance setup requires a private UV_PROJECT_ENVIRONMENT "
-                    "under /tmp/ray with a {run_id} placeholder"
-                )
         super().preflight(scenario, **kwargs)
         return {"argv": argv}
 

@@ -916,14 +916,11 @@ def test_shared_dispatch_rejects_extra_play_inputs(jobs_client, kwargs):
     assert jobs_client.connection is None
 
 
-@pytest.mark.parametrize("operation", ["train", "evaluate", "export", "acceptance"])
+@pytest.mark.parametrize("operation", ["train", "evaluate", "export"])
 def test_unrelated_operations_reject_even_empty_playback_options(jobs_client, operation):
-    from nexuml.execution import service
-
     scenario = ScenarioSpec(name="unrelated", execution=RayJobsSDKExecution())
-    launch = service.run if operation == "acceptance" else submit_ray_job
     with pytest.raises(ValueError, match=f"{operation} does not accept playback"):
-        launch(scenario, operation=operation, playback={})
+        submit_ray_job(scenario, operation=operation, playback={})
     assert jobs_client.connection is None
 
 
@@ -987,12 +984,6 @@ def test_preflight_and_settings_never_import_runtime_or_open_worker_paths(monkey
         {"operation": "evaluate", "trainer_checkpoint": "/not/on/submitter.ckpt"},
         {"operation": "export", "checkpoint": "/remote/model.ckpt", "output": "/remote/out"},
         {"operation": "play", "trainer_checkpoint": "/not/on/submitter.ckpt"},
-        {
-            "operation": "acceptance",
-            "case": "preflight",
-            "attempt_root": "/mnt/data/nexuml-qualification/campaign/attempt",
-            "wall_seconds": 120,
-        },
     ):
         assert service.preflight(scenario, **kwargs)["argv"]
     assert service.discover(scenario.execution).diagnostics
@@ -1033,12 +1024,6 @@ def test_profile_uses_registered_schema_and_submission_cwd(tmp_path, monkeypatch
             "model_package": "/worker/only/policy",
             "playback": {"record": "/worker/only/movie", "record_frames": 1},
         },
-        {
-            "operation": "acceptance",
-            "case": "preflight",
-            "attempt_root": "/mnt/data/nexuml-qualification/campaign/attempt",
-            "wall_seconds": 120,
-        },
     ],
 )
 def test_submission_never_opens_artifacts_or_imports_local_runtime(
@@ -1069,8 +1054,7 @@ def test_submission_never_opens_artifacts_or_imports_local_runtime(
 
     monkeypatch.setattr(Path, "stat", guarded_stat)
     monkeypatch.setattr("torch.cuda._lazy_init", lambda: pytest.fail("initialized CUDA"))
-    launch = service.run if kwargs.get("operation") == "acceptance" else submit_ray_job
-    assert launch(scenario, **kwargs) == "raysubmit_test"
+    assert submit_ray_job(scenario, **kwargs) == "raysubmit_test"
     assert jobs_client.count == 1
 
 
@@ -1094,127 +1078,6 @@ def test_profile_rejects_legacy_and_other_backends_with_migration_diagnostic(tmp
     profile.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="type: ray-jobs-sdk.*replace legacy kind"):
         load_ray_job_profile(profile)
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "preflight",
-        "regression",
-        "package",
-        "recipe",
-        "browser",
-        "recovery",
-        "learning",
-        "logging",
-        "logging-failure",
-    ],
-)
-def test_acceptance_preflight_allowlists_fixed_cases(case):
-    from nexuml.execution.service import preflight
-
-    scenario = ScenarioSpec(name="acceptance", execution=RayJobsSDKExecution())
-    assert preflight(
-        scenario,
-        operation="acceptance",
-        case=case,
-        attempt_root=Path("/mnt/data/nexuml-qualification/campaign/attempt"),
-        wall_seconds=120,
-    )["argv"] == [
-        "acceptance",
-        case,
-        "/mnt/data/nexuml-qualification/campaign/attempt",
-        "120",
-        "{}",
-    ]
-
-
-@pytest.mark.parametrize(
-    "invalid, message",
-    [
-        ({"case": None}, "fixed case"),
-        ({"case": "shell"}, "fixed case"),
-        ({"case": "so101"}, "fixed case"),
-        ({"case": "recipe; echo injected"}, "fixed case"),
-        ({"case": ["preflight"]}, "fixed case"),
-        ({"attempt_root": None}, "attempt_root"),
-        ({"attempt_root": ""}, "attempt_root"),
-        ({"attempt_root": "relative/attempt"}, "attempt_root"),
-        ({"attempt_root": "/worker/attempt"}, "attempt_root"),
-        ({"attempt_root": "/mnt/data/nexuml-qualification"}, "attempt_root"),
-        ({"attempt_root": "/mnt/data/nexuml-qualification/.."}, "attempt_root"),
-        ({"attempt_root": "/mnt/data/nexuml-qualification/attempt/.."}, "attempt_root"),
-        ({"attempt_root": "/mnt/data/nexuml-qualification-other/attempt"}, "attempt_root"),
-        ({"attempt_root": "/worker/../other"}, "attempt_root"),
-        ({"attempt_root": "/worker/attempt/.."}, "attempt_root"),
-        ({"attempt_root": "/worker/bad\x00path"}, "attempt_root"),
-        ({"wall_seconds": None}, "wall_seconds"),
-        ({"wall_seconds": 0}, "wall_seconds"),
-        ({"wall_seconds": -1}, "wall_seconds"),
-        ({"wall_seconds": True}, "wall_seconds"),
-        ({"wall_seconds": "120"}, "wall_seconds"),
-        ({"wall_seconds": float("nan")}, "wall_seconds"),
-        ({"wall_seconds": float("inf")}, "wall_seconds"),
-        ({"wall_seconds": float("-inf")}, "wall_seconds"),
-        ({"case_options": []}, "case_options"),
-        ({"case_options": SimpleNamespace(value=1)}, "case_options"),
-        ({"case_options": {1: "not a string key"}}, "case_options"),
-        ({"case_options": {"nested": {1: "not a string key"}}}, "case_options"),
-        ({"case_options": {"nested": ("not", "a list")}}, "case_options"),
-        ({"case_options": {"path": Path("/worker/path")}}, "case_options"),
-        ({"case_options": {"nested": [float("nan")]}}, "finite JSON"),
-        ({"case_options": {"nested": {"value": float("inf")}}}, "finite JSON"),
-        ({"trainer_checkpoint": "/worker/checkpoint"}, "does not accept trainer_checkpoint"),
-        ({"model_package": "/worker/policy"}, "does not accept model_package"),
-        ({"checkpoint": "/worker/checkpoint"}, "does not accept checkpoint"),
-        ({"output": "/worker/output"}, "does not accept output"),
-        ({"device": "cpu"}, "does not accept device"),
-        ({"overrides": ["name=value"]}, "does not accept overrides"),
-        ({"export_kind": "onnx"}, "train_package only"),
-        ({"command": "echo injected"}, "only fixed case inputs"),
-        ({"script": "/worker/script.py"}, "only fixed case inputs"),
-        ({"module": "custom.module"}, "only fixed case inputs"),
-        ({"fixture_path": "/worker/script.py"}, "only fixed case inputs"),
-        ({"submission_id": "foreign-id"}, "submission_id"),
-        ({"submission_id": 42}, "submission_id"),
-        ({"submission_id": "a" * 32}, "submission_id"),
-    ],
-)
-def test_acceptance_rejects_invalid_inputs_before_sdk(jobs_client, invalid, message):
-    from nexuml.execution import service
-
-    scenario = ScenarioSpec(name="acceptance", execution=RayJobsSDKExecution())
-    kwargs = {
-        "operation": "acceptance",
-        "case": "preflight",
-        "attempt_root": "/mnt/data/nexuml-qualification/campaign/attempt",
-        "wall_seconds": 120,
-        **invalid,
-    }
-    with pytest.raises(ValueError, match=message):
-        service.preflight(scenario, **kwargs)
-    with pytest.raises(ValueError, match=message):
-        service.run(scenario, **kwargs)
-    assert jobs_client.connection is None
-    assert jobs_client.count == 0
-
-
-def test_acceptance_rejects_circular_options_before_sdk(jobs_client):
-    from nexuml.execution import service
-
-    options = {}
-    options["recursive"] = options
-    scenario = ScenarioSpec(name="acceptance", execution=RayJobsSDKExecution())
-    with pytest.raises(ValueError, match="case_options"):
-        service.run(
-            scenario,
-            operation="acceptance",
-            case="preflight",
-            attempt_root="/mnt/data/nexuml-qualification/campaign/attempt",
-            wall_seconds=120,
-            case_options=options,
-        )
-    assert jobs_client.connection is None
 
 
 @pytest.mark.parametrize(
@@ -1246,162 +1109,26 @@ def test_normal_lifecycle_rejects_acceptance_arguments(
     assert jobs_client.connection is None
 
 
-def test_public_submission_convenience_does_not_expose_acceptance(jobs_client):
+def test_ray_jobs_does_not_dispatch_qualification_cases(jobs_client):
+    from nexuml.execution import service
+
     scenario = ScenarioSpec(name="public", execution=RayJobsSDKExecution())
-    with pytest.raises(ValueError, match="operation must be train, evaluate, export or play"):
-        submit_ray_job(scenario, operation="acceptance")
+    for launch in (submit_ray_job, service.run):
+        with pytest.raises(ValueError, match="operation must be train, evaluate, export or play"):
+            launch(scenario, operation="acceptance")
     assert jobs_client.connection is None
 
 
-def test_private_acceptance_passes_owned_uuid_without_reusing_environment_uuid(jobs_client):
-    from nexuml.execution import service
+def test_normal_evaluate_cli_dispatches_through_sdk(jobs_client, tmp_path):
+    from typer.testing import CliRunner
 
-    scenario = ScenarioSpec(name="private", execution=RayJobsSDKExecution())
-    environments = []
-    for _ in range(2):
-        identity = uuid4().hex
-        assert (
-            service.run(
-                scenario,
-                operation="acceptance",
-                case="preflight",
-                attempt_root="/mnt/data/nexuml-qualification/campaign/attempt",
-                wall_seconds=120,
-                submission_id=identity,
-            )
-            == identity
-        )
-        assert jobs_client.submission["submission_id"] == identity
-        environment = jobs_client.submission["runtime_env"]["env_vars"]["UV_PROJECT_ENVIRONMENT"]
-        assert Path(environment).name != identity
-        environments.append(environment)
-    assert environments[0] != environments[1]
+    from nexuml.cli.main import app
 
-
-@pytest.mark.parametrize("with_setup", [False, True])
-@pytest.mark.parametrize("exit_code", [0, 1, 7])
-@pytest.mark.parametrize("case_name", ["recipe", "logging-failure"])
-def test_acceptance_uses_shared_guarded_transport_and_fixed_fixture(
-    jobs_client, monkeypatch, with_setup, exit_code, case_name
-):
-    from nexuml.execution import service
-
-    monkeypatch.setattr("nexuml.execution.ray_job.uuid4", lambda: SimpleNamespace(hex="a" * 32))
-    setup = ["uv", "sync", "--locked", "--extra", "isaac", "literal ' ; $(setup)"]
-    execution = RayJobsSDKExecution(
-        address="https://private-dashboard.test",
-        verify="/private/ca.pem",
-        setup_command=setup if with_setup else None,
-        runtime_env={"working_dir": ".", "env_vars": {"TOKEN": "submitter-only"}},
-        entrypoint_num_cpus=2,
-        entrypoint_num_gpus=1,
-        entrypoint_memory=4096,
-        entrypoint_resources={"pool_gpu_workers": 1},
-    )
-    scenario = ScenarioSpec(name="resolved ' ; $(literal)\nscenario", execution=execution)
-    before = lower_model(scenario)
-    attempt_root = "/mnt/data/nexuml-qualification/attempt ' ; $(touch INJECTED)\npath"
-    options = {"z": [True, None, 3.5, {"value": "' ; $(literal)\n"}], "a": "recipe"}
-    config_paths = []
-    fixture_calls = []
-
-    def run_case(case, root, config, case_options):
-        fixture_calls.append((case, root, case_options))
-        config_paths.append(config)
-        assert lower_model(ResolvedConfig.load(config)) == {
-            **before,
-            "execution": {"type": "local", "version": "1", "params": {}},
-        }
-        return exit_code
-
-    def run_path(path):
-        assert path == "tests/fixtures/physical_ai_acceptance.py"
-        return {"run_case": run_case}
-
-    monkeypatch.setattr("runpy.run_path", run_path)
-    assert (
-        service.run(
-            scenario,
-            operation="acceptance",
-            case=case_name,
-            attempt_root=attempt_root,
-            wall_seconds=120.5,
-            case_options=options,
-        )
-        == "raysubmit_test"
-    )
+    scenario = ScenarioSpec(name="eval", execution=RayJobsSDKExecution(setup_command=None))
+    config = tmp_path / "eval.yaml"
+    config.write_text(ResolvedConfig.from_scenario(scenario).to_yaml())
+    result = CliRunner().invoke(app, ["evaluate", "/worker/policy", "--config", str(config)])
+    assert result.exit_code == 0, (result.output, result.exception)
     assert jobs_client.count == 1
-    assert jobs_client.connection == {"address": execution.address, "verify": execution.verify}
-    submission = jobs_client.submission
-    guard = shlex.split(submission["entrypoint"])
-    assert guard[:-1] == [
-        "python",
-        "tests/fixtures/physical_ai_guard.py",
-        "--attempt-root",
-        attempt_root,
-        "--receipt",
-        attempt_root + "/guard.json",
-        "--deadline-seconds",
-        "120.5",
-        "--disk-floor-bytes",
-        str(4 * 1024**3),
-        "--disk-path",
-        "/tmp/ray",
-        "--",
-        "sh",
-        "-c",
-    ]
-    inner = guard[-1]
-    if with_setup:
-        prefix = shlex.join(setup) + " && exec "
-        assert inner.startswith(prefix)
-        inner = inner.removeprefix(prefix)
-    python = shlex.split(inner)
-    assert python[:-2] == shlex.split(execution.py_executable.replace("{run_id}", "a" * 32))
-    assert python[-2] == "-c"
-    bootstrap = python[-1]
-    for secret in ("private-dashboard", "/private/ca.pem", "submitter-only", "setup_command"):
-        assert secret not in bootstrap
-    assert "nexuml.cli.main" not in bootstrap
-    assert "uv sync" not in bootstrap
-    with pytest.raises(SystemExit) as error:
-        exec(compile(bootstrap, "<mock-acceptance-worker>", "exec"), {})
-    assert error.value.code == exit_code
-    assert fixture_calls == [(case_name, Path(attempt_root), options)]
-    assert config_paths and not config_paths[0].parent.exists()
-    assert submission["entrypoint_num_cpus"] == 2
-    assert submission["entrypoint_num_gpus"] == 1
-    assert submission["entrypoint_memory"] == 4096
-    assert submission["entrypoint_resources"] == execution.entrypoint_resources
-    assert submission["entrypoint_resources"] is not execution.entrypoint_resources
-    env = submission["runtime_env"]["env_vars"]
-    assert env["TOKEN"] == "submitter-only"
-    if with_setup:
-        assert env["UV_PROJECT_ENVIRONMENT"] == "/tmp/ray/nexuml-envs/" + "a" * 32
-        assert env["UV_CACHE_DIR"] == "/tmp/ray/uv-cache"
-        assert env["UV_LINK_MODE"] == "hardlink"
-    assert lower_model(scenario) == before
-
-
-@pytest.mark.parametrize(
-    "venv",
-    ["/env", "/tmp/ray/shared", "relative/{run_id}", "/tmp/ray/{run_id}/../shared"],
-)
-def test_acceptance_rejects_shared_or_outside_setup_venv_before_submission(jobs_client, venv):
-    from nexuml.execution import service
-
-    scenario = ScenarioSpec(
-        name="private-setup",
-        execution=RayJobsSDKExecution(
-            runtime_env={"env_vars": {"UV_PROJECT_ENVIRONMENT": venv}},
-        ),
-    )
-    with pytest.raises(ValueError, match="requires a private UV_PROJECT_ENVIRONMENT"):
-        service.run(
-            scenario,
-            operation="acceptance",
-            case="preflight",
-            attempt_root="/mnt/data/nexuml-qualification/campaign/attempt",
-            wall_seconds=60,
-        )
-    assert jobs_client.count == 0
+    entrypoint = shlex.split(jobs_client.submission["entrypoint"])[-1]
+    assert "['evaluate', '/worker/policy', '--config'" in entrypoint

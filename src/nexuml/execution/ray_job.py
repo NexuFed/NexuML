@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import math
 import shlex
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 if TYPE_CHECKING:
     from nexuml.core.types import ScenarioSpec
@@ -92,11 +90,6 @@ def _ray_job_argv(
     device: str | None = None,
     overrides: Sequence[str] = (),
     export_kind: str = "train_package",
-    case: str | None = None,
-    attempt_root: str | Path | None = None,
-    wall_seconds: float | None = None,
-    case_options: dict[str, Any] | None = None,
-    submission_id: str | None = None,
     playback: dict[str, Any] | None = None,
     **_kwargs: Any,
 ) -> list[str]:
@@ -108,10 +101,8 @@ def _ray_job_argv(
     Raises:
         ValueError: If an input is missing, malformed or irrelevant to the operation.
     """
-    if operation not in {"train", "evaluate", "export", "play", "acceptance"}:
-        raise ValueError(
-            "ray-jobs-sdk operation must be train, evaluate, export, play or acceptance"
-        )
+    if operation not in {"train", "evaluate", "export", "play"}:
+        raise ValueError("ray-jobs-sdk operation must be train, evaluate, export or play")
     if playback is not None and operation != "play":
         raise ValueError(f"{operation} does not accept playback")
     if export_kind != "train_package":
@@ -128,8 +119,15 @@ def _ray_job_argv(
         "evaluate": {"model_package", "trainer_checkpoint", "device"},
         "play": {"model_package", "trainer_checkpoint", "device"},
         "export": {"checkpoint", "output"},
-        "acceptance": set(),
     }[operation]
+    if operation != "play":
+        extra = _kwargs.keys() - {"review", "on_trained", "on_completed"}
+        if operation == "train":
+            extra -= {"scenario_file", "stage_files"}
+        elif operation == "evaluate":
+            extra -= {"evaluation_inputs", "evaluation_scenario_file"}
+        if extra:
+            raise ValueError(f"{operation} does not accept {min(extra)}")
     for name, value in inputs.items():
         if value is not None:
             if name not in allowed:
@@ -150,66 +148,6 @@ def _ray_job_argv(
         not isinstance(value, str) or not value.strip() or "\x00" in value for value in overrides
     ):
         raise ValueError("overrides must contain nonempty strings without NUL bytes")
-    if operation == "acceptance":
-        if _kwargs.keys() - {"review"}:
-            raise ValueError("acceptance accepts only fixed case inputs")
-        if not isinstance(case, str) or case not in {
-            "preflight",
-            "regression",
-            "package",
-            "recipe",
-            "browser",
-            "recovery",
-            "learning",
-            "logging",
-            "logging-failure",
-        }:
-            raise ValueError("acceptance requires a fixed case name")
-        if (
-            not isinstance(attempt_root, (str, Path))
-            or not str(attempt_root).strip()
-            or "\x00" in str(attempt_root)
-            or not Path(attempt_root).is_absolute()
-            or ".." in Path(attempt_root).parts
-            or not Path(attempt_root).is_relative_to("/mnt/data/nexuml-qualification")
-            or Path(attempt_root) == Path("/mnt/data/nexuml-qualification")
-        ):
-            raise ValueError(
-                "attempt_root must be a private child of /mnt/data/nexuml-qualification"
-            )
-        if submission_id is not None:
-            try:
-                identity = UUID(submission_id) if isinstance(submission_id, str) else None
-            except ValueError:
-                identity = None
-            if identity is None or identity.version != 4 or identity.hex != submission_id:
-                raise ValueError("acceptance submission_id must be a UUID4 hex identifier")
-        if (
-            isinstance(wall_seconds, bool)
-            or not isinstance(wall_seconds, (int, float))
-            or not math.isfinite(wall_seconds)
-            or wall_seconds <= 0
-        ):
-            raise ValueError("wall_seconds must be positive and finite")
-        options = {} if case_options is None else case_options
-        if type(options) is not dict:
-            raise ValueError("case_options must be a plain JSON mapping with string keys")
-        try:
-            encoded_options = json.dumps(options, allow_nan=False, sort_keys=True)
-        except (TypeError, ValueError) as error:
-            raise ValueError("case_options must contain only finite JSON values") from error
-        if not _is_json_value(options):
-            raise ValueError("case_options must be a plain JSON mapping with string keys")
-        return ["acceptance", case, str(attempt_root), str(wall_seconds), encoded_options]
-    for name, value in {
-        "case": case,
-        "attempt_root": attempt_root,
-        "wall_seconds": wall_seconds,
-        "case_options": case_options,
-        "submission_id": submission_id,
-    }.items():
-        if value is not None:
-            raise ValueError(f"{operation} does not accept {name}")
     if operation in {"evaluate", "play"}:
         if (model_package is None) == (trainer_checkpoint is None):
             raise ValueError(
@@ -246,19 +184,6 @@ def _ray_job_argv(
     if trainer_checkpoint is not None:
         argv += ["--trainer-checkpoint", str(trainer_checkpoint)]
     return argv
-
-
-def _is_json_value(value: Any) -> bool:
-    """Check plain JSON types without coercing tuples, objects or mapping keys.
-
-    Returns:
-        Whether every nested value has a JSON-compatible type.
-    """
-    if type(value) is dict:
-        return all(type(key) is str and _is_json_value(item) for key, item in value.items())
-    if type(value) is list:
-        return all(_is_json_value(item) for item in value)
-    return value is None or type(value) in {str, int, float, bool}
 
 
 def submit_ray_job(
@@ -394,17 +319,15 @@ def _submit_ray_job(
         )
         inner = inner.model_copy(update={"target": target})
     remote = scenario.model_copy(update={"execution": inner})
-    acceptance = argv[0] == "acceptance"
     with TemporaryDirectory(prefix="nexuml-ray-inputs-") as directory:
-        if not acceptance:
-            remote = stage_job_inputs(
-                Path(directory),
-                remote,
-                execution,
-                runtime_env,
-                scenario_file=scenario_file,
-                stage_files=stage_files,
-            )
+        remote = stage_job_inputs(
+            Path(directory),
+            remote,
+            execution,
+            runtime_env,
+            scenario_file=scenario_file,
+            stage_files=stage_files,
+        )
         entrypoint = _remote_entrypoint(
             remote, argv, command, execution.setup_command, kwargs.get("trainer_checkpoint")
         )
@@ -416,11 +339,6 @@ def _submit_ray_job(
             entrypoint_num_gpus=execution.entrypoint_num_gpus,
             entrypoint_memory=execution.entrypoint_memory,
             entrypoint_resources=execution.entrypoint_resources,
-            **(
-                {"submission_id": kwargs["submission_id"]}
-                if acceptance and kwargs.get("submission_id") is not None
-                else {}
-            ),
         )
 
 
@@ -434,85 +352,47 @@ def _remote_entrypoint(
     from nexuml.core.config import ResolvedConfig
 
     config = ResolvedConfig.from_scenario(scenario).to_yaml()
-    acceptance = argv[0] == "acceptance"
     config_index = 3 if argv[0] in {"evaluate", "play"} else 2
     bootstrap = "\n".join(
         [
             "from pathlib import Path",
             "from tempfile import TemporaryDirectory",
-            *(
-                ["import json", "import runpy"]
-                if acceptance
-                else [
-                    "import signal",
-                    "import subprocess",
-                    "import sys",
-                    "cancel_signal = 0",
-                    "def on_stop(signum, frame):",
-                    "    global cancel_signal",
-                    "    cancel_signal = signum",
-                    "signal.signal(signal.SIGTERM, on_stop)",
-                    "signal.signal(signal.SIGINT, on_stop)",
-                ]
-            ),
+            "import signal",
+            "import subprocess",
+            "import sys",
+            "cancel_signal = 0",
+            "def on_stop(signum, frame):",
+            "    global cancel_signal",
+            "    cancel_signal = signum",
+            "signal.signal(signal.SIGTERM, on_stop)",
+            "signal.signal(signal.SIGINT, on_stop)",
             "with TemporaryDirectory(prefix='nexuml-ray-job-') as directory:",
             "    config = Path(directory) / 'scenario.yaml'",
             f"    config.write_text({config!r}, encoding='utf-8')",
             f"    argv = {argv!r}",
+            f"    argv[{config_index}] = str(config)",
             *(
                 [
-                    "    raise SystemExit(runpy.run_path("
-                    "'tests/fixtures/physical_ai_acceptance.py')"
-                    "['run_case'](argv[1], Path(argv[2]), Path(config), json.loads(argv[4])))",
+                    "    from nexuml.execution.ray_job import _validate_remote_resume",
+                    f"    _validate_remote_resume(config, {str(trainer_checkpoint)!r})",
                 ]
-                if acceptance
-                else [
-                    f"    argv[{config_index}] = str(config)",
-                    *(
-                        [
-                            "    from nexuml.execution.ray_job import _validate_remote_resume",
-                            f"    _validate_remote_resume(config, {str(trainer_checkpoint)!r})",
-                        ]
-                        if argv[0] == "train" and trainer_checkpoint is not None
-                        else []
-                    ),
-                    "    if cancel_signal: raise SystemExit(128 + cancel_signal)",
-                    # Kit can segfault when the CLI is embedded in Python -c.
-                    '    child = subprocess.Popen([sys.executable, "-u", "-X", '
-                    '"faulthandler", "-m", "nexuml.cli.main", *argv])',
-                    # Ray signals existing descendants; cover a stop during spawn.
-                    "    if cancel_signal and child.poll() is None:",
-                    "        try: child.send_signal(cancel_signal)",
-                    "        except ProcessLookupError: pass",
-                    "    code = child.wait()",
-                    "    if cancel_signal: raise SystemExit(128 + cancel_signal)",
-                    "    raise SystemExit(128 - code if code < 0 else code)",
-                ]
+                if argv[0] == "train" and trainer_checkpoint is not None
+                else []
             ),
+            "    if cancel_signal: raise SystemExit(128 + cancel_signal)",
+            # Kit can segfault when the CLI is embedded in Python -c.
+            '    child = subprocess.Popen([sys.executable, "-u", "-X", '
+            '"faulthandler", "-m", "nexuml.cli.main", *argv])',
+            # Ray signals existing descendants; cover a stop during spawn.
+            "    if cancel_signal and child.poll() is None:",
+            "        try: child.send_signal(cancel_signal)",
+            "        except ProcessLookupError: pass",
+            "    code = child.wait()",
+            "    if cancel_signal: raise SystemExit(128 + cancel_signal)",
+            "    raise SystemExit(128 - code if code < 0 else code)",
         ]
     )
     entrypoint = shlex.join([*command, "-c", bootstrap])
     if setup_command is not None:
         entrypoint = f"{shlex.join(setup_command)} && exec {entrypoint}"
-    if acceptance:
-        entrypoint = shlex.join(
-            [
-                "python",
-                "tests/fixtures/physical_ai_guard.py",
-                "--attempt-root",
-                argv[2],
-                "--receipt",
-                str(Path(argv[2]) / "guard.json"),
-                "--deadline-seconds",
-                argv[3],
-                "--disk-floor-bytes",
-                str(4 * 1024**3),
-                "--disk-path",
-                "/tmp/ray",
-                "--",
-                "sh",
-                "-c",
-                entrypoint,
-            ]
-        )
     return entrypoint

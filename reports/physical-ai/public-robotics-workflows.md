@@ -19,3 +19,26 @@ the test cluster were cleaned up.
 
 This proves logical multi-node placement and scoped inputs, not separate-host
 GPU execution or private SO-101 viewing. The twelve-run matrix is not complete.
+
+## Installed CLI lifecycle and user component (3.3–3.4)
+
+Fresh NexuML and library wheels, installed outside the checkouts, ran the normal
+commands on a task-owned CPU Ray cluster with a prepared job environment. No
+`tests/` checkout was present.
+
+| Command | Ray submission | Result |
+|---|---|---|
+| `train --config …` | `raysubmit_ixJ2bw8dWzWaL5V6` | 32 frames, eight optimizer steps |
+| `train --config … --trainer-checkpoint …` | `raysubmit_zgRujE7n9UnJ5Y3N` | 64 frames, 16 optimizer steps |
+| `export --config … --checkpoint … --output …` | `raysubmit_DibmeDcA6TC7R7LF` | Complete policy package |
+| `evaluate … --config … --device cpu` | `raysubmit_3AsDkGZmTAAkNjdb` | Evaluation completed |
+| `play … --config … --viewer headless --steps 8` | `raysubmit_6HbTs2ZcS12BEvBG` | Eight transitions |
+| `play` with a missing package | `raysubmit_EzkmZyL8tfvPJTrq` | Worker diagnostic and failed job status |
+
+`nexuml train tutorial-cartpole-encoder` completed 32 frames locally and with
+`--execution-profile` on Ray (`raysubmit_qLk2e3eSbAVWGxyG`). The tutorial library
+was installed as a wheel. In fresh processes without the tutorial checkout, each
+checkpoint and its exported package produced the same eight encoder features,
+action logits, and deterministic action for `[0.03, -0.02, 0.01, -0.04]`.
+The Ray export ran in `raysubmit_NAV7h8K4sz49KVpR`. Temporary artifacts were
+removed after verification.

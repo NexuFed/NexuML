@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import runpy
+import shlex
 import signal
 import sys
 import time
@@ -77,7 +78,6 @@ class Client:
         self.submission_error = submission_error
 
     def submit(self, scenario, **kwargs):
-        assert kwargs["operation"] == "acceptance"
         self.requests.append(kwargs)
         identity = kwargs["submission_id"]
         assert UUID(identity).version == 4
@@ -143,7 +143,7 @@ def test_failed_without_worker_receipt_reports_only_safe_native_cause(
 
     monkeypatch.setattr(client, "get_job_info", info)
     monkeypatch.setattr(client, "get_job_logs", lambda _: logs)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     result = functions["run_campaign"](attempts(1), client, output)
     row = result["results"][0]
@@ -189,7 +189,7 @@ def test_unknown_or_malformed_native_code_is_not_echoed(
     client = Client(outcome="FAILED", pending_polls=0)
     monkeypatch.setattr(client, "get_job_logs", lambda _: "no worker receipt\n")
     monkeypatch.setattr(client, "get_job_info", lambda _: details)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     result = functions["run_campaign"](attempts(1), client, output)
     assert result["results"][0]["native_failure"] == {
@@ -213,7 +213,7 @@ def test_native_diagnostic_exception_cannot_replace_failed_status_or_leak(
 
     monkeypatch.setattr(client, "get_job_info", unavailable)
     monkeypatch.setattr(client, "get_job_logs", lambda _: "original private log\n")
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     result = functions["run_campaign"](attempts(1), client, output)
     row = result["results"][0]
@@ -246,7 +246,7 @@ def test_other_terminal_cases_make_no_diagnostic_lookup(
     functions, _ = driver
     client = Client(outcome=native_status, pending_polls=0)
     monkeypatch.setattr(client, "get_job_logs", lambda _: logs)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     result = functions["run_campaign"](attempts(1), client, tmp_path / "out")
     assert client.info_requests == []
     assert "native_failure" not in result["results"][0]
@@ -259,7 +259,7 @@ def test_console_links_case_attempt_candidate_and_terminal_files_without_inventi
 ):
     functions, _ = driver
     client = Client(outcome=native_status)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     case = attempts(1)[0]
     case["scenario"].execution.runtime_env = {"env_vars": {"TOKEN": "never-print-secret"}}
     case["options"]["unrelated"] = "never-print-option"
@@ -300,7 +300,7 @@ def test_browser_forwards_only_qualified_producer_identity(
 ):
     functions, _ = driver
     client = Client()
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     case = attempts(1)[0]
     case["case"] = "browser"
     producer = {
@@ -412,7 +412,7 @@ def test_submitter_cli_does_not_echo_private_rpc_exception(
 def test_logging_failure_forwards_only_authenticated_source_inputs(driver, monkeypatch, tmp_path):
     functions, _ = driver
     client = Client()
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     case = attempts(1)[0]
     case["case"] = "logging-failure"
     producer = {
@@ -429,7 +429,7 @@ def test_logging_failure_forwards_only_authenticated_source_inputs(driver, monke
 def test_recipe_forwards_only_fixed_recording_selection(driver, monkeypatch, tmp_path):
     functions, _ = driver
     client = Client()
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     case = attempts(1)[0]
     case["case"] = "recipe"
     case["options"].update(recipe="mujoco-reacher-ppo", recording="both", command="forbidden")
@@ -542,7 +542,7 @@ def test_sensor_owner_is_the_only_additional_recipe_option_forwarded(
 ):
     functions, _ = driver
     client = Client()
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     case = attempts(1)[0]
     case["case"] = "recipe"
     case["options"].update(
@@ -560,7 +560,7 @@ def test_pending_jobs_occupy_slots_and_success_requires_terminal_receipt(
 ):
     functions, _ = driver
     client = Client()
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     result = functions["run_campaign"](
         attempts(5),
         client,
@@ -580,7 +580,7 @@ def test_submission_id_and_successful_looking_log_cannot_hide_failure(
 ):
     functions, _ = driver
     client = Client(outcome="FAILED", pending_polls=0)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     result = functions["run_campaign"](attempts(1), client, tmp_path / "result")
     assert result["results"][0]["status"] == "failed"
     assert len(client.requests) == 1
@@ -589,7 +589,7 @@ def test_submission_id_and_successful_looking_log_cannot_hide_failure(
 def test_deadline_waits_for_owned_native_stop_before_releasing_slot(driver, monkeypatch, tmp_path):
     functions, _ = driver
     client = Client(pending_polls=100)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     result = functions["run_campaign"](
         attempts(2),
         client,
@@ -606,7 +606,9 @@ def test_deadline_waits_for_owned_native_stop_before_releasing_slot(driver, monk
 @pytest.mark.parametrize("concurrency", [0, 5, True, 1.5])
 def test_invalid_concurrency_never_submits(driver, monkeypatch, tmp_path, concurrency):
     functions, _ = driver
-    monkeypatch.setattr("nexuml.execution.run", lambda *_args, **_kwargs: pytest.fail("submitted"))
+    monkeypatch.setitem(
+        functions["run_campaign"].__globals__, "_submit_case", lambda **_: pytest.fail("submitted")
+    )
     with pytest.raises(ValueError, match="concurrency"):
         functions["run_campaign"](attempts(1), Client(), tmp_path / "out", concurrency=concurrency)
 
@@ -616,7 +618,9 @@ def test_overlapping_attempt_roots_fail_before_submission(driver, monkeypatch, t
     functions, _ = driver
     rows = attempts(2)
     rows[1]["attempt_root"] = rows[0]["attempt_root"] + suffix
-    monkeypatch.setattr("nexuml.execution.run", lambda *_args, **_kwargs: pytest.fail("submitted"))
+    monkeypatch.setitem(
+        functions["run_campaign"].__globals__, "_submit_case", lambda **_: pytest.fail("submitted")
+    )
     output = tmp_path / "out"
     with pytest.raises(ValueError, match="disjoint output roots"):
         functions["run_campaign"](rows, Client(), output)
@@ -631,7 +635,7 @@ def test_missing_or_changed_source_receipt_is_not_a_pass(driver, monkeypatch, tm
         "get_job_logs",
         lambda _: 'NEXUML_CASE_RESULT={"status":"PASS","source_tree_sha256":"other"}',
     )
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     result = functions["run_campaign"](attempts(1), client, tmp_path / "out")
     assert result["results"][0]["status"] == "failed"
 
@@ -648,7 +652,7 @@ def test_control_plane_timeout_restores_alarm_ownership(driver):
 def test_worker_options_exclude_driver_metadata_and_unset_inputs(driver, monkeypatch, tmp_path):
     functions, _ = driver
     client = Client(pending_polls=0)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     rows = attempts(1)
     rows[0]["options"].update(data_root=None, suite="full", source_dirty=False)
     functions["run_campaign"](rows, client, tmp_path / "out")
@@ -658,7 +662,7 @@ def test_worker_options_exclude_driver_metadata_and_unset_inputs(driver, monkeyp
 def test_package_worker_gets_only_explicit_data_path(driver, monkeypatch, tmp_path):
     functions, _ = driver
     client = Client(pending_polls=0)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     rows = attempts(1)
     rows[0]["case"] = "package"
     data = "/mnt/data/approved SO-101"
@@ -688,12 +692,12 @@ def test_owned_uuid_and_identity_are_durable_before_submission(driver, monkeypat
         ]
         return client.submit(scenario, **kwargs)
 
-    monkeypatch.setattr("nexuml.execution.run", submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", submit)
     result = functions["run_campaign"](attempts(1), client, output)
     assert result["results"][0]["job_id"] == client.requests[0]["submission_id"]
 
 
-def test_shared_backend_sdk_response_loss_keeps_preassigned_durable_identity(
+def test_campaign_sdk_response_loss_keeps_preassigned_durable_identity(
     driver, monkeypatch, tmp_path
 ):
     from nexuml.core.types import ScenarioSpec
@@ -712,6 +716,13 @@ def test_shared_backend_sdk_response_loss_keeps_preassigned_durable_identity(
             summary = json.loads((output / "summary.json").read_text())
             assert summary["active"] == [identity]
             assert summary["active_attempts"][0]["source_tree_sha256"] == "tree"
+            command = shlex.split(kwargs["entrypoint"])
+            assert command[:2] == ["python", "tests/fixtures/physical_ai_guard.py"]
+            assert "tests/fixtures/physical_ai_acceptance.py" in command[-1]
+            assert (
+                kwargs["runtime_env"]["env_vars"]["UV_PROJECT_ENVIRONMENT"].endswith("/" + identity)
+                is False
+            )
             client.requests.append(kwargs)
             client.jobs[identity] = 0
             raise TimeoutError("accepted but response lost")
@@ -737,7 +748,7 @@ def test_lost_submission_response_reconciles_same_owned_job_without_retry(
     functions, _ = driver
     error = TimeoutError("response lost with secret credentials")
     client = Client(outcome=outcome, pending_polls=pending_polls, submission_error=error)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     result = functions["run_campaign"](attempts(1), client, output, poll_seconds=1)
     assert len(client.requests) == 1
@@ -766,7 +777,7 @@ def test_uncertain_submission_preserves_primary_and_owned_id_without_reusing_slo
         return observed
 
     monkeypatch.setattr(client, "get_job_status", status)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     with pytest.raises(TimeoutError) as caught:
         functions["run_campaign"](attempts(2), client, output)
@@ -791,7 +802,7 @@ def test_foreign_returned_id_is_never_adopted_or_cancelled(driver, monkeypatch, 
         client.submit(scenario, **kwargs)
         return "foreign"
 
-    monkeypatch.setattr("nexuml.execution.run", submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", submit)
     output = tmp_path / "out"
     with pytest.raises(ValueError, match="different ID"):
         functions["run_campaign"](attempts(2), client, output)
@@ -813,7 +824,7 @@ def test_duplicate_uuid_never_overwrites_an_owned_slot(driver, monkeypatch, tmp_
     monkeypatch.setitem(
         functions["run_campaign"].__globals__, "uuid4", lambda: SimpleNamespace(hex=identity)
     )
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     output = tmp_path / "out"
     with pytest.raises(ValueError, match="must not reuse"):
         functions["run_campaign"](attempts(2), client, output, concurrency=2)
@@ -843,7 +854,7 @@ def test_cleanup_and_summary_failures_do_not_replace_submission_exception(
     monkeypatch.setattr(client, "stop_job", unavailable)
     monkeypatch.setattr(client, "get_job_logs", unavailable)
     monkeypatch.setattr(Path, "write_text", write)
-    monkeypatch.setattr("nexuml.execution.run", client.submit)
+    monkeypatch.setitem(functions["run_campaign"].__globals__, "_submit_case", client.submit)
     with pytest.raises(TimeoutError) as caught:
         functions["run_campaign"](attempts(1), client, tmp_path / "out")
     assert caught.value is error
