@@ -13,7 +13,7 @@ import pytest
 
 
 TASK = "NexuML-Cartpole-Direct-Centering"
-MODULE = "nexuml_isaac_tasks.centering_cartpole"
+MODULE = "nexuml_library.scenarios.reinforcement.native_tasks.centering_cartpole"
 DEVICE = "cuda:0"
 SEED, WIDTH, STEPS = 23, 8, 60
 

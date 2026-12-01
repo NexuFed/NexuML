@@ -96,10 +96,12 @@ from nexuml.core.scenario_registry import get_scenario_registry
 registry = get_scenario_registry()
 assert registry.get('isaac-cartpole-ppo')().interaction is not None
 custom = registry.get('isaac-custom-direct-cartpole-ppo')().interaction
-assert custom.environment.task.startswith('nexuml_isaac_tasks.centering_cartpole:')
-task_module = importlib.util.find_spec('nexuml_isaac_tasks.centering_cartpole')
+module = 'nexuml_library.scenarios.reinforcement.native_tasks.centering_cartpole'
+assert custom.environment.task.startswith(module + ':')
+task_module = importlib.util.find_spec(module)
 assert task_module and Path(task_module.origin).resolve().is_relative_to(root)
-assert 'nexuml_isaac_tasks.centering_cartpole' not in sys.modules
+assert module not in sys.modules
+assert importlib.util.find_spec('nexuml_isaac_tasks') is None
 assert not blocked.intersection(sys.modules)
 assert not attempts, attempts
 """

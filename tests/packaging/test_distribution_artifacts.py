@@ -110,7 +110,7 @@ def test_distribution_artifacts() -> None:
         (
             "nexuml_library/__init__.py",
             "nexuml_library/data/dcaset2/dcase_zenodo.yaml",
-            "nexuml_isaac_tasks/centering_cartpole.py",
+            "nexuml_library/scenarios/reinforcement/native_tasks/centering_cartpole.py",
         ),
         library_wheel,
     )
@@ -140,7 +140,7 @@ def test_distribution_artifacts() -> None:
             "README.md",
             "src/nexuml_library/__init__.py",
             "dcase_zenodo.yaml",
-            "src/nexuml_isaac_tasks/centering_cartpole.py",
+            "src/nexuml_library/scenarios/reinforcement/native_tasks/centering_cartpole.py",
         ),
         library_sdist,
     )

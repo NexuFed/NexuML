@@ -30,6 +30,34 @@ class CenteringCartpole(CartpoleEnv):
         return (score - self.reset_terminated.float()) * self.step_dt
 
 
+def describe_controls(native):
+    """Read the centering task's inherited effort controls.
+
+    Returns:
+        The physical action mapping of the instantiated task.
+
+    Raises:
+        ValueError: If the task's verified control implementation was replaced.
+    """
+    from nexuml.core.types import PhysicalTensorContract
+
+    if (
+        type(native) is not CenteringCartpole
+        or type(native)._pre_physics_step is not CartpoleEnv._pre_physics_step
+        or type(native)._apply_action is not CartpoleEnv._apply_action
+        or native.cfg.action_noise_model is not None
+    ):
+        raise ValueError("Expected the native centering task's unmodified effort controls")
+    return PhysicalTensorContract(
+        units=("N",),
+        frame="joint",
+        joints=tuple(native.cartpole.joint_names[index] for index in native._cart_dof_idx.tolist()),
+        control_mode="effort",
+        scale=(native.action_scale,),
+        offset=(0.0,),
+    )
+
+
 gym.register(
     id="NexuML-Cartpole-Direct-Centering",
     entry_point=f"{__name__}:CenteringCartpole",

@@ -1,7 +1,5 @@
 """Static example of a genuinely registered custom native task and typed configuration."""
 
-from typing import Any
-
 from nexuml.core.discovery import scenario
 from nexuml.core.types import (
     FactorySpec,
@@ -25,6 +23,7 @@ from .isaaclab import isaac_cartpole_ppo
 
 
 _CARTPOLE_MODULE = f"{__package__}.native_tasks.cartpole"
+_CENTERING_MODULE = f"{__package__}.native_tasks.centering_cartpole"
 
 
 @scenario("isaac-custom-cartpole-ppo")
@@ -58,36 +57,6 @@ def isaac_custom_cartpole_ppo(
     )
 
 
-def describe_centering_controls(native: Any) -> PhysicalTensorContract:
-    """Inspect the exact inherited native effort mechanism on the live task.
-
-    Returns:
-        Physical description read from the instantiated native controls.
-
-    Raises:
-        ValueError: If the registered task's verified control mechanism changed.
-    """
-    from isaaclab_tasks.core.cartpole.cartpole_direct_env import CartpoleEnv
-
-    from nexuml_isaac_tasks.centering_cartpole import CenteringCartpole
-
-    if (
-        type(native) is not CenteringCartpole
-        or type(native)._pre_physics_step is not CartpoleEnv._pre_physics_step
-        or type(native)._apply_action is not CartpoleEnv._apply_action
-        or native.cfg.action_noise_model is not None
-    ):
-        raise ValueError("Expected the native centering task's unmodified effort controls")
-    return PhysicalTensorContract(
-        units=("N",),
-        frame="joint",
-        joints=tuple(native.cartpole.joint_names[index] for index in native._cart_dof_idx.tolist()),
-        control_mode="effort",
-        scale=(native.action_scale,),
-        offset=(0.0,),
-    )
-
-
 @scenario("isaac-custom-direct-cartpole-ppo")
 def isaac_custom_direct_cartpole_ppo(
     total_frames=50_000, frames_per_batch=1_024, num_envs=32
@@ -101,11 +70,11 @@ def isaac_custom_direct_cartpole_ppo(
     assert spec.interaction is not None
     spec.name = "isaac-custom-direct-cartpole-ppo"
     spec.interaction.environment = IsaacLabEnvironment(
-        task="nexuml_isaac_tasks.centering_cartpole:NexuML-Cartpole-Direct-Centering",
+        task=f"{_CENTERING_MODULE}:NexuML-Cartpole-Direct-Centering",
         physics=None,
         bindings=IsaacBindings(
             observations={"observation": ("policy",)},
-            direct_controls=FactorySpec.from_factory(describe_centering_controls),
+            direct_controls=FactorySpec(factory=f"{_CENTERING_MODULE}:describe_controls"),
         ),
         contract=InteractionContract(
             action_space="continuous",
