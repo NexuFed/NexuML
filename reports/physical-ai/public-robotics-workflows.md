@@ -153,6 +153,19 @@ insufficient GPU capacity on the eligible node. Kubernetes removed the
 unscheduled pod and the verifier deleted the Job. Neither container path
 ran on CIP; both deployment digests were retained.
 
+On 2026-12-02, Job `isaac-verify-c54h7` completed on `cip-gpu-3`. Kubernetes
+pulled the Harbor manifest above for training and reused it for the editor.
+On the RTX 4000 Ada Generation, Torch 2.11.0+cu130, CUDA 13.0 and Lab 3.0.0
+completed 32 physical CartPole frames and eight optimizer steps. Chromium
+decoded the editor over pod loopback: 1920×1080, presented frames 4→6, media
+time 0.079381→0.103457 s and 17 quantized red levels. Kit logged
+`NVST_R_BUSY` during startup before the successful decode. This checks editor
+availability, not sustained streaming or external client routing.
+
+Kubernetes stopped the editor on completion; the Job and its pod were
+confirmed absent afterward. `.k8s/isaac/pod.yaml` and `.k8s/isaac/job.yaml`
+now pin that verified manifest. Neither template was applied to the live cluster.
+
 ## Fresh policy and checkpoint continuation (6.3)
 
 For each public recipe, a 32-frame training run was exported through
