@@ -10,14 +10,14 @@ NexuML SHALL reuse ScenarioSpec, compiler, CompiledPipeline, NexuSession/Lightni
 - **THEN** real gradients and updates occur, optimization/checkpointing are owned by the existing lifecycle, and a simulator is not imported for offline fitting.
 
 ### Requirement: Pretrained Hugging Face model layer reuse
-The existing NexuLibrary PreTrainedModel and typed PipelineLayer/nn_module seams SHALL be audited and reused for compatible Hugging Face Transformers/timm/backbones and loading semantics. Hub distribution SHALL NOT imply Transformers AutoModel compatibility. Complete ACT, SmolVLA, LeWAM and GR00T policies SHALL use thin typed adapters around their maintained native loaders (for example LeRobot from_pretrained), multimodal processors, native differentiable losses and action inference; do not force a single-tensor or inference-only transformers.pipeline interface. Pin model/code/processor revisions and licenses; local caches/offline operation and explicit trusted remote-code opt-in SHALL be supported for new paths.
+NexuLibrary SHALL audit and reuse PreTrainedModel and typed PipelineLayer/nn_module for compatible backbones and loading. ACT, SmolVLA, LeWAM and GR00T SHALL use thin typed adapters for native loaders, multimodal processors, differentiable losses and action inference. Pin model, code and processor revisions and record licenses. New paths SHALL support local caches, offline operation and explicit remote-code opt-in.
 
 #### Scenario: Pretrained Hugging Face model layer reuse is exercised
 - **WHEN** A locally cached SmolVLA or GR00T checkpoint is selected
-- **THEN** native reference processor and action/loss parity are measured, trainable parameters receive gradients, and no unsupported AutoModel coercion, unconditional remote-code execution or implicit upload occurs.
+- **THEN** native reference processor and action/loss parity are measured, trainable parameters receive gradients, and no unsupported AutoModel coercion, single-tensor or inference-only pipeline conversion, unconditional remote-code execution or implicit upload occurs.
 
 ### Requirement: Offline model learning and parameter-efficient adaptation
-ACT, pretrained SmolVLA and lightweight LeWAM SHALL support actual training in existing data/session abstractions, including train-only normalization, masked temporal targets, explicit trainable/frozen scope, checkpoint resume and seed control. GR00T and SONIC continued training SHALL use verified compatible model/controller interfaces; PEFT/LoRA only where maintained and measured. VLA RL post-training is optional and SHALL use a valid head-specific objective rather than fabricated Gaussian likelihoods.
+ACT, pretrained SmolVLA and lightweight LeWAM SHALL train in the existing data/session abstractions with train-only normalization, masked targets, explicit trainable scope, resume and seed control. Continued GR00T and SONIC training SHALL use verified model/controller interfaces. PEFT/LoRA SHALL be used only where maintained and measured. Optional VLA RL SHALL use a valid head-specific objective rather than fabricated Gaussian likelihoods.
 
 #### Scenario: Offline model learning and parameter-efficient adaptation is exercised
 - **WHEN** The same synthetic dataset is selected for ACT, SmolVLA and LeWAM

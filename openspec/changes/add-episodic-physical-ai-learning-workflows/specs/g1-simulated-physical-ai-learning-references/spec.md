@@ -17,21 +17,25 @@ NexuLibrary SHALL provide a distillation reference with privileged teacher and d
 - **THEN** actual trainable changes, tracking/stability outcomes, reference parity and resource use are measured.
 
 ### Requirement: G1 teleoperation and dataset creation is simulation-only
-Use Isaac Lab/Arena native G1 teleoperation and Mimic where supported, with simulated controller and no physical G1 requirement. Provide local dataset recipes producing HDF5 or direct recording, validated LeRobot and Lance exports with camera/state/action/motion-reference/instruction/outcome semantics, including explicit mapping between teleop IK/controller commands and trainable policy targets. Document supported keyboard/gamepad/XR alternatives accurately; unavailable XR is a device blocker, not a physical robot blocker.
+NexuLibrary SHALL provide native Isaac Lab/Arena G1 teleoperation and Mimic where supported, using a simulated controller and documented supported input devices. Local recipes SHALL record to HDF5 or directly, validate LeRobot and Lance exports, and explicitly map teleoperation IK and controller commands to trainable policy targets. No physical G1 SHALL be required.
 
-#### Scenario: G1 teleoperation and dataset creation is simulation-only is exercised
+#### Scenario: A simulated G1 demonstration is exported
 - **WHEN** A G1 simulated loco-manipulation task is demonstrated and recorded
-- **THEN** native outcome and controller action alignment are verified and the resulting dataset can train a matching VLA; no hardware commands or networked physical controller are issued.
+- **THEN** the exports preserve cameras, state, actions, motion references, instructions and outcomes; native outcome and controller action alignment are verified so the data can train a matching VLA; no hardware commands or networked physical controller are used.
+
+#### Scenario: A supported input device is unavailable
+- **WHEN** Human teleoperation requires XR and no supported device is available
+- **THEN** the reference documents any supported keyboard, gamepad or XR alternatives and reports the missing input device as the blocker.
 
 ### Requirement: Pretrained G1 VLA with qualified controller
-Provide a resource-gated real GR00T fine-tuning and closed-loop reference with compatible G1 whole-body controller and action representation. Prefer currently maintained GR00T N1.7 per roadmap where verified; use an explicitly justified version-matched native Arena reference if needed, recording incompatibilities and preserving distinct contracts for joint/WBC and SONIC motion tokens. Do not force a checkpoint across incompatible controller semantics.
+NexuLibrary SHALL provide a resource-gated GR00T fine-tuning and closed-loop reference with a compatible G1 whole-body controller and action representation. Prefer GR00T N1.7 where verified; document the reason for any version-matched native Arena fallback. Preserve distinct joint/WBC and SONIC motion-token contracts and reject incompatible checkpoints.
 
 #### Scenario: Pretrained G1 VLA with qualified controller is exercised
 - **WHEN** A pretrained compatible VLA is adapted on simulated G1 demonstrations
 - **THEN** native processors and action mapping are validated, parameters update, resume/export works and Isaac Lab-Arena scores closed-loop loco-manipulation while the qualified controller maintains balance.
 
 ### Requirement: Lightweight G1 WAM feasibility
-Assess LeWAM adaptation or another maintained small world-action model for G1 upper-body or motion-reference learning, with exact source/license, dataset/time/action mapping, controller contract and measured GPU memory. Full humanoid WAM fine-tuning is experimental and resource-gated, not a mandatory prerequisite. If feasible, train and evaluate a bounded real model; otherwise report an actionable blocker, not implemented support.
+NexuLibrary SHALL assess LeWAM or another maintained small world-action model for G1 upper-body or motion-reference learning. The report SHALL record the exact source and license, dataset/time/action mapping, controller contract and measured GPU memory where executable. Bounded real training and evaluation SHALL run only where feasible and approved.
 
 #### Scenario: Lightweight G1 WAM feasibility is exercised
 - **WHEN** A candidate cannot fit approved compute or lacks a compatible action model

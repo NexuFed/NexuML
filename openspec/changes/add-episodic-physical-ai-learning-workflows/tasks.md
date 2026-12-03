@@ -4,7 +4,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 
 ## 0. Baseline audit and execution plan
 
-- [ ] 0.1 Re-read named branch heads and canonical/active OpenSpec requirements; produce revision-bound gap and ownership matrix (existing vs missing vs unverified). Identify exact existing APIs and regression baseline.
+- [x] 0.1 Re-read named branch heads and canonical/active OpenSpec requirements; produce revision-bound gap and ownership matrix (existing vs missing vs unverified). Identify exact existing APIs and regression baseline.
 - [ ] 0.2 Pin compatible Isaac Lab/Sim/Arena/Mimic/Teleop, TorchRL, LeRobot, Lance, LeWAM, GR00T and SONIC versions, assets/licenses/trust, consumer lock, input devices and GPU requirements. Document approved resource gates; no large downloads or rental without authorization.
 - [ ] 0.3 Run baseline classical/supervised, current state PPO, LeRobot source and SO-101 recipe tests. Freeze native task contracts and proposed held-out evaluation protocol. No changes to NexuFL.
 

@@ -31,7 +31,7 @@ NexuLibrary SHALL expose distinct runnable scenarios for ACT training from scrat
 - **THEN** real optimization, offline held-out losses and independent closed-loop Isaac Lab-Arena evaluation on the matching task are recorded. No toy substitute or successful dataset capture counts as trained-model proof.
 
 ### Requirement: Language conditioning and comparable outcomes
-Extend the existing manipulation environment to a small multi-object or multi-goal task with distinct instructions and frozen held-out conditions. Preserve single-task ACT/state references; compare language-conditioned models only on compatible contracts. Use native physical task-success predicates rather than return or video aesthetics.
+NexuLibrary SHALL extend the existing manipulation environment to a small multi-object or multi-goal task with distinct instructions and fixed held-out conditions. Preserve single-task ACT/state references, compare language-conditioned models only on compatible contracts, and score outcomes with native physical task-success predicates.
 
 #### Scenario: Language conditioning and comparable outcomes is exercised
 - **WHEN** A SmolVLA policy receives two different valid task instructions in comparable scenes

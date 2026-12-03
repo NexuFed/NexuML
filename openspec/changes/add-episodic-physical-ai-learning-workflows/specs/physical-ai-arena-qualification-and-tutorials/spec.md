@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Arena is the primary closed-loop manipulation benchmark
-Reuse existing evaluation.policy and Arena adapter; Isaac Lab-Arena SHALL be the canonical independent closed-loop evaluator for SO-101 manipulation and G1 loco-manipulation across compatible RL, IL, VLA and WAM policies. Preserve native success criteria and episode resets, held-out seeds/goals, optional media and metrics; locomotion/motion tracking SHALL use the native Isaac Lab metrics through the same independent evaluator, integrating Arena where supported rather than fabricating nonexistent Arena tasks.
+The existing independent evaluator and Arena adapter SHALL score compatible RL, IL, VLA and WAM policies for SO-101 manipulation and G1 loco-manipulation in Isaac Lab-Arena. Preserve native success, episode resets, held-out seeds and goals, metrics and optional media. For locomotion and motion tracking, the same evaluator SHALL use native Isaac Lab metrics and use Arena only where supported.
 
 #### Scenario: Arena is the primary closed-loop manipulation benchmark is exercised
 - **WHEN** A policy trained offline is evaluated from its complete exported package
@@ -17,7 +17,7 @@ Evaluation SHALL report actual success, collisions/constraints where supported, 
 - **THEN** only explicitly authorized collection data enters a new version, and benchmark identities and original results remain unchanged.
 
 ### Requirement: Local and Ray qualification with upstream comparison
-Every required reference SHALL have documented runnable local commands and appropriate Ray Jobs qualification using existing execution profiles, GPU placement and headless/visualized modes. Record actual updates, checkpoint resume, clean export/reload, held-out native outcomes and matched upstream comparisons when equivalent. Smoke tests, mock evidence, pretrained-only and scripted successes SHALL be labeled distinctly. Resource-gated items stay open until real evidence; no unapproved compute rental or large downloads.
+Every required reference SHALL have documented local commands and appropriate Ray Jobs qualification using existing profiles, GPU placement and headless/visualized modes. Record updates, resume, clean export/reload, held-out native outcomes and equivalent upstream comparisons. Label smoke tests, mocks, pretrained-only runs and scripted successes distinctly. Resource-gated items SHALL remain open until verified; rental or large downloads require approval.
 
 #### Scenario: Local and Ray qualification with upstream comparison is exercised
 - **WHEN** A reference trains locally and a Ray smoke/learning run uses the same scenario
