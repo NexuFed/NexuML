@@ -15,7 +15,14 @@ import torch
 from pydantic import ValidationError
 
 from nexuml.core.serialization import lower_component, restore_component
-from nexuml.core.types import DataSpec, DatasetSpec, LoaderSpec, TargetSpec
+from nexuml.core.types import (
+    DataSpec,
+    DatasetSpec,
+    LoaderSpec,
+    TargetSpec,
+    TemporalDatasetSpec,
+    TensorFieldContract,
+)
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.super_dataset import SuperDataset
 from nexuml_library.data.lerobot import LeRobotDataSource
@@ -114,7 +121,9 @@ assert not any(name.split('.')[0] in {'lerobot', 'isaaclab', 'isaacsim'}
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def _write_dataset(root: Path, *, video: bool = False, image: bool = False) -> Path:
+def _write_dataset(
+    root: Path, *, video: bool = False, image: bool = False, auxiliary: bool = False
+) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
         "observation.state": {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]},
@@ -135,6 +144,8 @@ def _write_dataset(root: Path, *, video: bool = False, image: bool = False) -> P
             "shape": (32, 32, 3),
             "names": ["height", "width", "channels"],
         }
+    if auxiliary:
+        features["observation.depth"] = {"dtype": "float32", "shape": (2, 2), "names": None}
     dataset = dataset_class.create(
         repo_id="local/tiny",
         root=root,
@@ -158,6 +169,10 @@ def _write_dataset(root: Path, *, video: bool = False, image: bool = False) -> P
                 if video or image:
                     values["observation.images.wrist"] = np.full(
                         (32, 32, 3), episode * 60 + frame * 10, dtype=np.uint8
+                    )
+                if auxiliary:
+                    values["observation.depth"] = np.full(
+                        (2, 2), 1.0 + episode / 8 + frame / 32, dtype=np.float32
                     )
                 dataset.add_frame(values)
             dataset.save_episode()
@@ -629,6 +644,104 @@ class TestLocalLeRobot:
         x, y = next(iter(loader))
         torch.testing.assert_close(x[key][2], converted[5][0][key])
         torch.testing.assert_close(y["action_is_pad"][2], converted[5][1]["action_is_pad"])
+
+    @pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
+    def test_native_lerobot_export_orders_raw_episodes_and_reopens(
+        self, tmp_path, backend, monkeypatch
+    ):
+        if backend == "lerobot_lance":
+            pytest.importorskip("lerobot_lancedb")
+        from nexuml.data.export import export_data_module
+        from nexuml.data.exported import ExportedDataset
+
+        key = "observation.images.wrist"
+        depth = "observation.depth"
+        recorded = _write_dataset(tmp_path / "source", video=True, auxiliary=True)
+        source = _source(recorded, input_keys=("observation.state", key, depth))
+        temporal = TemporalDatasetSpec(
+            episode_key="episode_index",
+            rate_hz=10,
+            features={
+                "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
+                key: TensorFieldContract(shape=(3, 32, 32), dtype="float32", modality="video"),
+                "action": TensorFieldContract(shape=(2,), dtype="float32"),
+                depth: TensorFieldContract(shape=(2, 2), dtype="float32", modality="depth"),
+                "task": "text",
+                "policy_revision": "text",
+            },
+        )
+        spec = DataSpec(
+            datasets=[DatasetSpec(source=source, split_type="keep", temporal=temporal)],
+            loader=LoaderSpec(batch_size=2, num_workers=0),
+        )
+        module = NexuDataCreator().build(spec)
+        output = tmp_path / "exported"
+        if backend == "lerobot":
+            import types
+
+            from typer.testing import CliRunner
+
+            from nexuml.cli import main
+            from nexuml.training import lightning
+
+            def no_pipeline(*_args):
+                pytest.fail("raw dataset export built a learner")
+
+            monkeypatch.setattr(lightning, "create_runtime_artifacts", no_pipeline)
+            monkeypatch.setattr(
+                main,
+                "_load_scenario",
+                lambda *_: types.SimpleNamespace(name="recording", data=spec),
+            )
+            result = CliRunner().invoke(
+                main.app,
+                [
+                    "export-dataset",
+                    "--scenario-file",
+                    "record.py",
+                    "--backend",
+                    backend,
+                    "--split",
+                    "train",
+                    "--split",
+                    "val",
+                    "--output",
+                    str(output),
+                ],
+            )
+            assert result.exit_code == 0, (result.output, result.exception)
+        else:
+            export_data_module(module, output, backend=backend, splits=["train", "val"])
+        native = _source(
+            output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
+        ).build()
+        assert native.info["splits"] == {"train": "0:1", "val": "1:2"}
+        assert native.meta["task"].tolist() == ["test-task-2"] * 3 + ["test-task-0"] * 3
+        assert (
+            native.meta["policy_revision"].tolist()
+            == ["test-revision-2"] * 3 + ["test-revision-0"] * 3
+        )
+        assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 2)
+
+        restored = ExportedDataset(output)
+        original = source.build()
+        for split in ("train", "val"):
+            for index in range(3):
+                x, y = restored.get_split(split)[index]
+                ref_x, ref_y = original.get_split(split)[index]
+                torch.testing.assert_close(x["observation.state"], ref_x["observation.state"])
+                torch.testing.assert_close(x[key], ref_x[key], atol=5 / 255, rtol=0)
+                torch.testing.assert_close(x[depth], ref_x[depth], atol=0, rtol=0)
+                torch.testing.assert_close(y["action"], ref_y["action"])
+
+        wrong_rate = temporal.model_copy(update={"rate_hz": 20})
+        wrong = spec.model_copy(
+            update={"datasets": [spec.datasets[0].model_copy(update={"temporal": wrong_rate})]}
+        )
+        failed = tmp_path / "failed"
+        with pytest.raises(ValueError, match="not sampled at 20 Hz"):
+            export_data_module(NexuDataCreator().build(wrong), failed, backend=backend)
+        assert not failed.exists()
 
     def test_missing_video_never_downloads(self, local_video_dataset):
         for path in local_video_dataset.glob("videos/*/*/*.mp4"):

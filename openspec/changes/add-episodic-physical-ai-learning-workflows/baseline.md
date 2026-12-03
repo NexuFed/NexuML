@@ -54,6 +54,38 @@ configuration for `/workspaces/NexuLibrary` in a temporary `HOME`; the initial
 `SO101Demonstrations` source in the clean inference subprocess. These are CPU
 regressions, not native learning results for the new change.
 
+The classical/post-fit baseline `tests/core/test_post_train_layer.py` also
+passed. The two SO-101 GPU regressions passed separately with
+`NEXUML_RUN_SIMULATOR_TESTS=1`: `test_so101_native.py` (PhysX reach) and
+`test_so101_placement.py` (Newton cube stack). The placement test initially
+failed on a local asset mirror missing the Seattle lab table; the pinned
+NVIDIA route and cached SO-101 assets resolved it. Seed 162 verified the
+recorded commands; seed 9104 verified the existing imitation actor. These
+two placements establish native feasibility, not a held-out success rate
+or a new from-scratch policy.
+
+## Benchmark contracts
+
+- Keep the existing five-action joint-reaching suite separate. The new shared
+  SO-101 manipulation comparison targets NexuLibrary's
+  `IsaacContrib-Stack-Cube-SO101-v0` task at revision `9fe2db09`: Newton MJWarp,
+  100 Hz physics and 20 Hz control, six seconds per episode. The first five
+  actions are normalized absolute joint targets in shoulder pan, shoulder lift,
+  elbow flex, wrist flex and wrist roll order; the sixth is the native binary
+  gripper command. Use the same `placement_success`/`cubes_stacked` release and
+  rest predicate. Preserve the separate vial task and its relative-radian
+  control contract. A new Arena manipulation suite must use the same physical
+  scene and action contract before its results become comparable.
+- Proposed held-out protocol for the shared cube-stack comparison: train with
+  three distinct seeds (`17`, `43`, `97`), evaluate each eligible export on the
+  same 50 home-reset cases (`10000`–`10049`), and report episode counts, success
+  uncertainty and resets/failures separately from reward. No demonstrations,
+  augmentation parents, checkpoints or tuning decisions use those evaluation
+  cases. Keep descriptive comparisons when observation privilege or physics
+  differs; use matched native baselines for causal comparisons. G1 locomotion,
+  tracking and manipulation receive distinct cases when their native task and
+  controller mappings are qualified.
+
 ## Runtime compatibility to verify
 
 - Existing workspace lock and workstation image: Isaac Lab `3.0.0`, Isaac
@@ -89,8 +121,9 @@ regressions, not native learning results for the new change.
   human input path, and sufficient allocated GPU memory must be checked before
   claiming those runs.
 
-The broader dataset regression selection passed 106 tests; one CIFAR
-data-dependent test skipped. `test_export_bundles_a_config_only_environment`
+After adding both raw episode writers, the broader dataset regression
+selection passed 114 tests; one CIFAR data-dependent test skipped.
+`test_export_bundles_a_config_only_environment`
 was deselected because its `Arm()` fixture omits the required `task` and
 `contract` fields; the same failure was reproduced on `ad88ef9a` before the
 Lance implementation.

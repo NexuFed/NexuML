@@ -102,8 +102,28 @@ Set the same `LeRobotDataSource.root` to `./recording-lance`. Keep the episode
 selection and feature offsets. The source recognizes the converter's
 `storage_format: lance` metadata and uses its native reader. Encoded MP4 video
 is retained in Lance and read with TorchCodec; use a compatible local FFmpeg
-runtime. This profile is read-only in NexuML. Edit or extend the original
+runtime. This profile cannot be edited in place. Edit or extend the original
 LeRobot recording and convert to a new directory.
+
+## Export an ordered recording
+
+Describe raw fields in `DatasetSpec.temporal` with `TemporalDatasetSpec`.
+Name the episode, optional stream and timestamp columns, give the frame rate,
+and list the raw features. Use `"text"` for metadata columns such as `task`,
+`TensorFieldContract` with `modality="video"` for CHW RGB, and ordinary tensor
+contracts for lossless auxiliary arrays such as depth. Supply the `task`
+column and keep the original episode splits with `split_type="keep"`.
+
+```bash
+nexuml export-dataset --scenario-file recording.py --backend lerobot --output ./recording
+```
+
+Use `--backend lerobot_lance` with `nexuml[lerobot-lance]` to export the same
+raw episodes through the companion converter. Both exports are local and
+reject preprocessed data or windows. The native v3 clock starts at zero for
+each episode; the NexuML metadata sidecar retains the original timestamps,
+source identities and split membership. Read the result through the same
+source or inspect and load it with `ExportedDataset`.
 
 For ordinary numeric/boolean tensors and tabular metadata, install
 `nexuml[lance]` and use `nexuml export-dataset --backend lance` or

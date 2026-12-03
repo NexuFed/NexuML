@@ -847,6 +847,30 @@ class TargetSpec(SpecModel):
     positive_fraction: float | None = None
 
 
+_DataColumn = Annotated[str, Field(pattern=r"\S")]
+
+
+class TemporalDatasetSpec(SpecModel):
+    """Source metadata columns and feature schema for ordered episodes or streams.
+
+    Timestamps are in seconds. Text features live in metadata, while typed tensor
+    fields describe a single recorded frame before temporal windows are selected.
+    """
+
+    timestamp_key: _DataColumn = "timestamp"
+    episode_key: _DataColumn | None = None
+    stream_key: _DataColumn | None = None
+    rate_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    features: dict[_DataColumn, TensorFieldContract | Literal["text"]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_columns(self) -> Self:
+        columns = [key for key in (self.timestamp_key, self.episode_key, self.stream_key) if key]
+        if len(columns) != len(set(columns)):
+            raise ValueError("Temporal identity and timestamp columns must be distinct")
+        return self
+
+
 class DatasetSpec(SpecModel):
     """Specification for a single dataset in the pipeline."""
 
@@ -854,6 +878,9 @@ class DatasetSpec(SpecModel):
     modality: str = "audio"
     max_samples: int | None = None
     split_type: str = "fit"  # "fit", "all", "keep"
+    temporal: TemporalDatasetSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class LoaderSpec(SpecModel):

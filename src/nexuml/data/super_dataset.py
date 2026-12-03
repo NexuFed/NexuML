@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,9 @@ import torch
 from tensordict import TensorDict
 
 from nexuml.data.dataset import NexuDataset
+
+if TYPE_CHECKING:
+    from nexuml.core.types import TemporalDatasetSpec
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +64,9 @@ class SuperDataset(NexuDataset):
                 f"Dataset sources require incompatible worker methods: {start_methods}"
             )
         self.worker_start_method = next(iter(start_methods), None)
+        self.has_temporal_windows = any(
+            dataset.has_temporal_windows for dataset in self.meta_data_list.values()
+        )
 
     def _apply_merge_labels(
         self,
@@ -216,6 +223,16 @@ class SuperDataset(NexuDataset):
         if do_split:
             subset_dataset.split_meta(subset_dataset.split_ratio)
         return subset_dataset
+
+    def temporal_spec(self, index: int) -> TemporalDatasetSpec | None:
+        """Resolve the origin row using the same mapping as sample loading.
+
+        Returns:
+            The originating dataset's temporal contract, if declared.
+        """
+        assert self.meta is not None
+        row = self.meta.iloc[index]
+        return self.meta_data_list[row["source_dataset"]].temporal_spec(int(row["source_index"]))
 
     def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
         if self.meta is not None:

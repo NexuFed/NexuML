@@ -15,6 +15,8 @@ from tensordict import TensorDict
 if TYPE_CHECKING:
     from tensordict.base import CompatibleType
     from tensordict.utils import NestedKey
+
+    from nexuml.core.types import TemporalDatasetSpec
 from torch.utils.data import Dataset, Subset
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,8 @@ class NexuDataset(torch.utils.data.Dataset):
     """
 
     worker_start_method: str | None = None
+    temporal: TemporalDatasetSpec | None = None
+    has_temporal_windows = False
 
     def __init__(
         self,
@@ -193,6 +197,10 @@ class NexuDataset(torch.utils.data.Dataset):
 
     def validate_split_type(self, split_type: str) -> None:
         """Let sources reject unsafe repartitioning before metadata is changed or merged."""
+
+    def temporal_spec(self, index: int) -> TemporalDatasetSpec | None:
+        """Return the source temporal contract for this row, if declared."""
+        return self.temporal
 
     def get_split(self, split: str) -> Self:
         """Return a view of this dataset filtered to a single split.

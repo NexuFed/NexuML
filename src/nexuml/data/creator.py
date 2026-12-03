@@ -121,6 +121,22 @@ class NexuDataCreator:
     def _prepare_dataset(self, dataset: NexuDataset, ds_spec: DatasetSpec) -> NexuDataset:
         dataset.validate_split_type(ds_spec.split_type)
         meta = getattr(dataset, "meta", None)
+        if ds_spec.temporal is not None:
+            contract = ds_spec.temporal
+            required_columns = {
+                key
+                for key in (contract.timestamp_key, contract.episode_key, contract.stream_key)
+                if key is not None
+            }
+            required_columns.update(
+                name for name, feature in contract.features.items() if feature == "text"
+            )
+            available_columns = set(meta.columns) if meta is not None else set()
+            if missing := sorted(required_columns - available_columns):
+                raise ValueError(f"Temporal dataset metadata columns are missing: {missing}")
+            if dataset.temporal is not None and dataset.temporal != contract:
+                raise ValueError("Configured temporal dataset schema disagrees with the source")
+            dataset.temporal = contract
         if (
             meta is not None
             and ds_spec.max_samples is not None

@@ -146,7 +146,6 @@ class _LeRobotDatasetRuntime(NexuDataset):
 
         from datasets import Value
         from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
-        from lerobot.datasets.dataset_reader import DatasetReader
 
         metadata = LeRobotDatasetMetadata(repo_id=definition.repo_id, root=root, token=False)
         episode_records = metadata.episodes
@@ -184,24 +183,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             )
             self.worker_start_method = "spawn"
         else:
-            for episode in episodes:
-                _require_file(root / metadata.get_data_file_path(episode))
-                for key in metadata.video_keys:
-                    _require_file(root / metadata.get_video_file_path(episode, key))
-            self.reader = DatasetReader(
-                meta=metadata,
-                root=root,
-                episodes=episodes,
-                tolerance_s=1e-4,
-                video_backend="pyav",
-                delta_timestamps=delta_timestamps,
-                image_transforms=None,
-            )
-            if not self.reader.try_load():
-                raise FileNotFoundError(
-                    f"Local LeRobot data/video under {root} is incomplete for episodes {episodes}. "
-                    "Restore the selected episode files locally; downloads are disabled."
-                )
+            self.reader = _open_frame_reader(metadata, root, episodes, delta_timestamps)
             frames = self.reader.hf_dataset
             assert frames is not None  # try_load() succeeded.
             if missing := sorted(required_columns - set(frames.column_names)):
@@ -245,6 +227,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         self.input_keys = definition.input_keys
         self.action_key = definition.action_key
         self.window_keys = tuple(definition.delta_timestamps)
+        self.has_temporal_windows = bool(self.window_keys)
         self.video_keys = frozenset(metadata.video_keys)
         if definition.delta_timestamps:
             self.provenance["delta_timestamps"] = definition.delta_timestamps
@@ -288,6 +271,35 @@ class _LeRobotDatasetRuntime(NexuDataset):
         return x, y
 
 
+def _open_frame_reader(
+    metadata,
+    root: Path,
+    episodes: list[int],
+    delta_timestamps: dict[str, list[float]] | None,
+):
+    from lerobot.datasets.dataset_reader import DatasetReader
+
+    for episode in episodes:
+        _require_file(root / metadata.get_data_file_path(episode))
+        for key in metadata.video_keys:
+            _require_file(root / metadata.get_video_file_path(episode, key))
+    reader = DatasetReader(
+        meta=metadata,
+        root=root,
+        episodes=episodes,
+        tolerance_s=1e-4,
+        video_backend="pyav",
+        delta_timestamps=delta_timestamps,
+        image_transforms=None,
+    )
+    if not reader.try_load():
+        raise FileNotFoundError(
+            f"Local LeRobot data/video under {root} is incomplete for episodes {episodes}. "
+            "Restore the selected episode files locally; downloads are disabled."
+        )
+    return reader
+
+
 def _open_lance(
     root: Path,
     episodes: list[int],
@@ -312,7 +324,11 @@ def _open_lance(
     columns = set(frames.schema.names)
     if missing := sorted(key for key in required_columns if to_lance_column(key) not in columns):
         raise ValueError(f"Required LeRobot Lance frame columns are missing: {missing}")
-    scalar_columns = [field.name for field in frames.schema if not pa.types.is_nested(field.type)]
+    scalar_columns = [
+        field.name
+        for field in frames.schema
+        if not pa.types.is_nested(field.type) and not isinstance(field.type, pa.BaseExtensionType)
+    ]
     selection = ", ".join(str(episode) for episode in episodes)
     meta = (
         frames.search()

@@ -9,6 +9,7 @@ from nexuml.data.export.backend import (
     register_export_backend,
 )
 from nexuml.data.export.lance import LanceBackend
+from nexuml.data.export.lerobot import LeRobotBackend
 from nexuml.data.export.numpy_files import NumpyBackend
 from nexuml.data.export.numpy_mmap import NumpyMmapBackend
 from nexuml.data.export.runner import BatchTransform, export_data_module
@@ -22,6 +23,7 @@ __all__ = [
     "ExportBackend",
     "ExportConfig",
     "LanceBackend",
+    "LeRobotBackend",
     "NumpyBackend",
     "NumpyMmapBackend",
     "TensorDictMemmapBackend",

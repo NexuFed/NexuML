@@ -8,7 +8,7 @@ import torch
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
-from nexuml.core.types import DataSpec, DatasetSpec
+from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, TensorFieldContract
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.dataset import NexuDataset
 from nexuml.data.super_dataset import SuperDataset
@@ -21,6 +21,9 @@ class _FrameDataset(NexuDataset):
                 {
                     "frame": [10, 11, 12],
                     "split": ["train", "val", "test"],
+                    "trial": [0, 1, 2],
+                    "timestamp": [0.0, 0.1, 0.2],
+                    "instruction": ["one", "two", "three"],
                 }
             ),
             label_names=[],
@@ -61,6 +64,39 @@ def test_composition_preserves_source_sample_pairs_and_nested_views():
     torch.testing.assert_close(x["sample_index"], torch.tensor(0))
     assert y is not None
     torch.testing.assert_close(y["action"], torch.tensor(11))
+
+
+def test_temporal_contracts_follow_rows_of_mixed_sources():
+    episodes = TemporalDatasetSpec(
+        episode_key="trial",
+        features={"state": TensorFieldContract(shape=(), dtype="int64"), "instruction": "text"},
+    )
+    stream = TemporalDatasetSpec(stream_key="trial", rate_hz=10)
+    spec = DataSpec(
+        datasets=[
+            DatasetSpec(source=_FrameSource(), split_type="keep", temporal=contract)
+            for contract in (episodes, None, stream)
+        ]
+    )
+    combined = NexuDataCreator().build_dataset(spec)
+    view = combined.get_split("val").take([2, 0, 1])
+    assert [view.temporal_spec(index) for index in range(len(view))] == [stream, episodes, None]
+    assert view.meta["instruction"].tolist() == ["two"] * 3
+    assert "instruction" not in view[0][0]
+
+
+def test_declared_temporal_metadata_must_exist():
+    spec = DataSpec(
+        datasets=[
+            DatasetSpec(
+                source=_FrameSource(),
+                split_type="keep",
+                temporal=TemporalDatasetSpec(episode_key="missing"),
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="columns are missing.*missing"):
+        NexuDataCreator().build_dataset(spec)
 
 
 def test_metadata_label_composition_retains_its_existing_labels():

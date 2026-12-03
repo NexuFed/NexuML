@@ -1013,6 +1013,9 @@ def _print_policy_evaluation_summary(metrics: dict, evaluation: Any, source_fram
 def export_dataset_cmd(
     scenario_name: Optional[str] = typer.Argument(None, help="Scenario name"),
     config_path: Optional[Path] = typer.Option(None, "--config", "-c", help="Config YAML path"),
+    scenario_file: Optional[Path] = typer.Option(
+        None, "--scenario-file", help="Trusted scenario() file"
+    ),
     output: str = typer.Option("exported_dataset", "--output", "-o", help="Path or s3:// URI"),
     backend: str = typer.Option("numpy", "--backend", help="Dataset export backend"),
     split: list[str] | None = typer.Option(
@@ -1067,13 +1070,13 @@ def export_dataset_cmd(
         typer.Exit: If preprocessing is enabled without --preprocess-until-key.
     """
     _configure_runtime_warnings()
-    from nexuml.data.export import export_data_module
+    from nexuml.data.export import export_data_module, get_export_backend
     from nexuml.training.lightning import (
         LightningFeatureExtractor,
         create_runtime_artifacts,
     )
 
-    scenario = _load_scenario(scenario_name, config_path)
+    scenario = _load_scenario(scenario_name, config_path, scenario_file)
     preprocess_until_key = preprocess_until_key or []
     use_preprocessing = preprocess or bool(preprocess_until_key)
     if use_preprocessing and not preprocess_until_key:
@@ -1083,24 +1086,36 @@ def export_dataset_cmd(
         raise typer.Exit(1)
 
     console.print(f"[blue]Preparing dataset export for scenario: {scenario.name}[/blue]")
-    runtime = create_runtime_artifacts(scenario)
-    from nexuml.training.lightning import NexuLightningModule
-
-    if runtime.data_module is None or not isinstance(runtime.lightning_module, NexuLightningModule):
-        console.print("[red]Dataset export requires a supervised data-module runtime.[/red]")
-        raise typer.Exit(1)
-
     transform = None
-    if use_preprocessing:
-        transform = LightningFeatureExtractor(
-            runtime.lightning_module,
-            x_keys=preprocess_until_key,
-        )
-        console.print(
-            f"[blue]Preprocessing enabled until keys: {', '.join(preprocess_until_key)}[/blue]"
-        )
+    if get_export_backend(backend).requires_raw_episodes:
+        from nexuml.data.creator import NexuDataCreator
+
+        if use_preprocessing:
+            console.print(
+                f"[red]{backend} export requires raw episodes without preprocessing.[/red]"
+            )
+            raise typer.Exit(1)
+        data_module = NexuDataCreator().build(scenario.data)
     else:
-        console.print("[blue]Exporting raw data-module batches (no preprocessing).[/blue]")
+        from nexuml.training.lightning import NexuLightningModule
+
+        runtime = create_runtime_artifacts(scenario)
+        if runtime.data_module is None or not isinstance(
+            runtime.lightning_module, NexuLightningModule
+        ):
+            console.print("[red]Dataset export requires a supervised data-module runtime.[/red]")
+            raise typer.Exit(1)
+        data_module = runtime.data_module
+        if use_preprocessing:
+            transform = LightningFeatureExtractor(
+                runtime.lightning_module,
+                x_keys=preprocess_until_key,
+            )
+            console.print(
+                f"[blue]Preprocessing enabled until keys: {', '.join(preprocess_until_key)}[/blue]"
+            )
+        else:
+            console.print("[blue]Exporting raw data-module batches (no preprocessing).[/blue]")
 
     backend_kwargs: dict[str, Any] = {}
     if backend == "webdataset":
@@ -1114,7 +1129,7 @@ def export_dataset_cmd(
         )
 
     result = export_data_module(
-        runtime.data_module,
+        data_module,
         output,
         backend=backend,
         splits=split,

@@ -6,15 +6,15 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 
 - [x] 0.1 Re-read named branch heads and canonical/active OpenSpec requirements; produce revision-bound gap and ownership matrix (existing vs missing vs unverified). Identify exact existing APIs and regression baseline.
 - [ ] 0.2 Pin compatible Isaac Lab/Sim/Arena/Mimic/Teleop, TorchRL, LeRobot, Lance, LeWAM, GR00T and SONIC versions, assets/licenses/trust, consumer lock, input devices and GPU requirements. Document approved resource gates; no large downloads or rental without authorization.
-- [ ] 0.3 Run baseline classical/supervised, current state PPO, LeRobot source and SO-101 recipe tests. Freeze native task contracts and proposed held-out evaluation protocol. No changes to NexuFL.
+- [x] 0.3 Run baseline classical/supervised, current state PPO, LeRobot source and SO-101 recipe tests. Freeze native task contracts and proposed held-out evaluation protocol. No changes to NexuFL.
 
 ## 1. Dataset foundation — NexuML
 
-- [ ] 1.1 Extend existing DataSpec/NexuDataset/SuperDataset and backend registry with optional episode/stream/time/feature capabilities; maintain independent sample and industrial stream compatibility.
+- [x] 1.1 Extend existing DataSpec/NexuDataset/SuperDataset and backend registry with optional episode/stream/time/feature capabilities; maintain independent sample and industrial stream compatibility.
 - [x] 1.2 Extend existing LeRobotDataSource local reader with native temporal offsets/history/actions/future observations, padding/valid masks and episode-aware mapping; retain single-frame and split behavior.
-- [ ] 1.3 Add standard LeRobot v3 ExportBackend/native writer and ExportedDataset/read adapter: numeric features, text/tasks, metadata, video, optional lossless auxiliary sensors, finalize/cleanup and native upstream round trip.
+- [x] 1.3 Add standard LeRobot v3 ExportBackend/native writer and ExportedDataset/read adapter: numeric features, text/tasks, metadata, video, optional lossless auxiliary sensors, finalize/cleanup and native upstream round trip.
 - [x] 1.4 Add general-purpose native Lance read/write backend for ordinary tensor/tabular datasets; separately qualify LeRobot-compatible Lance profile using upstream conversion and reader, including encoded-video parity and explicit unsupported write/edit behavior.
-- [ ] 1.5 Integrate both backends into existing dataset export/inspection/loading CLI and SDK; handle ordered raw episodes rather than training-transformed samples; support local paths, no automatic uploads.
+- [x] 1.5 Integrate both backends into existing dataset export/inspection/loading CLI and SDK; handle ordered raw episodes rather than training-transformed samples; support local paths, no automatic uploads.
 - [ ] 1.6 Implement episode/source/parent-group splits, temporal alignment, metadata/provenance, train-only normalization, data-quality validation, missing/stale/invalid samples and explicit quarantine/rejection.
 - [ ] 1.7 Benchmark ordinary and episodic datasets across formats for size, write/read/decode/window throughput, workers/RAM and GPU feed. Qualify optional S3/object-store support independently; retain existing backend regressions.
 

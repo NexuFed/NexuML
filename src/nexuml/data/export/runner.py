@@ -7,6 +7,7 @@ import logging
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, overload
 
@@ -20,7 +21,7 @@ from tqdm.auto import tqdm
 from nexuml.data.dataset import NexuDataset
 from nexuml.data.export.backend import ExportConfig, get_export_backend
 from nexuml.storage.s3 import is_s3_uri
-from nexuml.core.types import WriterSpec
+from nexuml.core.types import TemporalDatasetSpec, WriterSpec
 
 if TYPE_CHECKING:
     from nexuml.data.module import NexuDataModule
@@ -95,6 +96,13 @@ def export_data_module(
     """
     data_module.setup()
     split_datasets = _resolve_data_module_splits(data_module, splits)
+    backend_name = backend.backend_name() if isinstance(backend, WriterSpec) else backend
+    backend_type = get_export_backend(backend_name)
+    episode_schema = None
+    if backend_type.requires_raw_episodes:
+        if transform is not None:
+            raise ValueError(f"{backend_name} export requires raw episodes without preprocessing")
+        split_datasets, episode_schema = _order_episodes(split_datasets)
     num_samples = sum(len(dataset_split) for _, dataset_split in split_datasets)
     if num_samples == 0:
         raise ValueError(
@@ -110,7 +118,6 @@ def export_data_module(
         ignore_index=True,
     )
     path_text = str(path)
-    backend_name = backend.backend_name() if isinstance(backend, WriterSpec) else backend
     remote = is_s3_uri(path_text)
     if remote:
         if backend_name != "webdataset":
@@ -118,13 +125,18 @@ def export_data_module(
         backend_kwargs["s3_uri"] = path_text
 
     target_dir = Path(path)
-    if not remote and get_export_backend(backend_name).stage_local_output:
+    if not remote and backend_type.stage_local_output:
         if target_dir.exists() and (not target_dir.is_dir() or any(target_dir.iterdir())):
             raise FileExistsError(f"Dataset export destination is not empty: {target_dir}")
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         stage_parent = target_dir.parent
     else:
         stage_parent = None
+    load_split = data_module._loader
+    if episode_schema is not None:
+        from nexuml.data.loaders.torch_backend import TorchLoaderBackend
+
+        load_split = partial(TorchLoaderBackend().create_loader, data_module)
 
     with ExitStack() as stack:
         export_dir = (
@@ -136,6 +148,7 @@ def export_data_module(
             stage = stack.enter_context(tempfile.TemporaryDirectory(dir=stage_parent))
             export_dir = Path(stage) / "dataset"
         result = _export_batches(
+            cleanup=stack,
             export_dir=export_dir,
             backend=backend,
             num_samples=num_samples,
@@ -149,7 +162,7 @@ def export_data_module(
             batch_iterables=[
                 (
                     split_name,
-                    data_module._loader(dataset_split, split=split_name, shuffle=False),
+                    load_split(dataset_split, split=split_name, shuffle=False),
                 )
                 for split_name, dataset_split in split_datasets
             ],
@@ -161,6 +174,7 @@ def export_data_module(
             dtype=dtype,
             device=device,
             backend_kwargs=backend_kwargs,
+            episode_schema=episode_schema,
         )
         if stage_parent is not None:
             result = result.rename(target_dir)
@@ -169,6 +183,7 @@ def export_data_module(
 
 def _export_batches(
     *,
+    cleanup: ExitStack,
     export_dir: Path,
     backend: str | WriterSpec,
     num_samples: int,
@@ -186,6 +201,7 @@ def _export_batches(
     dtype: object | None,
     device: torch.device | str | None,
     backend_kwargs: dict[str, object],
+    episode_schema: TemporalDatasetSpec | None,
 ) -> Path:
     """Write already-resolved split batches to one local/staging directory.
 
@@ -196,7 +212,8 @@ def _export_batches(
         ValueError: If no samples, batches, dtype metadata, or backend are available.
         TypeError: If a writer factory does not return an export backend.
     """
-    export_dir.mkdir(parents=True, exist_ok=True)
+    if episode_schema is None:
+        export_dir.mkdir(parents=True, exist_ok=True)
     if num_samples == 0:
         raise ValueError("No samples to export")
 
@@ -234,6 +251,12 @@ def _export_batches(
                             include_labels=include_labels,
                             label_prefix=label_prefix,
                         )
+                        if episode_schema is not None:
+                            payload = {
+                                key: value
+                                for key, value in payload.items()
+                                if key.removeprefix(label_prefix) in episode_schema.features
+                            }
                         current_batch_size = _batch_size(payload)
 
                         if stored_feature_shapes is None:
@@ -260,6 +283,8 @@ def _export_batches(
                                 "label_prefix": label_prefix,
                                 **backend_kwargs,
                             }
+                            if episode_schema is not None:
+                                runtime_kwargs.update(temporal=episode_schema, rows=metadata)
                             if isinstance(backend, WriterSpec):
                                 backend_instance = backend.build(**runtime_kwargs)
                             else:
@@ -271,6 +296,7 @@ def _export_batches(
                                     "Writer factory must return ExportBackend, "
                                     f"got {type(backend_instance).__name__}"
                                 )
+                            cleanup.callback(backend_instance.close)
                             backend_instance.initialize(
                                 export_dir,
                                 num_samples,
@@ -361,6 +387,53 @@ def _export_batches(
         "Export complete: %s (backend=%s, samples=%d)", export_dir, backend_name, num_samples
     )
     return export_dir
+
+
+def _order_episodes(
+    split_datasets: Sequence[tuple[str, NexuDataset | Subset]],
+) -> tuple[list[tuple[str, NexuDataset]], TemporalDatasetSpec]:
+    contract = None
+    ordered = []
+    seen = set()
+    for split, dataset in split_datasets:
+        if not len(dataset):
+            continue
+        if not isinstance(dataset, NexuDataset) or dataset.meta is None:
+            raise ValueError("Raw episode export requires row metadata")
+        if dataset.has_temporal_windows:
+            raise ValueError("Raw episode export requires frames without temporal windows")
+        meta = dataset.meta
+        origins = (
+            meta["source_dataset"].drop_duplicates().index if "source_dataset" in meta else (0,)
+        )
+        for index in origins:
+            source = dataset.temporal_spec(index)
+            if source is None or source.episode_key is None:
+                raise ValueError("Raw episode export requires a declared temporal episode key")
+            if contract is not None and source != contract:
+                raise ValueError("Raw episode export requires one compatible temporal schema")
+            contract = source
+
+        assert contract is not None
+        group_keys = ["source_dataset"] if "source_dataset" in meta else []
+        group_keys.extend(
+            key for key in (contract.stream_key, contract.episode_key) if key is not None
+        )
+        group_keys = list(dict.fromkeys(group_keys))
+        order_keys = [*group_keys, contract.timestamp_key]
+        if missing := sorted(set(order_keys) - set(meta.columns)):
+            raise ValueError(f"Raw episode metadata columns are missing: {missing}")
+        if meta[order_keys].isna().any().any():
+            raise ValueError("Raw episode identity and timestamps must be present on every row")
+        keys = set(meta[group_keys].itertuples(index=False, name=None))
+        if duplicate := seen & keys:
+            raise ValueError(f"Raw episode spans multiple exported splits: {next(iter(duplicate))}")
+        seen.update(keys)
+        indices = meta.sort_values(order_keys, kind="stable").index.tolist()
+        ordered.append((split, dataset.take(indices)))
+    if contract is None:
+        raise ValueError("No raw episodes to export")
+    return ordered, contract
 
 
 def _resolve_data_module_splits(
