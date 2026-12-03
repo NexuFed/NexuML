@@ -2,7 +2,7 @@
 
 ## Focused native configuration, sensors, Viser and MARL ownership
 
-[generalize-isaac-native-configuration-and-marl](../generalize-isaac-native-configuration-and-marl/proposal.md)
+[generalize-isaac-native-configuration-and-marl](../archive/2026-12-03-generalize-isaac-native-configuration-and-marl/proposal.md)
 owns implementation and acceptance of its early Viser feasibility gate and
 milestones A–D. This umbrella remains the broader roadmap, not a duplicate queue
 for that slice. Its focused requirements govern the current unmerged native

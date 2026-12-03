@@ -20,7 +20,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = (
-    ROOT / "openspec/changes/decouple-simulation-learning-and-evaluation/local-fit-receipts.tar.gz"
+    ROOT
+    / "openspec/changes/archive"
+    / "2026-12-03-decouple-simulation-learning-and-evaluation/local-fit-receipts.tar.gz"
 )
 LOCK = "/tmp/opencode/nexuml-decouple-native-gpu.lock"
 RAY_LOCK = "/tmp/opencode/nexuml-decouple-ray-cpu.lock"

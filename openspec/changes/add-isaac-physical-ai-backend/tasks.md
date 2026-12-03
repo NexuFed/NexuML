@@ -11,7 +11,7 @@
 
 Source of truth: proposal.md, design.md, all capability specs (including the new local-learning-handoff spec), reference-catalogue.md and coverage.md. The first three verified planning tasks retain their historical checkmarks; every new consolidation task is unchecked. This is the umbrella coordination queue for Isaac, ordinary MuJoCo/Meta-World, GPU MuJoCo Playground and Physical AI model/robot examples; the focused ownership below prevents duplicate execution. Deliver tests and runnable documentation with each slice. Native, dataset, ROS, distributed and hardware checks require the declared prerequisites; static validation, skipped tests and old-profile evidence do not satisfy them.
 
-**Focused implementation owner:** [generalize-isaac-native-configuration-and-marl/tasks.md](../generalize-isaac-native-configuration-and-marl/tasks.md)
+**Focused implementation owner:** [generalize-isaac-native-configuration-and-marl/tasks.md](../archive/2026-12-03-generalize-isaac-native-configuration-and-marl/tasks.md)
 owns early feasibility 0.1, A (1.1–1.12), B (2.1–2.7), C (3.1–3.6), D
 (4.1–4.12) and their acceptance. Route overlapping native configuration/lifecycle
 work in sections 3–5, grouped IPPO/MAPPO in 6.6, portable sensor/actor semantics

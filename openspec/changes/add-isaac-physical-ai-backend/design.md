@@ -6,7 +6,7 @@ See `proposal.md` for motivation and the declared capability deltas for observab
 
 ### Focused slice authority
 
-[The native configuration/Viser/MARL design](../generalize-isaac-native-configuration-and-marl/design.md)
+[The native configuration/Viser/MARL design](../archive/2026-12-03-generalize-isaac-native-configuration-and-marl/design.md)
 and its specs/tasks own that slice's implementation and acceptance. For this
 unmerged slice, they refine D5–D7, D13 and D20: one current native schema without
 hypothetical checkpoint migration, native TorchRL numerical reuse, mandatory

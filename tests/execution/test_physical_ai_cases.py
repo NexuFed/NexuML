@@ -119,7 +119,8 @@ class PhysicalAICasesTest(unittest.TestCase):
     def test_inventory_matches_matrix_and_qualified_registered_decorators(self):
         matrix = (
             SCRIPT.parents[2]
-            / "openspec/changes/qualify-physical-ai-workflows-via-ray-jobs/verification-matrix.md"
+            / "openspec/changes/archive"
+            / "2026-12-03-qualify-physical-ai-workflows-via-ray-jobs/verification-matrix.md"
         )
         names = set()
         for path in (SCRIPT.parents[2] / "library/src/nexuml_library/scenarios/reinforcement").glob(
