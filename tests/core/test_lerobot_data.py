@@ -199,8 +199,15 @@ def forbid_network(monkeypatch):
     monkeypatch.setattr(dataset.LeRobotDataset, "__init__", forbidden)
     monkeypatch.setattr(requests.Session, "request", forbidden)
     monkeypatch.setattr(socket, "create_connection", forbidden)
-    monkeypatch.setattr(socket.socket, "connect", forbidden)
-    monkeypatch.setattr(socket.socket, "connect_ex", forbidden)
+    for name in ("connect", "connect_ex"):
+        connect = getattr(socket.socket, name)
+
+        def local_ipc(sock, address, connect=connect):
+            if sock.family != socket.AF_UNIX:
+                forbidden()
+            return connect(sock, address)
+
+        monkeypatch.setattr(socket.socket, name, local_ipc)
 
 
 @pytest.mark.requires_optional("lerobot")
@@ -564,6 +571,64 @@ class TestLocalLeRobot:
         )
         assert x[f"{key}_is_pad"].tolist() == [offset > 0 for offset in offsets]
         assert y["action"].shape == (2,)
+
+    def test_converted_lance_video_windows_match_standard_reader(
+        self, local_video_dataset, tmp_path
+    ):
+        lance = pytest.importorskip("lerobot_lancedb")
+        lancedb = pytest.importorskip("lancedb")
+        convert = pytest.importorskip("lerobot_lancedb.convert").convert
+        from nexuml.data.export import LanceBackend
+
+        root = tmp_path / "lance"
+        convert(out_dir=root, root=local_video_dataset)
+        with pytest.raises(ValueError, match="Editing a LeRobot Lance dataset is unsupported"):
+            LanceBackend().initialize(root, 1, {"features": (2,)})
+        videos = lancedb.connect(root).open_table("videos")
+        native_video = videos.search().select(["file_size"]).with_row_id(True).to_arrow()
+        original_video = next(local_video_dataset.glob("videos/*/*/*.mp4")).read_bytes()
+        assert native_video.num_rows == 1
+        size = native_video["file_size"][0].as_py()
+        row_id = native_video["_rowid"][0].as_py()
+        blob = pytest.importorskip("lerobot_lancedb.reader").VIDEO_BLOB_COLUMN
+        assert videos.fetch_blob_ranges(blob, [(row_id, 0, size)])[0].as_py() == original_video
+
+        key = "observation.images.wrist"
+        kwargs = {
+            "input_keys": ("observation.state", key),
+            "split_episodes": {"val": (0,), "train": (2,)},
+            "delta_timestamps": {key: (-0.1, 0.0, 0.1), "action": (0.0, 0.1)},
+        }
+        source = _source(root, **kwargs)
+        converted = source.build()
+        standard = _source(local_video_dataset, **kwargs).build()
+        canonical = lance.LanceDBDataset(
+            root=root,
+            episodes=[0, 2],
+            delta_timestamps={key: [-0.1, 0.0, 0.1], "action": [0.0, 0.1]},
+        )
+        assert len(converted) == len(standard) == len(canonical) == 6
+        for index in range(len(converted)):
+            x, y = converted[index]
+            ref_x, ref_y = standard[index]
+            torch.testing.assert_close(x, ref_x, rtol=0, atol=2 / 255)
+            torch.testing.assert_close(y, ref_y)
+            torch.testing.assert_close(x[key], canonical[index][key])
+            assert converted.meta.iloc[index]["task"] == standard.meta.iloc[index]["task"]
+            assert converted.meta.iloc[index]["timestamp"] == pytest.approx(
+                standard.meta.iloc[index]["timestamp"]
+            )
+        spec = DataSpec(
+            datasets=[DatasetSpec(source=source, split_type="keep")] * 2,
+            loader=LoaderSpec(batch_size=3, num_workers=1, shuffle_train=False),
+        )
+        module = NexuDataCreator().build(spec)
+        module.setup()
+        loader = module.train_dataloader()
+        assert loader.multiprocessing_context.get_start_method() == "spawn"
+        x, y = next(iter(loader))
+        torch.testing.assert_close(x[key][2], converted[5][0][key])
+        torch.testing.assert_close(y["action_is_pad"][2], converted[5][1]["action_is_pad"])
 
     def test_missing_video_never_downloads(self, local_video_dataset):
         for path in local_video_dataset.glob("videos/*/*/*.mp4"):

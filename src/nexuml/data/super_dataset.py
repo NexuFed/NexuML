@@ -50,6 +50,16 @@ class SuperDataset(NexuDataset):
             merged = self._apply_merge_labels(merged, meta_data_list, merge_labels)
 
         super().__init__(meta=merged, label_names=label_names, **kwargs)
+        start_methods = {
+            dataset.worker_start_method
+            for dataset in self.meta_data_list.values()
+            if dataset.worker_start_method is not None
+        }
+        if len(start_methods) > 1:
+            raise ValueError(
+                f"Dataset sources require incompatible worker methods: {start_methods}"
+            )
+        self.worker_start_method = next(iter(start_methods), None)
 
     def _apply_merge_labels(
         self,

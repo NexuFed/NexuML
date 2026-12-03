@@ -70,8 +70,12 @@ regressions, not native learning results for the new change.
 - [LeRobot v3 documentation at v0.6.1](https://github.com/huggingface/lerobot/blob/v0.6.1/docs/source/lerobot-dataset-v3.mdx)
   documents native local windows and links to the maintained companion Lance
   converter. `lerobot-lancedb` `0.3.1` (`40bcb659a52df5511cb1c8035b80775a2ff773a7`)
-  declares LeRobot `>=0.6.0` and LanceDB `>=0.37.1b0`; the exact locally available
-  release and its encoded-video reader are not qualified.
+  declares LeRobot `>=0.6.0` and LanceDB `>=0.37.1b0`. The local CPU round
+  trip now passes with PyPI LanceDB `0.42.1` and LeRobot `0.6.1`, pinned in
+  the workspace lock. The test converts a three-episode recording, compares
+  the exact H.264 payload bytes, checks decoded frames/actions/masks and reads
+  a training batch in a spawned worker. Native SO-101 dataset and storage
+  throughput evidence remain separate tasks.
 - [LeWAM candidate](https://github.com/lukehollis/lerobot-lewam/tree/5639900ea73b9fd4c684eb7dd84c9af23bf3be5d)
   declares LeRobot `0.6.1`, Torch `>=2.7,<2.12` and NumPy `>=2.0,<2.3`.
   NexuML's workspace currently forces NumPy `2.3.1` for the Isaac stack.
@@ -84,3 +88,9 @@ regressions, not native learning results for the new change.
   downloads or rental were used. Availability of task assets, a supported
   human input path, and sufficient allocated GPU memory must be checked before
   claiming those runs.
+
+The broader dataset regression selection passed 106 tests; one CIFAR
+data-dependent test skipped. `test_export_bundles_a_config_only_environment`
+was deselected because its `Arm()` fixture omits the required `task` and
+`contract` fields; the same failure was reproduced on `ad88ef9a` before the
+Lance implementation.

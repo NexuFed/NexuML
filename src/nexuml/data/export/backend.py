@@ -45,6 +45,8 @@ class ExportBackend(ABC):
     stored as parquet alongside the backend-specific data directory.
     """
 
+    stage_local_output = False
+
     def __init__(self, **kwargs: Any) -> None:
         """Backends accept format-specific keyword arguments."""
 

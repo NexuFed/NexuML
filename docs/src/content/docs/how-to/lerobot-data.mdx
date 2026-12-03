@@ -5,7 +5,7 @@ description: Load offline episode-partitioned state and video data through the m
 
 `LeRobotDataSource` exposes finalized **LeRobot v3.0** datasets as ordinary
 NexuML `(x, y)` TensorDict pairs of frames or feature-specific windows. The integration is exercised
-against LeRobot **0.6.1**. Install the optional `nexuml[robots]` dependencies in
+against LeRobot **0.6.1**. Install the optional `nexuml[lerobot]` dependencies in
 your approved environment before building a dataset; discovery and configuration
 do not import LeRobot, Isaac or ROS. RGB video decoding requires PyAV.
 State/action and local video features are supported. Image-backed features
@@ -89,6 +89,28 @@ mask. Update the declared input shapes to include the time axis. If an observati
 window includes future targets, select those positions for the loss and pass only
 current and past observations to the actor.
 
+## Read a converted Lance dataset
+
+Install `nexuml[lerobot-lance]`, then convert a finalized local LeRobot directory
+using the maintained companion converter:
+
+```bash
+lerobot-lance-convert --root ./recording --out ./recording-lance
+```
+
+Set the same `LeRobotDataSource.root` to `./recording-lance`. Keep the episode
+selection and feature offsets. The source recognizes the converter's
+`storage_format: lance` metadata and uses its native reader. Encoded MP4 video
+is retained in Lance and read with TorchCodec; use a compatible local FFmpeg
+runtime. This profile is read-only in NexuML. Edit or extend the original
+LeRobot recording and convert to a new directory.
+
+For ordinary numeric/boolean tensors and tabular metadata, install
+`nexuml[lance]` and use `nexuml export-dataset --backend lance` or
+`export_data_module(..., backend="lance")`. Reopen that export through
+`ExportedDataset`, or open its native `samples` table with LanceDB. That table
+is a general NexuML export and does not have the converted LeRobot layout.
+
 ## Inspect identities, timing and declared provenance
 
 ```python
@@ -106,7 +128,7 @@ print(dataset.episode_metadata) # Selected upstream episode records.
 it is not necessarily the global index. `get_split()` and nested `take()` map
 through this column rather than double-subsetting the reader.
 
-Per-frame scalar columns retain timestamps, episode/frame/task indices and any
+Per-frame scalar columns retain timestamps, episode/frame/task indices and
 other stored scalar annotations. Task text, selected episode metadata and declared
 top-level `provenance` are retained in `meta`; vector/video tensors are not
 eagerly materialized there. `label_names=[]` prevents these annotations from being

@@ -125,6 +125,48 @@ def test_export_data_module_numpy(tmp_path):
     assert (export_dir / "config.yaml").exists()
 
 
+def test_export_data_module_lance_roundtrip(tmp_path):
+    lancedb = pytest.importorskip("lancedb")
+    from nexuml.data.exported import ExportedDataset
+
+    data_module = create_data_module_from_spec(_make_simple_scenario())
+    expected_x, expected_y = _expected_first_train_sample(data_module)
+
+    def transform(x, y):
+        x["observation.state"] = x["features"].reshape(-1, 2, 8)
+        x["observation%2Estate"] = x["features"][:, 0] > 0
+        x["observation.valid"] = x["features"][:, :2] > 0
+        return x, y
+
+    out = tmp_path / "exported"
+    batches = iter((False, True))
+
+    def malformed(x, y):
+        x, y = transform(x, y)
+        if next(batches):
+            x["observation.state"] = x["observation.state"][:, :1]
+        return x, y
+
+    with pytest.raises(ValueError, match="shape changed"):
+        export_data_module(data_module, out, backend="lance", splits=["train"], transform=malformed)
+    assert not out.exists()
+    assert not list(tmp_path.iterdir())
+
+    export_data_module(data_module, out, backend="lance", splits=["train"], transform=transform)
+    native = lancedb.connect(out).open_table("samples")
+    assert native.count_rows() == len(data_module._train_ds)
+    restored = ExportedDataset(out)
+    x, y = restored.get_split("train").take([2, 0])[1]
+    torch.testing.assert_close(x["features"], expected_x["features"])
+    torch.testing.assert_close(x["observation.state"], expected_x["features"].reshape(2, 8))
+    torch.testing.assert_close(x["observation%2Estate"], expected_x["features"][0] > 0)
+    torch.testing.assert_close(x["observation.valid"], expected_x["features"][:2] > 0)
+    torch.testing.assert_close(y, expected_y)
+
+    with pytest.raises(FileExistsError, match="destination is not empty"):
+        export_data_module(data_module, out, backend="lance", splits=["train"])
+
+
 def _expected_first_train_sample(data_module):
     data_module.setup()
     return data_module._train_ds[0]

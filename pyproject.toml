@@ -67,6 +67,9 @@ audio = [
 data = [
     "tqdm>=4.66",
 ]
+lance = [
+    "lancedb>=0.42.1,<0.43",
+]
 tracking = [
     "mlflow>=2.0",
 ]
@@ -116,6 +119,10 @@ isaac = [
 ]
 lerobot = [
     "nexuml-library[lerobot]>=0.2,<0.3",
+]
+lerobot-lance = [
+    "nexuml[lance,lerobot]",
+    "lerobot-lancedb>=0.3.1,<0.4",
 ]
 mujoco = [
     "nexuml-library[mujoco]>=0.2,<0.3",

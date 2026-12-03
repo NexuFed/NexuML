@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
+from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -19,6 +21,7 @@ _SPLIT_ERROR = (
     "DataSpec(datasets=[DatasetSpec(source=..., split_type='keep')]), "
     "not DataSpec.source or frame-level fit/all splits."
 )
+_FRAME_COLUMNS = {"episode_index", "frame_index", "timestamp", "index", "task_index"}
 
 
 @data_source("LeRobotDataset")
@@ -137,6 +140,9 @@ class _LeRobotDatasetRuntime(NexuDataset):
         root = Path(definition.root).expanduser().resolve()
         keys = (*definition.input_keys, definition.action_key)
         self.info = _local_info(root, keys)
+        delta_timestamps = {
+            key: list(offsets) for key, offsets in definition.delta_timestamps.items()
+        } or None
 
         from datasets import Value
         from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
@@ -164,40 +170,53 @@ class _LeRobotDatasetRuntime(NexuDataset):
             if episode_meta["episode_index"] != episode:
                 raise ValueError(f"LeRobot episode metadata is misindexed for episode {episode}")
             self.episode_metadata[episode] = episode_meta
-            _require_file(root / metadata.get_data_file_path(episode))
-            for key in metadata.video_keys:
-                _require_file(root / metadata.get_video_file_path(episode, key))
-
-        self.reader = DatasetReader(
-            meta=metadata,
-            root=root,
-            episodes=episodes,
-            tolerance_s=1e-4,
-            video_backend="pyav",
-            delta_timestamps={
-                key: list(offsets) for key, offsets in definition.delta_timestamps.items()
-            }
-            or None,
-            image_transforms=None,
-        )
-        if not self.reader.try_load():
-            raise FileNotFoundError(
-                f"Local LeRobot data/video under {root} is incomplete for episodes {episodes}. "
-                "Restore the selected episode files locally; downloads are disabled."
+        required_columns = _FRAME_COLUMNS | (set(keys) - set(metadata.video_keys))
+        use_lance = self.info.get("storage_format") == "lance"
+        self._lance_reader = None
+        if use_lance:
+            self._lance_reader, meta = _open_lance(
+                root,
+                episodes,
+                required_columns,
+                metadata.features.keys(),
+                bool(metadata.video_keys),
+                delta_timestamps,
             )
+            self.worker_start_method = "spawn"
+        else:
+            for episode in episodes:
+                _require_file(root / metadata.get_data_file_path(episode))
+                for key in metadata.video_keys:
+                    _require_file(root / metadata.get_video_file_path(episode, key))
+            self.reader = DatasetReader(
+                meta=metadata,
+                root=root,
+                episodes=episodes,
+                tolerance_s=1e-4,
+                video_backend="pyav",
+                delta_timestamps=delta_timestamps,
+                image_transforms=None,
+            )
+            if not self.reader.try_load():
+                raise FileNotFoundError(
+                    f"Local LeRobot data/video under {root} is incomplete for episodes {episodes}. "
+                    "Restore the selected episode files locally; downloads are disabled."
+                )
+            frames = self.reader.hf_dataset
+            assert frames is not None  # try_load() succeeded.
+            if missing := sorted(required_columns - set(frames.column_names)):
+                raise ValueError(f"Required LeRobot frame columns are missing: {missing}")
+            scalar_columns = [
+                key for key, feature in frames.features.items() if isinstance(feature, Value)
+            ]
+            # Read only scalar columns, without transforms or decoding visual features.
+            meta = frames.select_columns(scalar_columns).with_format(None).to_pandas()
 
-        frames = self.reader.hf_dataset
-        assert frames is not None  # try_load() succeeded.
-        required_columns = {"episode_index", "frame_index", "timestamp", "index", "task_index"}
-        required_columns.update(key for key in keys if key not in metadata.video_keys)
-        if missing := sorted(required_columns - set(frames.column_names)):
-            raise ValueError(f"Required LeRobot frame columns are missing: {missing}")
-        scalar_columns = [
-            key for key, feature in frames.features.items() if isinstance(feature, Value)
-        ]
-        # Read only scalar columns, without transforms or decoding visual features.
-        meta = frames.select_columns(scalar_columns).with_format(None).to_pandas()
-        if definition.delta_timestamps:
+        if delta_timestamps or use_lance:
+            if set(meta["episode_index"]) != set(episodes):
+                raise ValueError(
+                    f"Local LeRobot frames do not cover the selected episodes {episodes}"
+                )
             for episode, rows in meta.groupby("episode_index", sort=False):
                 record = self.episode_metadata[episode]
                 start = record["dataset_from_index"]
@@ -247,7 +266,10 @@ class _LeRobotDatasetRuntime(NexuDataset):
             raise ValueError("LeRobot frame metadata is unavailable")
         source_index = int(self.meta.iloc[index]["source_index"])
         try:
-            item = self.reader.get_item(source_index)
+            if self._lance_reader is not None:
+                item = self._lance_reader[source_index]
+            else:
+                item = self.reader.get_item(source_index)
         except FileNotFoundError as error:
             raise FileNotFoundError(
                 f"Missing local LeRobot frame/video at reader index {source_index}. "
@@ -260,10 +282,48 @@ class _LeRobotDatasetRuntime(NexuDataset):
             mask_key = f"{key}_is_pad"
             mask = item[mask_key]
             target[mask_key] = mask.clone()
-            if key in self.video_keys and mask.numel() == 1:
+            if key in self.video_keys and target[key].ndim == 3 and mask.numel() == 1:
                 # The native reader squeezes a single video frame.
                 target[key] = target[key].unsqueeze(0)
         return x, y
+
+
+def _open_lance(
+    root: Path,
+    episodes: list[int],
+    required_columns: set[str],
+    feature_names: Iterable[str],
+    has_video: bool,
+    delta_timestamps: dict[str, list[float]] | None,
+):
+    for table in ("frames", "videos") if has_video else ("frames",):
+        if not (root / f"{table}.lance").is_dir():
+            raise FileNotFoundError(f"Missing local LeRobot Lance table: {root / f'{table}.lance'}")
+    try:
+        import pyarrow as pa
+
+        lancedb = import_module("lancedb")
+        dataset_type = import_module("lerobot_lancedb").LanceDBDataset
+        to_lance_column = import_module("lerobot_lancedb.reader").to_lance_column
+    except ImportError as exc:
+        raise ImportError("LeRobot Lance data requires the 'nexuml[lerobot-lance]' extra") from exc
+
+    frames = lancedb.connect(root).open_table("frames")
+    columns = set(frames.schema.names)
+    if missing := sorted(key for key in required_columns if to_lance_column(key) not in columns):
+        raise ValueError(f"Required LeRobot Lance frame columns are missing: {missing}")
+    scalar_columns = [field.name for field in frames.schema if not pa.types.is_nested(field.type)]
+    selection = ", ".join(str(episode) for episode in episodes)
+    meta = (
+        frames.search()
+        .select(scalar_columns)
+        .where(f"episode_index IN ({selection})")
+        .to_arrow()
+        .to_pandas()
+        .sort_values("index", ignore_index=True)
+    )
+    meta = meta.rename(columns={to_lance_column(key): key for key in feature_names})
+    return dataset_type(root=root, episodes=episodes, delta_timestamps=delta_timestamps), meta
 
 
 __all__ = ["LeRobotDataSource"]

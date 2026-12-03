@@ -53,6 +53,8 @@ class ExportedDataset(NexuDataset):
         config = yaml.safe_load(self._read_text("config.yaml")) or {}
         self.config = cast(dict[str, Any], config)
         self.backend = str(config.get("writer") or config.get("backend", "numpy"))
+        if self.backend == "lance":
+            self.worker_start_method = "spawn"
         if self._s3 is not None and self.backend != "webdataset":
             raise ValueError("Remote ExportedDataset currently supports WebDataset exports only")
         self.modality = str(config.get("modality", "generic"))

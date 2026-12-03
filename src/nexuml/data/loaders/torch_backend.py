@@ -54,6 +54,9 @@ class TorchLoaderBackend:
             shuffle=shuffle if sampler is None else False,
             sampler=sampler,
             num_workers=module.loader_spec.num_workers,
+            multiprocessing_context=getattr(dataset, "worker_start_method", None)
+            if module.loader_spec.num_workers > 0
+            else None,
             collate_fn=_collate_tensordict,
             drop_last=False,
             persistent_workers=module.loader_spec.persistent_workers

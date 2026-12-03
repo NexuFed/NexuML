@@ -46,6 +46,8 @@ class NexuDataset(torch.utils.data.Dataset):
     Subclasses can still override ``__getitem__`` entirely for bespoke behavior.
     """
 
+    worker_start_method: str | None = None
+
     def __init__(
         self,
         meta: pd.DataFrame | None = None,

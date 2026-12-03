@@ -890,6 +890,18 @@ wheels = [
 ]
 
 [[package]]
+name = "deprecation"
+version = "2.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5a/d3/8ae2869247df154b64c1884d7346d412fed0c49df84db635aab2d1c40e62/deprecation-2.1.0.tar.gz", hash = "sha256:72b3bde64e5d778694b0cf68178aed03d15e15477116add3fb773e581f9518ff", size = 173788, upload-time = "2020-04-20T14:23:38.738Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl", hash = "sha256:a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a", size = 11178, upload-time = "2020-04-20T14:23:36.581Z" },
+]
+
+[[package]]
 name = "diffusers"
 version = "0.39.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2286,6 +2298,51 @@ wheels = [
 ]
 
 [[package]]
+name = "lance-namespace"
+version = "0.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "lance-namespace-urllib3-client" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/e7/d5d46594678ee479c0eda830c47b2f5c46133bd100e84e9aa6e01306eca7/lance_namespace-0.13.0.tar.gz", hash = "sha256:24554a0997bdb39595c6e4cb3ac6722069f6cd3bd1a74e7acbba7bfaf774a40d", size = 11636, upload-time = "2026-09-14T02:47:03.871Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/47/cfa33cca1ba7c749fd2918cfc5c8ded788f378cc6424d23e4fead5a14125/lance_namespace-0.13.0-py3-none-any.whl", hash = "sha256:438c7b17aef421c21c138196e715f2510d62f07e865372047f87c1e75e618c7a", size = 13507, upload-time = "2026-09-14T02:47:01.765Z" },
+]
+
+[[package]]
+name = "lance-namespace-urllib3-client"
+version = "0.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "python-dateutil" },
+    { name = "typing-extensions" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/69/25/9aaa4a5e8999693fb0f227c2c0c4b97bd8f0539066408cdff0b89d41b2d5/lance_namespace_urllib3_client-0.13.0.tar.gz", hash = "sha256:1e8a79c6e4e6277033597fd76aa0e2f33d909ca1436c935936e9e569221f43ef", size = 238348, upload-time = "2026-09-14T02:47:04.521Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/4c/7b8f0712a7fe1b8655b711342bc4989696635a79e7027ee56ba3cae23e99/lance_namespace_urllib3_client-0.13.0-py3-none-any.whl", hash = "sha256:fb361eb4f6c7f2d1f9e92809609657b73e38241393e9c4516e12d6b6ee643a0a", size = 406848, upload-time = "2026-09-14T02:47:02.715Z" },
+]
+
+[[package]]
+name = "lancedb"
+version = "0.42.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "deprecation" },
+    { name = "lance-namespace" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "pyarrow" },
+    { name = "pydantic" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e0/af/562ff74f88aed9b4b825310be5d51d35aaa42955a42a87577fa2a72f9c43/lancedb-0.42.1.tar.gz", hash = "sha256:7526ca03f54a612a7f46207c82e9e23dcf7c9b6030cd77157c4f81208140dc7b", size = 2738407, upload-time = "2026-11-30T22:31:39.157Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/f2/3a85bd140382c946fd37843f5890cd3b7f5db4d2ea49a5bf5fc81e1e01ea/lancedb-0.42.1-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:1657a7c0e65983a5c81a94a9354c2d10387264dd2815b1fd2c7872a2bcc38d1f", size = 89861726, upload-time = "2026-11-30T22:31:28.894Z" },
+]
+
+[[package]]
 name = "lazy-loader"
 version = "0.5"
 source = { registry = "https://pypi.org/simple" }
@@ -2335,6 +2392,21 @@ dataset = [
 ]
 diffusion = [
     { name = "diffusers" },
+]
+
+[[package]]
+name = "lerobot-lancedb"
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "av" },
+    { name = "lancedb" },
+    { name = "lerobot" },
+    { name = "pyarrow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/29/46/3efb8955b2727ac79a08be4c0a05070d11b98d21947a8ac742151156f63d/lerobot_lancedb-0.3.1.tar.gz", hash = "sha256:435c52abd38c6e491659e35961f79500b952080b3f3eddf501b3c29cbecbc71e", size = 35199, upload-time = "2026-08-13T08:32:59.151Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/b1/9dbc390b53843baac622607a64aeaaac4b9fcf33c6a33d6d7138583080ab/lerobot_lancedb-0.3.1-py3-none-any.whl", hash = "sha256:dacd40414990803bac00ce9961e9f9bad0a4c78d2009703ff9f00be96eed9200", size = 33295, upload-time = "2026-08-13T08:32:58.324Z" },
 ]
 
 [[package]]
@@ -2990,7 +3062,15 @@ isaac = [
 kubernetes = [
     { name = "kubernetes" },
 ]
+lance = [
+    { name = "lancedb" },
+]
 lerobot = [
+    { name = "nexuml-library", extra = ["lerobot"] },
+]
+lerobot-lance = [
+    { name = "lancedb" },
+    { name = "lerobot-lancedb" },
     { name = "nexuml-library", extra = ["lerobot"] },
 ]
 library = [
@@ -3054,11 +3134,14 @@ requires-dist = [
     { name = "imageio", extras = ["ffmpeg"], marker = "extra == 'video'", specifier = ">=2.37,<3" },
     { name = "imageio-ffmpeg", marker = "extra == 'video'", specifier = ">=0.6,<0.7" },
     { name = "kubernetes", marker = "extra == 'kubernetes'", specifier = ">=36,<37" },
+    { name = "lancedb", marker = "extra == 'lance'", specifier = ">=0.42.1,<0.43" },
+    { name = "lerobot-lancedb", marker = "extra == 'lerobot-lance'", specifier = ">=0.3.1,<0.4" },
     { name = "lightning", specifier = ">=2.0" },
     { name = "lightning-utilities", specifier = ">=0.10" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "mlflow", marker = "extra == 'tracking'", specifier = ">=2.0" },
     { name = "nexuml", extras = ["api", "library", "audio", "data", "tracking", "tuning", "dali", "export", "ray", "kubernetes", "s3", "reinforcement", "rendering", "video"], marker = "extra == 'all'", editable = "." },
+    { name = "nexuml", extras = ["lance", "lerobot"], marker = "extra == 'lerobot-lance'", editable = "." },
     { name = "nexuml", extras = ["rendering"], marker = "extra == 'video'", editable = "." },
     { name = "nexuml-library", marker = "extra == 'library'", editable = "library" },
     { name = "nexuml-library", extras = ["isaac"], marker = "extra == 'isaac'", editable = "library" },
@@ -3095,7 +3178,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.29,<1" },
     { name = "websockets", marker = "extra == 'api'", specifier = ">=13,<17" },
 ]
-provides-extras = ["api", "dev", "audio", "data", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "spectator", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "mujoco", "all"]
+provides-extras = ["api", "dev", "audio", "data", "lance", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "spectator", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "lerobot-lance", "mujoco", "all"]
 
 [package.metadata.requires-dev]
 isaac-image = [

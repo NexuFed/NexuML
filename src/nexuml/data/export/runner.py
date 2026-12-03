@@ -91,6 +91,7 @@ def export_data_module(
 
     Raises:
         ValueError: If there are no samples or an unsupported remote backend is requested.
+        FileExistsError: If a staged local export would replace an existing dataset.
     """
     data_module.setup()
     split_datasets = _resolve_data_module_splits(data_module, splits)
@@ -116,12 +117,24 @@ def export_data_module(
             raise ValueError("S3 dataset export currently supports backend='webdataset' only")
         backend_kwargs["s3_uri"] = path_text
 
+    target_dir = Path(path)
+    if not remote and get_export_backend(backend_name).stage_local_output:
+        if target_dir.exists() and (not target_dir.is_dir() or any(target_dir.iterdir())):
+            raise FileExistsError(f"Dataset export destination is not empty: {target_dir}")
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        stage_parent = target_dir.parent
+    else:
+        stage_parent = None
+
     with ExitStack() as stack:
         export_dir = (
             Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="nexuml-webdataset-")))
             if remote
-            else Path(path)
+            else target_dir
         )
+        if stage_parent is not None:
+            stage = stack.enter_context(tempfile.TemporaryDirectory(dir=stage_parent))
+            export_dir = Path(stage) / "dataset"
         result = _export_batches(
             export_dir=export_dir,
             backend=backend,
@@ -149,6 +162,8 @@ def export_data_module(
             device=device,
             backend_kwargs=backend_kwargs,
         )
+        if stage_parent is not None:
+            result = result.rename(target_dir)
     return path_text if remote else result
 
 
