@@ -11,7 +11,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 ## 1. Dataset foundation — NexuML
 
 - [ ] 1.1 Extend existing DataSpec/NexuDataset/SuperDataset and backend registry with optional episode/stream/time/feature capabilities; maintain independent sample and industrial stream compatibility.
-- [ ] 1.2 Extend existing LeRobotDataSource local reader with native temporal offsets/history/actions/future observations, padding/valid masks and episode-aware mapping; retain single-frame and split behavior.
+- [x] 1.2 Extend existing LeRobotDataSource local reader with native temporal offsets/history/actions/future observations, padding/valid masks and episode-aware mapping; retain single-frame and split behavior.
 - [ ] 1.3 Add standard LeRobot v3 ExportBackend/native writer and ExportedDataset/read adapter: numeric features, text/tasks, metadata, video, optional lossless auxiliary sensors, finalize/cleanup and native upstream round trip.
 - [ ] 1.4 Add general-purpose native Lance read/write backend for ordinary tensor/tabular datasets; separately qualify LeRobot-compatible Lance profile using upstream conversion and reader, including encoded-video parity and explicit unsupported write/edit behavior.
 - [ ] 1.5 Integrate both backends into existing dataset export/inspection/loading CLI and SDK; handle ordered raw episodes rather than training-transformed samples; support local paths, no automatic uploads.

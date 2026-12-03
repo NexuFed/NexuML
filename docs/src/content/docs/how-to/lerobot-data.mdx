@@ -4,7 +4,7 @@ description: Load offline episode-partitioned state and video data through the m
 ---
 
 `LeRobotDataSource` exposes finalized **LeRobot v3.0** datasets as ordinary
-frame-level NexuML `(x, y)` TensorDict pairs. The reader integration is exercised
+NexuML `(x, y)` TensorDict pairs of frames or feature-specific windows. The integration is exercised
 against LeRobot **0.6.1**. Install the optional `nexuml[robots]` dependencies in
 your approved environment before building a dataset; discovery and configuration
 do not import LeRobot, Isaac or ROS. RGB video decoding requires PyAV.
@@ -68,6 +68,27 @@ decoding may return float CHW values in `[0, 1]`; this is not a NexuML fitted
 normalization step. Upstream video-depth decoding/unit conversion also remains unchanged.
 Fit any learned normalization separately using training episodes only.
 
+## Observation and action windows
+
+Set `delta_timestamps` on the same source to select offsets in seconds. For a
+10 Hz recording, these settings read three state observations and two actions:
+
+```python
+delta_timestamps = {
+    "observation.state": (-0.1, 0.0, 0.1),
+    "action": (0.0, 0.1),
+}
+```
+
+Offsets must align with the dataset's frame rate. Each configured field gets a
+leading time axis (including one-offset windows) and a boolean `<feature>_is_pad`
+mask in the same TensorDict. LeRobot repeats the nearest frame from the same
+episode at either edge. A `True` mask entry means padding; use `~mask` for valid
+targets. Fields without offsets keep their original shapes and have no padding
+mask. Update the declared input shapes to include the time axis. If an observation
+window includes future targets, select those positions for the loss and pass only
+current and past observations to the actor.
+
 ## Inspect identities, timing and declared provenance
 
 ```python
@@ -89,7 +110,8 @@ Per-frame scalar columns retain timestamps, episode/frame/task indices and any
 other stored scalar annotations. Task text, selected episode metadata and declared
 top-level `provenance` are retained in `meta`; vector/video tensors are not
 eagerly materialized there. `label_names=[]` prevents these annotations from being
-inferred as supervised labels. Only `action_key` enters `y`.
+inferred as supervised labels. Only `action_key` and its optional padding mask
+enter `y`.
 
 Provenance is retained **when supplied**, not invented: repository IDs and
 `robot_type` do not prove hardware origin, calibration, licensing, controller
@@ -99,10 +121,8 @@ hashes and complete consumption reports are not produced by this slice.
 
 ## Scope and checks
 
-This source reads single frames, not observation histories or action chunks. It
-does not align multi-rate sensors, resample, pad, quarantine samples, validate
-physical action bounds or produce a timing/quality report. Full format-security,
-alignment, quality and source-group leakage checks remain task 7.2 work; assigning
+This source does not align multi-rate sensors, resample, quarantine samples,
+validate physical action bounds or produce a timing/quality report. Assigning
 distinct episode IDs alone cannot prevent leakage between derived episodes. Language/structured event
 metadata remains upstream data, not an automatic tokenizer or model processor.
 No capture tools, model weights, simulator startup or hardware actuation occur.

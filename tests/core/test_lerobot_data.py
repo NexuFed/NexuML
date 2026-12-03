@@ -52,6 +52,14 @@ def _source(path, **overrides):
         {"root": " "},
         {"repo_id": ""},
         {"action_key": ""},
+        {"delta_timestamps": {"observation.missing": (0.0,)}},
+        {"delta_timestamps": {"action": ()}},
+        {"delta_timestamps": {"action": (float("nan"),)}},
+        {"delta_timestamps": {"action": (float("inf"),)}},
+        {
+            "input_keys": ("observation.state", "action_is_pad"),
+            "delta_timestamps": {"action": (0.0,)},
+        },
     ],
 )
 def test_invalid_definition(overrides):
@@ -243,6 +251,60 @@ class TestLocalLeRobot:
             dataset.take([2, 0]).get_split("train")[0][0]["observation.state"],
             torch.tensor([2.0, 2.0]),
         )
+
+    def test_native_temporal_windows_in_filtered_loader(self, local_dataset):
+        source = _source(
+            local_dataset,
+            split_episodes={"train": (2,), "val": (0,)},
+            delta_timestamps={"observation.state": (-0.1, 0, 0.1), "action": (0, 0.1)},
+        )
+        restored = restore_component(kind="data_source", value=lower_component(source))
+        assert restored == source
+        spec = DataSpec(
+            datasets=[DatasetSpec(source=source, split_type="keep")] * 2,
+            loader=LoaderSpec(batch_size=3, num_workers=0, shuffle_train=False),
+        )
+        module = NexuDataCreator().build(spec)
+        module.setup()
+        x, y = next(iter(module.train_dataloader()))
+        torch.testing.assert_close(
+            x["observation.state"],
+            torch.tensor(
+                [
+                    [[2.0, 0], [2.0, 0], [2.0, 1]],
+                    [[2.0, 0], [2.0, 1], [2.0, 2]],
+                    [[2.0, 1], [2.0, 2], [2.0, 2]],
+                ]
+            ),
+        )
+        torch.testing.assert_close(
+            x["observation.state_is_pad"],
+            torch.tensor([[True, False, False], [False, False, False], [False, False, True]]),
+        )
+        torch.testing.assert_close(
+            y["action"],
+            torch.tensor(
+                [[[12.0, 20], [12.0, 21]], [[12.0, 21], [12.0, 22]], [[12.0, 22], [12.0, 22]]]
+            ),
+        )
+        torch.testing.assert_close(
+            y["action_is_pad"], torch.tensor([[False, False], [False, False], [False, True]])
+        )
+
+    def test_temporal_offsets_must_match_source_fps(self, local_dataset):
+        source = _source(local_dataset, delta_timestamps={"action": (0.05,)})
+        with pytest.raises(ValueError, match="multiples"):
+            source.build()
+
+    def test_temporal_view_rejects_missing_frame_inside_episode(self, local_dataset):
+        parquet = pytest.importorskip("pyarrow.parquet")
+        compute = pytest.importorskip("pyarrow.compute")
+        path = next(local_dataset.glob("data/*/*.parquet"))
+        table = parquet.read_table(path)
+        parquet.write_table(table.filter(compute.not_equal(table["index"], 7)), path)
+        source = _source(local_dataset, delta_timestamps={"action": (0, 0.1)})
+        with pytest.raises(ValueError, match="episode 2 has invalid frame indices"):
+            source.build()
 
     def test_samples_clone_maintained_reader_tensors(self, local_dataset, monkeypatch):
         dataset = _source(local_dataset).build()
@@ -479,6 +541,29 @@ class TestLocalLeRobot:
                 )
                 assert row["timestamp"] == pytest.approx(direct["timestamp"].item())
                 assert row["timestamp"] == pytest.approx(frame / 10)
+
+    @pytest.mark.parametrize("offsets", [(0.1,), (-0.1, 0.0, 0.1)])
+    def test_video_window_keeps_time_axis_and_decodes_episode_edges(
+        self, local_video_dataset, offsets
+    ):
+        key = "observation.images.wrist"
+        dataset = _source(
+            local_video_dataset,
+            split_episodes={"train": (1,)},
+            input_keys=(key,),
+            delta_timestamps={key: offsets},
+        ).build()
+        x, y = dataset.take([2, 0]).take([0])[0]
+        assert x[key].shape == (len(offsets), 3, 32, 32)
+        expected = [max(0, min(2, 2 + round(offset * 10))) for offset in offsets]
+        torch.testing.assert_close(
+            x[key].mean(dim=(1, 2, 3)),
+            torch.tensor([(60 + 10 * frame) / 255 for frame in expected]),
+            atol=2 / 255,
+            rtol=0,
+        )
+        assert x[f"{key}_is_pad"].tolist() == [offset > 0 for offset in offsets]
+        assert y["action"].shape == (2,)
 
     def test_missing_video_never_downloads(self, local_video_dataset):
         for path in local_video_dataset.glob("videos/*/*/*.mp4"):

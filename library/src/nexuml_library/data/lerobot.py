@@ -1,4 +1,4 @@
-"""Offline, frame-level LeRobot v3 ingestion through the maintained reader."""
+"""Offline LeRobot v3 frame and temporal ingestion through the maintained reader."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
@@ -27,6 +27,8 @@ class LeRobotDataSource(DataSourceDefinition):
 
     Use ``DatasetSpec(source=..., split_type="keep")`` to retain episode splits.
     LeRobot and its dataset dependencies are imported only by ``build()``.
+    ``delta_timestamps`` requests windows in seconds for selected features.
+    Each window has a native ``<feature>_is_pad`` mask: True marks edge padding.
     """
 
     root: str = Field(min_length=1)
@@ -36,6 +38,9 @@ class LeRobotDataSource(DataSourceDefinition):
     ]
     input_keys: tuple[str, ...] = ("observation.state",)
     action_key: str = "action"
+    delta_timestamps: dict[str, Annotated[tuple[FiniteFloat, ...], Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
 
     @field_validator("root", "repo_id", "action_key")
     @classmethod
@@ -57,13 +62,20 @@ class LeRobotDataSource(DataSourceDefinition):
             raise ValueError("input_keys must be unique")
         if self.action_key in self.input_keys:
             raise ValueError("input_keys must not include action_key")
+        selected_keys = {*self.input_keys, self.action_key}
+        if unknown := self.delta_timestamps.keys() - selected_keys:
+            raise ValueError(f"delta_timestamps uses unselected features: {sorted(unknown)}")
+        if collisions := {f"{key}_is_pad" for key in self.delta_timestamps} & selected_keys:
+            raise ValueError(
+                f"LeRobot padding masks collide with selected keys: {sorted(collisions)}"
+            )
         return self
 
     def build(self) -> NexuDataset:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
 
         Returns:
-            A frame dataset with explicit episode splits and source metadata.
+            A dataset with explicit episode splits and source metadata.
         """
         return _LeRobotDatasetRuntime(self)
 
@@ -162,7 +174,10 @@ class _LeRobotDatasetRuntime(NexuDataset):
             episodes=episodes,
             tolerance_s=1e-4,
             video_backend="pyav",
-            delta_timestamps=None,
+            delta_timestamps={
+                key: list(offsets) for key, offsets in definition.delta_timestamps.items()
+            }
+            or None,
             image_transforms=None,
         )
         if not self.reader.try_load():
@@ -182,6 +197,15 @@ class _LeRobotDatasetRuntime(NexuDataset):
         ]
         # Read only scalar columns, without transforms or decoding visual features.
         meta = frames.select_columns(scalar_columns).with_format(None).to_pandas()
+        if definition.delta_timestamps:
+            for episode, rows in meta.groupby("episode_index", sort=False):
+                record = self.episode_metadata[episode]
+                start = record["dataset_from_index"]
+                stop = record["dataset_to_index"]
+                if rows["index"].tolist() != list(range(start, stop)):
+                    raise ValueError(
+                        f"LeRobot episode {episode} has invalid frame indices for temporal windows"
+                    )
         meta["source_index"] = range(len(meta))
         meta["source_dataset"] = definition.repo_id
         meta["split"] = meta["episode_index"].map(self._episode_splits)
@@ -201,6 +225,10 @@ class _LeRobotDatasetRuntime(NexuDataset):
         }
         self.input_keys = definition.input_keys
         self.action_key = definition.action_key
+        self.window_keys = tuple(definition.delta_timestamps)
+        self.video_keys = frozenset(metadata.video_keys)
+        if definition.delta_timestamps:
+            self.provenance["delta_timestamps"] = definition.delta_timestamps
         # Keep the reader separate from self.data: base take() must subset only metadata.
         super().__init__(meta=meta, label_names=[], modality="robot")
 
@@ -227,6 +255,14 @@ class _LeRobotDatasetRuntime(NexuDataset):
             ) from error
         x = TensorDict({key: item[key].clone() for key in self.input_keys}, batch_size=[])
         y = TensorDict({self.action_key: item[self.action_key].clone()}, batch_size=[])
+        for key in self.window_keys:
+            target = y if key == self.action_key else x
+            mask_key = f"{key}_is_pad"
+            mask = item[mask_key]
+            target[mask_key] = mask.clone()
+            if key in self.video_keys and mask.numel() == 1:
+                # The native reader squeezes a single video frame.
+                target[key] = target[key].unsqueeze(0)
         return x, y
 
 
