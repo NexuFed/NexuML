@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from io import BytesIO
 from typing import cast
 
 import numpy as np
@@ -13,6 +15,7 @@ from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.components import LayerBuildContext, LayerDefinition
 from nexuml.core.discovery import layer
 from nexuml_library.data.lerobot import LeRobotDataSource
+from nexuml_library.layers.model.lerobot_act_inference import _restore_act_inference
 
 
 @layer("LeRobotACT")
@@ -170,6 +173,29 @@ class _LeRobotACTRuntime(PipelineLayer):
         super()._load_from_state_dict(*args, **kwargs)
         self._restore_normalization()
 
+    def _predict_action_chunk(self, observations):
+        from lerobot.processor import TransitionKey
+
+        processed = self.normalizer({TransitionKey.OBSERVATION: observations})
+        chunk = self.policy.predict_action_chunk(processed[TransitionKey.OBSERVATION])
+        return self.unnormalizer({TransitionKey.ACTION: chunk})[TransitionKey.ACTION]
+
+    def __reduce_package__(self, exporter):
+        # Capture the native action path, without LeRobot's training-time pickle hooks.
+        path = _ACTActionPath(deepcopy(self))
+        keys = cast(list[str], self.keys_in)
+        batch = torch.export.Dim("envs", min=1)
+        example = {key: torch.zeros(2, *self.input_sizes[key], device="cpu") for key in keys}
+        with torch.no_grad():
+            program = torch.export.export(
+                path, (example,), dynamic_shapes=({key: {0: batch} for key in keys},)
+            )
+        buffer = BytesIO()
+        torch.export.save(program, buffer)
+        resource = f"nexuml_act_export._{exporter.get_unique_id()}"
+        exporter.save_binary(resource, "action.pt2", buffer.getvalue())
+        return _restore_act_inference, (resource, self.input_sizes, keys, self.keys_out)
+
     def forward(
         self, x: TensorDict | torch.Tensor, y: TensorDict | None = None
     ) -> tuple[TensorDict, TensorDict | None]:
@@ -185,9 +211,7 @@ class _LeRobotACTRuntime(PipelineLayer):
 
         observations = {key: x[key] for key in cast(list[str], self.keys_in)}
         if y is None:
-            processed = self.normalizer({TransitionKey.OBSERVATION: observations})
-            chunk = self.policy.predict_action_chunk(processed[TransitionKey.OBSERVATION])
-            x[chunk_key] = self.unnormalizer({TransitionKey.ACTION: chunk})[TransitionKey.ACTION]
+            x[chunk_key] = self._predict_action_chunk(observations)
             return x, None
 
         actions, padding = y.get("action"), y.get("action_is_pad")
@@ -212,3 +236,12 @@ class _LeRobotACTRuntime(PipelineLayer):
         )
         x[loss_key] = loss.expand(x.batch_size)
         return x, y
+
+
+class _ACTActionPath(torch.nn.Module):
+    def __init__(self, layer: _LeRobotACTRuntime):
+        super().__init__()
+        self.layer = layer
+
+    def forward(self, observations):
+        return self.layer._predict_action_chunk(observations)

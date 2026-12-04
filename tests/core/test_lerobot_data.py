@@ -330,12 +330,12 @@ import torch
 from tensordict import TensorDict
 from torch.package import PackageImporter
 
-class NoSimulator(importlib.abc.MetaPathFinder):
+class InferenceOnly(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni'}:
+        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni', 'lerobot'}:
             raise AssertionError(fullname)
 
-sys.meta_path.insert(0, NoSimulator())
+sys.meta_path.insert(0, InferenceOnly())
 inputs, expected = torch.load(sys.argv[1], weights_only=True)
 package = PackageImporter(sys.argv[2])
 policy = package.load_pickle('nexuml_export', 'policy.pkl')
@@ -345,9 +345,20 @@ with torch.inference_mode():
     for action in expected[0]:
         output, state = policy.step(observation, state)
         torch.testing.assert_close(output['action'], action)
+    batched = torch.stack([observation] * 3)
+    output, state = policy.step(batched, policy.initialize_state(3))
+    torch.testing.assert_close(output['action'], expected[0, 0].expand(3, -1))
+    reset = policy.reset_state(state, torch.tensor([True, False, True]))
+    output, _ = policy.step(batched, reset)
+    torch.testing.assert_close(output['action'], expected[0, [0, 1, 0]])
+    if sys.argv[3] == 'gpu':
+        policy.to('cuda:0').eval()
+        output, _ = policy.step(batched.to('cuda:0'), policy.initialize_state(3))
+        torch.testing.assert_close(output['action'].cpu(), expected[0, 0].expand(3, -1))
 """,
             str(example),
             str(output / "pipeline.package"),
+            settings["accelerator"],
         ],
         capture_output=True,
         text=True,

@@ -769,14 +769,14 @@ def export_package(
             exporter, policy if policy is not None else pipeline, include_modules=include_modules
         )
 
-        legacy_pipeline = copy.deepcopy(pipeline).cpu().eval()
+        payload = _package_payload(pipeline, meta, training_state=training_state, policy=policy)
         exporter.save_pickle(
             LEGACY_PACKAGE_PICKLE_PACKAGE,
             LEGACY_PACKAGE_PICKLE_NAME,
-            legacy_pipeline,
+            payload["pipeline"],
         )
         if policy is not None:
-            exporter.save_pickle("nexuml_export", "policy.pkl", copy.deepcopy(policy).cpu().eval())
+            exporter.save_pickle("nexuml_export", "policy.pkl", payload["policy"])
 
         external_deps, requirements_lines = _collect_external_dependencies(exporter)
         meta["external_dependencies"] = external_deps
@@ -784,7 +784,7 @@ def export_package(
             # Preserve the archive's complete source manifest, not its dormant install needs.
             _, requirements_lines = _collect_external_dependencies(exporter, inference_only=True)
 
-        payload = _package_payload(pipeline, meta, training_state=training_state, policy=policy)
+        payload["metadata"] = _make_json_safe(meta)
         exporter.save_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME, payload)
 
         _validate_package_policy(exporter, custom_packages)

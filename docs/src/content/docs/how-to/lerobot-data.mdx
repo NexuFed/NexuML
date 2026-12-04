@@ -78,8 +78,12 @@ episode splits, current RGB/proprioception, and `action` offsets starting at
 zero and spaced at the recorded rate. Declare layer outputs
 `["action_chunk", "act_loss"]` and set `TrainingSpec.loss_keys` to
 `{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
-Lightning checkpoints. The exported graph consumes recorded observations
-and returns a full action chunk in the recording's original action units.
+Lightning checkpoints. The exported ACT inference graph includes the
+train-only normalization and returns a full chunk in the recording's
+original action units. It runs in the separate Isaac profile without
+importing LeRobot or opening the training dataset. Re-export a trainer
+checkpoint if an older ACT package requires the training version of
+LeRobot in the simulator environment.
 To execute one action per simulator step, set `PolicySpec.action_chunk` to
 `ActionChunkSpec(output_key="action_chunk", horizon=..., replan_stride=...)`
 and point `DirectActionAdapter.source_key` at the same output. The horizon
