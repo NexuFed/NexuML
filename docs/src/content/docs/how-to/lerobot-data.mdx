@@ -165,7 +165,16 @@ in `split_episodes`, and describe their shape, dtype and physical meaning in
 with `metadata_paths`. Set `timestamp_path` to the stored clock in seconds, or give the
 recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
 to `data`. This source reads local files without importing a simulator.
-Camera features must already be present in the recording.
+For Isaac Lab v1 recordings without RGB, run `rerender_episode_rgb` from
+`nexuml_library.environments.isaaclab_replay` in the simulator environment.
+Pass the same manager task with its calibrated raw RGB bindings, the source
+and a new output file, the camera keys, seed and device. Replay restores
+`initial_state` for frame zero and the preceding `states` snapshot for each
+later frame. This recovers pre-action CHW frames under
+`frames/observations/<camera_key>` without resimulating the commands. Use
+the output file as the HDF5 source; retain the parent's episode splits.
+Replay needs compatible state snapshots and a matching clock. Use the same
+assets, backend and scene variation as the original recording.
 
 To create that HDF5 file in an Isaac Lab manager task, call
 `configure_episode_recording` from

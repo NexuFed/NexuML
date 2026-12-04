@@ -144,6 +144,9 @@ class _HDF5EpisodeDataset(NexuDataset):
                 )
             group = _local_link(file, spec.episode_group, h5)
             self.provenance = {"root": str(self.path), "format_version": version}
+            parent = file.attrs.get("parent_recording")
+            if isinstance(parent, str) and parent:
+                self.provenance["parent_recording"] = parent
             if "env_args" in group.attrs:
                 self.provenance["environment_json"] = json.dumps(
                     json.loads(group.attrs["env_args"]), sort_keys=True
@@ -197,7 +200,7 @@ class _HDF5EpisodeDataset(NexuDataset):
                 self.spec.temporal.timestamp_key: timestamps,
                 "frame_index": index,
                 "split": split,
-                "source_dataset": str(self.path),
+                "source_dataset": self.provenance.get("parent_recording", str(self.path)),
                 "provenance": [self.provenance] * count,
             }
         )

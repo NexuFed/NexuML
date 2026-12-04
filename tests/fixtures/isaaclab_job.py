@@ -768,6 +768,21 @@ def _record_episodes(output):
     assert metrics["eval/policy/episodes"] == 2
 
 
+def _rerender_episodes(output):
+    from nexuml_library.environments.isaaclab_replay import rerender_episode_rgb
+    from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_rgb_cartpole_ppo
+
+    scenario = isaac_rgb_cartpole_ppo(processing_owner="external")
+    rerender_episode_rgb(
+        scenario.interaction.environment,
+        output / "without-rgb.hdf5",
+        output / "restored.hdf5",
+        camera_keys=("rgb",),
+        seed=10000,
+        device="cuda:0",
+    )
+
+
 if __name__ == "__main__":
     reference, phase, directory = sys.argv[1:]
     task_root = Path(directory) / reference
@@ -781,6 +796,8 @@ if __name__ == "__main__":
         _placement(Path(directory))
     elif phase == "record":
         _record_episodes(Path(directory))
+    elif phase == "rerender":
+        _rerender_episodes(Path(directory))
     elif phase == "local-fit":
         _local_fit_round(task_root)
     elif phase.startswith("paired-"):

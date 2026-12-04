@@ -21,7 +21,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 ## 2. Recording, conversion and augmentation — NexuML + NexuLibrary
 
 - [ ] 2.1 Reuse native Isaac recording and existing environment/evaluator lifecycle for direct simulated episode collection from teleop, scripted/IK, PPO teacher and autonomous rollouts; configurable sensors, outcomes, rates, action semantics, optional privilege metadata and bounded writes.
-- [ ] 2.2 Implement schema-aware HDF5/Mimic import, compatible sensor replay/re-render when RGB missing, explicit version/unit/action mapping, frame/action/timing parity and failure cases.
+- [x] 2.2 Implement schema-aware HDF5/Mimic import, compatible sensor replay/re-render when RGB missing, explicit version/unit/action mapping, frame/action/timing parity and failure cases.
 - [ ] 2.3 Integrate existing Isaac Capture native output where supported, otherwise documented conversion; implement LeRobot and ROS 2 MCAP source adapters with configurable field/topic mappings and fixture/approved recording tests for multi-rate real data. Hardware not required.
 - [ ] 2.4 Integrate native Isaac simulation teleop for SO-101 and G1 with supported virtual input/retargeting/controller, start/stop/reset, data capture and no real actuation. Verify actual human teleop where a compatible input device exists; scripted data cannot substitute. G1-specific proof in §5.
 - [ ] 2.5 Integrate native domain randomization and cheap temporally consistent torchvision/Kornia-style augmentation, configurable training transforms versus persistent variants; preserve geometry, calibration and source grouping.

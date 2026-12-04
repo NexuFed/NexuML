@@ -176,6 +176,35 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
             assert episode["actions"].shape == episode["processed_actions"].shape == (4, 1)
             assert episode["transitions/truncated"][:].tolist() == [False, False, False, True]
 
+    import numpy as np
+
+    without_rgb = tmp_path / "without-rgb.hdf5"
+    shutil.copyfile(recording_path, without_rgb)
+    with h5py.File(without_rgb, "r+") as recording:
+        for episode in recording["data"].values():
+            del episode["frames/observations/rgb"]
+    _run([JOB, "cartpole", "rerender", tmp_path], tmp_path, "native-rerender")
+    restored_path = tmp_path / "restored.hdf5"
+    with h5py.File(restored_path) as restored, h5py.File(recording_path) as original:
+        assert restored.attrs["parent_recording"] == str(without_rgb)
+        for name, episode in original["data"].items():
+            for path in (
+                "frames/observations/rgb",
+                "frames/timestamp",
+                "actions",
+                "processed_actions",
+            ):
+                np.testing.assert_array_equal(restored[f"data/{name}/{path}"][:], episode[path][:])
+
+    bad_clock = tmp_path / "bad-clock"
+    bad_clock.mkdir()
+    shutil.copyfile(without_rgb, bad_clock / without_rgb.name)
+    with h5py.File(bad_clock / without_rgb.name, "r+") as recording:
+        recording["data/demo_1/frames/timestamp"][2] += 0.1
+    log = _run([JOB, "cartpole", "rerender", bad_clock], bad_clock, "bad-clock", expected=1)
+    assert "Recorded clock for 'demo_1' differs from replay rate" in log
+    assert not (bad_clock / restored_path.name).exists()
+
     pytest.importorskip("lerobot")
     import torch
 
@@ -187,7 +216,7 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
     from nexuml_library.data.lerobot import LeRobotDataSource
 
     source = HDF5EpisodeSource(
-        root=str(recording_path),
+        root=str(restored_path),
         split_episodes={"train": ("demo_0",), "test": ("demo_1",)},
         tensor_paths={
             "observation.images.front": "frames/observations/rgb",
@@ -214,6 +243,7 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
         DataSpec(datasets=[DatasetSpec(source=source, split_type="keep")])
     )
     native = module.dataset.get_split("test")
+    assert native.meta["source_dataset"].tolist() == [str(without_rgb)] * 4
     for backend in ("lerobot", "lerobot_lance"):
         if backend == "lerobot_lance" and importlib.util.find_spec("lerobot_lancedb") is None:
             break

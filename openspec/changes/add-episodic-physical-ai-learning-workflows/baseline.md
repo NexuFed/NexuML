@@ -264,3 +264,13 @@ HDF5 boolean frame metadata also passes through both exports. An explicit
 expert/correction eligibility column masks unsuitable action labels, omits
 empty imitation windows, and removes those labels from action normalization.
 The same data remains visible to a reader without the imitation filter.
+
+The native HDF5 test also removed RGB from both CartPole trajectories and
+restored all eight pre-action images bit for bit in a fresh Isaac Lab
+process. Recorded commands, processed actions and timestamps matched
+exactly. The derivative retained the parent recording identity through
+offline export to both backends. Altering the second episode's clock
+rejected the entire output. LeRobot video encoding is lossy: the two
+backends decode matching images, while rendered-vs-original pixel parity
+is measured before encoding. This qualifies the v1 native snapshot path;
+SO-101/G1 replay and Mimic-generated episodes are tracked in their own tasks.
