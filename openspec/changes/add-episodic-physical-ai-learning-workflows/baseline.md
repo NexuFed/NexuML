@@ -595,9 +595,19 @@ using the already cached Isaac workstation image and NexuML source at
 `7b807f11`. Fresh remote headless evaluation reproduced the local return
 and both native truncations. A separate read-only `nexuml play --viewer
 viser` ran 3,600 native ticks and exited cleanly. The browser connected
-to its WebSocket through a loopback Kubernetes port-forward. This browser
-reported WebGL unavailable, so the connection is verified but remote
-rendered frames are not. No viewer or recording was attached to scoring.
+to its WebSocket through a loopback Kubernetes port-forward. The first
+browser had no WebGL. A second Job using NexuML `197a9b59` and the same
+cached image and package repeated the unchanged headless score, then ran
+5,400 native playback ticks. Chromium on Xvfb with SwiftShader rendered
+the cart, rail, and pole over the forwarded WebSocket. No viewer or
+recording was attached to scoring. This qualifies remote CartPole
+playback; the Arena live viewer is separate. Receipts:
+`/tmp/opencode/episodic-cartpole-tutorial-bAUBZY/viewer-webgl.log` and
+`/tmp/opencode/episodic-cartpole-tutorial-bAUBZY/stock-viewer-live.png`.
+NexuMLTutorial `2f092a0` adds the separate playback command to the
+public recipe. A fresh run of that revision fit for 16 GPU steps without
+Isaac installed, reproduced the same headless return in Isaac, and
+served Viser while running 16 native ticks through the documented command.
 
 ## SO-101 dual-camera episode capture
 
@@ -799,3 +809,18 @@ mean length 187.76, mean return −7.49784; terminal planar/yaw errors
 the package without a scenario file or teacher environment variable.
 Student inference SHA-256:
 `d8f13ce5dc1bcfe5e8391ffaf60891fb01872b690e6051a04d154920c35d5396`.
+
+## Current acceptance status
+
+The checklist in [tasks.md](tasks.md) records complete tasks. The partial
+results below were verified against NexuLibrary `d9dd140` and NexuMLTutorial
+`2f092a0`; earlier runs retain their own revisions above.
+
+| Workstream | Verified evidence | Unverified or blocked |
+| --- | --- | --- |
+| Data | Standard LeRobot and converted Lance exports reopen locally with matching windows; stock Ray fits from standard LeRobot. | Stock Ray Lance RGB needs a compatible TorchCodec, shared FFmpeg and NPP combination. |
+| Experience | Native SO-101 scripted/teacher recording, replay, grouped splits, train-only augmentation and separate failure curation. | Human SO-101/G1 teleop needs compatible input/retargeting; SO-101 Mimic needs a task-space recording and corresponding subtask annotations. |
+| Policy | Native ACT updates/resume/export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution; LeWAM's verified import correction is not on upstream `main`. General latent history and measured asynchronous controller execution remain open. |
+| SO-101 | Matching six-action Newton state, vision and ACT evaluations. ACT cohorts scored 0/50 placements each. | Six-action Arena scoring, native Mimic comparison, instruction-conditioned SmolVLA and the LeWAM reference. |
+| G1 | Pinned 29-body-joint velocity task and RSL-RL comparison; exported student scored 49/50 falls. | Maintained tracking needs a compatible Lab runtime; SONIC and G1 manipulation need qualified models/controllers. Both gated inference repositories denied file access. |
+| Evaluation and tutorial | Standalone CartPole capture, local/stock Ray GPU fit, fresh remote headless scoring and separately rendered playback. | Wider qualification of the remaining references, including the native Arena viewer; CartPole does not cover them. |
