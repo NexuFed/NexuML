@@ -70,6 +70,15 @@ For normalization, `source.build().train_stats()` aggregates the selected
 training episodes' native statistics. LeRobot's standard `meta/stats.json`
 describes the full recording; it is not the selected training split.
 
+For ACT training, add a `LeRobotACT` layer from
+`nexuml_library.layers.model.lerobot_act`. Use one LeRobot dataset with retained
+episode splits, current RGB/proprioception, and `action` offsets starting at
+zero and spaced at the recorded rate. Declare layer outputs
+`["action_chunk", "act_loss"]` and set `TrainingSpec.loss_keys` to
+`{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
+Lightning checkpoints. The exported graph consumes recorded observations
+and returns a full action chunk in the recording's original action units.
+
 ## Observation and action windows
 
 Set `delta_timestamps` on the same source to select offsets in seconds. For a

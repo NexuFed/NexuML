@@ -184,6 +184,7 @@ def compile_pipeline(
                 metadata=resolved_metadata,
                 delay_epochs=spec.delay_epochs,
                 update_every_n_epochs=spec.update_every_n_epochs,
+                data=resolved_config.data if training is not None else None,
             )
             layer = spec.component.build(layer_context)
             if not isinstance(layer, PipelineLayer):

@@ -75,7 +75,7 @@ class LeRobotDataSource(DataSourceDefinition):
             )
         return self
 
-    def build(self) -> NexuDataset:
+    def build(self) -> _LeRobotDatasetRuntime:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
 
         Returns:

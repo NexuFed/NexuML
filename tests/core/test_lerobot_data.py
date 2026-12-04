@@ -191,6 +191,116 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
+def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network):
+    from lightning.pytorch import Callback
+
+    from nexuml.core.export import export_package
+    from nexuml.core.types import LayerSpec, PipelineSpec, ScenarioSpec, TrainingSpec
+    from nexuml.training.lightning import NexuSession
+    from nexuml_library.layers.model.lerobot_act import LeRobotACT
+
+    inputs = ("observation.state", "observation.images.wrist")
+    source = _source(
+        local_video_dataset, input_keys=inputs, delta_timestamps={"action": (0.0, 0.1)}
+    )
+    scenario = ScenarioSpec(
+        name="native_act_smoke",
+        data=DataSpec(
+            datasets=[DatasetSpec(source=source, split_type="keep")],
+            input_shapes={inputs[0]: (2,), inputs[1]: (3, 32, 32)},
+        ),
+        pipeline=PipelineSpec(
+            stages={
+                "model": [
+                    LayerSpec(
+                        component=LeRobotACT(
+                            dim_model=32,
+                            dim_feedforward=64,
+                            n_encoder_layers=1,
+                            n_vae_encoder_layers=1,
+                        ),
+                        keys_in=list(inputs),
+                        keys_out=["action_chunk", "act_loss"],
+                    )
+                ]
+            }
+        ),
+        training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"act_loss": 1}),
+    )
+    settings = dict(
+        accelerator=os.environ.get("NEXUML_TEST_ACT_ACCELERATOR", "cpu"),
+        devices=1,
+        log_dir=tmp_path / "logs",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    )
+    session = NexuSession.from_scenario(scenario, **settings)
+
+    class StopAfterFirstEpoch(Callback):
+        def on_train_epoch_end(self, trainer, pl_module):
+            trainer.should_stop = True
+
+    session.trainer.callbacks.append(StopAfterFirstEpoch())
+    weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
+    initial = session.pipeline.state_dict()[weight_name].clone()
+    session.fit()
+    after_fit = session.pipeline.state_dict()[weight_name].cpu().clone()
+    assert not torch.equal(initial, after_fit)
+    saved = tmp_path / "act.ckpt"
+    session.trainer.save_checkpoint(saved)
+    resumed = NexuSession.from_trainer_checkpoint(saved, **settings)
+    resumed.fit()
+    assert resumed.trainer.global_step > session.trainer.global_step
+    assert not torch.equal(after_fit, resumed.pipeline.state_dict()[weight_name].cpu())
+
+    resumed.pipeline.cpu().eval()
+    frames = source.build().get_split("test")
+    observation, targets = frames[2]
+    assert targets is not None and targets["action_is_pad"].tolist() == [False, True]
+    x, y = observation.unsqueeze(0), targets.unsqueeze(0)
+    with torch.no_grad():
+        expected_loss = resumed.pipeline(x.clone(), y)[0]["act_loss"]
+        y["action"][0, 1] = -999.0
+        torch.testing.assert_close(resumed.pipeline(x.clone(), y)[0]["act_loss"], expected_loss)
+        expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
+    example = tmp_path / "recorded-input.pt"
+    torch.save((x.to_dict(), expected), example)
+    output = tmp_path / "package"
+    export_package(resumed.pipeline, output)
+    local_video_dataset.rename(tmp_path / "recording-unavailable")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import importlib.abc
+import sys
+import torch
+from tensordict import TensorDict
+from torch.package import PackageImporter
+
+class NoSimulator(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni'}:
+            raise AssertionError(fullname)
+
+sys.meta_path.insert(0, NoSimulator())
+inputs, expected = torch.load(sys.argv[1], weights_only=True)
+package = PackageImporter(sys.argv[2])
+pipeline = package.load_pickle('nexuml_export', 'artifact.pkl')['pipeline']
+output, _ = pipeline(TensorDict(inputs, [1]), None)
+torch.testing.assert_close(output['action_chunk'], expected)
+""",
+            str(example),
+            str(output / "pipeline.package"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.fixture
 def forbid_network(monkeypatch):
     metadata = pytest.importorskip("lerobot.datasets.dataset_metadata")

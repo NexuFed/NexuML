@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 if TYPE_CHECKING:
     from torch import nn
 
+    from nexuml.core import types as specs
     from nexuml.core.policy import CompiledPolicy
     from nexuml.core.types import (
         InteractionContract,
@@ -63,6 +64,7 @@ class LayerBuildContext:
     shared_inputs: list[str] | str | None = None
     delay_epochs: int = 0
     update_every_n_epochs: int = 1
+    data: "specs.DataSpec | None" = None
 
     def runtime_kwargs(self, **overrides: Any) -> dict[str, Any]:
         values = {

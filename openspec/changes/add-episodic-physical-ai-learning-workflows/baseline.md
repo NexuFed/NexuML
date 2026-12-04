@@ -172,3 +172,16 @@ Single-pass timings include runtime initialization and filesystem cache
 effects. They do not measure end-to-end training or native SO-101 camera
 throughput. The benchmark qualifies local filesystem operation only; S3,
 multi-host reads and object-store consistency remain unqualified.
+
+## Native ACT learning smoke
+
+`tests/core/test_lerobot_data.py::test_native_act_fit_resume_and_export`
+trained scratch ACT with LeRobot `0.6.1` using a local three-episode recording
+with RGB, proprioception and two-step action windows. NexuSession updated ACT
+parameters on both CPU and the local RTX 4080 SUPER, resumed the Lightning
+optimizer/step state for a further epoch, and verified the native loss ignored
+a modified padding target. Normalization drew statistics only from the
+training episode. A fresh process blocked simulator imports and loaded the
+exported graph after the recording was moved; action chunks matched. This is
+synthetic integration evidence; the SO-101 camera task and closed-loop
+benchmark are separate acceptance items.
