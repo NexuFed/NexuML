@@ -1,6 +1,38 @@
 --- a/train_wam.py
 +++ b/train_wam.py
-@@ -247,1 +247,45 @@
+@@ -125,18 +125,20 @@
+     def __init__(self, vae, files, settings, history_len, frame_chunk, action_chunk, device,
+-                 start_padding=False, max_windows=None, dino=None):
++                 start_padding=False, max_windows=None, dino=None, encoded_episodes=None):
+         self.history_len, self.frame_chunk, self.action_chunk = history_len, frame_chunk, action_chunk
+         self.episodes, self.windows, self.files = [], [], []
+         self.pad_action = self.text_table = None  # set after normalization (normalize_datasets)
+         if max_windows is not None:  # quick tests: roughly enough episodes for max_windows
+             files = files[:max(1, max_windows // 100)]
+-        episodes = []
+-        # Files load in parallel (bounded batches); encoding uses one GPU.
+-        with ThreadPoolExecutor(16) as pool, tqdm(total=len(files), desc='Encoding', unit='episode',
+-                                                  leave=False, disable=not sys.stderr.isatty()) as progress:
+-            for i in range(0, len(files), 32):
+-                batch = files[i:i + 32]
+-                for raw, path in zip(pool.map(lambda p: read_episode(p, settings, dino and dino.name), batch), batch):
+-                    episodes.append(encode_episode(raw, path, settings, vae, device, dino))
+-                    progress.update()
+-        for path, episode in zip(files, episodes):
++        episodes = encoded_episodes
++        if episodes is None:
++            episodes = []
++            # Files load in parallel (bounded batches); encoding uses one GPU.
++            with ThreadPoolExecutor(16) as pool, tqdm(total=len(files), desc='Encoding', unit='episode',
++                                                      leave=False, disable=not sys.stderr.isatty()) as progress:
++                for i in range(0, len(files), 32):
++                    batch = files[i:i + 32]
++                    for raw, path in zip(pool.map(lambda p: read_episode(p, settings, dino and dino.name), batch), batch):
++                        episodes.append(encode_episode(raw, path, settings, vae, device, dino))
++                        progress.update()
++        for path, episode in zip(files, episodes, strict=True):
+             transitions = len(episode['actions'])
+@@ -247,1 +249,45 @@
 +def denoising_losses(model, batch, alpha_bars, settings, *, training, generator=None):
 +    """Return the native masked batch objective without owning the optimizer."""
 +    B = len(batch["z"])
@@ -46,7 +78,7 @@
 +
 +
  def run_epoch(model, loader, alpha_bars, device, settings, seed, optimizer=None, ema=None, ema_decay=0.0):
-@@ -258,26 +302,5 @@
+@@ -258,26 +304,5 @@
              B = len(batch['z'])
 -            # Noise each target at its timestep; the model predicts v = sqrt(ab)*noise - sqrt(1-ab)*x0.
 -            t_obs, t_act = sample_timesteps(B, len(alpha_bars), settings, device, generator)

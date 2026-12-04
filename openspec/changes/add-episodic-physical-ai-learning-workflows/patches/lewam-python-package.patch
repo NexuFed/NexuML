@@ -10,6 +10,17 @@
 -from __future__ import annotations
 -
  from dataclasses import dataclass, field
+@@ -11,2 +9,1 @@
+-@PreTrainedConfig.register_subclass("wam")
+ @dataclass
+@@ -200,2 +197,7 @@
+     def reward_delta_indices(self) -> None:
+         return None
++
++
++# An inference archive already has its config and must not register an isolated class globally.
++if "__torch_package__" not in globals():
++    PreTrainedConfig.register_subclass("wam")(WAMConfig)
 --- a/src/lerobot_policy_wam/modeling_wam.py
 +++ b/src/lerobot_policy_wam/modeling_wam.py
 @@ -3,5 +3,3 @@
@@ -31,3 +42,18 @@
 -
  from dataclasses import dataclass
  from typing import Any
+@@ -67,2 +65,1 @@
+-@ProcessorStepRegistry.register(name="wam_image_preprocess")
+ @dataclass
+@@ -111,4 +108,9 @@
+         return features
+-
+-
++
++
++# Independent inference archives must not claim the same native processor registry entry.
++if "__torch_package__" not in globals():
++    ProcessorStepRegistry.register(name="wam_image_preprocess")(WAMImagePreprocessStep)
++
++
+ def make_wam_pre_post_processors(

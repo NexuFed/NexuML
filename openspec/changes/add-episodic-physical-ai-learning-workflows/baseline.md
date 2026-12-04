@@ -6,11 +6,12 @@ The user now directs one uv-managed environment for Isaac Sim/Lab/Arena, TorchRL
 
 See design.md D0/D3a/D3b and tasks.md §0/§3/§4/§5.8. LeWAM's import fix, native tests and manual train-only calibration are historical probe evidence only; solve video-backed calibration and full policy round-trip. Cosmo is an additional required pretrained SO-101 WAM candidate (https://github.com/Mandred009/Cosmo_Small_WAM), not NVIDIA Cosmos Transfer. Its source currently declares LeRobot 0.7.0 and NumPy <2.3; validate common versions, native checkpoint initialization, relative targets, temporal masks and actual Arena execution. No new package, model or simulator runs were executed by this amendment.
 
-## Shared-runtime qualification in progress — 2026-12-04
+## Shared-runtime qualification — 2026-12-04
 
-The manifest pin removal and strict spec validation are in NexuML `446bbf52`.
-The 398-package repository lock still preserves the previous install selections.
-The following disposable probes did not sync the normal workspace.
+NexuML `446bbf52` removed exact manifest pins. The first disposable
+checks below preceded the unified 448-package lock and its subsequent
+working-prefix and stock-Ray installs. Current run receipts are in
+`/tmp/opencode/nexuml-unified-physical-ai.TqNb3Q/full/`.
 
 - **Kit plus offline fitting.** A copy of the existing Python 3.12.16 environment
   was synced with a disposable lock (`0a621a6e4bdd78dfb4a3931da10f1083a4af03120c848828bf5673314161bcb4`,
@@ -113,9 +114,19 @@ The following disposable probes did not sync the normal workspace.
   camera episodes, both exports, 16 offline CUDA optimizer steps (test
   action MSE `0.1297103315591812`) and a separate native process that
   loaded the package for two episodes (mean return `0.11518600629642606`).
-  This qualifies the CartPole workflow on the shared lock. It does not
-  establish remote SO-101 model updates, Lance camera reads for those
-  models, or remote manipulation benchmarking.
+   This qualifies the CartPole workflow on the shared lock. It does not
+   establish remote SO-101 model updates, Lance camera reads for those
+   models, or remote manipulation benchmarking. The locked Lance reader
+   and its current upstream main still load TorchCodec for RGB. The
+   working local loader has shared FFmpeg and NPP 13; the stock worker
+   previously failed on both. A PyAV standard export is a working
+   alternative, but does not qualify Lance RGB.
+   The LeWAM upstream still exposes only its unchanged `main`; the pinned
+   Cosmo `main` and its `exp` and `pre-cleanup` refs have no build manifest.
+   The reviewed model patches run in the locked interpreter from pinned
+   source checkouts. A fetchable revision for each patched package is
+   still needed to install both through the canonical lock on local and
+   remote workers.
 - **SO-101 ACT and LeWAM.** The disposable Lab/LeRobot candidate completed
   a 13-step CUDA ACT fit from NexuLibrary `2933fd2` using its native scenario,
   with held-out loss `0.8060351014137268`, a trainer checkpoint and an
@@ -165,7 +176,11 @@ The following disposable probes did not sync the normal workspace.
   the native EMA sampler, VAE, statistics and caller-owned history/chunk state.
   The [packaging patch](patches/lewam-python-package.patch) keeps annotations
   on native dataclasses concrete for clean package loading. All 85 upstream
-  tests also passed with this second patch. On CUDA, the clean-process
+   tests also passed with this second patch. The packaged modules suppress
+   registry side effects inside an archive; the native package still registers
+   its config and processor. The joint and action-only archives each loaded
+   twice in one clean interpreter and produced identical seeded commands
+   without the native training source. On CUDA, the clean-process
   package matched the ten-tick, two-stream reference within `3.4e-6` commands
   and independently reset one stream. In the working environment, Arena
   scored the joint LeWAM package on seeds 10000–10049: 0/50 placements and
@@ -183,6 +198,11 @@ The following disposable probes did not sync the normal workspace.
   action order changed the measured MAE by at most `3e-8`. This one restored
   state did not establish useful physical forecasting. Training source
   still needs a locked revision and fuller counterfactual coverage.
+  At a second restored start (same seed, tick 36), the three branches
+  reproduced distinct lift/release outcomes (final heights 0.0680,
+  0.0208 and 0.0206 m). Conditioned pixel MAE at offsets 7/8 was
+  0.2666–0.3705 versus 0.0104–0.0250 for copy-last; reversal changed
+  MAE by at most `6e-8`.
   NexuLibrary `412cd54` saves Torch CPU/CUDA RNG in the trainer checkpoint:
   the next 12 draws on both devices matched exactly after reload and the
   run continued from 4 to 8 updates. Uninterrupted versus resumed weights
@@ -199,9 +219,26 @@ The following disposable probes did not sync the normal workspace.
   optimizer updates. The single-instruction policy loaded in a fresh
   process and reproduced its seeded 50-control chunk and selective reset.
   It scored 0/50 placements (mean episode length 120) in the independent
-  Arena suite, without pretrained-source paths or training data. A
-  language-conditioned multi-object benchmark and matched pre-adaptation
-  score remain open.
+   Arena suite, without pretrained-source paths or training data. The
+   unadapted base on the same instruction, train-only normalizers and
+   50 starts also scored 0/50 with mean length 120. Package SHA-256:
+   adapted `07dfcb390a1c19fcd1a4ad6724f7efb7b858770a2fb96e84a54ed5cdc33a9b52`;
+   unadapted `75335a8f52f6d6f116669aa9bd64cfa06e63c76c6ca41f32d68622ffc4df766e`.
+   NexuLibrary `07a00c2` collects both cube orders and trains one policy
+   on the recorded instructions. Standard LeRobot and Lance agree on task
+   metadata and split membership: ten training episodes and three held-out
+   episodes with disjoint reset groups. The offline fit resumed from 87 to
+   174 updates, changing the action projection in both stages, and had
+   held-out loss `0.60544`. For three held-out observations, changing just
+   the instruction with the sampling seed fixed moved mean absolute
+   normalized commands by `0.0080–0.0106` before fitting and
+   `0.0347–0.0477` after fitting.
+   The four pre/adapted × red-on-blue/blue-on-red packages each scored
+   0/10 on matched starts 10000–10009, mean length 120. The reverse-order
+   scripted positive control completed at step 116 on seed 166. The
+   intervention shows the package responds to language but did not show
+   successful placement. Receipts: `smolvla-paired-*.log` and
+   `reverse-arena-positive.jsonl` in the shared run directory.
 - **Cosmo Small.** The initial `Mandred009/cosmo-wam-so101-cubes` metadata
   probe returned HTTP 401. The author's public
   `Mandred009/cosmo-wam-so101-stack91-dino` at
@@ -211,8 +248,9 @@ The following disposable probes did not sync the normal workspace.
   The checkpoint loaded under `weights_only=True`; its stored weights are
   EMA inference weights with no optimizer state. Its architecture uses eight
   history, future and action steps, six joints and 896-dimensional language
-  conditioning. The upstream examples use `facebook/dinov2-small` and
-  `Qwen/Qwen2.5-0.5B-Instruct` for frozen image and instruction embeddings
+   conditioning. The frozen image and instruction encoders are
+   `facebook/dinov2-small@ed25f3a31f01632728cabb09d1542f84ab7b0056` and
+   `Qwen/Qwen2.5-0.5B-Instruct@7ae557604adf67be50417f59c2c2f167def9a775`
   (88,249,960 and 988,097,824 bytes of weights, respectively).
   In the repository's 20 Hz SO-101 capture, `action` is normalized to joint
   limits and `processed_action` is the absolute target in radians.
@@ -240,12 +278,89 @@ The following disposable probes did not sync the normal workspace.
   2,464,375,296 bytes. NexuLibrary `a4e742a` uses the
   [extracted native loss](patches/cosmo-native-objective.patch) at source
   `ef04d49b34ca7f656e33be885774912666a05823`. In the shared interpreter,
-  NexuSession resumed 2 to 4 steps, changing raw and EMA weights after both
-  fit stages. It kept the experiment offline. Bounded multi-rate command
-  decoding, packaged reload and closed-loop task quality are still open.
+   NexuSession resumed 2 to 4 steps, changing raw and EMA weights after both
+   fit stages. NexuLibrary `0fafdd7` exports the EMA, VAE, DINO and
+   instruction in a caller-owned stateful `CompiledPolicy`. It runs a
+   15 Hz command clock and replans every three model ticks with native
+   DDIM inside the unchanged 20 Hz task,
+   applies relative arm targets against the latest measured pose with a
+   20° target offset cap, clamps to native limits, and uses the binary
+   gripper and zero-order hold on intervening simulator ticks.
+   The four-update package scored 0/50 (mean length 120).
+   NexuLibrary `aae852d` reads either standard LeRobot or Lance directly
+   without staging NPZ. All 586 native windows matched across the two
+   video backends at `1e-6`; raw HDF5 and the video-backed view matched
+   numeric actions, measurements, masks and instruction embeddings.
+   The lossy-video latent and DINO values differ from raw capture.
+   Direct Lance training resumed 87 to 174 optimizer steps with all
+   three heads and EMA changing, no simulator imports, and exact next
+   CPU/CUDA RNG draws after reload. Held-out native combined loss was
+   `5.373581886291504`. Fresh-process package inference reproduced the
+   native seeded DDIM chunk exactly and selectively reset one of two
+   streams. Over 24 warmed two-stream simulator control calls, p50/p95/p99
+   were 5.61/30.56/30.99 ms and peak allocated CUDA memory was 543,990,272
+   bytes, excluding Kit. The 174-update package also scored 0/50 (mean
+   length 120) on 10000–10049. Its package SHA-256 is
+   `ef623980d35d7e321c71ca7cc90eb5bf7589882910ee21ef23c6236c3c9e8464`.
+   World-mode evaluation restored seed 9104 at ticks 36 and 40 before
+   replaying recorded lift, open-gripper miss and lateral nudge. For
+   each start and branch, measured wrist RGB/joints at eight causal
+   15 Hz horizons were paired with the corresponding relative commands.
+   Conditioned mean pixel MAE was 0.1447–0.4003 and mean arm MAE
+   19.09°–143.07°; copy-last was 0.0132–0.0432 and 5.01°–8.97°.
+    Reversed and zero-delta predictions sometimes improved on true
+    command conditioning, despite the real cube trajectories separating.
+    Neither WAM beat the stationary image baseline on these starts. Neither
+    adapter emitted object poses; the receipts contain actual cube trajectories
+    and visual errors, with explicit arm prediction errors for Cosmo.
+
+### Matched SO-101 control comparison
+
+The forward-order Arena benchmark used six controls at 20 Hz and identical
+starts 10000–10049. The fit cohort comprised six successful episodes (seeds
+166, 168, 177, 180, 184, 186; 693 frames); seed 9104 was reserved for
+offline checks and physical counterfactuals. The paired-instruction
+SmolVLA run above used a separate fit cohort and the ten-start subset.
+All rows below reached the 120-step horizon with 0/50 placements (95%
+Wilson interval: 0–7.1% each). The four paired 0/10 scores have a wider
+interval of 0–27.8% each. These intervals describe the sampled starts,
+not independent training repeats or a guarantee of equivalent quality.
+
+| Policy | Input and initialization | Fit updates | Model horizon / replan | CUDA p50 / p95 / p99, ms | Peak allocated MiB |
+| --- | --- | ---: | --- | --- | ---: |
+| ACT | Front + wrist RGB, joints; scratch | 26 | 8 / 4 at 20 Hz | 0.155 / 3.747 / 3.757 | 66.2 |
+| ACT wrist | Wrist RGB, joints; scratch | 174 | 8 / 4 at 20 Hz | 0.157 / 2.518 / 2.564 | 65.6 |
+| SmolVLA | Front + wrist RGB, joints, instruction; pretrained VLA | 4 | 50 / 4 at 20 Hz | 0.166 / 84.341 / 85.064 | 925.3 |
+| LeWAM action-only | Front + wrist RGB, joints, two-frame history; scratch + calibrated VAE | 174 | 8 / 4 at 20 Hz | 0.816 / 9.712 / 9.943 | 19.1 |
+| LeWAM joint | Same history and frozen VAE as action-only | 174 | 8 / 4 at 20 Hz | 0.827 / 11.124 / 11.890 | 19.1 |
+| Cosmo | Wrist RGB, absolute joints, instruction, eight-frame history; pretrained DINO/VAE/WAM | 174 | 8 / 3 at 15 Hz | 3.450 / 25.453 / 26.095 | 481.0 |
+
+The timings are 60 warmed single-stream `CompiledPolicy.step` calls per
+package on one RTX 4080 SUPER, with CUDA synchronization and fixed
+observations from seed 9104, without Kit or sensor transfer. Cached commands
+and replan calls both contribute to the percentiles. SmolVLA's replan tail
+exceeds the 50 ms simulator control period in this fixture. ACT wrist and
+Cosmo share one camera and the evaluation action contract; their histories,
+language inputs, pretraining and native action representations differ.
+ACT, SmolVLA and LeWAM predict normalized arm/gripper commands; Cosmo
+predicts relative targets and emits bounded native commands at the task
+boundary. The WAMs' held-out prediction metrics above use their respective
+modalities and horizons. Timing receipt: `so101-matched-latency-final.log`.
+
+The wrist ACT brightness ablation replaced each of the six training
+recordings with an episode-wide brightness variant (gains 0.889–1.137,
+shared across both cameras). Frame counts, actions, measured joints and
+timestamps were unchanged. All 99 held-out wrist frames, states and
+actions matched the unaugmented reader exactly. The same seed, two
+epochs and 174 optimizer steps yielded held-out loss `0.71213` versus
+`0.74147` unaugmented. Both scored 0/50 placements with mean episode
+length 120 on the frozen starts. This reduction in offline loss did
+not translate to successful placement. Native SO-101 Mimic generation
+is still open. Receipts: `act-wrist-brightness/{export,fit,arena}.log`;
+package SHA-256 `5df967c6371401b2ad622f3542f1f56c9bdf13880cb3f385906214e5c0cf067a`.
 
 
-OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
+ OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
 Checked the local heads and their tracking refs on 2026-12-04:
 
 | Checkout | Branch | Examined revision |
@@ -796,6 +911,81 @@ can train. A six-output SO-101 checkpoint cannot supply either G1
 interface. No approved local Apple-to-Plate training cohort with aligned
 Pink commands, processed joints, head RGB and success was available.
 
+The [Lab 3.0 recorder compatibility patch](patches/apple-to-plate-lab30-recorder.patch)
+applies to upstream workflow `eb48c112abbf712b8fc6046e750effe24361528e`.
+It uses the shared runtime's headless camera settings, task and recorder
+imports, and current Arena geometry-derived placement check for the
+finite sample. With TF32 matmul, the measured wrist matrices deviated
+from orthogonality by up to `8.8e-4` and quaternion validation produced
+NaNs. IEEE matmul restored finite wrist observations and datagen pose
+fields. Running the finite loop under `no_grad` also allowed the Arena
+progress tracker to reset after warmup.
+
+From the patched upstream checkout, set the shared Kit launch
+environment as for the native CartPole check, add that checkout's `src`
+to `PYTHONPATH`, then run:
+
+```bash
+"$NEXUML_PYTHON" record_lab30.py \
+  --arena --arena_embodiment g1_wbc_agile_pink --teleop_device keyboard \
+  --sample_steps 30 --sample_export --num_demos 1 \
+  --dataset_file /tmp/opencode/g1-pink-hold.hdf5 \
+  --sample_performance_result /tmp/opencode/g1-pink-hold-perf.json
+```
+
+`NEXUML_PYTHON` is the absolute path to the shared workspace's `.venv/bin/python`.
+Two runs wrote identical 30-frame HDF5 exports (SHA-256
+`1f23338aa0633d476990f8ac738db02505876755b1ab60dc02a88e6fa83876aa`).
+Native layout `arena_g1_wbc_agile_pink_23d_v1` recorded 23 raw controls,
+43 measured joint positions, and 43 processed targets identical to the
+separately recorded `joint_pos_target`. Pre-step measured joints matched
+the initial state and previous transition exactly. Each of the 30 head
+RGB frames was distinct (`480×640×3`), the raw wrist quaternions were
+unit XYZW, and both gripper channels remained open. The 200 Hz physics
+and 50 Hz control/camera clocks produced 15.08 and 15.95 wall-clock
+steps/s on the RTX 4080 SUPER, with 5,090 MiB observed at the peak of
+quarter-second device process samples during the repeat.
+
+The embedded upstream manifest reports that checkout's *declared*
+runtime (Lab 3.0.0b2 and Sim 6.0.0.1). The actual processes used the
+shared lock (Lab 3.0.0, Sim 6.2.0.0, Arena `a9ecd4a4`) and loaded the
+same pinned recurrent AGILE ONNX from the cached upstream path. The
+manifest's runtime section is not an environment receipt.
+
+The generic HDF5 reader maps `camera_obs/robot_head_cam_rgb` (HWC) to
+CHW via `channels_last`, and reads `obs/robot_joint_pos`, `actions`
+and `processed_actions` directly. Both native LeRobot and Lance readers
+reopened all 30 frames with matching decoded head RGB, bitwise-matching
+numeric fields, 50 Hz timestamps derived from the native physics
+period and decimation, and `success=false` in the test split. Offline
+conversion used no Isaac imports. Receipt: `g1-pink-export.log`.
+
+A second stationary check closed the left hand on ticks 5–14 and the
+right hand on 15–24 while holding the wrist and base commands. The
+live 43-joint order places left fingers at columns
+`29,30,31,35,36,37,41` and right fingers at `32,33,34,38,39,40,42`.
+Each hand's seven targets followed only its own flag (0 open, 1
+closed); six targets changed, by up to 1.2 radians, and the measured
+positions moved by up to 1.02 radians. The recording was finite and
+retained `success=false`.
+
+**WAM feasibility.** A first LeWAM scratch trial could keep the native
+AGILE lower body and predict bounded wrist references and hand flags,
+with the head camera and named joint observations in place of SO-101
+inputs. Cosmo's released weights model six SO-101 relative joint
+actions at 15 Hz. Reusing the visual encoders is a possible partial
+transfer; its action head, normalization and timebase would need a new
+G1 contract and fit. The sampled GPU memory above covers the simulator
+and controller; it does not establish combined G1 WAM latency or
+memory. Neither hold nor gripper-toggle clips contains a grasp or
+successful apple placement. Both candidates still need a successful,
+aligned demonstration cohort and a held-out placement replay; the
+stationary checks do not qualify full-body control or justify fitting
+to the smoke clips. Receipts:
+`g1-arena-pink-{ieee,repeat}.{log,hdf5}`, the corresponding performance
+JSON files, `g1-arena-pink-gpu-samples.csv` and
+`g1-arena-pink-gripper.{log,hdf5}` in the shared run directory.
+
 The existing GR00T checkout is `e29d8fc` (the Arena N1.6 reference), with
 no ready interpreter. The pinned N1.7 server `4b1dca9d` requires Python
 3.10 and `deepspeed==0.17.6` on Linux x86-64. PyPI lists only a source
@@ -1005,6 +1195,9 @@ for this test, and the wheel-provided `isaaclab teleop record` launcher did not
 find its recording script; use the version-matched upstream script for
 qualification. Human recording, replay and Mimic generation remain open.
 Resolver receipts: `/tmp/opencode/nexuml-xr-wheel-plan.7J7bnm/`.
+The shared runtime now installs `imgui` under the approved build exception.
+The installed SO-101 registry still lacks a Mimic task, and the desktop
+CloudXR input/runtime remains unqualified.
 
 NexuLibrary `ebc3be1` adds `capture.py --scripted`, using the native SO-101
 IK controller with live object feedback and the existing normalized
@@ -1200,6 +1393,10 @@ RSL-RL exported actor SHA-256:
 `ea2ee7c8348344650edcc3eed89c779aa1526699590e55a1f9e9684718fa77c1`.
 Neither trained stable walking at this budget. This is native velocity
 tracking; it does not qualify motion tracking, SONIC or G1 manipulation.
+The shared workspace interpreter independently reloaded the longer PPO
+and student packages on the same 50 starts. Both fell 49/50 times; mean
+returns were −7.00861 and −7.49352 respectively. This requalifies their
+inference path under the shared lock.
 The maintained [G1 whole-body motion-tracking task](https://github.com/isaac-sim/IsaacLab/commit/dadafc683a5fdbde76e7bb51f76821143bbdfc1a)
 now exists on the Isaac Lab 3.1 release line. It uses a separate 29-joint
 asset without dexterous hands and a `MotionLoader` absent from the pinned
