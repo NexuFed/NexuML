@@ -422,10 +422,14 @@ Arena N1.6 room-scale box task as a separate reference and SONIC as a
 separate controller qualification.
 
 - [Workflow runtime manifest at `eb48c112`](https://github.com/nvidia-isaac/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/runtime.toml)
-  pins Lab `3.0.0b2`, Sim `6.0.0.1`, Arena `0.3.0` at `785c24cc`,
-  Isaac-GR00T `4b1dca9d`, and the Arena AGILE ONNX source at `7259792c`.
-  This identifies the reference baseline; the project must still qualify
-  the pairing on its Lab `3.0.0` / Sim `6.2.0.0` runtime.
+   pins Lab `3.0.0b2`, Sim `6.0.0.1`, Arena `0.3.0` at `785c24cc`,
+   Isaac-GR00T `4b1dca9d`, and the Arena AGILE ONNX source at `7259792c`.
+   This identifies the reference baseline; the project must still qualify
+   the pairing on its Lab `3.0.0` / Sim `6.2.0.0` runtime.
+   At that commit, [the policy server's upstream project](https://github.com/NVIDIA/Isaac-GR00T/blob/4b1dca9d88d2a0b9ea5a65aa61c82ff89f5c4f0e/pyproject.toml)
+   requires Python 3.10 and PyTorch 2.7.1. NVIDIA runs it as a separate
+   model process; the pinned server is not an in-process dependency of
+   the NexuML Python 3.12 workspace.
 - The [G1 robot config](https://github.com/nvidia-isaac/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/configs/robots/g1.yaml)
   identifies `g1_29dof_with_hand_rev_1_0.usd` and the head camera calibration.
   The Arena recorder uses Pink IK and AGILE (`g1_wbc_agile_pink`).
@@ -451,9 +455,10 @@ separate controller qualification.
 
 The 38.2 MB robot USD was fetched separately for local velocity tracking.
 Following approval to fetch the published inference checkpoint and matching
-scene, Hugging Face denied even a pinned download dry run. The NVIDIA evaluation
-runner separately requires model access to `nvidia/Cosmos-Reason2-2B`.
-Neither gated model nor the dataset was downloaded.
+scene, the supplied Hugging Face credentials were denied file access to
+both the pinned Apple-to-Plate checkpoint and the evaluator's required
+`nvidia/Cosmos-Reason2-2B` repository. Neither gated model nor the dataset
+was downloaded.
 
 ## SO-101 scratch PPO reference smoke
 
@@ -556,6 +561,15 @@ The standard LeRobot export uses PyAV and completed 16 GPU optimizer steps
 in `raysubmit_1Uw9MaTUuXjFiCLD`, with held-out offline action MSE 1.06591
 and separate trainer and inference artifacts. These results do not qualify
 Lance RGB on the stock worker.
+
+The ordinary `uv sync --locked` path, including the workspace editables,
+repeated the 16-step CUDA fit as `raysubmit_7jMBcEJEk499tY3J`. The artifact
+was retrieved and its SHA-256 verified
+(`62d9e2e682444d1092ce46f4b99065be6c3bb867dca4a5209715122ad700ed2d`).
+Fresh local Isaac evaluation completed seeds 11000–11001 at mean return
+0.05427 with two native truncations. NexuMLTutorial `d19dbd3` now defaults
+to standard LeRobot for the same local and stock-worker training path;
+it still exports both formats and demonstrates both readers.
 
 ## SO-101 dual-camera episode capture
 
