@@ -400,7 +400,8 @@ single-GPU recipe fine-tuned the included imitation actor for 262,144
 Newton frames and 4,096 optimizer updates. The checked-in recipe
 exported a fresh package and placed on 4/8 Arena starts 10101–10108.
 The diagnostic package placed on 25/50 of the matched benchmark starts
-10000–10049. Its package SHA-256 is
+10000–10049 and 26/50 of the separate confirmation starts 10100–10149.
+Its package SHA-256 is
 `9214fcba1ebe6935cdd4c6dc6a0275bf417a38de5536a70acb7538560c349e31`;
 the repeat's SHA-256 is
 `f9d0e9910e5a7cf737ca63ec4b7a63992068a7faf31031e1fdfd99cee0e9a38f`.
@@ -415,6 +416,23 @@ capture storage and were excluded from the exported 18-train/2-test
 episode split. Standard LeRobot and Lance agree on metadata across all
 1,923 frames and on the two image views, joint state, command windows
 and masks for the first, middle and last frame of every episode.
+All 20 successful teacher traces switched the jaw at control ticks 26
+and 86. ACT trained on that cohort for 5,425 updates and reached offline
+loss 0.27939. On recorded inputs from the first train episode, its first
+predicted command switched at ticks 21 and 82. In closed loop it lifted
+the cube above 6 cm on none of eight diagnostic Arena starts. The
+offline loss and the teacher's own success do not establish closed-loop
+placement by the RGB learner. Repeating those eight starts with only
+the jaw command replaced by the teacher's recorded timing still produced
+no lifts. Giving ACT the elapsed control time on the same PPO cohort
+produced lifts on two of eight starts, but no placements. The learned
+arm approach and the transition from lift to settled release remain
+failure modes. On recorded training inputs at matched control ticks,
+swapping the close front frame across starts changed the first predicted
+arm command by 0.092–0.196 mean absolute normalized units. Swapping the
+wrist frame changed it by 0.011–0.033. The close-view policy uses image
+information, but that sensitivity does not establish accurate approach
+control on novel resets.
 
 Detailed receipts and rollout traces are in
 `/tmp/opencode/so101-placement-fix/`.
