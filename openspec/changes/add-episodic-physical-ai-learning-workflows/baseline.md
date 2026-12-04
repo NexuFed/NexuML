@@ -709,6 +709,33 @@ Inference SHA-256, respectively:
 `757bfef3a42a3071dd781368fe4584a6458693dfd028a1555af2ebbac1b07f87`,
 `3fff2606b1803d0f22d0ec66f23ea9c69af3853d91ba89b6b76bfb2348988520`.
 
+An independent scripted collection on seeds 168–173 produced one native
+placement (168, 113 frames), four incomplete episodes (169–172), and one
+native timeout (173, 120 frames). A second ACT comparison used training
+seed 166 alone (116 frames) versus 166 and 168 (229 frames). Both used the
+same seed-7 model initialization, 300 GPU optimizer steps, and the same
+99-frame offline test episode (9104). Both storage profiles reproduced
+the sampled RGB, state, action windows and masks. Held-out ACT loss
+was 1.60233 versus 1.38783. Fresh native Newton scoring on seeds
+10000–10049 gave 0/50 placements and 50 native timeouts for each,
+with mean returns 1.17433 and 1.20599. The second demonstration improved
+the offline metric in this pair; placements did not improve.
+Inference SHA-256, respectively:
+`9643e9edae82c0cd1b7eda7ce74a180f04cd40e08716f5cd7ead09f79983f6cf`,
+`0de3730eb2914d45e383f84bc3cb232a8b65a6de045910b594e9f747849e9f7b`.
+Commands used `capture.py --scripted`, `episodes.py` and the existing
+`act.py` recipe with explicit split IDs, `training.max_epochs=25` and
+`training.max_steps=300`. Receipts:
+`/tmp/opencode/episodic-so101-cameras-c2841B/scripted-cohort.Jf7LeY/`.
+
+The completed failure (seed 173) was exported independently using
+`HDF5EpisodeSource.curation`. Both readers preserved 119 valid dynamics
+anchors, 120 reward labels, and zero eligible imitation targets.
+The last row has no recorded successor; it was excluded from dynamics.
+Both readers rejected the failure-only export as a source of imitation
+normalization statistics. Incomplete runs were kept separate from both
+exports. The benchmark episodes did not enter either collection.
+
 The Arena Python bridge now validates package-owned inputs against their
 raw sensor declaration before handing them to the policy processor.
 `tests/core/test_arena_policy.py` checks the resulting history and chunk
