@@ -491,3 +491,47 @@ with matching mean return 0.05427 and two native truncations. The local
 package also loaded with LeRobot and Lance imports blocked. Scripted force
 sweeps qualify the public workflow, not learned balance; the independent
 evaluator uses the public native scene, with Arena setup documented separately.
+
+## SO-101 dual-camera episode capture
+
+NexuLibrary `b29d919` adds `capture.py` and `episodes.py` in
+`configs/robotics/so101_pick_place/`. The command replay on seed 162
+placed the cube in 97 steps; the existing imitation initializer placed on
+seed 9104 in 99 steps. The scratch PPO policy recorded separately at seed 164
+and reached the native time limit without placing. No benchmark seed entered
+collection. Copying the seed-162 commands to seed 163 ended without native
+termination, recorded as an incomplete rollout with an unknown outcome.
+
+The renderer must refresh the mounted wrist's pose. With that enabled, its
+position changes by up to 17.6 cm along one world axis in the seed-162
+episode. The native regression checks placement, wrist motion, changing RGB,
+clock and action alignment. Both exports were opened with the maintained
+reader. On the 194-frame success/incomplete pair, sampled RGB, calibration,
+actions and action-window padding were identical across LeRobot and Lance.
+Raw and processed actions match the native recording numerically; RGB is
+encoded once and carried forward by the companion converter. The independent
+offline ACT candidate uses the two successful episodes (196 frames total).
+
+HDF5 SHA-256: seed 162
+`e8fb6af73fac125310749016bb5135dd890ff52ab6099c817bc1a1828236ddfa`;
+seed 9104 `82976b9dc340658f5d21a90b09cac2b37bab1b0583340cefbda81b17c05150af`;
+PPO seed 164 `2b82b49ce7e7b3f51e78c1f53c1407b15e3e74852c1f1e1c5dc09bd514b9774e`.
+
+## SO-101 ACT from scratch
+
+NexuLibrary `4d5cae8` (`configs/robotics/so101_pick_place/act.py`) and
+NexuML `a66828d4` use native ACT with current front/wrist images and
+joint state, an eight-step action target, and a four-step replan stride.
+The portable adapter clips only finite commands to the shared task bounds.
+The simulator-free environment trained on seed 162 and scored offline on
+seed 9104, using a local Lance export of the two successful captures. Two
+GPU epochs gave 26 steps and held-out native ACT objective 0.99219. A
+separate interrupted run resumed from step 13 to 26, changed the action
+head on both passes, and ignored modifications to padded target actions.
+
+The exported package (`sha256:b344371a93b30360cc8e309deaea8ffb5846e30770a90a6824b51ea435004547`)
+ran 50 independent native Newton episodes on seeds 10000–10049 with the
+dataset root absent. It reached 0/50 placements; mean return was 0.78044
+and every episode reached the native 120-step limit. This qualifies the
+offline-to-native workflow on a small corpus. Matching Arena evaluation and
+quality comparisons remain open.
