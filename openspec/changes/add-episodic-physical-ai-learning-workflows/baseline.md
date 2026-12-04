@@ -149,7 +149,7 @@ the fixture's existing CartPole task and contract. The original fixture
 failure reproduced on `ad88ef9a`, before the Lance implementation.
 
 The HDF5 fixture proves aligned tensor and metadata export without a simulator.
-Native replay/re-render of recordings with missing cameras remains open.
+Native replay evidence is recorded below.
 Group-aware splitting, sensor clock rejection and selected-episode
 normalization are available. Both native storage profiles recover original
 timestamps, outcome metadata, split groups and typed physical action
@@ -305,10 +305,41 @@ compatibility are checked as before.
 
 The combined NexuML CPU selection (`pytest -q tests/core -m 'not slow and
 not requires_data and not requires_simulator and not requires_system and
-not requires_hardware and not requires_gpu'`) passed **1,871** tests with
+not requires_hardware and not requires_gpu'`) passed **1,872** tests with
 137 deselected, including legacy export/data and independent evaluation,
-through `aef0733a`. The pinned sibling CPU and native SO-101 results above
-cover the existing examples, before the new SO-101 recipes.
+through `ef4f006a`. The GPU synthetic supervised CLI smoke passed separately.
+`npm --prefix docs run check` passed with Node `22.23.4`, including rendered links
+and assets. The pinned sibling CPU and native SO-101 results above cover
+the existing examples, before the new SO-101 recipes.
+
+## Simulator-free ACT training via local Ray Jobs
+
+At `ef4f006a`, a fresh worker environment from the existing `uv.lock`
+(`sha256:f55eb2dd5b4cbd43ed94a0060b4718d4d8a867c7321c6215a41b06800798342f`)
+used `uv sync --locked --extra lerobot-lance --extra ray --extra library`;
+`find_spec("isaaclab")` returned `None`. Ray `2.57.0` ran on a loopback head,
+one CPU and one GPU reserved for the job. `RayJobsSDKExecution` selected the
+prepared worker interpreter and called the normal NexuML train CLI; no
+simulator was needed for fit or export.
+
+The worker read one four-frame training episode and one disjoint test episode
+from the Lance export of the native RGB replay test. ACT ran two epochs, batch
+size two and a two-action chunk, for four GPU optimizer steps. Native held-out
+offline loss was `372024.125`; the training episode had zero sample action
+variance, so this number is not evidence of policy quality. The job
+(`raysubmit_Mvpd62VRWneSmBHC`) completed with both a trainer checkpoint and a
+separate inference package
+(`sha256:1384e540b411b7553eef4dfde6bba57b7513a8ceed33dcc5faeaa25c47de5e69`).
+The restored HDF5 input was
+`sha256:400a5da4afe8139ead5bbb2251f5ba300aebc469e6e0a7b673c323c4ec1a4150`.
+
+The ordinary `nexuml evaluate PACKAGE --device cuda:0 --override
+policy_evaluation.episodes=2` used the separate Isaac profile on seeds
+11000–11001: two native truncations at four steps, mean return `0.05816`,
+and no task-success signal. `nexuml play PACKAGE --device cuda:0 --viewer
+headless --episodes 2 --seed 11000` executed eight transitions. These are
+transport, export and execution checks. Remote stock-worker and viewer
+qualification for this episodic workflow remain open.
 
 ## Offline policy dependencies and G1 WAM feasibility
 
@@ -347,3 +378,26 @@ cover the existing examples, before the new SO-101 recipes.
   selected task's control period before increasing cameras or horizon.
   There is no qualified G1 dataset with these controller targets here,
   so the conditional G1 WAM training/Arena trial did not run.
+
+The prepared Lab installation has native flat and rough G1 velocity
+task registrations. The stock rough task uses `G1_MINIMAL_CFG` and
+`Robots/Unitree/G1/g1_minimal.usd`. The task-local asset caches did not
+contain a G1 USD. The config names alone do not prove the required
+29-body-DoF and hand/actuator ordering. No compatible live human capture
+path was qualified, and Isaac Capture and Mimic were absent from the
+prepared workstation Python environment.
+
+## Optional Cosmos augmentation gate
+
+The [Cosmos Transfer 2.5 repository](https://github.com/nvidia-cosmos/cosmos-transfer2.5/tree/2ff49d0717af02057ae79bc75c00fbff9da1b4e7)
+documents a 2B robot multiview variant with synchronized head/left-hand/
+right-hand RGB and per-view depth, edge, blur or segmentation controls.
+Depth and segmentation require supplied control videos; the two-view
+SO-101 contract is not the documented three-view model input. The code
+uses Apache-2.0 and checkpoints use the NVIDIA Open Model License.
+Published single-GPU 2B inference requires 65.4 GB VRAM; the local
+16,376 MiB GPU is below that documented requirement. No compatible
+remote endpoint, weights or larger allocation were approved. Leave the
+optional adapter gated; a generated derivative would need exact frame
+times/counts, matching camera geometry and visible robot/object alignment
+checked against the original before preserving the action labels.
