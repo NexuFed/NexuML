@@ -353,12 +353,18 @@ qualification for this episodic workflow remain open.
   train the native scratch model after the compatibility fix. Start with
   the upstream autoencoder/calibration/world-model stages and a fixture
   that verifies masked future-frame and action losses before a SO-101 run.
+  In a disposable source checkout, changing only that import to
+  `lerobot.lerobot_types` passed 28 upstream training, inference and
+  lifecycle tests in the simulator-free environment. The upstream pin
+  remains unchanged until that fix is available in an approved revision.
 - **SmolVLA:** the same scratch workspace lock can resolve the model
   extra with Transformers `5.5.4`, but its binary-only sync fails
   because `num2words==0.5.14` depends on sdist-only `docopt==0.6.2`.
   The resolution also requires separating the published combined
   `robots` extra from LeRobot. No workspace dependency changes were
   applied. LeRobot `0.7.0` retains the same `num2words` requirement.
+  Transformers `5.5.4` checks for it in the native SmolVLM processor
+  constructor, so omitting a video input does not bypass this dependency.
   Pin [SmolVLA base](https://huggingface.co/lerobot/smolvla_base/tree/5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6)
   and the [SmolVLM2 backbone and processor](https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct/tree/4cde9d208e19519c36917aa170fffc7e381aa0ad)
   for offline loading. Neither was present in the default local model cache.
@@ -473,6 +479,24 @@ These policies are a scratch baseline, not successful placement experts.
 The historical five-action joint-reaching RSL-RL comparison is a different
 task and does not qualify as a matched placement baseline.
 
+NexuLibrary `f2491f6` adds the six-action RSL-RL `5.5.1` comparison in
+`configs/robotics/so101_pick_place/rsl_baseline.py`. Both learners use the
+same native scene, reward, reset seeds, actor/critic inputs, widths, episode
+limit and total frames. RSL-RL uses a clipped Gaussian and a joint optimizer;
+NexuML uses a squashed Gaussian and separate learner optimizers. The
+upstream runner observed 2,048 optimizer steps per seed and changed actor
+parameters. Each exported native RSL-RL actor scored 0/50 placements and
+reached the native time limit on every held-out episode.
+
+| Training seed | RSL-RL mean return | RSL-RL policy SHA-256 |
+|---|---:|---|
+| 17 | 2.84142 | `d8c7ce2f79fb356d9e553cab417e2f1dbcc690e60d73ebb566aacc25a9128b1a` |
+| 43 | 2.76178 | `49812c4dacadedf943e87663cc0b95eed6147e027134263641e0378866e30943` |
+| 97 | 2.96616 | `b8966ab2df20ef7017ebd4e4602011518374175d798351a790a51f778a5de162` |
+
+Both learners failed the placement objective at this budget. Reward
+differences do not establish grasp or placement quality.
+
 ## Public CartPole episode tutorial
 
 NexuMLTutorial `b3f459e`, run against NexuML `82042289`, provides
@@ -512,6 +536,11 @@ Raw and processed actions match the native recording numerically; RGB is
 encoded once and carried forward by the companion converter. The independent
 offline ACT candidate uses the two successful episodes (196 frames total).
 
+The seed-162 train-only brightness variant used a shared gain of `1.025019`
+for both cameras, preserving calibration, timing and native controls exactly.
+Both exports reopened with 194 train and 99 test frames. Assigning the
+original and variant to opposite splits failed without publishing output.
+
 HDF5 SHA-256: seed 162
 `e8fb6af73fac125310749016bb5135dd890ff52ab6099c817bc1a1828236ddfa`;
 seed 9104 `82976b9dc340658f5d21a90b09cac2b37bab1b0583340cefbda81b17c05150af`;
@@ -535,3 +564,38 @@ dataset root absent. It reached 0/50 placements; mean return was 0.78044
 and every episode reached the native 120-step limit. This qualifies the
 offline-to-native workflow on a small corpus. Matching Arena evaluation and
 quality comparisons remain open.
+
+A separate clean offline process loaded this same ACT package and checked
+two-stream action and replan parity across selective reset without invoking
+Isaac, Ray or Lance.
+
+## G1 native flat velocity tracking
+
+NexuLibrary `e7ce222` adds `configs/robotics/g1_locomotion/`. It uses
+the 38.2 MB GR00T reference USD (SHA-256
+`a7a2bab76981d19a1d76adecdfffec9b52afa34df9ba8e288ccedf410d3ce6bd`).
+The local USD has 29 body joints and 14 hand joints, and no external
+composition dependencies. The scenario fixes the action order by name,
+holds the hands at default targets, and uses the native joint-position
+controller at 50 Hz on Newton MJWarp. The stock minimal-robot contact
+capacity and 0.5 rad action scale were inadequate on this asset;
+the qualified configuration uses 64 contacts per world and 0.25 rad.
+The native probe ran 400 steps each with zero, half-range, and full-range
+random actions over 64 environments with finite rewards.
+
+Both learners trained with seed 17 for 262,144 frames and evaluated fresh
+episodes 11000–11049 with the same asset, task, cadence and bounds.
+The upstream comparison uses its native `G1FlatPPORunnerCfg` on the same
+customized asset and frame budget; architectures and optimizers differ.
+
+| Learner | Optimizer steps | Falls | Mean steps | Mean return | Terminal planar error (m/s) | Terminal yaw error (rad/s) |
+|---|---:|---:|---:|---:|---:|---:|
+| NexuML | 4,096 | 50/50 | 130.22 | -7.26197 | 0.71564 | 1.71908 |
+| RSL-RL 5.5.1 | 1,280 | 50/50 | 145.62 | -8.94124 | 0.68102 | 1.32241 |
+
+NexuML package SHA-256:
+`a2930a6fd77673552aa0190ddae72faa89c68995cf9d586f85f23d9dd6e5310c`.
+RSL-RL exported actor SHA-256:
+`ea2ee7c8348344650edcc3eed89c779aa1526699590e55a1f9e9684718fa77c1`.
+Neither trained stable walking at this budget. This is native velocity
+tracking; it does not qualify motion tracking, SONIC or G1 manipulation.

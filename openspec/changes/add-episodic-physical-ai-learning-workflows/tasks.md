@@ -42,7 +42,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 ## 4. SO-101 reference scenarios — NexuLibrary cleanup/nex-212-library-configs
 
 - [ ] 4.1 Reuse existing SO-101 task/embodiment/config directories and Arena integration; retain joint reach, imitation and imitation-initialized PPO. Pin physical-contact/release task and six-action convention, common held-out initial states.
-- [ ] 4.2 Implement and actually train state PPO from scratch with MLP actor/critic, native reward, privileged state and fresh held-out evaluation; compare to matched native baseline. Export teacher checkpoint.
+- [x] 4.2 Implement and actually train state PPO from scratch with MLP actor/critic, native reward, privileged state and fresh held-out evaluation; compare to matched native baseline. Export teacher checkpoint.
 - [ ] 4.3 Create an entirely simulated SO-101 dataset with front/wrist RGB, state, action, instruction, timing, outcome and provenance via scripted/IK and trained PPO teacher; add sim teleop and Mimic collection when supported, cheap augmentation and separate failures. Export to standard LeRobot and compatible Lance, verify frame/window parity using both readers; no physical hardware or real video.
 - [ ] 4.4 Train ACT from scratch on generated dataset (not pretrained-only), actual updates, masked loss, resume, complete export/reload and closed-loop Arena evaluation.
 - [ ] 4.5 Fine-tune actual pretrained SmolVLA on compatible generated data, preserve native processors and trainable groups; add multi-object/instruction-conditioned task, pre/adapted comparison, resume/reload and closed-loop Arena metrics.
