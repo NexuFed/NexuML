@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal, Self
 
 import numpy as np
 import pandas as pd
+import torch
 from pydantic import Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
@@ -44,6 +45,7 @@ class LeRobotDataSource(DataSourceDefinition):
     ]
     input_keys: tuple[str, ...] = ("observation.state",)
     action_key: str = "action"
+    imitation_eligible_key: str | None = Field(default=None, pattern=r"\S")
     delta_timestamps: dict[str, Annotated[tuple[FiniteFloat, ...], Field(min_length=1)]] = Field(
         default_factory=dict
     )
@@ -74,6 +76,12 @@ class LeRobotDataSource(DataSourceDefinition):
         if collisions := {f"{key}_is_pad" for key in self.delta_timestamps} & selected_keys:
             raise ValueError(
                 f"LeRobot padding masks collide with selected keys: {sorted(collisions)}"
+            )
+        if self.imitation_eligible_key is not None and 0.0 not in self.delta_timestamps.get(
+            self.action_key, ()
+        ):
+            raise ValueError(
+                "LeRobot imitation eligibility requires an action window containing zero"
             )
         return self
 
@@ -206,6 +214,12 @@ class _LeRobotDatasetRuntime(NexuDataset):
             stop = record["dataset_to_index"]
             if not np.array_equal(rows["index"].to_numpy(), np.arange(start, stop)):
                 raise ValueError(f"LeRobot episode {episode} has invalid frame indices")
+            timestamps = rows["timestamp"].to_numpy()
+            period = 1 / self.info["fps"]
+            if not np.isfinite(timestamps).all() or not np.allclose(
+                np.diff(timestamps), period, atol=1e-4, rtol=0
+            ):
+                raise ValueError(f"LeRobot episode {episode} has missing or out-of-rate timestamps")
         meta["source_index"] = range(len(meta))
         meta["source_dataset"] = definition.repo_id
         meta["split"] = meta["episode_index"].map(self._episode_splits)
@@ -231,12 +245,52 @@ class _LeRobotDatasetRuntime(NexuDataset):
         if definition.delta_timestamps:
             self.provenance["delta_timestamps"] = definition.delta_timestamps
         self.temporal = _attach_export_metadata(root, meta)
+        self.singleton_vector_keys = {
+            key
+            for key in keys
+            if self.info["features"][key]["shape"] == [1]
+            and (
+                self.temporal is None
+                or getattr(self.temporal.features.get(key), "shape", (1,)) == (1,)
+            )
+        }
+        self.imitation_eligible_key = definition.imitation_eligible_key
+        self.imitation_masks: dict[int, torch.Tensor] = {}
+        self.eligible_frame_indices: np.ndarray | None = None
+        self.action_zero_offset: int | None = None
+        if self.imitation_eligible_key is not None:
+            offsets = definition.delta_timestamps[definition.action_key]
+            self.action_zero_offset = offsets.index(0.0)
+            meta = self._curate_imitation(meta, offsets)
         # Keep the reader separate from self.data: base take() must subset only metadata.
         super().__init__(meta=meta, label_names=[], modality="robot")
 
     def validate_split_type(self, split_type: str) -> None:
         if split_type != "keep":
             raise ValueError(_SPLIT_ERROR)
+
+    def _curate_imitation(self, meta: pd.DataFrame, offsets: tuple[float, ...]) -> pd.DataFrame:
+        key = self.imitation_eligible_key
+        assert key is not None
+        if key not in meta or not pd.api.types.is_bool_dtype(meta[key]) or meta[key].isna().any():
+            raise ValueError(
+                f"LeRobot imitation eligibility {key!r} must be a complete boolean column"
+            )
+        offsets_frames = np.rint(np.asarray(offsets) * self.info["fps"]).astype(np.int64)
+        retained = []
+        for _, rows in meta.groupby("episode_index", sort=False):
+            eligible = rows[key].to_numpy(dtype=bool)
+            targets = np.arange(len(rows))[:, None] + offsets_frames
+            valid = (targets >= 0) & (targets < len(rows))
+            valid &= eligible[targets.clip(0, len(rows) - 1)]
+            anchors = valid.any(axis=1)
+            retained.extend(rows.index[anchors].tolist())
+            for index, mask in zip(rows["source_index"][anchors], ~valid[anchors], strict=True):
+                self.imitation_masks[int(index)] = torch.from_numpy(mask)
+        self.eligible_frame_indices = meta.loc[
+            (meta["split"] == "train") & meta[key], "source_index"
+        ].to_numpy()
+        return meta.loc[retained]
 
     def split_meta(self, split_ratio: list[float]) -> None:
         if self.meta is None or not self.meta["split"].equals(
@@ -255,7 +309,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         Raises:
             ValueError: If a selected training episode does not contain statistics.
         """
-        from lerobot.datasets.compute_stats import aggregate_stats
+        from lerobot.datasets.compute_stats import aggregate_stats, get_feature_stats
         from lerobot.datasets.io_utils import load_nested_dataset
 
         selected = [episode for episode, split in self._episode_splits.items() if split == "train"]
@@ -278,12 +332,23 @@ class _LeRobotDatasetRuntime(NexuDataset):
                     f"LeRobot training episode {record['episode_index']} has no normalization stats"
                 )
             episodes.append(stats)
-        return aggregate_stats(episodes)
+        result = aggregate_stats(episodes)
+        if self.eligible_frame_indices is not None:
+            if not self.eligible_frame_indices.size:
+                raise ValueError("No imitation-eligible action labels in the training split")
+            actions = []
+            offset = self.action_zero_offset
+            assert offset is not None
+            for index in self.eligible_frame_indices:
+                item = self._read_item(int(index))
+                value = item[self.action_key][offset]
+                if self.action_key in self.singleton_vector_keys:
+                    value = value.reshape(1)
+                actions.append(value.numpy())
+            result[self.action_key] = get_feature_stats(np.stack(actions), axis=0, keepdims=False)
+        return result
 
-    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict]:
-        if self.meta is None:
-            raise ValueError("LeRobot frame metadata is unavailable")
-        source_index = int(self.meta.iloc[index]["source_index"])
+    def _read_item(self, source_index: int):
         try:
             if self._lance_reader is not None:
                 item = self._lance_reader[source_index]
@@ -294,12 +359,25 @@ class _LeRobotDatasetRuntime(NexuDataset):
                 f"Missing local LeRobot frame/video at reader index {source_index}. "
                 "Restore the dataset locally; downloads are disabled."
             ) from error
+        return item
+
+    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict]:
+        if self.meta is None:
+            raise ValueError("LeRobot frame metadata is unavailable")
+        source_index = int(self.meta.iloc[index]["source_index"])
+        item = self._read_item(source_index)
+        for key in self.singleton_vector_keys:
+            value = item[key]
+            if value.ndim == int(key in self.window_keys):
+                item[key] = value.unsqueeze(-1)
         x = TensorDict({key: item[key].clone() for key in self.input_keys}, batch_size=[])
         y = TensorDict({self.action_key: item[self.action_key].clone()}, batch_size=[])
         for key in self.window_keys:
             target = y if key == self.action_key else x
             mask_key = f"{key}_is_pad"
             mask = item[mask_key]
+            if key == self.action_key and self.imitation_eligible_key is not None:
+                mask = mask | self.imitation_masks[source_index]
             target[mask_key] = mask.clone()
             if key in self.video_keys and target[key].ndim == 3 and mask.numel() == 1:
                 # The native reader squeezes a single video frame.

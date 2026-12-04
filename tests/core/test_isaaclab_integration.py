@@ -184,6 +184,7 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
     from nexuml.data.export import export_data_module
     from nexuml.data.exported import ExportedDataset
     from nexuml_library.data.hdf5 import HDF5EpisodeSource
+    from nexuml_library.data.lerobot import LeRobotDataSource
 
     source = HDF5EpisodeSource(
         root=str(recording_path),
@@ -223,6 +224,14 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
             replayed, action = restored[index]
             torch.testing.assert_close(original["observation.state"], replayed["observation.state"])
             torch.testing.assert_close(command, action)
+        frames = LeRobotDataSource(
+            root=str(out),
+            repo_id="local/native-cartpole",
+            split_episodes={"test": (1,)},
+            delta_timestamps={"action": (0.0, 1 / 60)},
+        ).build()
+        _, actions = frames[0]
+        assert actions["action"].shape == (2, 1)
 
 
 @pytest.mark.parametrize(

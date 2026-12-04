@@ -29,7 +29,9 @@ def recording(tmp_path):
             episode.attrs.update(num_samples=3, seed=10 + episode_id, success=episode_id == 0)
             episode["obs/state"] = np.arange(6, dtype=np.float32).reshape(3, 2) + episode_id
             episode["actions"] = np.full((3, 2), episode_id + 0.125, dtype=np.float32)
+            episode["actions"][1] = -99.0
             episode["clock"] = np.array([3.0, 3.05, 3.1], dtype=np.float64)
+            episode["labels/expert"] = np.array([True, False, False])
     return h5, root
 
 
@@ -48,6 +50,7 @@ def _source(root, **overrides):
             "root": str(root),
             "split_episodes": {"train": ("demo_1",), "val": ("demo_0",)},
             "tensor_paths": {"observation.state": "obs/state", "action": "actions"},
+            "metadata_paths": {"expert": "labels/expert"},
             "timestamp_path": "clock",
             "format_version": 1,
             "task": "Move the object",
@@ -57,12 +60,15 @@ def _source(root, **overrides):
     )
 
 
-def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tmp_path):
+@pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
+def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tmp_path, backend):
     pytest.importorskip("lerobot")
+    if backend == "lerobot_lance":
+        pytest.importorskip("lerobot_lancedb")
     _, root = recording
     data = DataSpec(datasets=[DatasetSpec(source=_source(root), split_type="keep")])
     module = NexuDataCreator().build(data)
-    export = export_data_module(module, tmp_path / "dataset", backend="lerobot")
+    export = export_data_module(module, tmp_path / "dataset", backend=backend)
     restored = ExportedDataset(export)
     train = restored.get_split("train").take([2, 0])
     assert train.meta["episode"].tolist() == ["demo_1", "demo_1"]
@@ -84,6 +90,19 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     assert native.meta is not None and native.temporal is not None
     assert native.meta[native.temporal.timestamp_key].tolist() == pytest.approx([3.0, 3.05, 3.1])
     assert native.meta["success"].tolist() == [False] * 3
+    curated = LeRobotDataSource(
+        root=str(export),
+        repo_id="local/hdf5",
+        split_episodes={"train": (0,)},
+        delta_timestamps={"action": (0.0, 0.05)},
+        imitation_eligible_key="expert",
+    ).build()
+    assert len(curated) == 1
+    assert curated[0][1]["action_is_pad"].tolist() == [False, True]
+    assert len(native) == 3
+    stats = curated.train_stats()["action"]
+    assert stats["count"].tolist() == [1]
+    np.testing.assert_array_equal(stats["mean"], [1.125, 1.125])
 
 
 @pytest.mark.parametrize(

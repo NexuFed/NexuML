@@ -252,3 +252,15 @@ flags. It contained no empty reset-only episodes. Standard LeRobot and its
 Lance profile exported the recording from outside the simulator process
 with exact state/action parity. Human teleoperation, Isaac Capture-native
 import, and camera replay from image-free SO-101/G1 recordings remain open.
+
+The same native recording drove a scratch ACT CLI run with four GPU optimizer
+steps. Fresh evaluation of the exported chunked policy at seeds 11000 and
+11001 completed two four-step episodes (native truncations, mean return
+0.0569, no task-success signal). The run caught a singleton action vector
+being squeezed by the native LeRobot reader; both profile readers now expose
+the declared vector axis in an action window.
+
+HDF5 boolean frame metadata also passes through both exports. An explicit
+expert/correction eligibility column masks unsuitable action labels, omits
+empty imitation windows, and removes those labels from action normalization.
+The same data remains visible to a reader without the imitation filter.

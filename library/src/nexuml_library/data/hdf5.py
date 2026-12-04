@@ -30,6 +30,7 @@ class HDF5EpisodeSource(DataSourceDefinition):
     episode_group: _RelativePath = "data"
     split_episodes: dict[Literal["train", "val", "test"], tuple[_RelativePath, ...]]
     tensor_paths: dict[str, _RelativePath]
+    metadata_paths: dict[str, _RelativePath] = Field(default_factory=dict)
     target_keys: tuple[str, ...] = ("action",)
     temporal: TemporalDatasetSpec
     timestamp_path: _RelativePath | None = None
@@ -45,6 +46,7 @@ class HDF5EpisodeSource(DataSourceDefinition):
             self.episode_group,
             *episodes,
             *self.tensor_paths.values(),
+            *self.metadata_paths.values(),
             self.timestamp_path,
         ):
             if path is not None and any(
@@ -78,6 +80,10 @@ class HDF5EpisodeSource(DataSourceDefinition):
         text_keys = {key for key, field in self.temporal.features.items() if field == "text"}
         if reserved.intersection(mapped_keys) or text_keys.intersection((*reserved, *mapped_keys)):
             raise ValueError("HDF5 temporal mappings cannot replace reserved row metadata")
+        if self.metadata_paths.keys() & (
+            reserved | set(mapped_keys) | self.temporal.features.keys()
+        ):
+            raise ValueError("HDF5 sample metadata must use distinct names")
         if self.timestamp_path is None and self.temporal.rate_hz is None:
             raise ValueError("Declare the recorded sample rate when HDF5 timestamps are absent")
         if self.temporal.feature_timestamp_keys:
@@ -213,6 +219,13 @@ class _HDF5EpisodeDataset(NexuDataset):
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"HDF5 episode {name!r} is missing text metadata {key!r}")
                 meta[key] = value
+        for key, path in self.spec.metadata_paths.items():
+            values = _local_dataset(episode, path, h5)
+            if values.shape != (count,) or values.dtype.kind not in "biuf":
+                raise ValueError(
+                    f"HDF5 episode {name!r} metadata {key!r} must be a scalar per frame"
+                )
+            meta[key] = values[:]
         return meta
 
     def validate_split_type(self, split_type: str) -> None:

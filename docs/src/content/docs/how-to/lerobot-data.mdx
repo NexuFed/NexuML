@@ -149,11 +149,20 @@ source identities and split membership. Both `LeRobotDataSource` and
 exists in native LeRobot, the source adds the original as `recorded_<name>`.
 Keep the recorded split when selecting an episode from a NexuML export.
 
+To imitate only expert or corrected interval labels, keep a per-frame
+boolean metadata column and pass its name as `imitation_eligible_key`.
+Action windows must include offset zero. Ineligible targets join the
+padding mask, and windows with no eligible action are omitted.
+`train_stats()` computes action statistics from eligible training labels.
+Leave this option unset for dynamics data that should retain valid
+transitions from failures.
+
 For an existing frame-aligned HDF5 recording, install `nexuml[hdf5]` and use
 `HDF5EpisodeSource` from `nexuml_library.data.hdf5` as the scenario's dataset
 source. Map recorded fields with `tensor_paths`, select whole episode groups
 in `split_episodes`, and describe their shape, dtype and physical meaning in
-`temporal`. Set `timestamp_path` to the stored clock in seconds, or give the
+`temporal`. Map scalar sample annotations such as expert-label eligibility
+with `metadata_paths`. Set `timestamp_path` to the stored clock in seconds, or give the
 recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
 to `data`. This source reads local files without importing a simulator.
 Camera features must already be present in the recording.
