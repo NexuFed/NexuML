@@ -56,7 +56,14 @@ The following disposable probes did not sync the normal workspace.
   No pretrained weights were fetched or fitted. The ordinary upstream
   install is still blocked by wheel availability; the
   [argparse change](https://github.com/savoirfairelinux/num2words/pull/623)
-  remains open.
+  remains open. `lerobot/smolvla_base` at
+  `5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6` (Apache-2.0) lists a
+  906,712,520-byte checkpoint. Its configuration uses native
+  `load_vlm_weights=true` and three camera inputs; its processor uses
+  `HuggingFaceTB/SmolVLM2-500M-Video-Instruct`
+  (`4cde9d208e19519c36917aa170fffc7e381aa0ad`, Apache-2.0,
+  2,029,990,624-byte weights). Map the two simulated cameras and qualify
+  the native missing-view path before finetuning.
 - **Arena.** The official `main` resolved to `a9ecd4a49ac09e4562490e86cbcf1b05ac180e2b`
   in the probe. WebSockets 16.1.1 has upstream wheels; the issue is the Sim
   Kernel upper bound. With scoped overrides the pip Sim graph resolved 448
@@ -88,6 +95,13 @@ The following disposable probes did not sync the normal workspace.
   (`9ddb3081fcda33a8790f79a0007fa9f10d8be52b2a92ef030e2267a32ee1c493`).
   Means and sample standard deviations matched at absolute tolerance `1e-6`;
   calibrated checkpoints strictly reloaded, including processor files.
+  Reloading the Lance calibration for native world training, four CUDA updates
+  changed both denoiser heads while the frozen VAE and its buffers stayed
+  bitwise unchanged. On held-out windows, including terminal padding, action
+  and world losses were `0.898860` and `0.806366`. Changing the conditioned
+  actions with the sampling seed fixed shifted predicted frames by mean
+  absolute `1.27e-6`. This establishes action dependence for the tiny probe,
+  with no comparison against actual counterfactual outcomes.
   The probes do not qualify NexuSession stage resume, CompiledPolicy export
   or Arena rollout for LeWAM.
 - **Cosmo Small.** The initial `Mandred009/cosmo-wam-so101-cubes` metadata
@@ -95,7 +109,23 @@ The following disposable probes did not sync the normal workspace.
   `Mandred009/cosmo-wam-so101-stack91-dino` at
   `8c0ca708bd74c0edfea59729b08f84b6c45dcacd` lists MIT `vae.pt`
   (165,454,065 bytes) and `wam.pt` (204,569,451 bytes). The DINO checkpoint
-  remains a candidate; no weights or encoder assets were downloaded.
+  remains a candidate; no weights or encoder assets were downloaded. Audit
+  its embedded model settings before loading encoder weights. The upstream
+  examples use `facebook/dinov2-small` and
+  `Qwen/Qwen2.5-0.5B-Instruct` for frozen image and instruction embeddings
+  (88,249,960 and 988,097,824 bytes of weights, respectively).
+  In the repository's 20 Hz SO-101 capture, `action` is normalized to joint
+  limits and `processed_action` is the absolute target in radians.
+  `observation.state` is `joint_pos_rel` (measured angle minus the task's
+  default pose). It is not the absolute position expected by the Cosmo target
+  calculation. On all 693 train frames, adding the Lab 3.0 task's named default
+  joint positions reproduced the absolute recorded HDF5 state within `1e-6`
+  radians (initial state for frame zero, preceding transition state thereafter).
+  Subtraction in that absolute frame and conversion to degrees round-tripped
+  to the recorded target; arm deltas were about ±8.6°, while the gripper
+  approached ±100°. Retain the existing state fields for ACT. Cosmo needs
+  explicit gripper mapping and timestamp-aware 20-to-15 Hz alignment; the
+  arm's bounded-delta convention cannot simply be applied to all six joints.
 
 
 OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
