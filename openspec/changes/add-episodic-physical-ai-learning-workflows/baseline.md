@@ -374,6 +374,16 @@ qualification for this episodic workflow remain open.
 
 ## Offline policy dependencies and G1 WAM feasibility
 
+WAM implementation is deferred. This keeps the open LeWAM integration and
+training tasks in scope, with no further runs or downloads until there is a
+reproducible candidate and matching closed-loop setup. LeWAM's native
+calibration CLI also rejects a video-backed base dataset (`Calibration
+requires image-backed base frames`); explicit train-only calibration worked
+only in the scratch probe. GR00T 2 Turbo has no verified public runnable
+release or matching Apple-to-Plate result here; its SONIC motion tokens
+require a separately qualified controller and embodiment. The GR00T N1.7
+VLA reference is independent of this deferral.
+
 - **LeWAM:** Apache-2.0 candidate `5639900ea73b9fd4c684eb7dd84c9af23bf3be5d`
   installed in a scratch uv workspace with no Isaac packages, Torch
   `2.11.0+cu130`, NumPy `2.2.6` and LeRobot `0.6.1`. Its public import
@@ -510,6 +520,20 @@ revolute joints exactly match both upstream joint declarations, with
 evaluation recipe. This does not qualify simulator joint order, the
 controller loop, or predictions from the checkpoint. Receipt:
 `/tmp/opencode/episodic-g1-assets-mJA2hv/contract-preflight.yf96wf/result.json`.
+
+The [pinned AGILE recurrent ONNX export](https://github.com/nvidia-isaac/WBC-AGILE/blob/7259792cf10803aab814d101134d493d24c8f22f/agile/data/policy/velocity_height_g1/unitree_g1_velocity_height_recurrent_student.onnx)
+matched its published LFS digest
+`c8e30ec353bbba464298aeb051963cee17e1f1a484081c726ebb1d7513570da6`.
+The pinned Arena config's 29 input body joints and 12 output leg joints
+are present in the cached 43-joint USD. ONNX Runtime 1.26.0 accepted an
+80-value observation plus two `[1, 1, 256]` recurrent states and emitted
+12 actions plus updated states. With a fixed synthetic standing
+observation, recurrence changed the next action and zeroing both states
+reproduced the first action exactly. All 500 timed CPU calls were finite
+(p50/p95/p99 0.032/0.033/0.034 ms on one thread). This is inference-only
+latency, measured outside physics; stability, joint ordering in the live
+simulator, and end-to-end control deadlines are open. Receipt:
+`/tmp/opencode/episodic-g1-assets-mJA2hv/n17-apple-checkpoint/agile-contract.json`.
 
 The existing GR00T checkout is `e29d8fc` (the Arena N1.6 reference), with
 no ready interpreter. The pinned N1.7 server `4b1dca9d` requires Python
@@ -655,6 +679,23 @@ public recipe. A fresh run of that revision fit for 16 GPU steps without
 Isaac installed, reproduced the same headless return in Isaac, and
 served Viser while running 16 native ticks through the documented command.
 
+NexuML `ee1ec2ba` repeated stock-worker training with the new workspace
+lock (SHA-256 `817fec29a8a60de9c3ecfc65a438fae6bca355923790612e2006dce9d349117c`).
+Job `raysubmit_azk2GD1XhT6HDYHd` synced `library`, `lerobot-lance` and `ray`.
+It installed third-party dependencies with `uv sync --locked --no-build
+--no-install-workspace`, then installed the two workspace editables.
+On the RTX 5080 it confirmed LeRobot 0.7.0, Ray 2.57.0, Torch
+2.11.0+cu130 and no `isaaclab` or `isaacsim` import. The unchanged standard
+LeRobot tutorial fit made 16 CUDA updates and returned test action MSE
+1.0659136772155762. Retrieval job `raysubmit_AuSudguYPjHTVWBy` verified the
+2,725,467-byte package SHA-256
+`45ac024df5927f831285ba3433919d4f61586a359d04447b03ad6ef108547138`.
+Running `python -m nexuml evaluate PACKAGE --device cuda:0 -O
+policy_evaluation.episodes=2` in a fresh Isaac Lab 3.0 process gave the
+same mean return `0.05427443375810981` and two native truncations at
+four steps for seeds 11000–11001. This repeat used the standard PyAV
+reader. Receipts: `/tmp/opencode/episodic-lerobot07-ray.sw74zl/`.
+
 ## SO-101 dual-camera episode capture
 
 NexuLibrary `b29d919` adds `capture.py` and `episodes.py` in
@@ -792,11 +833,35 @@ Both readers rejected the failure-only export as a source of imitation
 normalization statistics. Incomplete runs were kept separate from both
 exports. The benchmark episodes did not enter either collection.
 
+NexuLibrary `2933fd2` extends `capture.py --policy` to existing exported ACT
+and visual PPO policies with the six-action Newton stack contract. The
+recorder preserves raw front/wrist frames and calibration while the
+package receives its original normalized RGB. Separate collection seeds
+174 (ACT) and 175 (visual PPO) each produced 120 native steps and one
+timeout. Both formats reopened with 240 rows, 238 dynamics anchors, 240
+reward labels and zero imitation eligibility. The readers agreed at both
+episode boundaries on sampled RGB, state, actions and masks. The native
+placement/recording regression passed all six tests. Receipts:
+`/tmp/opencode/episodic-so101-cameras-c2841B/{act-feedback-174,vision-feedback-175,check_feedback.log}`.
+
 The Arena Python bridge now validates package-owned inputs against their
 raw sensor declaration before handing them to the policy processor.
 `tests/core/test_arena_policy.py` checks the resulting history and chunk
 sequence on two streams, including one selective reset. This is bridge
 regression coverage; six-action native Arena scoring remains open.
+
+Arena `main` resolved to `a9ecd4a49ac09e4562490e86cbcf1b05ac180e2b`.
+Its own installation guide specifies Lab 3.0.0 and Sim 6.2.0, with
+editable source and a toolchain for dependencies. The pinned
+`websockets==16.1.1` conflicts with the Sim pip kernel's `<15` constraint.
+Against the prebuilt Isaac workstation, the scratch 460-package lock
+resolved but a binary-only sync rejected Arena's Git distribution.
+cuRobo v2 is also Git-only there; the locked MoviePy 1.0.3 and nflows 0.14
+have no wheels in that graph. No Arena wheels were listed on PyPI, the
+NVIDIA Python index or GitHub releases. The CI image is in NVIDIA's staging
+registry; no accessible image or local Arena runtime was found. The
+official Git URL and `branch = "main"` remain the intended source once
+the binary-only runtime can be qualified.
 
 ## G1 native flat velocity tracking
 
@@ -859,14 +924,14 @@ Student inference SHA-256:
 ## Current acceptance status
 
 The checklist in [tasks.md](tasks.md) records complete tasks. The partial
-results below were verified against NexuLibrary `d9dd140` and NexuMLTutorial
+results below were verified against NexuLibrary `2933fd2` and NexuMLTutorial
 `2f092a0`; earlier runs retain their own revisions above.
 
 | Workstream | Verified evidence | Unverified or blocked |
 | --- | --- | --- |
-| Data | Standard LeRobot and converted Lance exports reopen locally with matching windows; stock Ray fits from standard LeRobot. | Stock Ray Lance RGB needs a compatible TorchCodec, shared FFmpeg and NPP combination. |
-| Experience | Native SO-101 scripted/teacher recording, replay, grouped splits, train-only augmentation and separate failure curation. | Human SO-101/G1 teleop needs compatible input/retargeting; SO-101 Mimic needs a task-space recording and corresponding subtask annotations. |
-| Policy | Native ACT updates/resume/export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution; LeWAM's verified import correction is not on upstream `main`. General latent history and measured asynchronous controller execution remain open. |
+| Data | Standard LeRobot and converted Lance exports reopen locally with matching windows; LeRobot 0.7 stock Ray fits from standard LeRobot and exports a policy independently scored in Isaac. | Stock Ray Lance RGB needs a compatible TorchCodec, shared FFmpeg and NPP combination. |
+| Experience | Native SO-101 scripted, teacher and exported camera-policy recording, replay, grouped splits, train-only augmentation and separate failure curation. | Human SO-101/G1 teleop needs compatible input/retargeting; SO-101 Mimic needs a task-space recording and corresponding subtask annotations. |
+| Policy | Native ACT updates/resume/export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution. WAM implementation is deferred. General latent history and measured asynchronous controller execution remain open. |
 | SO-101 | Matching six-action Newton state, vision and ACT evaluations. ACT cohorts scored 0/50 placements each. | Six-action Arena scoring, native Mimic comparison, instruction-conditioned SmolVLA and the LeWAM reference. |
 | G1 | Pinned 29-body-joint velocity comparison; exported student scored 49/50 falls. Both inference repositories granted access; USD joint names match the published Apple-to-Plate config. | Maintained tracking needs a compatible Lab runtime; G1 manipulation still needs the binary N1.7 server and qualified Arena/controller execution. |
 | Evaluation and tutorial | Standalone CartPole capture, local/stock Ray GPU fit, fresh remote headless scoring and separately rendered playback. | Wider qualification of the remaining references, including the native Arena viewer; CartPole does not cover them. |
