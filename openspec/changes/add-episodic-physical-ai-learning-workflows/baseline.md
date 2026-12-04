@@ -359,6 +359,66 @@ not translate to successful placement. Native SO-101 Mimic generation
 is still open. Receipts: `act-wrist-brightness/{export,fit,arena}.log`;
 package SHA-256 `5df967c6371401b2ad622f3542f1f56c9bdf13880cb3f385906214e5c0cf067a`.
 
+### SO-101 placement diagnosis
+
+The six-action native path can complete the task. Replaying the successful
+seed-166 recording placed the cube in 116 Arena steps. The first front RGB,
+wrist RGB and joint observations matched the capture exactly. Subsequent
+worst errors over the replay were 0.000037 front and 0.00352 wrist mean
+absolute pixel error on [0, 1], and 0.00181 rad maximum absolute joint
+error. The feedback IK reference also placed on two of five sampled
+benchmark starts. These controls distinguish the learned failures from a
+broken command mapping, reset, or success predicate.
+
+The wrist-only policy closed too early on the reproduced training start.
+Extending training from 174 to 3,480 optimizer steps reduced held-out loss
+from 0.74147 to 0.62478, but no rollout in the six-start check placed.
+At seed 166 reset, the wide view had 35 red and 56 blue thresholded pixels;
+the wrist view had 224 red and no blue. The closer front view yielded
+260 red and 224 blue. Keeping six train episodes and changing just the
+camera let ACT lift on the training start, but the five nearby benchmark
+starts still produced no placements. A larger run with 19 successful
+training episodes, one offline test episode, 6,800 updates, 24-command
+chunks and replan stride eight also scored 0/50 in the maintained runner.
+Elapsed time improved some grasps without producing a placement in six
+diagnostic starts. Privileged ACT with live cube poses and time placed once
+in 17 diagnostic benchmark starts. Grasp timing, control after a missed
+grasp, and late release remain failure modes; poor viewing geometry alone
+does not explain the zero placement rate. Initializing ACT's camera
+backbone with cached ImageNet weights placed on training seed 166 and
+one of eight diagnostic benchmark starts, but scored 0/16 on separate
+Arena starts 10216–10231.
+
+The ACT recipes now consume the exported episode partitions instead of
+hard-coded episode IDs. A close-view capture carries a distinct image
+feature key through export, fit and native evaluation, so a legacy front
+view cannot be mistaken for the close view. The close-view recipe and seed
+166 capture run through the same public commands as the wide-view recipe.
+NexuLibrary `85a23a0` also adds `ppo_local.py` and
+`arena_evaluation_state.py`. Both the diagnostic and the checked-in
+single-GPU recipe fine-tuned the included imitation actor for 262,144
+Newton frames and 4,096 optimizer updates. The checked-in recipe
+exported a fresh package and placed on 4/8 Arena starts 10101–10108.
+The diagnostic package placed on 25/50 of the matched benchmark starts
+10000–10049. Its package SHA-256 is
+`9214fcba1ebe6935cdd4c6dc6a0275bf417a38de5536a70acb7538560c349e31`;
+the repeat's SHA-256 is
+`f9d0e9910e5a7cf737ca63ec4b7a63992068a7faf31031e1fdfd99cee0e9a38f`.
+Its actor reads simulated object state, joint feedback and elapsed time.
+The same six commands, 120-step horizon, and native placement predicate
+apply to both state PPO and ACT.
+
+The diagnostic PPO package generated 20 successful close-view captures
+from 32 separate seeds (1200–1231). The capture receipts include the
+teacher package hash and native outcome. The 12 failures stayed in raw
+capture storage and were excluded from the exported 18-train/2-test
+episode split. Standard LeRobot and Lance agree on metadata across all
+1,923 frames and on the two image views, joint state, command windows
+and masks for the first, middle and last frame of every episode.
+
+Detailed receipts and rollout traces are in
+`/tmp/opencode/so101-placement-fix/`.
+
 
  OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
 Checked the local heads and their tracking refs on 2026-12-04:
