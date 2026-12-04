@@ -99,6 +99,11 @@ or a new from-scratch policy.
   `71abf2b99a9501b21ab385982e32721230aeaa32` declares
   `isaacteleop[retargeters,ui,cloudxr]~=1.4.145` and a source-based Lab/Mimic
   group. Its G1 tasks and exact teleop/Mimic compatibility are unverified.
+  The newer [Arena release source `bbb3f288`](https://github.com/isaac-sim/IsaacLab-Arena/blob/bbb3f2881aaa4c231224705169c987a879b617a1/pyproject.toml)
+  reports version `0.4.0`, but still requires the source cuRobo pin,
+  MoviePy 1.x and the `websockets==16.1.1` override against Sim's `<15`
+  constraint. Keep the existing Lab/Sim pins until a compatible Arena
+  runtime can reproduce the archived native result.
 - [LeRobot v3 documentation at v0.6.1](https://github.com/huggingface/lerobot/blob/v0.6.1/docs/source/lerobot-dataset-v3.mdx)
   documents native local windows and links to the maintained companion Lance
   converter. `lerobot-lancedb` `0.3.1` (`40bcb659a52df5511cb1c8035b80775a2ff773a7`)
@@ -120,6 +125,13 @@ or a new from-scratch policy.
   published SmolVLA config also loads `HuggingFaceTB/SmolVLM2-500M-Video-Instruct`
   during construction; qualifying the base card alone would not ensure
   a complete offline cache.
+  LeRobot `0.7.1` development metadata still requires `num2words` for
+  SmolVLA; `num2words`'s current upstream metadata still lists `docopt`
+  as a mandatory dependency. The CLI parser is the packaging boundary:
+  upstream can publish a `docopt` wheel or move it to CLI-only
+  dependencies. An upstream [argparse proposal](https://github.com/savoirfairelinux/num2words/pull/623)
+  would remove the dependency and is still open. No replacement
+  package or metadata override was applied.
 - Arena documents GR00T N1.6 with its G1 Whole Body Controller and a native
   simulated OpenXR Quest 3 workflow. The Arena checkpoint
   `nvidia/GN1x-Tuned-Arena-G1-Loco-Manipulation` at `629479fedb1cf97c2f11ddc49eed951c5b750139`
@@ -578,6 +590,15 @@ Fresh local Isaac evaluation completed seeds 11000–11001 at mean return
 to standard LeRobot for the same local and stock-worker training path;
 it still exports both formats and demonstrates both readers.
 
+The same package was evaluated on a separate short-lived Kubernetes Job
+using the already cached Isaac workstation image and NexuML source at
+`7b807f11`. Fresh remote headless evaluation reproduced the local return
+and both native truncations. A separate read-only `nexuml play --viewer
+viser` ran 3,600 native ticks and exited cleanly. The browser connected
+to its WebSocket through a loopback Kubernetes port-forward. This browser
+reported WebGL unavailable, so the connection is verified but remote
+rendered frames are not. No viewer or recording was attached to scoring.
+
 ## SO-101 dual-camera episode capture
 
 NexuLibrary `b29d919` adds `capture.py` and `episodes.py` in
@@ -623,6 +644,9 @@ A simulator-free process confirmed sampled RGB/calibration and action-window
 parity, exact commanded/processed actions and the original 20 Hz clock.
 The native regression also repeated the scripted placement without a
 replay fixture. This does not qualify human teleop or Mimic.
+NexuLibrary `d9dd140` marks new captures on native benchmark seeds
+10000–10049 as test-only in the recording itself. Separate collection
+seeds remain eligible for review and training.
 
 The simulator-free HDF5 regression exercises a failed episode with distinct
 proposed, commanded and executed actions and a separately approved correction.
@@ -671,6 +695,26 @@ RGB predictions for both cameras. This is native source compatibility
 evidence; the ordinary locked dependency, NexuSession adapter and
 closed-loop LeWAM evaluation remain open.
 
+A paired ACT check replaced only the seed-166 training RGB with a
+train-only brightness variant (seed 7, amplitude 0.15, applied gain
+1.037529). Both fits used the same 116 action/state frames, 30 GPU
+optimizer steps and the unchanged
+seed-9104 offline test episode. All 99 RGB/state samples and action windows
+in the test episode were identical across exports. Held-out ACT loss was
+1.65465 for the original and 1.66453 for the variant. Fresh Newton scoring on seeds
+10000–10049 gave 0/50 placements for each, all native timeouts; mean
+returns were 1.09547 and 1.08989. This small, paired check does not
+establish that visual augmentation improves or degrades placement.
+Inference SHA-256, respectively:
+`757bfef3a42a3071dd781368fe4584a6458693dfd028a1555af2ebbac1b07f87`,
+`3fff2606b1803d0f22d0ec66f23ea9c69af3853d91ba89b6b76bfb2348988520`.
+
+The Arena Python bridge now validates package-owned inputs against their
+raw sensor declaration before handing them to the policy processor.
+`tests/core/test_arena_policy.py` checks the resulting history and chunk
+sequence on two streams, including one selective reset. This is bridge
+regression coverage; six-action native Arena scoring remains open.
+
 ## G1 native flat velocity tracking
 
 NexuLibrary `e7ce222` adds `configs/robotics/g1_locomotion/`. It uses
@@ -701,6 +745,12 @@ RSL-RL exported actor SHA-256:
 `ea2ee7c8348344650edcc3eed89c779aa1526699590e55a1f9e9684718fa77c1`.
 Neither trained stable walking at this budget. This is native velocity
 tracking; it does not qualify motion tracking, SONIC or G1 manipulation.
+The maintained [G1 whole-body motion-tracking task](https://github.com/isaac-sim/IsaacLab/commit/dadafc683a5fdbde76e7bb51f76821143bbdfc1a)
+now exists on the Isaac Lab 3.1 release line. It uses a separate 29-joint
+asset without dexterous hands and a `MotionLoader` absent from the pinned
+3.0 runtime. No 3.1 wheel was listed on the official NVIDIA or PyPI
+indexes at this check. Qualify its separate asset/action mapping against
+the NexuML profile before recording motion metrics.
 
 NexuLibrary `aefa625` makes the RSL-RL comparison reproducible and counts
 actual optimizer steps. The verification repeat again completed 1,280
