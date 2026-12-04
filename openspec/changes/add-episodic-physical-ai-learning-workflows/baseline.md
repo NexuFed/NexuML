@@ -444,3 +444,17 @@ separate controller qualification.
   checkpoint plus the simulator was not measured on the local 4080 SUPER.
 
 No reference assets, datasets or weights were downloaded for this audit.
+
+## SO-101 scratch PPO reference smoke
+
+NexuLibrary `c8fdb03` adds `configs/robotics/so101_pick_place/scratch.py`.
+It reuses the six-action Newton task and native placement predicate, gives
+only the critic the clock, and starts without the imitation checkpoint.
+A one-batch GPU run (seed 17, 4,096 frames, 64 optimizer steps) exported a
+trainer checkpoint and separate policy. The fresh evaluator used the recipe
+as its native task definition and the package as its weight source
+(`sha256:97744449fb66a3089a077fca2458dc5e2c81faa0e3f874dace5637b3b7cbc88e`).
+Held-out seeds 10000–10049 reached 0/50 placements, all ending after the
+120-step limit; mean return was 0.03126. This qualifies the new recipe's
+execution and metric path; the planned training budget, native baseline
+comparison and matching Arena benchmark remain open.
