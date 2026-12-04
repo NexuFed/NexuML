@@ -529,6 +529,13 @@ Camera student package SHA-256:
 These establish learning and deployment behavior; the placement task
 remains unsolved at this budget and Arena scoring remains open.
 
+The prepared Lab 3.0/Sim 6.2 interpreter has neither Arena nor cuRobo.
+The existing Arena source checkout at `a2f421e` has no runnable
+environment or matching container; its offline frozen binary admission
+fails at the editable Isaac Lab submodule. The existing reach suite
+still has five actions. It cannot score these six-action placement
+packages without a compatible runtime and matching Arena composition.
+
 ## Public CartPole episode tutorial
 
 NexuMLTutorial `b3f459e`, run against NexuML `82042289`, provides
@@ -604,6 +611,18 @@ The installed Mimic registry has Franka stacking and G1 absolute
 loco-manipulation, but no SO-101 stack entry. A SO-101 integration needs
 its own task-space mapping and a qualified replay of the converted
 targets. Human capture still requires a compatible input device.
+
+NexuLibrary `ebc3be1` adds `capture.py --scripted`, using the native SO-101
+IK controller with live object feedback and the existing normalized
+six-action interface. The seed-166 GPU capture placed in 116 native steps;
+seeds 165 and 167 reached timeout without placement. Failures are retained
+as separate recordings. The successful trajectory
+(`sha256:8335a4359fc3c00950ece379e41396f60326bf1c7a98262a67ead1f8990b1fd0`)
+and the separate seed-9104 test recording were exported in both formats.
+A simulator-free process confirmed sampled RGB/calibration and action-window
+parity, exact commanded/processed actions and the original 20 Hz clock.
+The native regression also repeated the scripted placement without a
+replay fixture. This does not qualify human teleop or Mimic.
 
 The simulator-free HDF5 regression exercises a failed episode with distinct
 proposed, commanded and executed actions and a separately approved correction.
