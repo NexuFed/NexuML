@@ -316,6 +316,14 @@ def test_maintained_adapters_use_base_torch_and_preserve_sampling_semantics():
     command = torch.ones(2, 2)
     output = TensorDict({"command": command}, batch_size=[2])
     assert torch.equal(direct(output)["action"], command)
+    clipped = DirectActionAdapter(source_key="command", clip_to_bounds=True).build(continuous)
+    output["command"] = torch.tensor([[2.0, -3.0], [float("inf"), 0.5]])
+    torch.testing.assert_close(
+        clipped(output)["action"], torch.tensor([[1.0, -1.0], [float("inf"), 0.5]])
+    )
+    assert not list(clipped.buffers()) and not clipped.state_dict()
+    output["command"] = torch.full((2, 2), 3, dtype=torch.int64)
+    assert torch.equal(clipped(output)["action"], output["command"])
     discrete = InteractionContract(
         observations={"observation": TensorFieldContract(shape=(4,), dtype="float32")},
         actions={"action": TensorFieldContract(shape=(), dtype="int64", num_values=3)},

@@ -1,5 +1,7 @@
 """Direct, bounded Gaussian and categorical deployment semantics."""
 
+from math import isfinite
+
 import torch
 from pydantic import Field
 from tensordict import TensorDict
@@ -102,20 +104,39 @@ class DirectActionAdapter(ActionAdapterDefinition):
 
     source_key: str = "action"
     action_key: str = "action"
+    clip_to_bounds: bool = Field(default=False, exclude_if=lambda value: not value)
 
     def build(self, contract: InteractionContract) -> nn.Module:
         if self.action_key not in contract.actions:
             raise ValueError(f"Unknown action field {self.action_key!r}")
-        return _DirectAdapter(self.source_key, self.action_key)
+        if not self.clip_to_bounds:
+            return _DirectAdapter(self.source_key, self.action_key)
+        field = contract.actions[self.action_key]
+        if (
+            contract.action_space != "continuous"
+            or not field.dtype.startswith("float")
+            or not isinstance(field.low, float)
+            or not isinstance(field.high, float)
+            or not isfinite(field.low)
+            or not isfinite(field.high)
+        ):
+            raise ValueError("Clipping requires finite scalar bounds on a floating-point action")
+        return _DirectAdapter(self.source_key, self.action_key, (field.low, field.high))
 
 
 class _DirectAdapter(nn.Module):
-    def __init__(self, source_key, action_key):
+    def __init__(self, source_key, action_key, bounds=None):
         super().__init__()
         self.source_key, self.action_key = source_key, action_key
+        self.bounds = bounds
 
     def forward(self, output, *, deterministic=True):
-        return TensorDict({self.action_key: output[self.source_key]}, batch_size=output.batch_size)
+        action = output[self.source_key]
+        bounds = getattr(self, "bounds", None)
+        if bounds is not None and action.is_floating_point():
+            # Keep nonfinite commands visible to the policy boundary validator.
+            action = torch.where(torch.isfinite(action), action.clamp(*bounds), action)
+        return TensorDict({self.action_key: action}, batch_size=output.batch_size)
 
 
 @action_adapter("GaussianActionAdapter")
