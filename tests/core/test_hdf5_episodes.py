@@ -10,7 +10,7 @@ from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, Tensor
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.export import export_data_module
 from nexuml.data.exported import ExportedDataset
-from nexuml_library.data.hdf5 import HDF5EpisodeSource
+from nexuml_library.data.hdf5 import HDF5EpisodeSource, write_hdf5_rgb_variants
 from nexuml_library.data.lerobot import LeRobotDataSource
 
 
@@ -103,6 +103,52 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     stats = curated.train_stats()["action"]
     assert stats["count"].tolist() == [1]
     np.testing.assert_array_equal(stats["mean"], [1.125, 1.125])
+
+
+def test_persistent_rgb_variants_keep_train_lineage_and_supervision(recording, tmp_path):
+    h5, root = recording
+    cameras = ("front", "wrist")
+    pixels = np.arange(36, dtype=np.uint8).reshape(3, 3, 2, 2) + 32
+    with h5.File(root, "r+") as file:
+        for episode in file["data"].values():
+            for key in cameras:
+                episode[f"obs/{key}"] = pixels
+    source = _source(root)
+    for key in cameras:
+        source.temporal.features[key] = TensorFieldContract(
+            shape=(3, 2, 2), dtype="uint8", modality="video"
+        )
+        source.tensor_paths[key] = f"obs/{key}"
+
+    variant = tmp_path / "variant.hdf5"
+    write_hdf5_rgb_variants(source, variant, brightness=0.25, seed=7)
+    derivative = source.model_copy(
+        update={"root": str(variant), "split_episodes": {"train": ("demo_1",)}}
+    )
+    merged = (
+        NexuDataCreator()
+        .build_dataset(
+            DataSpec(
+                datasets=[
+                    DatasetSpec(source=item, split_type="keep") for item in (source, derivative)
+                ]
+            )
+        )
+        .get_split("train")
+    )
+    assert len(merged) == 6 and merged.meta["recording_group"].nunique() == 1
+    with h5.File(variant, "r") as file, h5.File(root, "r") as original:
+        assert list(file["data"]) == ["demo_1"]
+        episode = file["data/demo_1"]
+        gain = episode.attrs["rgb_brightness_gain"]
+        assert gain == np.random.default_rng(7).uniform(0.75, 1.25)
+        for key in cameras:
+            np.testing.assert_array_equal(episode[f"obs/{key}"][:], np.rint(pixels * gain))
+            np.testing.assert_array_equal(original[f"data/demo_1/obs/{key}"][:], pixels)
+        np.testing.assert_array_equal(episode["actions"][:], original["data/demo_1/actions"][:])
+        np.testing.assert_array_equal(episode["clock"][:], original["data/demo_1/clock"][:])
+    with pytest.raises(ValueError, match="variants are training episodes"):
+        derivative.model_copy(update={"split_episodes": {"test": ("demo_1",)}}).build()
 
 
 @pytest.mark.parametrize(

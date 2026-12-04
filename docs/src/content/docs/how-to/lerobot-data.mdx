@@ -188,6 +188,21 @@ targets. `transitions` keeps reward and termination flags. Set the episode
 budget in the evaluation scenario and use a separate collection run from
 your held-out benchmark. Read `output/dataset.hdf5` in the data consumer.
 
+For new physical trajectories, set native reset events in the collection
+task's `isaac_task_config` function. For example, on the CartPole manager
+task, `cfg.events.reset_cart_position.params["position_range"] = (0.25, 0.26)`
+varies the initial slider offset before recording. Use separate seeds and
+leave the benchmark task configuration fixed.
+
+For visual variants of existing HDF5 training episodes, call
+`write_hdf5_rgb_variants(source, output, brightness=0.1, seed=7)`. The output
+contains only the selected training groups, with one brightness gain per
+episode shared across cameras and time. Open the copy as a second
+`HDF5EpisodeSource` with the same mappings and a train-only `split_episodes`.
+It shares the parent episode's `recording_group` by default, while keeping
+its own source identity. For online augmentation, use `ConsistentRGBJitter`
+in the training pipeline on normalized RGB tensors instead.
+
 For ROS 2 MCAP, install `nexuml[mcap]` and use `ROS2MCAPEpisodeSource` from
 `nexuml_library.data.mcap`. Put one episode per file and assign the files to
 splits with `split_files`. Each `MCAPField` maps a topic and, for numeric

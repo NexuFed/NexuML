@@ -274,3 +274,76 @@ rejected the entire output. LeRobot video encoding is lossy: the two
 backends decode matching images, while rendered-vs-original pixel parity
 is measured before encoding. This qualifies the v1 native snapshot path;
 SO-101/G1 replay and Mimic-generated episodes are tracked in their own tasks.
+
+The collection fixture varied the slider offset through Isaac Lab's
+native reset event. Both recorded offsets were distinct and within
+`[0.25, 0.26]`; snapshot replay still matched their RGB images exactly.
+For cheap persistent variants, the HDF5 fixture applies one seeded gain
+across two cameras and all frames of a training episode, leaving camera
+geometry, actions and clocks intact. It verifies source/variant grouping
+and fails attempts to open variants in held-out splits. On-the-fly
+`ConsistentRGBJitter` remains the training-pipeline option.
+
+## Capture compatibility and regression qualification
+
+[Isaac Capture v1.4.145](https://github.com/NVIDIA/IsaacCapture/tree/5bbe49d4c92746076196216c3f74e08ae509809a)
+native tracker MCAP is a flatbuffer input log without robot commands, reset
+snapshots or episode boundaries. The LeRobot data guide routes paired task
+HDF5 and LeRobot exports through the existing adapters, and explains how
+to record a new simulated rollout when only a tracker stream exists. The
+ROS 2 CDR reader rejects a mapped non-CDR payload with that conversion
+guidance. Its asynchronous camera/state fixture remains the real-format
+test; no human capture was run.
+
+The native collection test loads a complete policy package through the
+independent evaluator before creating its HDF5 output. Trainer checkpoints
+and optimizer state are absent from this inference package. The package
+also evaluates directly through the existing runtime when recording is
+disabled. The old packaged policies without action-chunk metadata still
+follow their one-action evaluation path; typed bounds and physical
+compatibility are checked as before.
+
+The combined NexuML CPU selection (`pytest -q tests/core -m 'not slow and
+not requires_data and not requires_simulator and not requires_system and
+not requires_hardware and not requires_gpu'`) passed **1,871** tests with
+137 deselected, including legacy export/data and independent evaluation,
+through `aef0733a`. The pinned sibling CPU and native SO-101 results above
+cover the existing examples, before the new SO-101 recipes.
+
+## Offline policy dependencies and G1 WAM feasibility
+
+- **LeWAM:** Apache-2.0 candidate `5639900ea73b9fd4c684eb7dd84c9af23bf3be5d`
+  installed in a scratch uv workspace with no Isaac packages, Torch
+  `2.11.0+cu130`, NumPy `2.2.6` and LeRobot `0.6.1`. Its public import
+  fails before model construction: `processor_wam.py` imports
+  `lerobot.types`, while the package's own LeRobot pin ships
+  `lerobot.lerobot_types`. Upstream `main` still points at this same
+  revision. No local shim or compatibility override is qualified.
+- **SmolVLA:** the same scratch workspace lock can resolve the model
+  extra with Transformers `5.5.4`, but its binary-only sync fails
+  because `num2words==0.5.14` depends on sdist-only `docopt==0.6.2`.
+  The resolution also requires separating the published combined
+  `robots` extra from LeRobot. No workspace dependency changes were
+  applied. Neither the SmolVLA weights nor the SmolVLM2 backbone were
+  present in the default local model cache.
+- **G1 action contract:** [Arena 0.4.0](https://isaac-sim.github.io/IsaacLab-Arena/release/0.4.0/pages/example_workflows/locomanipulation/step_5_evaluation.html)
+  records upper-body end-effector commands through `g1_wbc_pink`
+  and runs N1.6 using `g1_wbc_joint`: upper-body joint targets plus
+  lower-body WBC inputs. These are different targets. A bounded WAM
+  experiment can start with one fixed-goal, stationary manipulation task
+  and predict only its recorded upper-body joint/gripper commands, while
+  the version-matched WBC holds a fixed lower-body reference. A separate
+  locomotion experiment could predict velocity references if that
+  controller's named input contract is qualified. Neither can consume
+  SONIC's 64-dimensional tokens or replace the 29-DoF balance controller.
+- **Data and compute:** LeWAM expects two context frames `[-1, 0]`,
+  a command horizon `H`, and RGB targets `[H-1, H]` with padding masks.
+  Start with one camera at a reduced resolution and `H=2`; keep the
+  robot, controller, frame clocks and train/held-out episode splits fixed.
+  State/action stats must come only from training. The available RTX
+  4080 SUPER has 16,376 MiB; peak VRAM and inference latency could not be
+  measured before the import failure. The first viable trial must
+  measure batch-size-1 peak allocation and chunk latency against the
+  selected task's control period before increasing cameras or horizon.
+  There is no qualified G1 dataset with these controller targets here,
+  so the conditional G1 WAM training/Arena trial did not run.

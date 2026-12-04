@@ -4,6 +4,7 @@ import importlib.abc
 import json
 from pathlib import Path
 import sys
+from typing import Any
 
 
 def _equal(left, right):
@@ -724,13 +725,14 @@ def _local_fit_round(output):
     (output / "oracle.json").write_text(json.dumps({"critic": capture.critic}) + "\n")
 
 
-def _configure_episode_cartpole(cfg: object, *, output_dir: str) -> None:
+def _configure_episode_cartpole(cfg: Any, *, output_dir: str) -> None:
     from nexuml_library.environments.isaaclab_recording import configure_episode_recording
     from nexuml_library.scenarios.reinforcement.isaaclab_sensor_cartpole_task import (
         configure_sensor_cartpole,
     )
 
     configure_sensor_cartpole(cfg, modalities=["rgb"], width=32, height=32)
+    cfg.events.reset_cart_position.params["position_range"] = (0.25, 0.26)
     configure_episode_recording(
         cfg,
         output=output_dir,
@@ -745,6 +747,7 @@ def _record_episodes(output):
 
     from isaaclab_job import _configure_episode_cartpole
     from nexuml.core.compiler import compile
+    from nexuml.core.export import export_package, load_inference_package
     from nexuml.core.policy import CompiledPolicy
     from nexuml.core.types import PolicyEvaluationSpec
     from nexuml.evaluation.policy import evaluate_policy
@@ -752,6 +755,11 @@ def _record_episodes(output):
     from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_rgb_cartpole_ppo
 
     scenario = isaac_rgb_cartpole_ppo()
+    policy_path = output / "policy"
+    export_package(CompiledPolicy.from_pipeline(compile(scenario)), policy_path)
+    policy, _, metadata = load_inference_package(policy_path)
+    assert metadata["artifact_kind"] == "policy"
+    assert not (policy_path / "lightning.ckpt").exists()
     definition = scenario.interaction.environment
     scenario.interaction.environment = definition.model_copy(
         update={
@@ -763,7 +771,7 @@ def _record_episodes(output):
     scenario.policy_evaluation = PolicyEvaluationSpec(
         episodes=2, seed=10000, max_steps_per_episode=8
     )
-    policy = CompiledPolicy.from_pipeline(compile(scenario)).to(torch.device("cuda:0"))
+    policy = policy.to(torch.device("cuda:0"))
     metrics = evaluate_policy(policy, scenario)
     assert metrics["eval/policy/episodes"] == 2
 

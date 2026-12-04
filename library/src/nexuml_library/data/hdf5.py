@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import math
 from importlib import import_module
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal, Self
 
 import numpy as np
@@ -20,6 +22,7 @@ from nexuml.data.dataset import NexuDataset
 
 
 _RelativePath = Annotated[str, Field(min_length=1)]
+_RECORDING_GROUP = "recording_group"
 
 
 @data_source("HDF5Episodes")
@@ -76,7 +79,17 @@ class HDF5EpisodeSource(DataSourceDefinition):
             self.temporal.stream_key,
             self.temporal.split_group_key,
         )
-        reserved = {"frame_index", "split", "source_dataset", "provenance", "seed", "success"}
+        reserved = {
+            "frame_index",
+            "split",
+            "source_dataset",
+            "provenance",
+            "seed",
+            "success",
+            "rgb_brightness_gain",
+        }
+        if self.temporal.split_group_key is None:
+            reserved.add(_RECORDING_GROUP)
         text_keys = {key for key, field in self.temporal.features.items() if field == "text"}
         if reserved.intersection(mapped_keys) or text_keys.intersection((*reserved, *mapped_keys)):
             raise ValueError("HDF5 temporal mappings cannot replace reserved row metadata")
@@ -127,11 +140,71 @@ def _local_dataset(group, path, h5):
     return dataset
 
 
+def write_hdf5_rgb_variants(
+    source: HDF5EpisodeSource, output: Path, *, brightness: float, seed: int
+) -> None:
+    """Write train-only RGB variants using one seeded gain per episode across all cameras.
+
+    The source is read-only. Actions, camera geometry and sample clocks are copied unchanged.
+
+    Raises:
+        FileExistsError: If the output already exists.
+        ValueError: If the source has no selected training episodes or suitable RGB fields.
+    """
+    episodes = source.split_episodes.get("train", ())
+    cameras = [
+        key
+        for key, field in source.temporal.features.items()
+        if isinstance(field, TensorFieldContract)
+        and field.modality == "video"
+        and field.dtype == "uint8"
+        and len(field.shape) == 3
+        and field.shape[0] == 3
+    ]
+    if not episodes or not cameras or not math.isfinite(brightness) or not 0 < brightness <= 1:
+        raise ValueError(
+            "RGB variants require training episodes, CHW uint8 RGB and 0 < brightness <= 1"
+        )
+    output = output.expanduser().absolute()
+    if output.exists():
+        raise FileExistsError(output)
+    original = _HDF5EpisodeDataset(source)
+    rng = np.random.default_rng(seed)
+    h5 = _h5py()
+    with TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / output.name
+        with h5.File(original.path, "r") as recording, h5.File(staged, "x") as variant:
+            variant.attrs.update(recording.attrs)
+            variant.attrs.setdefault("parent_recording", str(original.path))
+            variant.attrs["rgb_augmentation_seed"] = seed
+            dataset = _local_link(recording, source.episode_group, h5)
+            selected = variant.create_group(source.episode_group)
+            selected.attrs.update(dataset.attrs)
+            total = 0
+            for name in episodes:
+                dataset.copy(name, selected)
+                episode = selected[name]
+                gain = rng.uniform(1 - brightness, 1 + brightness)
+                episode.attrs["rgb_brightness_gain"] = gain
+                total += len(_local_dataset(episode, source.tensor_paths[cameras[0]], h5))
+                for key in cameras:
+                    frames = _local_dataset(episode, source.tensor_paths[key], h5)
+                    for index in range(len(frames)):
+                        frames[index] = np.rint(frames[index] * gain).clip(0, 255).astype(np.uint8)
+            selected.attrs["total"] = total
+        stat = original.path.stat()
+        if (stat.st_size, stat.st_mtime_ns) != original.identity:
+            raise ValueError("The HDF5 recording changed during RGB augmentation")
+        output.hardlink_to(staged)
+
+
 class _HDF5EpisodeDataset(NexuDataset):
     def __init__(self, spec: HDF5EpisodeSource) -> None:
         self.path = Path(spec.root).expanduser().resolve()
         self.spec = spec
         self.temporal = spec.temporal
+        if self.temporal.split_group_key is None:
+            self.temporal = self.temporal.model_copy(update={"split_group_key": _RECORDING_GROUP})
         stat = self.path.stat()
         self.identity = stat.st_size, stat.st_mtime_ns
         frames = []
@@ -147,6 +220,10 @@ class _HDF5EpisodeDataset(NexuDataset):
             parent = file.attrs.get("parent_recording")
             if isinstance(parent, str) and parent:
                 self.provenance["parent_recording"] = parent
+            if "rgb_augmentation_seed" in file.attrs:
+                if set(spec.split_episodes) != {"train"}:
+                    raise ValueError("Persistent RGB variants are training episodes")
+                self.provenance["rgb_augmentation_seed"] = int(file.attrs["rgb_augmentation_seed"])
             if "env_args" in group.attrs:
                 self.provenance["environment_json"] = json.dumps(
                     json.loads(group.attrs["env_args"]), sort_keys=True
@@ -200,18 +277,23 @@ class _HDF5EpisodeDataset(NexuDataset):
                 self.spec.temporal.timestamp_key: timestamps,
                 "frame_index": index,
                 "split": split,
-                "source_dataset": self.provenance.get("parent_recording", str(self.path)),
+                "source_dataset": str(self.path),
                 "provenance": [self.provenance] * count,
             }
         )
         for key in ("seed", "success"):
             if key in episode.attrs:
                 meta[key] = episode.attrs[key]
+        if "rgb_brightness_gain" in episode.attrs:
+            meta["rgb_brightness_gain"] = float(episode.attrs["rgb_brightness_gain"])
         for key in (self.spec.temporal.stream_key, self.spec.temporal.split_group_key):
             if key is not None:
                 if key not in episode.attrs:
                     raise ValueError(f"HDF5 episode {name!r} is missing stream or group {key!r}")
                 meta[key] = episode.attrs[key]
+        if self.spec.temporal.split_group_key is None:
+            parent = self.provenance.get("parent_recording", str(self.path))
+            meta[_RECORDING_GROUP] = json.dumps([parent, name])
         for key, feature in self.spec.temporal.features.items():
             if feature == "text":
                 value = (

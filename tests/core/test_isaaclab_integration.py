@@ -166,15 +166,18 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
     with h5py.File(recording_path, "r") as recording:
         assert recording.attrs["format_version"] == 1
         assert list(recording["data"]) == ["demo_0", "demo_1"]
+        starts = []
         for episode in recording["data"].values():
             assert episode.attrs["num_samples"] == 4
             assert episode["frames/observations/rgb"].shape == (4, 3, 32, 32)
             assert episode["frames/observations/state"].shape == (4, 4)
+            starts.append(episode["frames/observations/state"][0, 0])
             assert episode["frames/timestamp"][:].tolist() == pytest.approx(
                 [0, 1 / 60, 2 / 60, 3 / 60]
             )
             assert episode["actions"].shape == episode["processed_actions"].shape == (4, 1)
             assert episode["transitions/truncated"][:].tolist() == [False, False, False, True]
+        assert all(0.25 <= start <= 0.26 for start in starts) and starts[0] != starts[1]
 
     import numpy as np
 
@@ -243,7 +246,11 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
         DataSpec(datasets=[DatasetSpec(source=source, split_type="keep")])
     )
     native = module.dataset.get_split("test")
-    assert native.meta["source_dataset"].tolist() == [str(without_rgb)] * 4
+    assert native.meta["source_dataset"].tolist() == [str(restored_path)] * 4
+    assert (
+        native.meta["recording_group"].map(json.loads).tolist()
+        == [[str(without_rgb), "demo_1"]] * 4
+    )
     for backend in ("lerobot", "lerobot_lance"):
         if backend == "lerobot_lance" and importlib.util.find_spec("lerobot_lancedb") is None:
             break
