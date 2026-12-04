@@ -73,7 +73,7 @@ def test_native_validation_lock_has_one_opencv_provider():
     assert Version(requests["version"]) >= Version("2.32.4")
 
 
-def test_workspace_pins_are_separate_from_published_requirements():
+def test_exact_dependency_versions_live_in_the_lock():
     for path in (Path("pyproject.toml"), Path("library/pyproject.toml")):
         manifest = tomllib.loads(path.read_text())
         project = manifest["project"]
@@ -84,6 +84,7 @@ def test_workspace_pins_are_separate_from_published_requirements():
             *manifest.get("dependency-groups", {}).values(),
             uv.get("override-dependencies", []),
             uv.get("exclude-dependencies", []),
+            uv.get("constraint-dependencies", []),
         )
         for group in groups:
             for entry in group:
@@ -96,14 +97,6 @@ def test_workspace_pins_are_separate_from_published_requirements():
                         path,
                         value,
                     )
-    core = tomllib.loads(Path("pyproject.toml").read_text())
-    pins = list(map(Requirement, core["tool"]["uv"]["constraint-dependencies"]))
-    lock = tomllib.loads(Path("uv.lock").read_text())
-    for requirement in pins:
-        versions = [
-            package["version"] for package in lock["package"] if package["name"] == requirement.name
-        ]
-        assert versions and all(version in requirement.specifier for version in versions)
 
 
 def test_numpy_override_supports_python314_wheels():

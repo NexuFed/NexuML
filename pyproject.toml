@@ -219,8 +219,6 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and py
 # Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
 index-strategy = "first-index"
 prerelease = "if-necessary"
-# Tested runtime versions; do not override conflicting upstream dependencies.
-constraint-dependencies = ["isaaclab==3.0.0", "lerobot==0.7.0", "torchrl==0.14.0"]
 # Isaac Sim and LeRobot require different filelock versions. Lock both profiles,
 # including their forwarding extras, but install them in separate environments.
 conflicts = [

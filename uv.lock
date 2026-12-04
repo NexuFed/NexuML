@@ -50,11 +50,6 @@ members = [
     "nexuml",
     "nexuml-library",
 ]
-constraints = [
-    { name = "isaaclab", specifier = "==3.0.0", index = "https://pypi.nvidia.com/" },
-    { name = "lerobot", specifier = "==0.7.0" },
-    { name = "torchrl", specifier = "==0.14.0" },
-]
 overrides = [
     { package = { name = "lerobot" }, dependencies = [{ name = "opencv-python-headless-noffmpeg", specifier = ">=4.14.0.94rc3" }] },
     { name = "numpy", marker = "python_full_version < '3.14'", specifier = ">=2.3.1" },

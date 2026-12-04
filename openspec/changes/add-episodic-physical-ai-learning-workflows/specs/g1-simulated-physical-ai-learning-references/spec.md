@@ -35,7 +35,11 @@ NexuLibrary SHALL retain revision-bound GR00T N1.7 Apple-to-Plate and Pink IK/AG
 - **THEN** exact task, action/observation contract and controller identity are retained, any differing protocols are disclosed, and no new GR00T or SONIC execution or training is required.
 
 ### Requirement: Lightweight G1 WAM feasibility
-NexuLibrary SHALL assess LeWAM and Cosmo (or a justified maintained small WAM) for G1 Apple-to-Plate using existing Pink IK/AGILE action/controller contract. Verify exact recorded and processed state/action dimensions, named joint and motion targets, timebase, licenses, dataset and measured GPU memory in unified environment. Use same task and held-out setup where possible; bounded stationary upper-body learning with qualified lower-body references is acceptable as a separately labeled experiment, not evidence of full-body task parity. Bounded native training, complete export and Arena evaluation SHALL run only where feasible and approved. Do not assume equal observation/action dimensions, reuse incompatible SO-101 relative action mapping or translate SONIC tokens into AGILE targets. Scratch or partial-transfer learning SHALL be distinguished from pretrained full-model fine-tuning.
+NexuLibrary SHALL assess LeWAM and Cosmo (or a justified maintained small WAM) for G1 Apple-to-Plate using the existing Pink IK/AGILE action and controller contract. Bounded native training, complete export and Arena evaluation SHALL run only where feasible and approved.
+
+#### Scenario: An approved candidate can run
+- **WHEN** The candidate is selected for evaluation
+- **THEN** the report verifies exact recorded and processed state/action dimensions, named joint and motion targets, timebase, licenses, dataset and measured GPU memory in the unified environment. Use the same task and held-out setup where possible. Label stationary upper-body learning with qualified lower-body references separately from full-body task parity. Distinguish scratch or partial transfer from pretrained full-model fine-tuning. Reject incompatible SO-101 action mappings and SONIC tokens; do not assume equal observation or action dimensions.
 
 #### Scenario: Lightweight G1 WAM feasibility is exercised
 - **WHEN** A candidate cannot fit approved compute or lacks a compatible action model

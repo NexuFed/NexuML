@@ -45,26 +45,33 @@ Existing policy/execution seams SHALL compose high-level policy outputs with qua
 - **THEN** the command contract and timing are validated, controller deadlines and latency tails are measured, reset clears pending actions and incompatible hand/joint or motion-token contracts fail before execution.
 
 ### Requirement: One upgradeable shared Physical AI runtime
-NexuML SHALL provide one uv-managed dependency environment and one uv.lock for in-scope Isaac Lab/Sim/Arena, TorchRL, LeRobot/Lance, ACT, SmolVLA, LeWAM and Cosmo, including combined local and Ray qualification. Root/library pyproject.toml SHALL avoid exact dependency pins and artificial constraints; exact resolved package versions belong in uv.lock, with only justified real compatibility/security ranges, platform/index choices and documented narrowly scoped overrides in metadata. A consumer override SHALL select LeRobot-compatible Filelock in place of Isaac Sim's filelock==3.25.2 and verify actual compatibility. Resolve common NumPy, OpenCV, LeRobot, Transformers and Torch/CUDA/video dependencies using uv; minimal upstreamable compatibility fixes are allowed. Non-robotics installs remain optional-dependency independent. Separate jobs/processes MAY use the same dependency environment; separate simulator/offline/model environments or incompatible model servers SHALL NOT satisfy this requirement.
+NexuML SHALL use one uv-managed environment and uv.lock for Isaac Lab/Sim/Arena, TorchRL, LeRobot/Lance, ACT, SmolVLA, LeWAM and Cosmo on local and Ray. Root/library pyproject.toml SHALL contain justified ranges and documented scoped overrides; exact resolutions belong in uv.lock. Robotics dependencies SHALL stay optional for other installs.
 
 #### Scenario: The combined dependency environment is created
 - **WHEN** The existing workspace is resolved and installed with the selected common dependency versions
+- **AND** uv resolves common NumPy, OpenCV, LeRobot, Transformers and Torch/CUDA/video dependencies, with justified compatibility/security ranges, platform/index choices and minimal upstreamable fixes
+- **AND** a scoped consumer override selects LeRobot-compatible Filelock in place of Isaac Sim's `filelock==3.25.2`
 - **THEN** uv.lock records exact resolutions, normal uv sync and future upgrade commands are documented, the same interpreter and dependencies support native Kit startup/render/physics/reset/shutdown, Filelock contention and cache checks, video decoding, real model updates, export/reload and independent Arena evaluation without launching Isaac during offline fit.
+- **AND** separate jobs or processes use the same dependency environment rather than separate simulator, offline or model environments or incompatible model servers
 
 #### Scenario: A compatibility exception cannot pass native tests
 - **WHEN** The Filelock override or another dependency selection fails runtime qualification
 - **THEN** failure and original/replacement constraints are documented, the affected gate stays open, and no hidden runtime, blanket dependency bypass or unqualified compatibility claim is accepted. New GR00T/SONIC and incompatible optional models are deferred.
 
 ### Requirement: Native video-backed staged WAM calibration and training
-LeWAM SHALL reuse native VAE training, posterior-mean Welford calibration and joint world/action objectives through existing data, processor, session and artifact seams. Support a reviewed minimal compatibility patch for selected LeRobot API and video-backed frames from LeRobot/Lance; use explicit training episode IDs and native camera transforms. Preserve calibration buffers, counts, variance validation, model/dataset/processor lineage and train-only statistics. Each training stage SHALL resume with required optimizer, EMA, scheduler, RNG and state; complete inference SHALL carry VAE, statistics, sampler, action decoder and temporal state. No permanent image extraction, manual calibration state repair, separate WAM trainer or held-out calibration counts as acceptance.
+LeWAM SHALL reuse native VAE training, posterior-mean Welford calibration and joint world/action objectives through existing data, processor, session and artifact seams. The shared LeRobot API and video-backed LeRobot/Lance frames SHALL be supported by a minimal reviewed compatibility patch.
 
 #### Scenario: Existing simulated video recordings are selected for LeWAM
 - **WHEN** A native trained VAE is calibrated using existing dataset loaders
+- **AND** calibration uses explicit training episode IDs and native camera transforms, preserving buffers, counts, variance validation and model/dataset/processor lineage
 - **THEN** image-backed reference and both supported video-backed storage paths have verified calibration parity within declared tolerances, no held-out frames are used, native joint loss updates parameters, a full checkpoint resumes and a complete exported policy reloads with seeded action and future-observation parity.
+- **AND** each stage resumes with required optimizer, EMA, scheduler, RNG and stage state, and inference carries VAE, statistics, sampler, action decoder and temporal state without permanent image extraction, manual calibration repair or a separate WAM trainer
 
 ### Requirement: Native pretrained Cosmo model adaptation
-Cosmo Small WAM SHALL use maintained PyTorch VAE/WAMDiT/DDIM, native masked frame/state/action objectives and EMA, compatible instruction embeddings and optional DINO in the shared environment, with approved source/model/processor identities. Use compatible published checkpoint initialization (including EMA-only inference artifacts), not false resume; save full NexuML training state for actual resume. Use existing LeRobot/Lance temporal views, not mandatory NPZ export, and preserve T/T+1 observation alignment, missing terminal target masks, wrist-camera preprocessing, timestamps and relative action semantics. If latent caching is used it SHALL be bounded and keyed by dataset/split/camera/encoder/transform identity. No physical device or unrelated standalone application dependencies required.
+Cosmo Small WAM SHALL use maintained PyTorch VAE/WAMDiT/DDIM, native masked frame/state/action objectives and EMA, compatible instruction embeddings and optional DINO in the shared environment. Use approved source/model/processor identities and the existing LeRobot/Lance views without mandatory NPZ export, physical input or unrelated application dependencies.
 
 #### Scenario: A published Cosmo checkpoint is fine-tuned on simulated SO-101 video
 - **WHEN** Native checkpoint config, camera, language, state and action mappings are validated
+- **AND** the data view preserves T/T+1 alignment, missing terminal target masks, wrist preprocessing, timestamps and relative action semantics; any latent cache is bounded and keyed by dataset/split/camera/encoder/transform identity
 - **THEN** real trainable updates occur, the new full checkpoint resumes, exported policy reproduces native sampled predictions, and relative targets convert to qualified absolute commands using current measured state and explicit units/joint ordering/gripper/timing with bounds validation; mismatched or unsupported mappings reject.
+- **AND** published weights, including EMA-only inference artifacts, are identified as initialization; actual resume uses full NexuML training state
