@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
+import pandas as pd
+
 from nexuml.core.types import AutoBatchSizeSpec, DatasetSpec, DataSpec, LoaderSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.data.module import NexuDataModule
@@ -121,27 +124,56 @@ class NexuDataCreator:
     def _prepare_dataset(self, dataset: NexuDataset, ds_spec: DatasetSpec) -> NexuDataset:
         dataset.validate_split_type(ds_spec.split_type)
         meta = getattr(dataset, "meta", None)
-        if ds_spec.temporal is not None:
-            contract = ds_spec.temporal
+        contract = ds_spec.temporal or dataset.temporal
+        if contract is not None:
             required_columns = {
                 key
-                for key in (contract.timestamp_key, contract.episode_key, contract.stream_key)
+                for key in (
+                    contract.timestamp_key,
+                    contract.episode_key,
+                    contract.stream_key,
+                    contract.split_group_key,
+                )
                 if key is not None
             }
             required_columns.update(
                 name for name, feature in contract.features.items() if feature == "text"
             )
+            required_columns.update(contract.feature_timestamp_keys.values())
             available_columns = set(meta.columns) if meta is not None else set()
             if missing := sorted(required_columns - available_columns):
                 raise ValueError(f"Temporal dataset metadata columns are missing: {missing}")
+            assert meta is not None
+            timestamp = pd.to_numeric(meta[contract.timestamp_key], errors="coerce").to_numpy(
+                dtype=float, na_value=np.nan
+            )
+            if not np.isfinite(timestamp).all():
+                raise ValueError(
+                    f"Nonfinite or missing temporal timestamp: {contract.timestamp_key}"
+                )
+            for feature, column in contract.feature_timestamp_keys.items():
+                feature_time = pd.to_numeric(meta[column], errors="coerce").to_numpy(
+                    dtype=float, na_value=np.nan
+                )
+                aligned = np.abs(timestamp - feature_time) <= contract.max_frame_skew_s
+                if not aligned.all():
+                    raise ValueError(
+                        f"Temporal feature {feature!r} has {int((~aligned).sum())} "
+                        f"missing or out-of-sync rows (skew limit {contract.max_frame_skew_s:g} s)"
+                    )
             if dataset.temporal is not None and dataset.temporal != contract:
                 raise ValueError("Configured temporal dataset schema disagrees with the source")
             dataset.temporal = contract
+            meta[contract.timestamp_key] = timestamp
         if (
             meta is not None
             and ds_spec.max_samples is not None
             and len(dataset) > ds_spec.max_samples
         ):
+            if dataset._split_groups() is not None:
+                raise ValueError(
+                    "max_samples would truncate temporal groups; select complete groups instead"
+                )
             sample_idx = meta.sample(n=ds_spec.max_samples).index.tolist()
             dataset = dataset.take(sample_idx)
             meta = getattr(dataset, "meta", None)

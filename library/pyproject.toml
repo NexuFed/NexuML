@@ -84,6 +84,9 @@ isaac = [
 lerobot = [
     "lerobot[dataset,diffusion]>=0.6",
 ]
+hdf5 = [
+    "h5py>=3.16,<4",
+]
 robots = [
     "nexuml-library[isaac,lerobot,mujoco]",
 ]

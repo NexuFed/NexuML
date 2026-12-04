@@ -8,6 +8,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
+import numpy as np
 from pydantic import Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
@@ -138,6 +139,7 @@ def _local_info(root: Path, keys: tuple[str, ...]) -> dict[str, Any]:
 class _LeRobotDatasetRuntime(NexuDataset):
     def __init__(self, definition: LeRobotDataSource):
         root = Path(definition.root).expanduser().resolve()
+        self._root = root
         keys = (*definition.input_keys, definition.action_key)
         self.info = _local_info(root, keys)
         delta_timestamps = {
@@ -194,19 +196,14 @@ class _LeRobotDatasetRuntime(NexuDataset):
             # Read only scalar columns, without transforms or decoding visual features.
             meta = frames.select_columns(scalar_columns).with_format(None).to_pandas()
 
-        if delta_timestamps or use_lance:
-            if set(meta["episode_index"]) != set(episodes):
-                raise ValueError(
-                    f"Local LeRobot frames do not cover the selected episodes {episodes}"
-                )
-            for episode, rows in meta.groupby("episode_index", sort=False):
-                record = self.episode_metadata[episode]
-                start = record["dataset_from_index"]
-                stop = record["dataset_to_index"]
-                if rows["index"].tolist() != list(range(start, stop)):
-                    raise ValueError(
-                        f"LeRobot episode {episode} has invalid frame indices for temporal windows"
-                    )
+        if set(meta["episode_index"]) != set(episodes):
+            raise ValueError(f"Local LeRobot frames do not cover the selected episodes {episodes}")
+        for episode, rows in meta.groupby("episode_index", sort=False):
+            record = self.episode_metadata[episode]
+            start = record["dataset_from_index"]
+            stop = record["dataset_to_index"]
+            if not np.array_equal(rows["index"].to_numpy(), np.arange(start, stop)):
+                raise ValueError(f"LeRobot episode {episode} has invalid frame indices")
         meta["source_index"] = range(len(meta))
         meta["source_dataset"] = definition.repo_id
         meta["split"] = meta["episode_index"].map(self._episode_splits)
@@ -243,6 +240,42 @@ class _LeRobotDatasetRuntime(NexuDataset):
             self.meta["episode_index"].map(self._episode_splits)
         ):
             raise ValueError(_SPLIT_ERROR)
+        super().split_meta(split_ratio)
+
+    def train_stats(self) -> dict[str, dict[str, np.ndarray]]:
+        """Aggregate the selected training episodes' native normalization statistics.
+
+        Returns:
+            Per-feature statistics from training episodes only, or an empty mapping
+            if no training episode is selected.
+
+        Raises:
+            ValueError: If a selected training episode does not contain statistics.
+        """
+        from lerobot.datasets.compute_stats import aggregate_stats
+        from lerobot.datasets.io_utils import load_nested_dataset
+
+        selected = [episode for episode, split in self._episode_splits.items() if split == "train"]
+        if not selected:
+            return {}
+        records = load_nested_dataset(self._root / "meta/episodes", episodes=selected)
+        if sorted(records["episode_index"]) != sorted(selected):
+            raise ValueError(
+                "LeRobot normalization metadata does not match the selected training episodes"
+            )
+        episodes = []
+        for record in records:
+            stats: dict[str, dict[str, np.ndarray]] = {}
+            for name, value in record.items():
+                if name.startswith("stats/") and value is not None:
+                    feature, statistic = name.removeprefix("stats/").rsplit("/", 1)
+                    stats.setdefault(feature, {})[statistic] = np.asarray(value)
+            if not stats:
+                raise ValueError(
+                    f"LeRobot training episode {record['episode_index']} has no normalization stats"
+                )
+            episodes.append(stats)
+        return aggregate_stats(episodes)
 
     def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict]:
         if self.meta is None:

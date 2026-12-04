@@ -1,0 +1,95 @@
+"""Local HDF5 recording input through the ordinary export and dataset paths."""
+
+import json
+
+import numpy as np
+import pytest
+import torch
+
+from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, TensorFieldContract
+from nexuml.data.creator import NexuDataCreator
+from nexuml.data.export import export_data_module
+from nexuml.data.exported import ExportedDataset
+from nexuml_library.data.hdf5 import HDF5EpisodeSource
+
+
+@pytest.fixture
+def recording(tmp_path):
+    h5 = pytest.importorskip("h5py")
+    root = tmp_path / "recording.hdf5"
+    with h5.File(root, "w") as file:
+        file.attrs["format_version"] = 1
+        data = file.create_group("data")
+        data.attrs["env_args"] = json.dumps({"env_name": "Example-Sim", "type": 2})
+        for episode_id in range(2):
+            episode = data.create_group(f"demo_{episode_id}")
+            episode.attrs.update(num_samples=3, seed=10 + episode_id, success=episode_id == 0)
+            episode["obs/state"] = np.arange(6, dtype=np.float32).reshape(3, 2) + episode_id
+            episode["actions"] = np.full((3, 2), episode_id + 0.125, dtype=np.float32)
+            episode["clock"] = np.array([3.0, 3.05, 3.1], dtype=np.float64)
+    return h5, root
+
+
+def _source(root, **overrides):
+    temporal = TemporalDatasetSpec(
+        episode_key="episode",
+        rate_hz=20,
+        features={
+            "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
+            "action": TensorFieldContract(shape=(2,), dtype="float32"),
+            "task": "text",
+        },
+    )
+    return HDF5EpisodeSource.model_validate(
+        {
+            "root": str(root),
+            "split_episodes": {"train": ("demo_1",), "val": ("demo_0",)},
+            "tensor_paths": {"observation.state": "obs/state", "action": "actions"},
+            "timestamp_path": "clock",
+            "format_version": 1,
+            "task": "Move the object",
+            "temporal": temporal,
+            **overrides,
+        }
+    )
+
+
+def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tmp_path):
+    pytest.importorskip("lerobot")
+    _, root = recording
+    data = DataSpec(datasets=[DatasetSpec(source=_source(root), split_type="keep")])
+    module = NexuDataCreator().build(data)
+    export = export_data_module(module, tmp_path / "dataset", backend="lerobot")
+    restored = ExportedDataset(export)
+    train = restored.get_split("train").take([2, 0])
+    assert train.meta["episode"].tolist() == ["demo_1", "demo_1"]
+    assert train.meta["timestamp"].tolist() == pytest.approx([3.1, 3.0])
+    assert train.meta["success"].tolist() == [False, False]
+    assert train.meta["seed"].tolist() == [11, 11]
+    assert train.meta.iloc[0]["provenance"]["environment"]["env_name"] == "Example-Sim"
+    x, y = train[0]
+    torch.testing.assert_close(x["observation.state"], torch.tensor([5.0, 6.0]))
+    torch.testing.assert_close(y["action"], torch.tensor([1.125, 1.125]))
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("bad_count", "missing declared frames"),
+        ("out_of_order", "invalid frame timestamps"),
+        ("external_link", "nonlocal HDF5 field"),
+    ],
+)
+def test_hdf5_rejects_malformed_inputs_before_loading_frames(recording, failure, message):
+    h5, root = recording
+    with h5.File(root, "a") as file:
+        episode = file["data/demo_1"]
+        if failure == "bad_count":
+            episode.attrs["num_samples"] = 4
+        elif failure == "out_of_order":
+            episode["clock"][:] = [3.0, 3.1, 3.05]
+        else:
+            del episode["actions"]
+            episode["actions"] = h5.ExternalLink("other.hdf5", "/actions")
+    with pytest.raises(ValueError, match=message):
+        _source(root).build()

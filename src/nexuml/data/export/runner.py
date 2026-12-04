@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import logging
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
@@ -339,6 +340,8 @@ def _export_batches(
 
     backend_meta = backend_instance.finalize()
     metadata_path, metadata_format = _write_metadata(metadata, export_dir)
+    if backend_instance.stage_local_output:
+        backend_meta["content_sha256"] = _dataset_digest(export_dir)
     key_specs = _build_key_specs(
         stored_feature_shapes=stored_feature_shapes,
         stored_feature_dtypes=stored_feature_dtypes,
@@ -387,6 +390,16 @@ def _export_batches(
         "Export complete: %s (backend=%s, samples=%d)", export_dir, backend_name, num_samples
     )
     return export_dir
+
+
+def _dataset_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
+            with path.open("rb") as file:
+                digest.update(hashlib.file_digest(file, "sha256").digest())
+    return digest.hexdigest()
 
 
 def _order_episodes(

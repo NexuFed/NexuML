@@ -114,16 +114,61 @@ or a new from-scratch policy.
   Qualify the offline consumer's generated lock separately from Isaac before
   selecting LeWAM; do not override the incompatibility by assuming it works.
 - Arena documents GR00T N1.6 with its G1 Whole Body Controller and a native
-  simulated OpenXR Quest 3 workflow. This does not qualify N1.7, SONIC motion
-  tokens, XR input availability, licenses/weights, or continued learning.
+  simulated OpenXR Quest 3 workflow. The Arena checkpoint
+  `nvidia/GN1x-Tuned-Arena-G1-Loco-Manipulation` at `629479fedb1cf97c2f11ddc49eed951c5b750139`
+  lists 16.63 GiB across repository files. `nvidia/GR00T-N1.7-3B` at
+  `373d34e2723d928870157d07dc216a19a624b5bb` lists 6.44 GiB of weights;
+  that checkpoint does not establish a matching Arena controller contract.
+- [SONIC's official source](https://github.com/NVlabs/GR00T-WholeBodyControl/tree/1e1ec4f5f27e6c3e03048f693bd7c60cce04afda)
+  documents a 29-DoF decoder with a 64-dimensional motion token. The code
+  is Apache-2.0; weights at `nvidia/GEAR-SONIC` revision
+  `6733128a3d8a523b1418b06bca3cdf61c8b0987f` use NVIDIA's Open Model License.
+  The standard PyTorch training checkpoint alone is 0.44 GiB; the low-latency
+  and v1.1 variants are about 1.05 GiB each and have distinct observation
+  contracts. Keep source, model revision and controller variant matched.
+  `lerobot/smolvla_base` at `5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6`
+  is Apache-2.0 and lists 0.85 GiB across repository files. These are metadata
+  checks; weights and compatible device/input paths remain unqualified.
 - Local hardware reports an RTX 4080 SUPER with 16,376 MiB. No large asset/model
   downloads or rental were used. Availability of task assets, a supported
   human input path, and sufficient allocated GPU memory must be checked before
   claiming those runs.
 
-After adding both raw episode writers, the broader dataset regression
-selection passed 114 tests; one CIFAR data-dependent test skipped.
-`test_export_bundles_a_config_only_environment`
-was deselected because its `Arm()` fixture omits the required `task` and
-`contract` fields; the same failure was reproduced on `ad88ef9a` before the
-Lance implementation.
+After adding both raw episode writers, lineage and clock checks, and HDF5
+intake, the broader dataset regression selection passed 121 tests; one
+CIFAR data-dependent test skipped. The separately run
+`test_export_bundles_a_config_only_environment` passed after supplying
+the fixture's existing CartPole task and contract. The original fixture
+failure reproduced on `ad88ef9a`, before the Lance implementation.
+
+The HDF5 fixture proves aligned tensor and metadata export without a simulator.
+Native replay/re-render of recordings with missing cameras remains open.
+Group-aware splitting, sensor clock rejection and selected-episode
+normalization are available; multi-rate resampling remains open.
+
+## Local storage benchmark
+
+`scripts/benchmark_episode_storage.py` compared NumPy mmap and generic Lance
+on identical 256-element vectors, and standard LeRobot and converted Lance
+on the same 512-frame synthetic recording (two 64×64 RGB cameras, state and
+action, 16 episodes at 20 Hz). Writes include finalization and the dataset
+sidecar. Timed reads exclude two warmup batches; episodic windows include
+three offsets per camera and for the action. The benchmark ran in one process
+with Torch `2.11.0+cu130`, LeRobot `0.6.1`, LanceDB `0.42.1`,
+`lerobot-lancedb` `0.3.1` and an RTX 4080 SUPER.
+
+| Backend | Output bytes | Write (s) | Samples/s, 0 / 1 workers | Windows/s, 0 / 1 workers | Peak frame-read RSS MiB, 0 / 1 workers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `numpy_mmap` | 5,890,709 | 0.040 | 28,565 / 39,289 | — | 1,117 / 1,870 |
+| `lance` | 6,363,389 | 0.727 | 991 / 1,049 | — | 1,217 / 2,221 |
+| `lerobot` | 1,460,143 | 1.966 | 519 / 477 | 362 / 303 | 1,313 / 2,315 |
+| `lerobot_lance` | 1,479,684 | 1.007 | 1,039 / 1,047 | 766 / 758 | 1,415 / 2,569 |
+
+With one worker, loader wait accounted for 85.8%, 99.5%, 99.4% and 98.8%
+of the measured frame loop respectively. The GPU loop ran transfers and a
+small tensor reduction, so these fractions measure input wait for this
+microbenchmark. RSS sums the process and workers, including shared pages.
+Single-pass timings include runtime initialization and filesystem cache
+effects. They do not measure end-to-end training or native SO-101 camera
+throughput. The benchmark qualifies local filesystem operation only; S3,
+multi-host reads and object-store consistency remain unqualified.

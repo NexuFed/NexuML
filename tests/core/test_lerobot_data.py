@@ -357,6 +357,17 @@ class TestLocalLeRobot:
         assert dataset.meta.iloc[0]["episode_metadata"]["tasks"] == ["test-task-0"]
         assert dataset.label_names == []
 
+    def test_normalization_uses_only_selected_training_episodes(self, local_dataset):
+        source = _source(local_dataset, split_episodes={"train": (0, 2), "val": (1,)})
+        dataset = source.build()
+        stats = dataset.train_stats()["observation.state"]
+        np.testing.assert_array_equal(stats["count"], [6])
+        np.testing.assert_allclose(stats["mean"], [1, 1])
+        single = _source(local_dataset).build().get_split("val")
+        np.testing.assert_allclose(single.train_stats()["observation.state"]["mean"], [2, 1])
+        selected_val_only = _source(local_dataset, split_episodes={"val": (1,)}).build()
+        assert selected_val_only.train_stats() == {}
+
     def test_standard_creator_and_loader(self, local_dataset):
         spec = DataSpec(
             datasets=[
@@ -711,6 +722,7 @@ class TestLocalLeRobot:
             )
             assert result.exit_code == 0, (result.output, result.exception)
         else:
+            module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
             export_data_module(module, output, backend=backend, splits=["train", "val"])
         native = _source(
             output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
@@ -724,6 +736,7 @@ class TestLocalLeRobot:
         assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 2)
 
         restored = ExportedDataset(output)
+        assert len(restored.extra["content_sha256"]) == 64
         original = source.build()
         for split in ("train", "val"):
             for index in range(3):

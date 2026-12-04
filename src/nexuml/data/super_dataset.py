@@ -234,6 +234,26 @@ class SuperDataset(NexuDataset):
         row = self.meta.iloc[index]
         return self.meta_data_list[row["source_dataset"]].temporal_spec(int(row["source_index"]))
 
+    def _split_groups(self) -> pd.Series | None:
+        assert self.meta is not None
+        if not any(dataset.temporal is not None for dataset in self.meta_data_list.values()):
+            return None
+        groups = pd.Series(
+            [("sample", index) for index in range(len(self.meta))],
+            index=self.meta.index,
+            dtype=object,
+        )
+        has_groups = False
+        for source, rows in self.meta.groupby("source_dataset", sort=False):
+            dataset = self.meta_data_list[str(source)]
+            if dataset.temporal is None:
+                continue
+            keys = self._group_rows(rows, dataset.temporal, str(source))
+            if keys is not None:
+                groups.loc[rows.index] = keys
+                has_groups = True
+        return groups if has_groups else None
+
     def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
         if self.meta is not None:
             row = self.meta.iloc[index]

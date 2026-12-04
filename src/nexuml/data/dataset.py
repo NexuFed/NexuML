@@ -171,12 +171,32 @@ class NexuDataset(torch.utils.data.Dataset):
         return self.clone_with_meta(subset_meta, data=subset_data)
 
     def split_meta(self, split_ratio: list[float]) -> None:
-        """Convert 'fit' rows to train/val and 'all' rows to train/val/test."""
+        """Convert 'fit' rows to train/val and 'all' rows to train/val/test.
+
+        Raises:
+            ValueError: If rows of a temporal group have conflicting split assignments.
+        """
         if self.meta is None or "split" not in self.meta.columns:
             return
 
         meta = self.meta
+        groups = self._split_groups()
+        if groups is not None:
+            grouped = pd.DataFrame({"split": meta["split"], "group": groups})
+            split_counts = grouped.groupby("group", sort=False)["split"].nunique(dropna=False)
+            if (split_counts > 1).any():
+                raise ValueError(
+                    "A temporal split group contains rows assigned to different splits"
+                )
+            group_splits = grouped.drop_duplicates("group").set_index("group")
+            self._assign_splits(group_splits, split_ratio)
+            meta["split"] = groups.map(group_splits["split"])
+        else:
+            self._assign_splits(meta, split_ratio)
+        self.meta = meta.reset_index(drop=True)
 
+    @staticmethod
+    def _assign_splits(meta: pd.DataFrame, split_ratio: list[float]) -> None:
         fit_mask = meta["split"] == "fit"
         if fit_mask.any():
             val_idx = meta[fit_mask].sample(frac=split_ratio[1]).index
@@ -188,12 +208,46 @@ class NexuDataset(torch.utils.data.Dataset):
             val_idx = meta[all_mask].sample(frac=split_ratio[1]).index
             meta.loc[val_idx, "split"] = "val"
             all_mask = meta["split"] == "all"
-            test_frac = split_ratio[2] / (split_ratio[0] + split_ratio[2])
-            test_idx = meta[all_mask].sample(frac=test_frac).index
-            meta.loc[test_idx, "split"] = "test"
+            if all_mask.any():
+                test_frac = split_ratio[2] / (split_ratio[0] + split_ratio[2])
+                test_idx = meta[all_mask].sample(frac=test_frac).index
+                meta.loc[test_idx, "split"] = "test"
             meta.loc[meta["split"] == "all", "split"] = "train"
 
-        self.meta = meta.reset_index(drop=True)
+    def _split_groups(self) -> pd.Series | None:
+        if self.meta is None or self.temporal is None:
+            return None
+        return self._group_rows(self.meta, self.temporal)
+
+    @staticmethod
+    def _group_rows(
+        meta: pd.DataFrame,
+        contract: TemporalDatasetSpec,
+        source: str = "",
+    ) -> pd.Series | None:
+        keys = [key for key in (contract.stream_key, contract.episode_key) if key is not None]
+        if contract.split_group_key is not None:
+            column = meta[contract.split_group_key]
+            if column.isna().any():
+                raise ValueError(f"Missing temporal group value in {contract.split_group_key!r}")
+            if (
+                keys
+                and meta.groupby(keys, dropna=False)[contract.split_group_key].nunique().gt(1).any()
+            ):
+                raise ValueError(
+                    "A temporal episode or stream cannot belong to multiple split groups"
+                )
+            return column.map(lambda group: ("lineage", group))
+        if not keys:
+            return None
+        identity = meta[keys]
+        if identity.isna().any().any():
+            raise ValueError("Missing temporal stream or episode identity")
+        return pd.Series(
+            [("source", source, *key) for key in identity.itertuples(index=False, name=None)],
+            index=meta.index,
+            dtype=object,
+        )
 
     def validate_split_type(self, split_type: str) -> None:
         """Let sources reject unsafe repartitioning before metadata is changed or merged."""

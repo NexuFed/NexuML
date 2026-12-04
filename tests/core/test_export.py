@@ -476,7 +476,8 @@ def test_export_bundles_a_config_only_environment(tmp_path, monkeypatch):
     from external_arm import Arm  # ty: ignore[unresolved-import]
 
     scenario = isaac_cartpole_ppo()
-    scenario.interaction.environment = Arm()
+    environment = scenario.interaction.environment
+    scenario.interaction.environment = Arm(task=environment.task, contract=environment.contract)
     policy = CompiledPolicy.from_pipeline(compile(scenario))
     output = tmp_path / "exported"
     export_package(policy, output)

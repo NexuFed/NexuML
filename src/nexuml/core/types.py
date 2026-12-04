@@ -860,14 +860,19 @@ class TemporalDatasetSpec(SpecModel):
     timestamp_key: _DataColumn = "timestamp"
     episode_key: _DataColumn | None = None
     stream_key: _DataColumn | None = None
+    split_group_key: _DataColumn | None = None
     rate_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     features: dict[_DataColumn, TensorFieldContract | Literal["text"]] = Field(default_factory=dict)
+    feature_timestamp_keys: dict[_DataColumn, _DataColumn] = Field(default_factory=dict)
+    max_frame_skew_s: float = Field(default=1e-4, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_columns(self) -> Self:
         columns = [key for key in (self.timestamp_key, self.episode_key, self.stream_key) if key]
         if len(columns) != len(set(columns)):
             raise ValueError("Temporal identity and timestamp columns must be distinct")
+        if unknown := self.feature_timestamp_keys.keys() - self.features.keys():
+            raise ValueError(f"Timestamps describe undeclared temporal features: {sorted(unknown)}")
         return self
 
 

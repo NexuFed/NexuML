@@ -157,9 +157,18 @@ class LeRobotBackend(ExportBackend):
                     f"LeRobot raw feature {key!r} changed shape or dtype at row {index}"
                 )
             value = tensor.detach().cpu().contiguous().numpy()
+            if not np.isfinite(value).all():
+                raise ValueError(f"LeRobot raw feature {key!r} is nonfinite at row {index}")
+            if (
+                field.low is not None
+                and (value.ravel() < field.low).any()
+                or field.high is not None
+                and (value.ravel() > field.high).any()
+            ):
+                raise ValueError(f"LeRobot raw feature {key!r} is out of bounds at row {index}")
             if field.modality == "video":
                 if field.dtype == "float32":
-                    if not np.isfinite(value).all() or value.min() < 0 or value.max() > 1:
+                    if value.min() < 0 or value.max() > 1:
                         raise ValueError(
                             f"LeRobot RGB float video {key!r} must be finite in [0, 1]"
                         )

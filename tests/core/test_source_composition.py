@@ -24,6 +24,7 @@ class _FrameDataset(NexuDataset):
                     "trial": [0, 1, 2],
                     "timestamp": [0.0, 0.1, 0.2],
                     "instruction": ["one", "two", "three"],
+                    "sensor_time": [0.0, 0.1, 0.15],
                 }
             ),
             label_names=[],
@@ -96,6 +97,44 @@ def test_declared_temporal_metadata_must_exist():
         ]
     )
     with pytest.raises(ValueError, match="columns are missing.*missing"):
+        NexuDataCreator().build_dataset(spec)
+
+
+def test_parent_groups_stay_together_across_sources():
+    dataset_spec = DatasetSpec(
+        source=_FrameSource(),
+        split_type="keep",
+        temporal=TemporalDatasetSpec(episode_key="trial", split_group_key="instruction"),
+    )
+    # Use the same two origins but declare different retained split membership.
+    creator = NexuDataCreator()
+    first = creator.build_dataset(DataSpec(datasets=[dataset_spec]))
+    second = creator.build_dataset(DataSpec(datasets=[dataset_spec]))
+    assert first.meta is not None and second.meta is not None
+    first.meta["split"] = "train"
+    second.meta["split"] = "val"
+    combined = SuperDataset({"original": first, "derivative": second}, label_names=[])
+    with pytest.raises(ValueError, match="temporal split group"):
+        combined.split_meta([0.6, 0.2, 0.2])
+
+    assert combined.meta is not None
+    combined.meta["split"] = "all"
+    combined.split_meta([0.34, 0.33, 0.33])
+    assert set(combined.meta["split"]) == {"train", "val", "test"}
+    assert combined.meta.groupby("instruction")["split"].nunique().tolist() == [1, 1, 1]
+
+
+def test_stale_frame_is_rejected_with_feature_and_count():
+    contract = TemporalDatasetSpec(
+        episode_key="trial",
+        features={"state": TensorFieldContract(shape=(), dtype="int64")},
+        feature_timestamp_keys={"state": "sensor_time"},
+        max_frame_skew_s=0.01,
+    )
+    spec = DataSpec(
+        datasets=[DatasetSpec(source=_FrameSource(), split_type="keep", temporal=contract)]
+    )
+    with pytest.raises(ValueError, match="'state' has 1 missing or out-of-sync"):
         NexuDataCreator().build_dataset(spec)
 
 

@@ -1,0 +1,243 @@
+"""Read local episodic HDF5 recordings through explicit field mappings."""
+
+from __future__ import annotations
+
+import json
+from importlib import import_module
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+import numpy as np
+import pandas as pd
+import torch
+from pydantic import Field, model_validator
+from tensordict import TensorDict
+
+from nexuml.core.components import DataSourceDefinition
+from nexuml.core.discovery import data_source
+from nexuml.core.types import TemporalDatasetSpec, TensorFieldContract
+from nexuml.data.dataset import NexuDataset
+
+
+_RelativePath = Annotated[str, Field(min_length=1)]
+
+
+@data_source("HDF5Episodes")
+class HDF5EpisodeSource(DataSourceDefinition):
+    """Map named episode groups and fields to the ordinary NexuML tensor pairs."""
+
+    root: str = Field(min_length=1)
+    episode_group: _RelativePath = "data"
+    split_episodes: dict[Literal["train", "val", "test"], tuple[_RelativePath, ...]]
+    tensor_paths: dict[str, _RelativePath]
+    target_keys: tuple[str, ...] = ("action",)
+    temporal: TemporalDatasetSpec
+    timestamp_path: _RelativePath | None = None
+    task: str | None = None
+    format_version: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_mapping(self) -> Self:
+        episodes = [name for names in self.split_episodes.values() for name in names]
+        if not episodes or len(set(episodes)) != len(episodes) or any("/" in s for s in episodes):
+            raise ValueError("Select unique HDF5 episode group names across splits")
+        for path in (
+            self.episode_group,
+            *episodes,
+            *self.tensor_paths.values(),
+            self.timestamp_path,
+        ):
+            if path is not None and any(
+                not part or part in {".", ".."} for part in path.split("/")
+            ):
+                raise ValueError(f"HDF5 paths must use local group-relative names: {path!r}")
+        declared_tensors = {
+            key
+            for key, field in self.temporal.features.items()
+            if isinstance(field, TensorFieldContract)
+        }
+        if not declared_tensors or declared_tensors != self.tensor_paths.keys():
+            raise ValueError("Map every declared HDF5 tensor field exactly once")
+        if (
+            set(self.target_keys) - declared_tensors
+            or len(set(self.target_keys)) != len(self.target_keys)
+            or declared_tensors == set(self.target_keys)
+        ):
+            raise ValueError(
+                "HDF5 targets must be unique declared fields and leave at least one input"
+            )
+        if self.temporal.episode_key is None:
+            raise ValueError("HDF5 episode input requires an episode metadata key")
+        mapped_keys = (
+            self.temporal.episode_key,
+            self.temporal.timestamp_key,
+            self.temporal.stream_key,
+            self.temporal.split_group_key,
+        )
+        reserved = {"frame_index", "split", "source_dataset", "provenance", "seed", "success"}
+        text_keys = {key for key, field in self.temporal.features.items() if field == "text"}
+        if reserved.intersection(mapped_keys) or text_keys.intersection((*reserved, *mapped_keys)):
+            raise ValueError("HDF5 temporal mappings cannot replace reserved row metadata")
+        if self.timestamp_path is None and self.temporal.rate_hz is None:
+            raise ValueError("Declare the recorded sample rate when HDF5 timestamps are absent")
+        if self.temporal.feature_timestamp_keys:
+            raise ValueError(
+                "HDF5 episode input requires frame-aligned sensors on one recorded clock"
+            )
+        return self
+
+    def build(self) -> NexuDataset:
+        """Build a local read-only episode dataset.
+
+        Returns:
+            Recorded tensors with explicit episode boundaries and provenance.
+        """
+        return _HDF5EpisodeDataset(self)
+
+
+def _h5py():
+    try:
+        return import_module("h5py")
+    except ImportError as exc:
+        raise ImportError("HDF5 episode data requires the 'nexuml[hdf5]' extra") from exc
+
+
+def _local_link(group, path, h5):
+    for part in path.split("/"):
+        if not isinstance(group, h5.Group) or not isinstance(
+            group.get(part, getlink=True), h5.HardLink
+        ):
+            raise ValueError(
+                f"Missing or nonlocal HDF5 field {path!r}; linked files are unsupported"
+            )
+        group = group[part]
+    return group
+
+
+def _local_dataset(group, path, h5):
+    dataset = _local_link(group, path, h5)
+    if not isinstance(dataset, h5.Dataset) or dataset.is_virtual or dataset.external:
+        raise ValueError(f"HDF5 field {path!r} must be a dataset stored inside the recording")
+    return dataset
+
+
+class _HDF5EpisodeDataset(NexuDataset):
+    def __init__(self, spec: HDF5EpisodeSource) -> None:
+        self.path = Path(spec.root).expanduser().resolve()
+        self.spec = spec
+        self.temporal = spec.temporal
+        stat = self.path.stat()
+        self.identity = stat.st_size, stat.st_mtime_ns
+        frames = []
+        h5 = _h5py()
+        with h5.File(self.path, "r") as file:
+            version = file.attrs.get("format_version")
+            if spec.format_version is not None and version != spec.format_version:
+                raise ValueError(
+                    f"Expected HDF5 format version {spec.format_version}, found {version}"
+                )
+            group = _local_link(file, spec.episode_group, h5)
+            self.provenance = {"root": str(self.path), "format_version": version}
+            if "env_args" in group.attrs:
+                environment = json.loads(group.attrs["env_args"])
+                if environment:
+                    self.provenance["environment"] = environment
+            for split, names in spec.split_episodes.items():
+                for episode in names:
+                    frames.append(self._read_episode(file, episode, split, h5))
+        super().__init__(meta=pd.concat(frames, ignore_index=True), label_names=[])
+
+    def _read_episode(self, file, name: str, split: str, h5) -> pd.DataFrame:
+        episode = _local_link(file, f"{self.spec.episode_group}/{name}", h5)
+        if not isinstance(episode, h5.Group):
+            raise ValueError(f"HDF5 episode {name!r} must be a group")
+        lengths = set()
+        for key, path in self.spec.tensor_paths.items():
+            field = self.spec.temporal.features[key]
+            assert isinstance(field, TensorFieldContract)
+            values = _local_dataset(episode, path, h5)
+            if (
+                values.ndim == 0
+                or values.shape[1:] != field.shape
+                or values.dtype.name != field.dtype
+            ):
+                raise ValueError(
+                    f"HDF5 episode {name!r} field {key!r} disagrees with shape or dtype"
+                )
+            lengths.add(len(values))
+        if len(lengths) != 1 or 0 in lengths:
+            raise ValueError(f"HDF5 episode {name!r} has empty or misaligned fields")
+        count = lengths.pop()
+        if int(episode.attrs.get("num_samples", count)) != count:
+            raise ValueError(f"HDF5 episode {name!r} is missing declared frames")
+        index = np.arange(count)
+        if self.spec.timestamp_path is not None:
+            timestamps = _local_dataset(episode, self.spec.timestamp_path, h5)[:]
+            if (
+                timestamps.shape != (count,)
+                or timestamps.dtype.kind not in "iuf"
+                or not np.isfinite(timestamps).all()
+                or not (timestamps[1:] > timestamps[:-1]).all()
+            ):
+                raise ValueError(f"HDF5 episode {name!r} has invalid frame timestamps")
+        else:
+            assert self.spec.temporal.rate_hz is not None
+            timestamps = index / self.spec.temporal.rate_hz
+        episode_key = self.spec.temporal.episode_key
+        assert episode_key is not None
+        meta = pd.DataFrame(
+            {
+                episode_key: name,
+                self.spec.temporal.timestamp_key: timestamps,
+                "frame_index": index,
+                "split": split,
+                "source_dataset": str(self.path),
+                "provenance": [self.provenance] * count,
+            }
+        )
+        for key in ("seed", "success"):
+            if key in episode.attrs:
+                meta[key] = episode.attrs[key]
+        for key in (self.spec.temporal.stream_key, self.spec.temporal.split_group_key):
+            if key is not None:
+                if key not in episode.attrs:
+                    raise ValueError(f"HDF5 episode {name!r} is missing stream or group {key!r}")
+                meta[key] = episode.attrs[key]
+        for key, feature in self.spec.temporal.features.items():
+            if feature == "text":
+                value = (
+                    self.spec.task
+                    if key == "task" and self.spec.task is not None
+                    else episode.attrs.get(key)
+                )
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"HDF5 episode {name!r} is missing text metadata {key!r}")
+                meta[key] = value
+        return meta
+
+    def validate_split_type(self, split_type: str) -> None:
+        if split_type != "keep":
+            raise ValueError("Use split_type='keep' to preserve HDF5 episode splits")
+
+    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
+        assert self.meta is not None
+        stat = self.path.stat()
+        if (stat.st_size, stat.st_mtime_ns) != self.identity:
+            raise ValueError("The HDF5 recording changed after its episode index was built")
+        row = self.meta.iloc[index]
+        episode_key = self.spec.temporal.episode_key
+        assert episode_key is not None
+        h5 = _h5py()
+        inputs, targets = {}, {}
+        with h5.File(self.path, "r") as file:
+            episode = _local_link(file, f"{self.spec.episode_group}/{row[episode_key]}", h5)
+            for key, path in self.spec.tensor_paths.items():
+                data = _local_dataset(episode, path, h5)[int(row["frame_index"])]
+                array = np.asarray(data)
+                if not np.isfinite(array).all():
+                    raise ValueError(
+                        f"HDF5 feature {key!r} is nonfinite at frame {row['frame_index']}"
+                    )
+                tensor = torch.from_numpy(array)
+                (targets if key in self.spec.target_keys else inputs)[key] = tensor
+        return TensorDict(inputs, []), TensorDict(targets, []) if targets else None

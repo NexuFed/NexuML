@@ -66,7 +66,9 @@ semantics unchanged, copying returned tensors to avoid shared-buffer mutation.
 It adds no normalization, augmentation or transforms. In particular, upstream RGB
 decoding may return float CHW values in `[0, 1]`; this is not a NexuML fitted
 normalization step. Upstream video-depth decoding/unit conversion also remains unchanged.
-Fit any learned normalization separately using training episodes only.
+For normalization, `source.build().train_stats()` aggregates the selected
+training episodes' native statistics. LeRobot's standard `meta/stats.json`
+describes the full recording; it is not the selected training split.
 
 ## Observation and action windows
 
@@ -113,6 +115,11 @@ and list the raw features. Use `"text"` for metadata columns such as `task`,
 `TensorFieldContract` with `modality="video"` for CHW RGB, and ordinary tensor
 contracts for lossless auxiliary arrays such as depth. Supply the `task`
 column and keep the original episode splits with `split_type="keep"`.
+If recordings share a source session or augmentation parent, point
+`split_group_key` at a metadata column containing the stable group identity.
+Declare separate sensor clocks with `feature_timestamp_keys` and an allowed
+`max_frame_skew_s` when the recording provides them. Rows outside the tolerance
+are rejected with the affected feature and count.
 
 ```bash
 nexuml export-dataset --scenario-file recording.py --backend lerobot --output ./recording
@@ -124,6 +131,15 @@ reject preprocessed data or windows. The native v3 clock starts at zero for
 each episode; the NexuML metadata sidecar retains the original timestamps,
 source identities and split membership. Read the result through the same
 source or inspect and load it with `ExportedDataset`.
+
+For an existing frame-aligned HDF5 recording, install `nexuml[hdf5]` and use
+`HDF5EpisodeSource` from `nexuml_library.data.hdf5` as the scenario's dataset
+source. Map recorded fields with `tensor_paths`, select whole episode groups
+in `split_episodes`, and describe their shape, dtype and physical meaning in
+`temporal`. Set `timestamp_path` to the stored clock in seconds, or give the
+recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
+to `data`. This source reads local files without importing a simulator.
+Camera features must already be present in the recording.
 
 For ordinary numeric/boolean tensors and tabular metadata, install
 `nexuml[lance]` and use `nexuml export-dataset --backend lance` or
