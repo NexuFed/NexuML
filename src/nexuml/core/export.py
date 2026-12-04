@@ -92,6 +92,7 @@ _RUNTIME_EXTERN_PATTERNS = [
     "matplotlib.**",
     "umap.**",
     "transformers.**",
+    "tokenizers.**",
     "huggingface_hub.**",
     "datasets.**",
     "lerobot.**",

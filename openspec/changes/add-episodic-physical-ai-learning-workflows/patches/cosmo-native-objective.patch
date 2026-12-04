@@ -1,0 +1,110 @@
+--- a/train_wam.py
++++ b/train_wam.py
+@@ -247,1 +247,45 @@
++def denoising_losses(model, batch, alpha_bars, settings, *, training, generator=None):
++    """Return the native masked batch objective without owning the optimizer."""
++    B = len(batch["z"])
++    device = batch["z"].device
++    t_obs, t_act = sample_timesteps(B, len(alpha_bars), settings, device, generator)
++    noisy, targets = {}, {}
++    for key, t in (("z", t_obs), ("next_proprio", t_obs), ("actions", t_act)):
++        x0 = batch[key]
++        ab = alpha_bars[t].view(-1, *([1] * (x0.dim() - 1)))
++        noise = torch.randn(x0.shape, device=device, generator=generator)
++        noisy[key] = ab.sqrt() * x0 + (1 - ab).sqrt() * noise
++        targets[key] = ab.sqrt() * noise - (1 - ab).sqrt() * x0
++    history, level = batch["history"], torch.zeros(B, device=device)
++    if training:
++        history, level = augment_history(history, settings)
++    v_z, v_a, v_o = model(
++        noisy["z"],
++        noisy["actions"],
++        noisy["next_proprio"],
++        t_obs,
++        t_act,
++        batch["text"],
++        history,
++        batch["past_actions"],
++        batch["proprio"],
++        level,
++        batch.get("dino"),
++    )
++    frames = batch["frame_mask"]
++    per_frame = lambda v, t: ((v - t) ** 2).reshape(B, frames.shape[1], -1).mean(-1)
++    frame_loss = (per_frame(v_z, targets["z"]) * frames).sum() / frames.sum()
++    state_loss = (per_frame(v_o, targets["next_proprio"]) * frames).sum() / frames.sum()
++    mask = batch["action_mask"][..., None]
++    action_loss = ((v_a - targets["actions"]) ** 2 * mask).sum() / (mask.sum() * v_a.shape[-1])
++    loss = (
++        frame_loss
++        + settings["action_loss_weight"] * action_loss
++        + settings["proprio_loss_weight"] * state_loss
++    )
++    if not torch.isfinite(loss):
++        raise RuntimeError("Non-finite WAM loss")
++    return loss, frame_loss, action_loss, state_loss
++
++
+ def run_epoch(model, loader, alpha_bars, device, settings, seed, optimizer=None, ema=None, ema_decay=0.0):
+@@ -258,26 +302,5 @@
+             B = len(batch['z'])
+-            # Noise each target at its timestep; the model predicts v = sqrt(ab)*noise - sqrt(1-ab)*x0.
+-            t_obs, t_act = sample_timesteps(B, len(alpha_bars), settings, device, generator)
+-            noisy, targets = {}, {}
+-            for key, t in (('z', t_obs), ('next_proprio', t_obs), ('actions', t_act)):
+-                x0 = batch[key]
+-                ab = alpha_bars[t].view(-1, *([1] * (x0.dim() - 1)))
+-                noise = torch.randn(x0.shape, device=device, generator=generator)
+-                noisy[key] = ab.sqrt() * x0 + (1 - ab).sqrt() * noise
+-                targets[key] = ab.sqrt() * noise - (1 - ab).sqrt() * x0
+-            history, level = batch['history'], torch.zeros(B, device=device)
+-            if training:
+-                history, level = augment_history(history, settings)
+-            v_z, v_a, v_o = model(noisy['z'], noisy['actions'], noisy['next_proprio'], t_obs, t_act,
+-                                  batch['text'], history, batch['past_actions'], batch['proprio'], level, batch.get('dino'))
+-            # Losses, masked past the episode end.
+-            frames = batch['frame_mask']  # [B, F]
+-            per_frame = lambda v, t: ((v - t) ** 2).reshape(B, frames.shape[1], -1).mean(-1)
+-            frame_loss = (per_frame(v_z, targets['z']) * frames).sum() / frames.sum()
+-            state_loss = (per_frame(v_o, targets['next_proprio']) * frames).sum() / frames.sum()
+-            mask = batch['action_mask'][..., None]
+-            action_loss = ((v_a - targets['actions']) ** 2 * mask).sum() / (mask.sum() * v_a.shape[-1])
+-            loss = frame_loss + settings['action_loss_weight'] * action_loss + settings['proprio_loss_weight'] * state_loss
+-            if not torch.isfinite(loss):
+-                raise RuntimeError('Non-finite WAM loss')
++            loss, frame_loss, action_loss, state_loss = denoising_losses(
++                model, batch, alpha_bars, settings, training=training, generator=generator
++            )
+             if training:
+--- a/dino.py
++++ b/dino.py
+@@ -23,6 +23,11 @@
+         x = torch.as_tensor(images).to(self.device).permute(0, 3, 1, 2).float() / 255
+-        x = (F.interpolate(x, size=224, mode='bilinear', antialias=True, align_corners=False) - self.mean) / self.std
+-        patches = self.model(pixel_values=x).last_hidden_state[:, 1:]  # drop CLS: [B, 16*16, dim]
+-        side = int(patches.shape[1] ** 0.5)
+-        grid = patches.transpose(1, 2).reshape(len(x), self.dim, side, side)
+-        return F.adaptive_avg_pool2d(grid, self.grid).flatten(2).transpose(1, 2).half().cpu()  # row-major like patch tokens
++        return encode_features(self.model, x, self.mean, self.std, self.grid).cpu()
++
++
++def encode_features(model, x, mean, std, grid_size):
++    """Run the same frozen encoder on normalized CHW pixels without a host copy."""
++    x = (F.interpolate(x, size=224, mode='bilinear', antialias=True, align_corners=False) - mean) / std
++    patches = model(pixel_values=x).last_hidden_state[:, 1:]  # drop CLS: [B, 16*16, dim]
++    side = int(patches.shape[1] ** 0.5)
++    grid = patches.transpose(1, 2).reshape(len(x), patches.shape[-1], side, side)
++    return F.adaptive_avg_pool2d(grid, grid_size).flatten(2).transpose(1, 2).half()
+--- a/vae_model.py
++++ b/vae_model.py
+@@ -53,5 +53,7 @@
+-    def forward(self, x):
++    def posterior(self, x):
+         x = self.model(x)
+-        z_mean = self.mean(x)
+-        z_log_var = self.log_var(x)
++        return self.mean(x), self.log_var(x)
++
++    def forward(self, x):
++        z_mean, z_log_var = self.posterior(x)
+         z = self.sampling(z_mean, z_log_var)

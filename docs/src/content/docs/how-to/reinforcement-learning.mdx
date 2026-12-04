@@ -125,15 +125,10 @@ it is not inherited by downstream packages. The workspace uses [NVIDIA's
 published Isaac Lab 3.0.0 package](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
 Other consumers must select a compatible native stack themselves.
 
-The standalone validation selection currently carries temporary consumer-root
-exceptions for packaging, Transformers, NumPy, urllib3 and USD. Sim's Requests
-2.32.3 pin is replaced with patched 2.34.2; the published core minimum 2.32.4
-excludes the known `.netrc` credential leak (CVE-2024-47081). The workspace's
-LeRobot profile uses the no-FFmpeg OpenCV distribution via a scoped replacement so two
-packages cannot overwrite the same `cv2` files. These exceptions require
-affected-workflow validation, not just a successful solver or import. Preserve
-the original dependency-check output and fail on unexpected discrepancies;
-remove each exception once a maintained compatible selection works normally.
+See the [workspace install notes](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
+for the scoped metadata overrides and the workflow checks required to remove
+them. The published core Requests minimum excludes the known `.netrc`
+credential leak (CVE-2024-47081).
 The root-only default `native-sources` group binds Sim's MuJoCo USD converter
 to PyPI rather than NVIDIA's older mirror and selects CUDA wheel indexes only
 for standalone development. Editable consumers do not inherit that group's
