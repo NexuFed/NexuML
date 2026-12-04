@@ -458,3 +458,36 @@ Held-out seeds 10000–10049 reached 0/50 placements, all ending after the
 120-step limit; mean return was 0.03126. This qualifies the new recipe's
 execution and metric path; the planned training budget, native baseline
 comparison and matching Arena benchmark remain open.
+
+At the full 262,144-frame budget, each of three training seeds executed 4,096
+optimizer steps. Fresh Newton evaluation used the same held-out seeds
+10000–10049 per package. All 150 rollouts ended at the native 120-step limit:
+
+| Training seed | Placements | Mean return | Inference package SHA-256 |
+|---|---:|---:|---|
+| 17 | 0/50 | 3.25561 | `0f3c5f7de1c672b764835d7e866afbbcdc7a3a86945d65c3e071c8d90a1ebdaf` |
+| 43 | 0/50 | 2.96436 | `adb77a79e5969a98bda0aaf5293fd780454809e600e453c3202db0b6f40cb6c4` |
+| 97 | 0/50 | 3.05241 | `d9ed8c2e4277332dddfb405b5c31da8b968d5d194326a9c19d8fc87ccf2ef77d` |
+
+These policies are a scratch baseline, not successful placement experts.
+The historical five-action joint-reaching RSL-RL comparison is a different
+task and does not qualify as a matched placement baseline.
+
+## Public CartPole episode tutorial
+
+NexuMLTutorial `b3f459e`, run against NexuML `82042289`, provides
+`tutorials/10_episodic_cartpole.md`. `examples/cartpole_episodes.py` collected
+six native 16-frame RGB/state episodes (96 total), then exported standard and
+Lance LeRobot from the independently synced offline environment. The two
+readers returned 64 training frames and the same two-step action shape and
+`[False, True]` mask at the first episode boundary. Recording SHA-256:
+`a95f415aa409c7c3f06257d9be2d49f6c87747af38e8f8ead0345a9f9aac1b57`.
+
+`examples/cartpole_imitation.py` performed 16 GPU optimizer steps locally and
+through local Ray Jobs (`raysubmit_qci7bGSPXXpGfKsv`), each with held-out
+offline action MSE 1.06591 and separate trainer and inference artifacts. A
+fresh native evaluator loaded each policy and completed seeds 11000–11001
+with matching mean return 0.05427 and two native truncations. The local
+package also loaded with LeRobot and Lance imports blocked. Scripted force
+sweeps qualify the public workflow, not learned balance; the independent
+evaluator uses the public native scene, with Arena setup documented separately.
