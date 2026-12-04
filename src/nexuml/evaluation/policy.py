@@ -285,7 +285,7 @@ def _evaluate_episodes(
                 total, steps = 0.0, 0
                 state = (
                     policy.initialize_state(expected_batch, device=device)
-                    if policy.stateful
+                    if policy.action_chunk is not None
                     else None
                 )
                 agent_totals = {
@@ -304,7 +304,7 @@ def _evaluate_episodes(
                         action = policy(observation, deterministic=spec.deterministic)
                     else:
                         action, state = policy.step(
-                            observation, state, deterministic=spec.deterministic
+                            observation, state, deterministic=spec.deterministic, processed=True
                         )
                     transition = runtime.step(action)
                     reward = transition.reward

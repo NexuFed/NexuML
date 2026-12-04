@@ -39,7 +39,7 @@ class _TorchRLEnvironmentAdapter(EnvBase):
                     dtype=getattr(torch, leaf.dtype),
                     device=device,
                 )
-                for key, leaf in contract.observations.items()
+                for key, leaf in {**contract.observations, **contract.critic_observations}.items()
             },
             shape=batch,
             device=device,
@@ -193,6 +193,9 @@ class _TorchRLEnvironmentAdapter(EnvBase):
         CompiledPolicy._validate_fields(
             observations, self.runtime.contract.observations, "Observation"
         )
+        CompiledPolicy._validate_fields(
+            observations, self.runtime.contract.critic_observations, "Critic"
+        )
         if tuple(observations.batch_size) != tuple(self.batch_size):
             raise ValueError("Environment batch dimensions disagree with contract.num_envs")
         for key in ("done", "terminated", "truncated"):
@@ -209,6 +212,9 @@ class _TorchRLEnvironmentAdapter(EnvBase):
         observations = transition.observation
         CompiledPolicy._validate_fields(
             observations, self.runtime.contract.observations, "Observation"
+        )
+        CompiledPolicy._validate_fields(
+            observations, self.runtime.contract.critic_observations, "Critic"
         )
         if transition.reward is None:
             raise ValueError("Reinforcement environments must return a task reward")

@@ -252,6 +252,28 @@ def test_constructor_owns_one_validated_native_batch(make_runtime):
     assert torch.equal(runtime.native.reset_calls[0][1], torch.arange(3))
 
 
+def test_privileged_observation_uses_terminal_state_only_in_training(make_runtime):
+    base = _history_definition()
+    field = reference_environment().contract.observations["observation"]
+    definition = IsaacLabEnvironment(
+        task=base.task,
+        contract=base.contract.model_copy(update={"critic_observations": {"privileged": field}}),
+        bindings=base.bindings.model_copy(
+            update={"critic_observations": {"privileged": ("policy",)}}
+        ),
+    )
+    train = make_runtime(definition=definition)
+    train.reset()
+    train.native.next_truncated = [True, False, False]
+    transition = train.step(_actions())
+    torch.testing.assert_close(transition.observation["privileged"], train.native.final_observation)
+    fresh = train.reset(mask=torch.tensor([True, False, False]))
+    torch.testing.assert_close(fresh["privileged"], train.native.observation)
+    evaluation = make_runtime(definition=definition, num_envs=1)
+    assert "privileged" not in evaluation.reset().keys()
+    assert "privileged" not in evaluation.step(_actions(1)).observation.keys()
+
+
 def _history_definition(*, owner="package"):
     reference = reference_environment().contract
     field = reference.observations["observation"].model_copy(

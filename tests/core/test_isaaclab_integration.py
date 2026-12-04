@@ -159,11 +159,23 @@ def test_native_terminal_pixels_match_the_ending_scene_not_reset_scene(tmp_path)
 
 
 @pytest.mark.parametrize(
-    "rgb,inference,learner",
-    [(True, 0, 0), (False, 0, 0), (False, 0, 1), (False, 1, 1)],
-    ids=["rgb-colocated", "physx-colocated", "physx-split-learner", "physx-split-inference"],
+    "rgb,inference,learner,asymmetric",
+    [
+        (True, 0, 0, False),
+        (True, 0, 0, True),
+        (False, 0, 0, False),
+        (False, 0, 1, False),
+        (False, 1, 1, False),
+    ],
+    ids=[
+        "rgb-colocated",
+        "rgb-asymmetric",
+        "physx-colocated",
+        "physx-split-learner",
+        "physx-split-inference",
+    ],
 )
-def test_native_ppo_placement(tmp_path, rgb, inference, learner):
+def test_native_ppo_placement(tmp_path, rgb, inference, learner, asymmetric):
     import torch
 
     from nexuml.core.config import ResolvedConfig
@@ -172,6 +184,7 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner):
     from nexuml_library.reinforcement.algorithms.ppo import PPO
     from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
     from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_rgb_cartpole_ppo
+    from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
     # The RGB reference uses Newton; direct split placement is only supported with PhysX.
     reference = isaac_rgb_cartpole_ppo if rgb else isaac_cartpole_ppo
@@ -181,6 +194,19 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner):
     training.collector.policy_device = f"cuda:{inference}"
     training.algorithm = PPO(minibatch_size=32, update_epochs=1)
     assert scenario.interaction is not None
+    if asymmetric:
+        definition = scenario.interaction.environment
+        privileged = reference_environment().contract.observations["observation"]
+        scenario.interaction.environment = definition.model_copy(
+            update={
+                "contract": definition.contract.model_copy(
+                    update={"critic_observations": {"privileged": privileged}}
+                ),
+                "bindings": definition.bindings.model_copy(
+                    update={"critic_observations": {"privileged": ("policy",)}}
+                ),
+            }
+        )
     scenario.interaction.environment.validate_training(training, device=f"cuda:{learner}")
     if torch.cuda.device_count() <= learner:
         pytest.skip("split native PPO needs two compatible visible CUDA devices")
@@ -190,6 +216,8 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner):
     ResolvedConfig.from_scenario(scenario).save(config_path)
     log = _run([JOB, "cartpole", "placement", config_path], tmp_path, "native-placement")
     assert "NATIVE_PPO_PLACEMENT_AND_ON_POLICY_PARITY_VERIFIED" in log
+    if asymmetric:
+        assert "NATIVE_ASYMMETRIC_PPO_VERIFIED" in log
     if not rgb:
         assert "NATIVE_PPO_TERMINAL_AND_GAE_VERIFIED" in log
         assert "SimulationContext cleared" in log

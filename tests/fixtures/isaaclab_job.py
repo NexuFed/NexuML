@@ -494,6 +494,7 @@ def _placement(config):
     learner = torch.device(f"cuda:{training.devices.rstrip(',')}")
     transfer = NexuRLLightningModule.transfer_batch_to_device
     check_terminal = scenario.name == "isaac-cartpole-ppo"
+    privilege = tuple(scenario.interaction.environment.describe().critic_observations)
     native_step = _IsaacLabRuntime.step
     stepped_frames = 0
     first_final = None
@@ -529,6 +530,8 @@ def _placement(config):
     class Placement(Callback):
         batches = 0
         gae_batches = 0
+        initial_critic = None
+        initial_actor = None
 
         def check_gae(self, gae, _args, batch):
             assert batch.batch_size == (
@@ -584,6 +587,23 @@ def _placement(config):
                     rtol=1e-4,
                     atol=1e-5,
                 )
+                if privilege:
+                    assert set(pl_module.algorithm.critic.in_keys) == set(privilege)
+                    for key in privilege:
+                        assert batch[key].device == learner and batch["next", key].device == learner
+                    torch.testing.assert_close(
+                        actor.get_dist(batch.exclude(*privilege)).log_prob(batch["action"]),
+                        batch["action_log_prob"],
+                        rtol=1e-4,
+                        atol=1e-5,
+                    )
+                    if self.initial_critic is None:
+                        self.initial_critic = torch.nn.utils.parameters_to_vector(
+                            pl_module.algorithm.critic.parameters()
+                        ).cpu()
+                        self.initial_actor = torch.nn.utils.parameters_to_vector(
+                            actor.parameters()
+                        ).cpu()
             self.batches += 1
 
     proof = Placement()
@@ -598,6 +618,15 @@ def _placement(config):
     if check_terminal:
         assert proof.gae_batches == proof.batches and stepped_frames == training.total_frames
         print("NATIVE_PPO_TERMINAL_AND_GAE_VERIFIED", flush=True)
+    if privilege:
+        trained = result.lightning_module.algorithm
+        for before, module in (
+            (proof.initial_critic, trained.critic),
+            (proof.initial_actor, trained.rollout_policy),
+        ):
+            after = torch.nn.utils.parameters_to_vector(module.parameters()).detach().cpu()
+            assert before is not None and not torch.equal(before, after)
+        print("NATIVE_ASYMMETRIC_PPO_VERIFIED", flush=True)
     print("NATIVE_PPO_PLACEMENT_AND_ON_POLICY_PARITY_VERIFIED", flush=True)
 
 

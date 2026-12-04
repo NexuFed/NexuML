@@ -250,9 +250,14 @@ class CompiledPolicy(nn.Module):
         return cast(Any, self.processor).initialize_state(batch_size, device=device)
 
     def step(
-        self, observation: TensorDict, state: TensorDict, *, deterministic: bool = True
+        self,
+        observation: TensorDict,
+        state: TensorDict,
+        *,
+        deterministic: bool = True,
+        processed: bool = False,
     ) -> tuple[TensorDict, TensorDict]:
-        """Process one raw observation using explicit caller-owned history.
+        """Step caller-owned history, with optional runtime-owned observation processing.
 
         Returns:
             Decoded actions and new processing state, without mutating inputs.
@@ -266,7 +271,7 @@ class CompiledPolicy(nn.Module):
             if {"time", "agent", "agents"}.intersection(observation.names):
                 raise ValueError("Action chunks require independent environment batch axes")
             result = state.clone()
-            if self.processor is not None:
+            if self.processor is not None and not processed:
                 observation, result["processor"] = cast(Any, self.processor).step(
                     observation, state["processor"]
                 )
@@ -294,6 +299,8 @@ class CompiledPolicy(nn.Module):
             result = flat.reshape(state.batch_size)
             result.names = state.names
             return self._decode(action_output, observation, deterministic), result
+        if processed:
+            return self(observation, deterministic=deterministic), state
         if self.contract.groups:
             self._require_group_processor()
             if state.batch_size != observation.batch_size:
@@ -451,6 +458,8 @@ class CompiledPolicy(nn.Module):
         if self.contract.groups:
             return self._forward_groups(observation, decode=False)
         self._validate_fields(observation, self.contract.observations, "Observation")
+        if self.contract.critic_observations:
+            observation = observation.select(*self.contract.observations)
         spec = getattr(self.pipeline.resolved_config, "policy", None)
         if getattr(spec, "batch_mode", "independent") == "preserve":
             output, _ = self.pipeline(observation.clone(), None)

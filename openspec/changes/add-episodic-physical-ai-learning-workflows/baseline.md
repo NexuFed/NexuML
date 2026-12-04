@@ -213,3 +213,19 @@ a two-environment batch replans only the reset stream while the other
 consumes its queued action. Policy-only restoration from the Lightning
 checkpoint also reproduces the action without reopening the recording;
 the checkpoint owns the training normalization tensors.
+
+## Visual PPO and augmentation smoke
+
+`tests/core/test_isaaclab_integration.py::test_native_ppo_placement[rgb-asymmetric]`
+ran fresh RGB-only actor training for 128 native Newton CartPole transitions
+on the local GPU. The critic used four state values; current and next values
+stayed on the learner GPU. Removing privileged fields from the TorchRL
+actor input preserved action log probabilities, and both sets of weights
+changed. The symmetric RGB/Newton and state/PhysX comparisons also passed.
+The CPU runtime regression separately checks that timeout bootstrapping
+uses the pre-reset privileged state and evaluation never copies it out.
+
+`ConsistentRGBJitter` is an on-the-fly training layer for normalized camera
+frames or windows. Its fixture verifies a shared photometric gain across
+views and times, unchanged action labels and identity in evaluation. Native
+randomization and persistent variants remain separate work.

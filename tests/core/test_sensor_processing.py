@@ -1,10 +1,6 @@
 """Portable sensor meaning, explicit history ownership and clean inference parity."""
 
-import ast
-import hashlib
-import inspect
 import os
-from pathlib import Path
 import subprocess
 import sys
 from typing import cast
@@ -619,47 +615,25 @@ def test_ordinary_policy_contract_omits_optional_sensor_metadata():
     assert "processor" not in PolicySpec(action_adapter=DirectActionAdapter()).model_dump()
 
 
-def _baseline_ast_dump(tree):
-    # Python 3.13 omits empty fields by default; retain the Python 3.12 baseline.
-    options = {"show_empty": True} if "show_empty" in inspect.signature(ast.dump).parameters else {}
-    return ast.dump(tree, include_attributes=False, **options)
+@pytest.mark.requires_optional("torchrl")
+def test_ordinary_ppo_keeps_shared_observations_and_native_defaults():
+    from nexuml.core.components import RLAlgorithmBuildContext
+    from nexuml.core.compiler import compile
+    from nexuml_library.reinforcement.algorithms.ppo import PPO
+    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
-
-def test_ordinary_ppo_construction_and_defaults_match_pre_sensor_baseline():
-    root = Path(__file__).resolve().parents[2]
-    tree = ast.parse(
-        (root / "library/src/nexuml_library/reinforcement/algorithms/ppo.py").read_text()
-    )
-    tree.body = [node for node in tree.body if not isinstance(node, (ast.Import, ast.ImportFrom))]
-    ppo = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "PPO")
-    ppo.body = [
-        node
-        for node in ppo.body
-        if not (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id == "supports_bounded_local_fit"
-        )
-        and not (isinstance(node, ast.FunctionDef) and node.name == "validate_distributed_training")
-    ]
-    build = next(
-        node for node in ppo.body if isinstance(node, ast.FunctionDef) and node.name == "build"
-    )
-    assert isinstance(build.body[0], ast.Try)
-    build.body = build.body[1:]
-    runtime = next(
-        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "_PPORuntime"
-    )
-    # The update loop has its own numerical parity and optimizer-continuation tests.
-    runtime.body = [
-        node
-        for node in runtime.body
-        if not (isinstance(node, ast.FunctionDef) and node.name == "update")
-    ]
-    assert hashlib.sha256(_baseline_ast_dump(tree).encode()).hexdigest() == (
-        "121d0d2498a0f92397b41f5fe1f552c691936d2c062637fe029d82e6b121a774"
-    )
+    policy = CompiledPolicy.from_pipeline(compile(isaac_cartpole_ppo())).eval()
+    definition = PPO()
+    runtime = definition.build(RLAlgorithmBuildContext(policy, policy.contract))
+    assert runtime.critic.in_keys == ["observation"]
+    assert runtime.rollout_policy.in_keys == ["observation"]
+    assert (definition.gamma, definition.gae_lambda, definition.clip_epsilon) == (0.99, 0.95, 0.2)
+    optimizers = runtime.configure_optimizers()
+    assert [optimizer.param_groups[0]["lr"] for optimizer in optimizers] == [3e-4, 1e-3]
+    samples = TensorDict({"observation": torch.zeros(2, 4)}, [2])
+    assert runtime.critic(samples.clone())["state_value"].shape == (2, 1)
+    dist = runtime.rollout_policy.get_dist(samples.clone())
+    torch.testing.assert_close(dist.mode, policy(samples)["action"])
 
 
 @pytest.mark.requires_optional("torchrl")

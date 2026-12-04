@@ -531,6 +531,10 @@ class _IsaacLabRuntime:
         self._processor = None
         self._processing_state = None
         self._observation_fields = self.contract.observations
+        self._observation_paths = self._bindings.observations
+        self._critic_fields = (
+            self.contract.critic_observations if context.purpose == "train" else {}
+        )
         if self._bindings.processing == "raw":
             from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
 
@@ -551,6 +555,12 @@ class _IsaacLabRuntime:
                 )
             )
             self._observation_fields = self._processor.raw_fields
+        if self._critic_fields:
+            self._observation_fields = {**self._observation_fields, **self._critic_fields}
+            self._observation_paths = {
+                **self._observation_paths,
+                **self._bindings.critic_observations,
+            }
         self.render_fps = 1 / self.contract.control_period_s
         try:
             _create_environment(self, definition, context)
@@ -588,7 +598,7 @@ class _IsaacLabRuntime:
             raise ValueError(
                 "Native Isaac dimensions/device/control period/final-state settings mismatch"
             )
-        for key, path in self._bindings.observations.items():
+        for key, path in self._observation_paths.items():
             space = env.single_observation_space
             for part in path:
                 space = space[part]
@@ -686,7 +696,7 @@ class _IsaacLabRuntime:
     def _state(self, observations):
         self._validate_sensors()
         result = TensorDict({}, batch_size=(self.contract.num_envs,), device=self.device)
-        for key, path in self._bindings.observations.items():
+        for key, path in self._observation_paths.items():
             value = observations
             for part in path:
                 value = value[part]
@@ -705,6 +715,10 @@ class _IsaacLabRuntime:
             "Native Isaac observation",
             require_finite=self._processor is None,
         )
+        if self._processor is not None:
+            CompiledPolicy._validate_fields(
+                result, self._critic_fields, "Native Isaac critic observation"
+            )
         return result
 
     def _process_reset(self, raw, mask):

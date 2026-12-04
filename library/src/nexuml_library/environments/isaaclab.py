@@ -103,6 +103,10 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             raise ValueError("Grouped native bindings require a grouped contract")
         if set(bindings.observations) != set(self.contract.observations):
             raise ValueError("Native observation bindings must exactly match the contract")
+        if bindings.critic_observations.keys() != self.contract.critic_observations.keys() or any(
+            not path for path in bindings.critic_observations.values()
+        ):
+            raise ValueError("Native critic observation bindings must exactly match the contract")
         if set(self.contract.actions) != {bindings.action}:
             raise ValueError("Native single-agent tasks require one explicitly bound action")
         if bindings.direct_controls is not None:

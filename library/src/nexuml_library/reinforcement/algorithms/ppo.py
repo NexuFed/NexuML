@@ -74,12 +74,20 @@ class PPO(RLAlgorithmDefinition):
             return_log_prob=True,
             log_prob_key=f"{adapter.action_key}_log_prob",
         )
+        actor_fields = context.contract.observations
+        critic_fields = context.contract.critic_observations
+        value_fields = (
+            {**actor_fields, **critic_fields} if self.critic else (critic_fields or actor_fields)
+        )
+        value_contract = context.contract.model_copy(
+            update={"observations": value_fields, "critic_observations": {}}
+        )
         critic_spec = self.critic or PipelineSpec(
             stages={
                 "value": [
                     LayerSpec(
                         component=PolicyHead(),
-                        keys_in=list(context.contract.observations),
+                        keys_in=list(value_fields),
                         keys_out=["state_value"],
                     )
                 ]
@@ -87,12 +95,12 @@ class PPO(RLAlgorithmDefinition):
         )
         critic_pipeline = compile_pipeline(
             critic_spec,
-            context=compile_context_from_interaction(context.contract),
+            context=compile_context_from_interaction(value_contract),
             resolved_config=context.policy.pipeline.resolved_config,
         )
         critic = cast(
             Any,
-            _PipelineModule(critic_pipeline, list(context.contract.observations), ["state_value"]),
+            _PipelineModule(critic_pipeline, list(value_fields), ["state_value"]),
         )
         loss = ClipPPOLoss(
             actor,
