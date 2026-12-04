@@ -283,6 +283,11 @@ def _evaluate_episodes(
                 if spec.video.enabled and episode == 0:
                     capture()
                 total, steps = 0.0, 0
+                state = (
+                    policy.initialize_state(expected_batch, device=device)
+                    if policy.stateful
+                    else None
+                )
                 agent_totals = {
                     group: torch.zeros(len(declared.agents), dtype=torch.float64)
                     for group, declared in policy.contract.groups.items()
@@ -295,7 +300,13 @@ def _evaluate_episodes(
                     else None
                 )
                 while True:
-                    transition = runtime.step(policy(observation, deterministic=spec.deterministic))
+                    if state is None:
+                        action = policy(observation, deterministic=spec.deterministic)
+                    else:
+                        action, state = policy.step(
+                            observation, state, deterministic=spec.deterministic
+                        )
+                    transition = runtime.step(action)
                     reward = transition.reward
                     if reward is None and require_reward and not policy.contract.groups:
                         raise ValueError("RL evaluation requires a task reward")

@@ -185,3 +185,8 @@ training episode. A fresh process blocked simulator imports and loaded the
 exported graph after the recording was moved; action chunks matched. This is
 synthetic integration evidence; the SO-101 camera task and closed-loop
 benchmark are separate acceptance items.
+
+The same fixture also exports a `CompiledPolicy` with a two-action replan
+stride. It verifies sequential actions in a fresh process and checks that
+a two-environment batch replans only the reset stream while the other
+consumes its queued action.

@@ -195,19 +195,50 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     from lightning.pytorch import Callback
 
     from nexuml.core.export import export_package
-    from nexuml.core.types import LayerSpec, PipelineSpec, ScenarioSpec, TrainingSpec
+    from nexuml.core.types import (
+        ActionChunkSpec,
+        InteractionContract,
+        InteractionSpec,
+        LayerSpec,
+        PipelineSpec,
+        PolicySpec,
+        ScenarioSpec,
+        TrainingSpec,
+    )
     from nexuml.training.lightning import NexuSession
+    from nexuml_library.action_adapters.adapters import DirectActionAdapter
+    from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
     from nexuml_library.layers.model.lerobot_act import LeRobotACT
 
     inputs = ("observation.state", "observation.images.wrist")
     source = _source(
         local_video_dataset, input_keys=inputs, delta_timestamps={"action": (0.0, 0.1)}
     )
+    shapes = {inputs[0]: (2,), inputs[1]: (3, 32, 32)}
+    contract = InteractionContract(
+        observations={
+            key: TensorFieldContract(shape=shape, dtype="float32") for key, shape in shapes.items()
+        },
+        actions={"action": TensorFieldContract(shape=(2,), dtype="float32")},
+        action_space="continuous",
+        control_period_s=0.1,
+    )
     scenario = ScenarioSpec(
         name="native_act_smoke",
         data=DataSpec(
             datasets=[DatasetSpec(source=source, split_type="keep")],
-            input_shapes={inputs[0]: (2,), inputs[1]: (3, 32, 32)},
+            input_shapes=shapes,
+        ),
+        interaction=InteractionSpec(
+            environment=IsaacLabEnvironment(
+                task="Synthetic-ACT",
+                contract=contract,
+                bindings=IsaacBindings(observations={key: (key,) for key in inputs}),
+            )
+        ),
+        policy=PolicySpec(
+            action_adapter=DirectActionAdapter(source_key="action_chunk"),
+            action_chunk=ActionChunkSpec(output_key="action_chunk", horizon=2, replan_stride=2),
         ),
         pipeline=PipelineSpec(
             stages={
@@ -263,10 +294,20 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         y["action"][0, 1] = -999.0
         torch.testing.assert_close(resumed.pipeline(x.clone(), y)[0]["act_loss"], expected_loss)
         expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
+        policy = resumed.runtime.policy
+        assert policy is not None
+        batch = torch.stack([observation, observation])
+        first, state = policy.step(batch, policy.initialize_state((2,)))
+        torch.testing.assert_close(first["action"], expected[0, 0].expand(2, 2))
+        keep = state.clone()
+        state = policy.reset_state(state, torch.tensor([True, False]))
+        second, _ = policy.step(batch, state)
+        torch.testing.assert_close(second["action"], expected[0])
+        torch.testing.assert_close(keep["cursor"], torch.ones(2, dtype=torch.int64))
     example = tmp_path / "recorded-input.pt"
     torch.save((x.to_dict(), expected), example)
     output = tmp_path / "package"
-    export_package(resumed.pipeline, output)
+    export_package(policy, output)
     local_video_dataset.rename(tmp_path / "recording-unavailable")
     result = subprocess.run(
         [
@@ -287,9 +328,13 @@ class NoSimulator(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSimulator())
 inputs, expected = torch.load(sys.argv[1], weights_only=True)
 package = PackageImporter(sys.argv[2])
-pipeline = package.load_pickle('nexuml_export', 'artifact.pkl')['pipeline']
-output, _ = pipeline(TensorDict(inputs, [1]), None)
-torch.testing.assert_close(output['action_chunk'], expected)
+policy = package.load_pickle('nexuml_export', 'policy.pkl')
+observation = TensorDict(inputs, [1])[0]
+state = policy.initialize_state()
+with torch.inference_mode():
+    for action in expected[0]:
+        output, state = policy.step(observation, state)
+        torch.testing.assert_close(output['action'], action)
 """,
             str(example),
             str(output / "pipeline.package"),

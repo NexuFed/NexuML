@@ -505,6 +505,20 @@ class GroupPolicySpec(SpecModel):
         return values
 
 
+class ActionChunkSpec(SpecModel):
+    """Run a fixed number of steps from one pipeline output before replanning."""
+
+    output_key: str = Field(pattern=r"\S")
+    horizon: int = Field(gt=0)
+    replan_stride: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_stride(self) -> Self:
+        if self.replan_stride > self.horizon:
+            raise ValueError("Action chunk replan_stride cannot exceed the horizon")
+        return self
+
+
 class PolicySpec(SpecModel):
     """Deployable action semantics attached to the scenario's neural pipeline."""
 
@@ -513,6 +527,9 @@ class PolicySpec(SpecModel):
     )
     batch_mode: Literal["independent", "preserve"] = "independent"
     processor: LayerDefinition | None = Field(default=None, exclude_if=lambda value: value is None)
+    action_chunk: ActionChunkSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     groups: dict[str, GroupPolicySpec] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
@@ -526,6 +543,8 @@ class PolicySpec(SpecModel):
                 _validate_module_identifier(name)
         elif self.action_adapter is None:
             raise ValueError("Ungrouped policy requires an action_adapter")
+        if self.action_chunk is not None and (self.groups or self.batch_mode != "independent"):
+            raise ValueError("Action chunks require an ungrouped, independent policy")
         return self
 
 
@@ -1156,6 +1175,8 @@ class ScenarioSpec(SpecModel):
         if isinstance(self.training, ReinforcementLearningSpec):
             if self.interaction is None or self.policy is None:
                 raise ValueError("reinforcement training requires scenario.interaction and policy")
+            if self.policy.action_chunk is not None:
+                raise ValueError("Reinforcement training does not support offline action chunks")
             if self.policy_evaluation is None:
                 self.policy_evaluation = PolicyEvaluationSpec()
             self.training.validate_learner_devices(self.training.devices, self.training.accelerator)

@@ -9,7 +9,13 @@ from torch import nn
 
 from nexuml.core.components import LayerBuildContext
 from nexuml.core.pipeline import CompiledPipeline
-from nexuml.core.types import DataSpec, InteractionContract, PolicySpec, TrainingSpec
+from nexuml.core.types import (
+    ActionChunkSpec,
+    DataSpec,
+    InteractionContract,
+    PolicySpec,
+    TrainingSpec,
+)
 
 
 class CompiledPolicy(nn.Module):
@@ -40,11 +46,36 @@ class CompiledPolicy(nn.Module):
         self.contract = contract
         self.processor = processor
         self.actor_ids: dict[str, tuple[str, ...]] = {}
+        if (chunk := self.action_chunk) is not None:
+            if contract.groups or len(contract.actions) != 1:
+                raise ValueError("Action chunks require one flat action field")
+            field = next(iter(contract.actions.values()))
+            if pipeline.input_sizes.get(chunk.output_key) != (chunk.horizon, *field.shape):
+                raise ValueError(
+                    "The pipeline action chunk output must match the horizon and action shape"
+                )
 
     @property
     def actors(self) -> nn.ModuleDict:
         """Unique local actors, registered only on the checkpoint-owned root pipeline."""
         return cast(nn.ModuleDict, self.pipeline.group_actors)
+
+    @property
+    def action_chunk(self) -> ActionChunkSpec | None:
+        """Configured chunk schedule, if present."""
+        spec = getattr(self.pipeline.resolved_config, "policy", None)
+        return getattr(spec, "action_chunk", None)
+
+    @property
+    def stateful(self) -> bool:
+        """Whether the rollout caller needs to own per-episode policy state."""
+        return (
+            self.processor is not None
+            or self.action_chunk is not None
+            or (
+                bool(self.contract.groups) and any(actor.stateful for actor in self.actors.values())
+            )
+        )
 
     @classmethod
     def from_pipeline(
@@ -165,12 +196,33 @@ class CompiledPolicy(nn.Module):
             Fresh processing state on the requested or policy device.
 
         Raises:
-            ValueError: If this policy has no processor.
+            ValueError: If this policy has no stateful execution.
         """
         if device is None:
             parameter = next(self.pipeline.parameters(), None)
             if parameter is not None:
                 device = parameter.device
+        if (chunk := self.action_chunk) is not None:
+            if type(batch_size) is int:
+                batch_size = (batch_size,)
+            field = next(iter(self.contract.actions.values()))
+            state = TensorDict(
+                {
+                    "pending": torch.zeros(
+                        (*batch_size, chunk.replan_stride, *field.shape),
+                        device=device,
+                        dtype=getattr(torch, field.dtype),
+                    ),
+                    "cursor": torch.full(tuple(batch_size), chunk.replan_stride, device=device),
+                },
+                batch_size=batch_size,
+                device=device or "cpu",
+            )
+            if self.processor is not None:
+                state["processor"] = cast(Any, self.processor).initialize_state(
+                    batch_size, device=state.device
+                )
+            return state
         if self.contract.groups:
             self._require_group_processor()
             if type(batch_size) is int:
@@ -206,8 +258,42 @@ class CompiledPolicy(nn.Module):
             Decoded actions and new processing state, without mutating inputs.
 
         Raises:
-            ValueError: If this policy has no processor.
+            ValueError: If this policy has no stateful execution or batch axes differ.
         """
+        if (chunk := self.action_chunk) is not None:
+            if state.batch_size != observation.batch_size:
+                raise ValueError("Observation and action chunk state batch axes must match")
+            if {"time", "agent", "agents"}.intersection(observation.names):
+                raise ValueError("Action chunks require independent environment batch axes")
+            result = state.clone()
+            if self.processor is not None:
+                observation, result["processor"] = cast(Any, self.processor).step(
+                    observation, state["processor"]
+                )
+            flat = result.reshape(-1)
+            cursor = cast(torch.Tensor, flat["cursor"])
+            replan = cursor >= chunk.replan_stride
+            pending = cast(torch.Tensor, flat["pending"])
+            if replan.any():
+                needing_plan = cast(TensorDict, observation.reshape(-1)[replan])
+                output = self.forward_parameters(needing_plan)
+                proposed = self._chunk_tensor(output, chunk)
+                pending[replan] = proposed[:, : chunk.replan_stride]
+                cursor[replan] = 0
+            selected = pending[torch.arange(len(flat), device=cursor.device), cursor]
+            cursor.add_(1)
+            action_output = TensorDict(
+                {
+                    chunk.output_key: selected.reshape(
+                        (*observation.batch_size, *selected.shape[1:])
+                    )
+                },
+                batch_size=observation.batch_size,
+                names=observation.names,
+            )
+            result = flat.reshape(state.batch_size)
+            result.names = state.names
+            return self._decode(action_output, observation, deterministic), result
         if self.contract.groups:
             self._require_group_processor()
             if state.batch_size != observation.batch_size:
@@ -247,8 +333,28 @@ class CompiledPolicy(nn.Module):
             New caller-owned state; unselected streams keep their values.
 
         Raises:
-            ValueError: If this policy has no processor.
+            ValueError: If this policy has no stateful execution or the reset mask is invalid.
         """
+        if (chunk := self.action_chunk) is not None:
+            if (
+                not isinstance(mask, torch.Tensor)
+                or mask.dtype != torch.bool
+                or mask.shape != state.batch_size
+                or mask.device != state.device
+            ):
+                raise ValueError(
+                    "Reset mask must have exact action chunk batch shape/device and bool"
+                )
+            result = state.clone()
+            pending = result["pending"]
+            mask_shape = (*mask.shape, *(1,) * (pending.ndim - mask.ndim))
+            pending.masked_fill_(mask.reshape(mask_shape), 0)
+            result["cursor"].masked_fill_(mask, chunk.replan_stride)
+            if self.processor is not None:
+                result["processor"] = cast(Any, self.processor).reset_state(
+                    state["processor"], mask
+                )
+            return result
         if self.contract.groups:
             self._require_group_processor()
             if (
@@ -298,6 +404,27 @@ class CompiledPolicy(nn.Module):
         if self.contract.groups:
             return self._forward_groups(observation, decode=True, deterministic=deterministic)
         output = self.forward_parameters(observation)
+        if (chunk := self.action_chunk) is not None:
+            first = self._chunk_tensor(output, chunk).select(output.ndim, 0)
+            output = TensorDict(
+                {chunk.output_key: first}, batch_size=output.batch_size, names=output.names
+            )
+        return self._decode(output, observation, deterministic)
+
+    def _chunk_tensor(self, output: TensorDict, chunk: ActionChunkSpec) -> torch.Tensor:
+        field = next(iter(self.contract.actions.values()))
+        value = output.get(chunk.output_key)
+        if (
+            not isinstance(value, torch.Tensor)
+            or value.shape != (*output.batch_size, chunk.horizon, *field.shape)
+            or value.dtype != getattr(torch, field.dtype)
+        ):
+            raise ValueError("Action chunk must match the declared horizon, action shape and dtype")
+        return value
+
+    def _decode(
+        self, output: TensorDict, observation: TensorDict, deterministic: bool
+    ) -> TensorDict:
         actions = self.action_adapter(output, deterministic=deterministic)
         if actions.batch_size != observation.batch_size:
             raise ValueError("Action decoding must preserve the observation batch axes")

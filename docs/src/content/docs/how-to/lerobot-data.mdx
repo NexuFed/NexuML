@@ -78,6 +78,12 @@ zero and spaced at the recorded rate. Declare layer outputs
 `{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
 Lightning checkpoints. The exported graph consumes recorded observations
 and returns a full action chunk in the recording's original action units.
+To execute one action per simulator step, set `PolicySpec.action_chunk` to
+`ActionChunkSpec(output_key="action_chunk", horizon=..., replan_stride=...)`
+and point `DirectActionAdapter.source_key` at the same output. The horizon
+matches the action window; the stride is how many actions to use before
+replanning. Evaluation and playback reset pending actions with each
+environment episode.
 
 ## Observation and action windows
 

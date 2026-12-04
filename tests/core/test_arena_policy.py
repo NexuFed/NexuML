@@ -101,6 +101,7 @@ def test_arena_bridge_resets_only_the_streams_requested_by_arena(sample):
 
     class Stateful:
         processor = object()
+        stateful = True
 
         def __init__(self):
             self.contract = contract

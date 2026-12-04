@@ -140,7 +140,7 @@ class ArenaPolicy:
             ):
                 raise ValueError(f"Arena observation {key!r} does not match its declared tensor")
             inputs[key] = value
-        if self.policy.processor is not None:
+        if self.policy.stateful:
             if self.state is None:
                 self.state = self.policy.initialize_state(batch, device=native.device)
             actions, self.state = self.policy.step(
