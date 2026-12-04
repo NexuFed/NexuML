@@ -730,6 +730,21 @@ loco-manipulation, but no SO-101 stack entry. A SO-101 integration needs
 its own task-space mapping and a qualified replay of the converted
 targets. Human capture still requires a compatible input device.
 
+The [pinned Isaac Capture quickstart](https://github.com/NVIDIA/IsaacCapture/blob/5bbe49d4c92746076196216c3f74e08ae509809a/docs/source/getting_started/quick_start.rst)
+documents desktop-browser controller emulation through IWER and CloudXR,
+so a physical headset is unnecessary for that route. The Lab 3.0
+`teleop` extra on Python 3.12 cannot install binary-only because
+`isaacteleop[ui]` pulls `imgui[glfw]==2.0.0` without a usable wheel.
+The documented SDK-only `cloudxr,retargeters` extras and
+`dex-retargeting==0.5.0` did resolve a binary-only scratch plan with the
+prebuilt Isaac workstation group, changing Pinocchio from 4.1.0 to
+3.9.0. The full Sim pip profile still fails the binary check at
+`idna-ssl==1.1.0`. No ready CloudXR runtime or accepted EULA was found
+for this test, and the wheel-provided `isaaclab teleop record` launcher did not
+find its recording script; use the version-matched upstream script for
+qualification. Human recording, replay and Mimic generation remain open.
+Resolver receipts: `/tmp/opencode/nexuml-xr-wheel-plan.7J7bnm/`.
+
 NexuLibrary `ebc3be1` adds `capture.py --scripted`, using the native SO-101
 IK controller with live object feedback and the existing normalized
 six-action interface. The seed-166 GPU capture placed in 116 native steps;
@@ -844,6 +859,37 @@ episode boundaries on sampled RGB, state, actions and masks. The native
 placement/recording regression passed all six tests. Receipts:
 `/tmp/opencode/episodic-so101-cameras-c2841B/{act-feedback-174,vision-feedback-175,check_feedback.log}`.
 
+A second independent scripted collection on seeds 176–191 produced
+four placements (177, 180, 184, 186), six timeouts and six incomplete
+episodes. Adding the four placements to seeds 166 and 168 produced 693
+training frames. Both formats reopened with the same 99-frame held-out
+offline episode (9104) and exact sampled RGB/state/action/mask parity
+at all seven episode boundaries. Neither the unsuccessful captures nor
+any of the native benchmark seeds went into fitting.
+
+The locked LeRobot 0.7 comparison exposed a package portability bug:
+ACT's original pickle carried a LeRobot training load hook unavailable
+in the existing Isaac runtime. NexuML `4e33ac66` saves the native ACT
+action path and normalization as a Torch graph inside the same policy
+package. The learner and the checkpoint still use the native masked
+objective. The export can be re-created from the saved checkpoint.
+Clean-process CPU and CUDA tests block LeRobot and simulator imports
+and check batch and selective reset parity. A package-only native rerun
+with LeRobot imports blocked reproduced the six-demonstration policy's
+0/50 placements and 50 timeouts (mean return 1.40773).
+
+Both ACT fits made 300 CUDA optimizer steps on LeRobot 0.7; the
+two-demonstration fit (229 frames) was re-exported from its step-300
+checkpoint after the fix. On the common offline test episode, loss
+improved from 1.43756 to 0.73871. Each policy placed 0/50 on fresh
+Newton seeds 10000–10049 with 50 timeouts; mean returns were 1.07522
+and 1.38152. Arena and learned placement remain unqualified. Package
+SHA-256, respectively:
+`d8a285dbb92927f6c0198d494c2cbdc7961cf116f73ec10a0e5254c114734a4d`,
+`a7d7b0d5ce17f873bcde162ac80b5a1ed36037724d49b88519b580cb14e5a45c`.
+Commands and receipts:
+`/tmp/opencode/episodic-so101-cameras-c2841B/scripted-expansion.vEi0vH/`.
+
 The Arena Python bridge now validates package-owned inputs against their
 raw sensor declaration before handing them to the policy processor.
 `tests/core/test_arena_policy.py` checks the resulting history and chunk
@@ -930,8 +976,8 @@ results below were verified against NexuLibrary `2933fd2` and NexuMLTutorial
 | Workstream | Verified evidence | Unverified or blocked |
 | --- | --- | --- |
 | Data | Standard LeRobot and converted Lance exports reopen locally with matching windows; LeRobot 0.7 stock Ray fits from standard LeRobot and exports a policy independently scored in Isaac. | Stock Ray Lance RGB needs a compatible TorchCodec, shared FFmpeg and NPP combination. |
-| Experience | Native SO-101 scripted, teacher and exported camera-policy recording, replay, grouped splits, train-only augmentation and separate failure curation. | Human SO-101/G1 teleop needs compatible input/retargeting; SO-101 Mimic needs a task-space recording and corresponding subtask annotations. |
-| Policy | Native ACT updates/resume/export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution. WAM implementation is deferred. General latent history and measured asynchronous controller execution remain open. |
+| Experience | Native SO-101 scripted, teacher and exported camera-policy recording, replay, grouped splits, train-only augmentation and separate failure curation. | Desktop-emulated SO-101/G1 input needs a ready CloudXR runtime and end-to-end recording. SO-101 Mimic needs task-space targets and their subtask annotations. |
+| Policy | Native ACT updates/resume and action-only inference export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution. WAM implementation is deferred. General latent history and measured asynchronous controller execution remain open. |
 | SO-101 | Matching six-action Newton state, vision and ACT evaluations. ACT cohorts scored 0/50 placements each. | Six-action Arena scoring, native Mimic comparison, instruction-conditioned SmolVLA and the LeWAM reference. |
 | G1 | Pinned 29-body-joint velocity comparison; exported student scored 49/50 falls. Both inference repositories granted access; USD joint names match the published Apple-to-Plate config. | Maintained tracking needs a compatible Lab runtime; G1 manipulation still needs the binary N1.7 server and qualified Arena/controller execution. |
 | Evaluation and tutorial | Standalone CartPole capture, local/stock Ray GPU fit, fresh remote headless scoring and separately rendered playback. | Wider qualification of the remaining references, including the native Arena viewer; CartPole does not cover them. |
