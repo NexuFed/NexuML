@@ -78,10 +78,10 @@ mujoco = [
 ]
 isaac = [
     "nexuml-library[reinforcement,video]",
-    "isaaclab[isaacsim,ov,viser]>=3.0.0",
+    "isaaclab[isaacsim,ov,viser]>=3.0,<3.1",
 ]
 lerobot = [
-    "lerobot[dataset,diffusion]>=0.6",
+    "lerobot[dataset,diffusion]>=0.7,<0.8",
 ]
 hdf5 = [
     "h5py>=3.16",

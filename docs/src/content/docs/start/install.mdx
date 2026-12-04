@@ -52,10 +52,10 @@ The library has separate extras such as
 `nexuml-library[audio]`, `[data]`, `[pretrained]`, and `[eval]`.
 
 Select robotics through `nexuml[isaac]`, `[lerobot]`, `[mujoco]`, or the matching
-library extras. `[robots]` combines Isaac Lab and MuJoCo. Install LeRobot in a
-separate environment; the Isaac and LeRobot profiles resolve from the same
-workspace lock but require different `filelock` versions. Extras do not
-download model weights or provision drivers, ROS or a CARLA server.
+library extras. `[robots]` combines Isaac Lab and MuJoCo. For Isaac data
+collection, offline LeRobot learning and Arena evaluation together, use the
+[locked Physical AI workspace group](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
+Extras do not download model weights or provision drivers, ROS or a CARLA server.
 Consumers own Python/CUDA, indexes and lockfiles;
 published metadata retains actual compatibility minimums. See
 [Physical AI support boundaries](/explanation/physical-ai-architecture/).
@@ -67,7 +67,7 @@ uv sync --locked --extra all
 ```
 
 Use `--extra all` to select the general-purpose integrations. `--all-extras`
-would also select conflicting robotics profiles.
+would also install the large optional robotics dependencies.
 
 ## Container image
 

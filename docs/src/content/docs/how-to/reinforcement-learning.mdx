@@ -112,13 +112,10 @@ for Ray submission and `--extra spectator` for live Viser. The full Kit editor
 uses the `isaac-image` group on the NVIDIA base; MuJoCo does not need it, and
 none of the three tasks needs LeRobot.
 
-The Physical AI dependency group is `nexuml[robots]` (forwarded to
-`nexuml-library[robots]`), deliberately **not** included in `all`. It selects
-Isaac Lab/Sim and MuJoCo. Install `--extra lerobot` or `--extra lerobot-lance`
-in a separate environment for datasets and offline imitation learning.
-It does not download pretrained model weights or establish native
-support merely by installing. Meta-World's incompatible native selection remains
-separate rather than hidden inside this group.
+The `nexuml[robots]` extra selects Isaac Lab/Sim and MuJoCo. The source checkout's
+[Physical AI group](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
+adds Arena, LeRobot/Lance and SmolVLA to the Isaac runtime for episodic learning.
+Both selections are outside `all`. Model weights require a separate download.
 
 Published requirements declare compatibility minimums, not our development
 Python/CUDA/Torch pins. The consuming uv project's root selects native sources,

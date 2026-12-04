@@ -1,0 +1,33 @@
+--- a/src/lerobot_policy_wam/autoencoder.py
++++ b/src/lerobot_policy_wam/autoencoder.py
+@@ -3,3 +3,1 @@
+-from __future__ import annotations
+-
+ from dataclasses import dataclass
+--- a/src/lerobot_policy_wam/configuration_wam.py
++++ b/src/lerobot_policy_wam/configuration_wam.py
+@@ -3,3 +3,1 @@
+-from __future__ import annotations
+-
+ from dataclasses import dataclass, field
+--- a/src/lerobot_policy_wam/modeling_wam.py
++++ b/src/lerobot_policy_wam/modeling_wam.py
+@@ -3,5 +3,3 @@
+-from __future__ import annotations
+-
+ import contextlib
+ import copy
+ from collections import deque
+@@ -136,4 +134,4 @@
+-    def train(self, mode: bool = True) -> WAMPolicy:
++    def train(self, mode: bool = True) -> "WAMPolicy":
+         super().train(mode)
+         if mode and self.config.training_phase in {"autoencoder", "joint_finetune"}:
+             # Calibration describes a particular frozen encoder. Entering a phase
+--- a/src/lerobot_policy_wam/processor_wam.py
++++ b/src/lerobot_policy_wam/processor_wam.py
+@@ -3,4 +3,2 @@
+-from __future__ import annotations
+-
+ from dataclasses import dataclass
+ from typing import Any

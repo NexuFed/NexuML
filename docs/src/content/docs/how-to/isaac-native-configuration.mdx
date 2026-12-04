@@ -30,21 +30,53 @@ On a GPU worker with Python 3.12, a compatible NVIDIA driver and the system
 libraries for the selected renderer, install from the NexuML checkout:
 
 ```bash
-uv sync --locked --python 3.12 --extra isaac
+python3 scripts/sync_physical_ai.py "$PWD/.venv"
 ```
 
-The lock uses NVIDIA's published Isaac Lab and Isaac Sim packages. No separate
-Kit-less environment is needed: Newton with no Kit sensors or viewers leaves
-Kit unused. Isaac Sim PhysX still starts Kit even with `--viewer headless`.
-The existing prepared image remains the documented route for remote graphics.
+Run the helper with Python 3.11 or newer. It issues one `uv sync --locked`
+for the `physical-ai` group using Python 3.12 and the selected environment.
+It allows upstream source builds for `idna-ssl`, `docopt`, MoviePy 1.x,
+`nflows` and `imgui`; other registry dependencies must have wheels. Arena and
+cuRobo use their upstream Git packaging. A clean host needs a C++ compiler
+for `imgui`. Model weights are independent of the Python lock.
 
-With this lock, `uv pip check` reports three accepted metadata conflicts.
-Isaac Sim 6.2 pins `urllib3==2.7.0` and `requests==2.32.3`; the workspace
-uses `urllib3==2.8.0` for Isaac Lab and `requests==2.34.2` for a security fix.
-OvPhysX requires `packaging<24`, but the shared lock uses `25.0` for
-compatibility with Ray and LeRobot. The cluster check passed Newton and
-headless Isaac Sim PhysX; it did not exercise OvPhysX. Investigate any
-additional discrepancies rather than ignoring `uv pip check` failures.
+Use the same interpreter for native simulation, Arena evaluation and offline
+learning. Set the following only around commands that launch Kit, after
+accepting the applicable NVIDIA terms:
+
+```bash
+PYTHON="$PWD/.venv/bin/python"
+SIM="$("$PYTHON" -c 'from importlib.util import find_spec; print(next(iter(find_spec("isaacsim").submodule_search_locations)))')"
+USD=$(find "$SIM/extscache" -maxdepth 1 -type d -name 'omni.usd.libs-*')
+PLUGINS="$SIM/kit/kernel/plugins"
+env ACCEPT_EULA=Y OMNI_KIT_ACCEPT_EULA=YES OMNI_CRASHREPORTER_ENABLED=0 \
+  LD_PRELOAD="$PLUGINS/libcarb.env.shim.so" \
+  LD_LIBRARY_PATH="$USD/bin:$PLUGINS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  PYTHONPATH="$USD${PYTHONPATH:+:$PYTHONPATH}" \
+  "$PYTHON" -m nexuml train isaac-cartpole-ppo
+```
+
+For offline fitting call `"$PYTHON" -m nexuml train` with the offline scenario
+and no Kit settings. Newton without Kit sensors/viewers also leaves Kit unused.
+The prepared image remains the route for remote graphics.
+
+The workspace overrides conflicting upstream declarations. Isaac Sim Core's
+`filelock==3.25.2` is replaced by LeRobot's `>=4.2.1,<5` range. Sim Kernel's
+NumPy 2.3.1, Click 8.3.3 and WebSockets below 15 are replaced by the common
+NumPy 2.2, Click security floor and WebSockets 16 ranges. Lab 3.0's Transformers
+5.10.4 pin is replaced by the tested 5.22 family. LeRobot uses Sim's headless
+OpenCV provider so two distributions cannot overwrite the same `cv2` module.
+The existing Requests and urllib3 security floors, USD and packaging overrides
+still apply. `uv pip check` reports upstream metadata discrepancies even after a
+successful install. The patched LeWAM and Cosmo model source handoffs are
+tracked in the episodic Physical AI change.
+
+To refresh dependencies, run `uv lock --upgrade --python 3.12`, then run the
+same sync helper on a disposable environment. Review the resolved versions and
+Arena `main` commit in `uv.lock`, recheck Filelock contention, model/video
+decoding and native Kit/Arena execution before updating the working install.
+Remove each override when the corresponding upstream declarations accept the
+shared dependency and the same checks pass.
 
 ## Recorded remote qualification profile
 

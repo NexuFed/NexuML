@@ -72,12 +72,56 @@ The following disposable probes did not sync the normal workspace.
   (`78fd485fa82d9b9a063fb4985e371814587e666a`), `moviepy==1.0.3`,
   `nflows==0.14` (sensitivity analysis) and `imgui==2.0.0` (teleop UI,
   no Linux x86-64 CPython 3.12 wheel).
-  These upstream declarations remain in effect. Six-action Arena and full
-  unified local/Ray qualification remain open.
+  After the user approved these scoped builds, `uv sync --locked` installed
+  the original upstream distributions in the disposable copy without local
+  wheel sources. Allowlisted registry builds were `idna-ssl`, `docopt`,
+  MoviePy 1.x, `nflows` and `imgui`; all other locked registry distributions
+  were wheel-only. Arena and cuRobo used their official Git sources.
+  The candidate lock SHA-256 is
+  `f5fe3efa3348abed9fe2c47fa443e110299d8068a0dd78bef951fd85ec2b7a51`.
+  This candidate again passed Filelock/cache checks, six native Kit camera
+  episodes, both exports, 16 offline updates and the two-episode reload score.
+  Arena, cuRobo and SmolVLA imported without starting Kit, and 103 data
+  and packaging tests passed. The same lock was submitted to one stock Ray
+  GPU worker as `raysubmit_r77VUdHzbpUKtPme`; that request did not schedule
+  within 900 seconds. The one-CPU retry `raysubmit_1NryU51VSfkY9NbV` uses
+  the earlier working placement request. LeWAM still needs an installable source revision for
+  the reviewed port, and Cosmo needs native package and checkpoint qualification.
+
+- **Workspace Physical AI group.** The generated `uv.lock` SHA-256 is
+  `f732c963e46d49b4e8ac02a9f554e7f1a33462d827d2918c488ca594a654ea00`.
+  Its 448 package identities match the full candidate. The `physical-ai` group
+  replaces the Isaac/LeRobot conflicts; `python3 scripts/sync_physical_ai.py
+  "$PWD/.venv"` performs one scoped locked sync. The same command succeeded in
+  a disposable prefix and then in the working `.venv`. The disposable run
+  verified Filelock/cache access, six native Kit camera episodes, both exports,
+  16 offline updates and a clean two-episode native reload (mean return
+  `0.11509689223021269`). The working interpreter passed 219 data, package,
+  Arena adapter and sensor-history tests (four skipped).
+  `uv pip check` checked 401 installed distributions and reported 12 metadata
+  discrepancies: Lab Transformers; Sim Filelock, NumPy, Click, WebSockets,
+  urllib3 and Requests; cmeel-boost NumPy; three packaging declarations
+  (OvPhysX, vcs-versioning and virtualenv); and the substituted LeRobot
+  OpenCV provider. The install guide records the original constraints and
+  when to remove the overrides. Ray retry `raysubmit_1NryU51VSfkY9NbV`
+  reached a stock worker but failed while cloning Arena's upstream
+  `submodules/Isaac-GR00T`. Canonical job `raysubmit_TAJwNXQ19pqFGKf9`
+  retried with that upstream GitHub SSH URL mapped to public HTTPS.
 - **SO-101 ACT and LeWAM.** The disposable Lab/LeRobot candidate completed
   a 13-step CUDA ACT fit from NexuLibrary `2933fd2` using its native scenario,
   with held-out loss `0.8060351014137268`, a trainer checkpoint and an
-  exported policy. The [LeWAM port](patches/lewam-lerobot-0.7.patch) applies
+  exported policy. In the full candidate the interrupted two-epoch
+  NexuSession fit resumed from step 13 to step 26, changed the action head
+  after each epoch, and gave the same native loss after changing padded
+  action labels. NexuLibrary `2668573` uses the existing 20 Hz task's
+  Newton physics, front/wrist cameras, joint-limit arm and binary gripper
+  under Arena's maintained runner and episode recorder. The six-demonstration
+  ACT package ran all 50 held-out seeds 10000–10049: 0/50 placements and
+  mean episode length 120. A separate scripted positive control on seed
+  166 reached native placement after 116 steps. No benchmark data was read
+  or generated for training by this evaluation. The Arena/placement tests
+  passed (22 passed, three simulator tests skipped in the hermetic run).
+  The [LeWAM port](patches/lewam-lerobot-0.7.patch) applies
   with `git apply` to upstream `5639900ea73b9fd4c684eb7dd84c9af23bf3be5d`.
   It fixes the processor import, moves WAM autocast precision to
   `autocast_dtype` (LeRobot 0.7 owns parameter `dtype`), and lets the native
@@ -102,16 +146,30 @@ The following disposable probes did not sync the normal workspace.
   actions with the sampling seed fixed shifted predicted frames by mean
   absolute `1.27e-6`. This establishes action dependence for the tiny probe,
   with no comparison against actual counterfactual outcomes.
-  The probes do not qualify NexuSession stage resume, CompiledPolicy export
-  or Arena rollout for LeWAM.
+  NexuLibrary `96cf736` and `e068852` ran the VAE and the masked world/action
+  phase through NexuSession. Both resumed from step 87 to 174 without
+  importing Isaac. The world phase changed both heads and EMA, with the
+  calibrated VAE and its buffers unchanged. NexuLibrary `6f2fff3` exports
+  the native EMA sampler, VAE, statistics and caller-owned history/chunk state.
+  The [packaging patch](patches/lewam-python-package.patch) keeps annotations
+  on native dataclasses concrete for clean package loading. All 85 upstream
+  tests also passed with this second patch. On CUDA, the clean-process
+  package matched the ten-tick, two-stream reference within `3.4e-6` commands
+  and independently reset one stream. In the working environment, Arena
+  scored the joint LeWAM package on seeds 10000–10049: 0/50 placements and
+  mean episode length 120. It needed neither the patched source path nor
+  the training data. The training source still needs a locked revision;
+  SDK-level stage/RNG parity and physical counterfactuals remain open.
 - **Cosmo Small.** The initial `Mandred009/cosmo-wam-so101-cubes` metadata
   probe returned HTTP 401. The author's public
   `Mandred009/cosmo-wam-so101-stack91-dino` at
   `8c0ca708bd74c0edfea59729b08f84b6c45dcacd` lists MIT `vae.pt`
-  (165,454,065 bytes) and `wam.pt` (204,569,451 bytes). The DINO checkpoint
-  remains a candidate; no weights or encoder assets were downloaded. Audit
-  its embedded model settings before loading encoder weights. The upstream
-  examples use `facebook/dinov2-small` and
+  (165,454,065 bytes) and `wam.pt` (204,569,451 bytes). Both artifacts were
+  downloaded after approval and matched their advertised SHA-256 digests.
+  The checkpoint loaded under `weights_only=True`; its stored weights are
+  EMA inference weights with no optimizer state. Its architecture uses eight
+  history, future and action steps, six joints and 896-dimensional language
+  conditioning. The upstream examples use `facebook/dinov2-small` and
   `Qwen/Qwen2.5-0.5B-Instruct` for frozen image and instruction embeddings
   (88,249,960 and 988,097,824 bytes of weights, respectively).
   In the repository's 20 Hz SO-101 capture, `action` is normalized to joint
@@ -124,8 +182,19 @@ The following disposable probes did not sync the normal workspace.
   Subtraction in that absolute frame and conversion to degrees round-tripped
   to the recorded target; arm deltas were about ±8.6°, while the gripper
   approached ±100°. Retain the existing state fields for ACT. Cosmo needs
-  explicit gripper mapping and timestamp-aware 20-to-15 Hz alignment; the
-  arm's bounded-delta convention cannot simply be applied to all six joints.
+  explicit gripper mapping and timestamp-aware 20-to-15 Hz alignment.
+  In a disposable view (train seeds 166, 168, 177, 180, 184, 186; test 9104),
+  causal frame selection and the last joint target before the next observed
+  frame produced native T/T+1 windows. The gripper endpoints 0 and 1.745
+  rad map to 0 and 100; sampled arm offsets reached 13.36° in train and
+  32.98° in the untouched test recording. The native frozen VAE, DINO and
+  Qwen conditioned actual WAM/EMA updates. Four CUDA steps changed weights;
+  on three held-out windows the native total objective changed from 4.29812
+  to 4.29619 (action 3.04550 to 3.04508). A single 10-step DDIM policy
+  sample took 24.62 ms; peak allocated CUDA memory over the probe was
+  2,464,375,296 bytes. This is native checkpoint initialization and an update
+  probe. NexuSession resume, bounded command decoding, packaged reload and
+  closed-loop task quality are still open.
 
 
 OpenSpec change: `add-episodic-physical-ai-learning-workflows`.

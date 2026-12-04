@@ -15,7 +15,9 @@ docker run --rm --network=none nexuml-isaac:workstation nexuml --help
 The `isaac-image` group in `pyproject.toml` selects the Lab, Viser and learning
 libraries. Kit, its ROS 2 bridge, WebRTC and its bundled `idna-ssl==1.1.0`
 come from the pinned NVIDIA base. The public `isaac` extra selects the pip
-simulator instead, for hosts without that base. LeRobot is separate.
+simulator instead, for hosts without that base. For source-checkout capture,
+offline LeRobot fitting and Arena scoring, use the workspace's `physical-ai`
+group on the same interpreter.
 
 Lab requires Hydra for native task presets and CLI overrides. Stable Hydra
 1.3 and OmegaConf 2.3 use ANTLR to parse overrides and interpolation; both

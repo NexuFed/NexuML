@@ -121,6 +121,7 @@ robots = [
 ]
 isaac = [
     "nexuml-library[isaac]>=0.2",
+    "hydra-core>=1.4.0rc3",
 ]
 lerobot = [
     "nexuml-library[lerobot]>=0.2",
@@ -137,6 +138,7 @@ all = [
 ]
 
 [dependency-groups]
+physical-ai = ["nexuml[isaac,lerobot-lance,ray,hdf5]", "isaaclab-arena", "lerobot[smolvla]"]
 # Root-only backend/source selection is not inherited by editable consumers.
 native-sources = ["mujoco-usd-converter>=0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
 # The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
@@ -219,26 +221,12 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and py
 # Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
 index-strategy = "first-index"
 prerelease = "if-necessary"
-# Isaac Sim and LeRobot require different filelock versions. Lock both profiles,
-# including their forwarding extras, but install them in separate environments.
-conflicts = [
-    [{ extra = "isaac" }, { extra = "lerobot" }],
-    [{ extra = "isaac" }, { extra = "lerobot-lance" }],
-    [{ extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
-    [{ extra = "robots" }, { extra = "lerobot" }],
-    [{ extra = "robots" }, { extra = "lerobot-lance" }],
-    [{ extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
-    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot" }],
-    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot-lance" }],
-    [{ package = "nexuml-library", extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
-    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot" }],
-    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot-lance" }],
-    [{ package = "nexuml-library", extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
-]
 override-dependencies = [
     "packaging>=25.0",
-    "transformers>=5.10.4",
-    "numpy>=2.3.1; python_version < '3.14'",
+    # Match the upstream releases with conflicting metadata without pinning their selection.
+    { package = { name = "isaacsim-core", version = "6.2.0.0" }, dependencies = ["filelock>=4.2.1,<5"] },
+    { package = { name = "isaaclab", version = "3.0.0" }, dependencies = ["transformers>=5.22,<5.23"] },
+    { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["numpy>=2.2,<2.3", "click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
     # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
     "numpy>=2.3.3; python_version >= '3.14'",
     "urllib3>=2.8.0",
@@ -271,6 +259,7 @@ default = true
 members = ["library"]
 
 [tool.uv.sources]
+isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena.git", branch = "main" }
 torch = [{ index = "pytorch-cu130", group = "native-sources" }]
 torchvision = [{ index = "pytorch-cu130", group = "native-sources" }]
 torchaudio = [{ index = "pytorch-cu130", group = "native-sources" }]
