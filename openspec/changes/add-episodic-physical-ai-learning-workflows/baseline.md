@@ -349,14 +349,19 @@ qualification for this episodic workflow remain open.
   fails before model construction: `processor_wam.py` imports
   `lerobot.types`, while the package's own LeRobot pin ships
   `lerobot.lerobot_types`. Upstream `main` still points at this same
-  revision. No local shim or compatibility override is qualified.
+  revision. The pinned README says no trained checkpoints are published;
+  train the native scratch model after the compatibility fix. Start with
+  the upstream autoencoder/calibration/world-model stages and a fixture
+  that verifies masked future-frame and action losses before a SO-101 run.
 - **SmolVLA:** the same scratch workspace lock can resolve the model
   extra with Transformers `5.5.4`, but its binary-only sync fails
   because `num2words==0.5.14` depends on sdist-only `docopt==0.6.2`.
   The resolution also requires separating the published combined
   `robots` extra from LeRobot. No workspace dependency changes were
-  applied. Neither the SmolVLA weights nor the SmolVLM2 backbone were
-  present in the default local model cache.
+  applied. LeRobot `0.7.0` retains the same `num2words` requirement.
+  Pin [SmolVLA base](https://huggingface.co/lerobot/smolvla_base/tree/5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6)
+  and the [SmolVLM2 backbone and processor](https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct/tree/4cde9d208e19519c36917aa170fffc7e381aa0ad)
+  for offline loading. Neither was present in the default local model cache.
 - **G1 action contract:** [Arena 0.4.0](https://isaac-sim.github.io/IsaacLab-Arena/release/0.4.0/pages/example_workflows/locomanipulation/step_5_evaluation.html)
   records upper-body end-effector commands through `g1_wbc_pink`
   and runs N1.6 using `g1_wbc_joint`: upper-body joint targets plus
@@ -401,3 +406,41 @@ remote endpoint, weights or larger allocation were approved. Leave the
 optional adapter gated; a generated derivative would need exact frame
 times/counts, matching camera geometry and visible robot/object alignment
 checked against the original before preserving the action labels.
+
+## NVIDIA G1 apple-to-plate reference
+
+The [GR00T E2E simulation workflow v0.2](https://nvidia-isaac.github.io/GR00T-E2E-Reference-Workflow/v0-2/workflows/g1-static-apple.html)
+provides a matching GR00T N1.7 checkpoint, data and AGILE controller for
+G1 apple-to-plate. Use this as the N1.7 manipulation reference. Keep the
+Arena N1.6 room-scale box task as a separate reference and SONIC as a
+separate controller qualification.
+
+- [Workflow runtime manifest at `eb48c112`](https://github.com/nvidia-isaac/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/runtime.toml)
+  pins Lab `3.0.0b2`, Sim `6.0.0.1`, Arena `0.3.0` at `785c24cc`,
+  Isaac-GR00T `4b1dca9d`, and the Arena AGILE ONNX source at `7259792c`.
+  This identifies the reference baseline; the project must still qualify
+  the pairing on its Lab `3.0.0` / Sim `6.2.0.0` runtime.
+- The [G1 robot config](https://github.com/nvidia-isaac/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/configs/robots/g1.yaml)
+  identifies `g1_29dof_with_hand_rev_1_0.usd` and the head camera calibration.
+  The Arena recorder uses Pink IK and AGILE (`g1_wbc_agile_pink`).
+  Policy preflight expects 31 state values, 35 model action values,
+  a 40-step horizon and `robot_head_cam_rgb`. Arena exposes 43 state
+  and 50 action values, so the upstream mapping must be reused and
+  checked by named fields. Fixed-base recordings lack navigation and base
+  height commands and require a different policy contract.
+- [Same-scene checkpoint](https://huggingface.co/nvidia/GR00T-E2E-Reference-Workflow-SIM-G1-N1.7-AppletoPlate-Model/tree/d3075997eb71095238324746f0507f5d707cd895)
+  `d3075997` lists 12.58 GB of safetensors. The accompanying
+  [dataset](https://huggingface.co/datasets/nvidia/GR00T-E2E-Reference-Workflow-SIM-G1-N1.7-AppletoPlate-Dataset/tree/36234f4b48dad27f218d8e29ec7710ad5a90b48c)
+  is pinned at `36234f4b`. The separate released checkpoint
+  `nvidia/GN1x-Tuned-Arena-G1-Static-PickNPlace` at `db82a2a9` was
+  trained in another scene and is suitable only for integration smoke.
+  The published 25-demo HDF5 is explicitly incompatible with the
+  current converter; use a compatible new recording or the converted
+  LeRobot dataset. Headset input is needed for the documented human
+  recording path, but not for checkpoint evaluation.
+- NVIDIA's [installation guide](https://nvidia-isaac.github.io/GR00T-E2E-Reference-Workflow/v0-2/installation.html)
+  calls for a 16 GB RTX GPU for simulation/recording and 48 GB VRAM
+  for the tested fine-tuning recipe. Inference footprint for the published
+  checkpoint plus the simulator was not measured on the local 4080 SUPER.
+
+No reference assets, datasets or weights were downloaded for this audit.
