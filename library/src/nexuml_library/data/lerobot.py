@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import numpy as np
+import pandas as pd
 from pydantic import Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
+from nexuml.core.types import TemporalDatasetSpec
 from nexuml.data.dataset import NexuDataset
 
 
@@ -228,6 +230,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         self.video_keys = frozenset(metadata.video_keys)
         if definition.delta_timestamps:
             self.provenance["delta_timestamps"] = definition.delta_timestamps
+        self.temporal = _attach_export_metadata(root, meta)
         # Keep the reader separate from self.data: base take() must subset only metadata.
         super().__init__(meta=meta, label_names=[], modality="robot")
 
@@ -302,6 +305,59 @@ class _LeRobotDatasetRuntime(NexuDataset):
                 # The native reader squeezes a single video frame.
                 target[key] = target[key].unsqueeze(0)
         return x, y
+
+
+def _attach_export_metadata(root: Path, meta: pd.DataFrame) -> TemporalDatasetSpec | None:
+    config = root / "config.yaml"
+    if not config.is_file():
+        return None
+
+    import yaml
+
+    from nexuml.data.exported import ExportedDataset
+
+    recorded = yaml.safe_load(config.read_text()) or {}
+    if recorded.get("backend") not in {"lerobot", "lerobot_lance"}:
+        return None
+    dataset = ExportedDataset(root)
+    if dataset.meta is None or dataset.temporal is None:
+        raise ValueError("NexuML LeRobot export is missing its original frame metadata")
+    rows = dataset.meta.set_index("export_index", verify_integrity=True).reindex(meta["index"])
+    if not np.array_equal(rows["split"].to_numpy(), meta["split"].to_numpy()):
+        raise ValueError("Selected LeRobot episodes do not match the recorded NexuML splits")
+    if not np.array_equal(rows["task"].to_numpy(), meta["task"].to_numpy()):
+        raise ValueError("LeRobot task text does not match the recorded NexuML metadata")
+    mapping = {
+        column: f"recorded_{column}" if column in meta else column
+        for column in rows
+        if column not in {"split", "task"}
+    }
+    if len(set(mapping.values())) != len(mapping) or set(mapping.values()).intersection(
+        meta.columns
+    ):
+        raise ValueError("LeRobot recorded metadata names collide with native frame columns")
+    for column, target in mapping.items():
+        meta[target] = rows[column].to_numpy()
+    temporal = dataset.temporal
+    identity = {
+        key: mapping.get(column, column)
+        for key in ("stream_key", "split_group_key", "timestamp_key")
+        if (column := getattr(temporal, key)) is not None
+    }
+    return temporal.model_copy(
+        update={
+            **identity,
+            "episode_key": "episode_index",
+            "feature_timestamp_keys": {
+                feature: mapping.get(column, column)
+                for feature, column in temporal.feature_timestamp_keys.items()
+            },
+            "features": {
+                mapping.get(key, key) if field == "text" else key: field
+                for key, field in temporal.features.items()
+            },
+        }
+    )
 
 
 def _open_frame_reader(

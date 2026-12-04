@@ -144,8 +144,10 @@ Use `--backend lerobot_lance` with `nexuml[lerobot-lance]` to export the same
 raw episodes through the companion converter. Both exports are local and
 reject preprocessed data or windows. The native v3 clock starts at zero for
 each episode; the NexuML metadata sidecar retains the original timestamps,
-source identities and split membership. Read the result through the same
-source or inspect and load it with `ExportedDataset`.
+source identities and split membership. Both `LeRobotDataSource` and
+`ExportedDataset` retain that metadata. When a recorded metadata name also
+exists in native LeRobot, the source adds the original as `recorded_<name>`.
+Keep the recorded split when selecting an episode from a NexuML export.
 
 For an existing frame-aligned HDF5 recording, install `nexuml[hdf5]` and use
 `HDF5EpisodeSource` from `nexuml_library.data.hdf5` as the scenario's dataset

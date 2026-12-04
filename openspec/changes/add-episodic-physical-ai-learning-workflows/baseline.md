@@ -113,6 +113,13 @@ or a new from-scratch policy.
   NexuML's workspace currently forces NumPy `2.3.1` for the Isaac stack.
   Qualify the offline consumer's generated lock separately from Isaac before
   selecting LeWAM; do not override the incompatibility by assuming it works.
+- LeRobot `0.6.1`'s SmolVLA extra requires Transformers `>=5.4.0,<5.6.0`;
+  the workspace overrides Transformers to `5.10.4`. LeRobot `0.7.0`
+  changes that requirement to `>=5.22.0,<5.23.0` and requires NumPy `<2.3`.
+  Neither is a qualified SmolVLA install on this workspace lock. The
+  published SmolVLA config also loads `HuggingFaceTB/SmolVLM2-500M-Video-Instruct`
+  during construction; qualifying the base card alone would not ensure
+  a complete offline cache.
 - Arena documents GR00T N1.6 with its G1 Whole Body Controller and a native
   simulated OpenXR Quest 3 workflow. The Arena checkpoint
   `nvidia/GN1x-Tuned-Arena-G1-Loco-Manipulation` at `629479fedb1cf97c2f11ddc49eed951c5b750139`
@@ -144,7 +151,10 @@ failure reproduced on `ad88ef9a`, before the Lance implementation.
 The HDF5 fixture proves aligned tensor and metadata export without a simulator.
 Native replay/re-render of recordings with missing cameras remains open.
 Group-aware splitting, sensor clock rejection and selected-episode
-normalization are available.
+normalization are available. Both native storage profiles recover original
+timestamps, outcome metadata, split groups and typed physical action
+semantics from the NexuML sidecar. A native reader cannot reassign an
+exported held-out episode to training.
 
 The ROS 2 MCAP reader was verified with `mcap` `1.7.0` and
 `mcap-ros2-support` `0.5.7` on local CDR fixtures. The 20 Hz reference

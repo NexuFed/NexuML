@@ -19,6 +19,7 @@ from nexuml.core.types import (
     DataSpec,
     DatasetSpec,
     LoaderSpec,
+    PhysicalTensorContract,
     TargetSpec,
     TemporalDatasetSpec,
     TensorFieldContract,
@@ -835,11 +836,22 @@ class TestLocalLeRobot:
         source = _source(recorded, input_keys=("observation.state", key, depth))
         temporal = TemporalDatasetSpec(
             episode_key="episode_index",
+            split_group_key="policy_revision",
             rate_hz=10,
             features={
                 "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
                 key: TensorFieldContract(shape=(3, 32, 32), dtype="float32", modality="video"),
-                "action": TensorFieldContract(shape=(2,), dtype="float32"),
+                "action": TensorFieldContract(
+                    shape=(2,),
+                    dtype="float32",
+                    physical=PhysicalTensorContract(
+                        units=("rad",),
+                        frame="joint",
+                        joints=("joint", "gripper"),
+                        control_mode="absolute_position",
+                        scale=(1.0,),
+                    ),
+                ),
                 depth: TensorFieldContract(shape=(2, 2), dtype="float32", modality="depth"),
                 "task": "text",
                 "policy_revision": "text",
@@ -898,6 +910,16 @@ class TestLocalLeRobot:
             == ["test-revision-2"] * 3 + ["test-revision-0"] * 3
         )
         assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 2)
+        assert native.temporal is not None
+        assert native.meta[native.temporal.episode_key].tolist() == [0] * 3 + [1] * 3
+        assert native.meta["recorded_episode_index"].tolist() == [2] * 3 + [0] * 3
+        assert native.temporal.features["action"] == temporal.features["action"]
+        assert (
+            native.meta[native.temporal.split_group_key].tolist()
+            == native.meta["policy_revision"].tolist()
+        )
+        with pytest.raises(ValueError, match="do not match the recorded NexuML splits"):
+            _source(output, split_episodes={"train": (1,)}).build()
 
         restored = ExportedDataset(output)
         assert len(restored.extra["content_sha256"]) == 64

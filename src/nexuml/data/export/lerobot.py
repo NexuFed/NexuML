@@ -166,6 +166,8 @@ class LeRobotBackend(ExportBackend):
                 and (value.ravel() > field.high).any()
             ):
                 raise ValueError(f"LeRobot raw feature {key!r} is out of bounds at row {index}")
+            if field.num_values is not None and ((value < 0) | (value >= field.num_values)).any():
+                raise ValueError(f"LeRobot raw feature {key!r} has an invalid class at row {index}")
             if field.modality == "video":
                 if field.dtype == "float32":
                     if value.min() < 0 or value.max() > 1:

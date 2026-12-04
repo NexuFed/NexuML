@@ -11,6 +11,7 @@ from nexuml.data.creator import NexuDataCreator
 from nexuml.data.export import export_data_module
 from nexuml.data.exported import ExportedDataset
 from nexuml_library.data.hdf5 import HDF5EpisodeSource
+from nexuml_library.data.lerobot import LeRobotDataSource
 
 
 @pytest.fixture
@@ -20,7 +21,9 @@ def recording(tmp_path):
     with h5.File(root, "w") as file:
         file.attrs["format_version"] = 1
         data = file.create_group("data")
-        data.attrs["env_args"] = json.dumps({"env_name": "Example-Sim", "type": 2})
+        data.attrs["env_args"] = json.dumps(
+            {"env_name": "Example-Sim", "type": 2, "env_kwargs": {}}
+        )
         for episode_id in range(2):
             episode = data.create_group(f"demo_{episode_id}")
             episode.attrs.update(num_samples=3, seed=10 + episode_id, success=episode_id == 0)
@@ -66,10 +69,21 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     assert train.meta["timestamp"].tolist() == pytest.approx([3.1, 3.0])
     assert train.meta["success"].tolist() == [False, False]
     assert train.meta["seed"].tolist() == [11, 11]
-    assert train.meta.iloc[0]["provenance"]["environment"]["env_name"] == "Example-Sim"
+    provenance = train.meta.iloc[0]["provenance"]
+    assert json.loads(provenance["environment_json"]) == {
+        "env_name": "Example-Sim",
+        "type": 2,
+        "env_kwargs": {},
+    }
     x, y = train[0]
     torch.testing.assert_close(x["observation.state"], torch.tensor([5.0, 6.0]))
     torch.testing.assert_close(y["action"], torch.tensor([1.125, 1.125]))
+    native = LeRobotDataSource(
+        root=str(export), repo_id="local/hdf5", split_episodes={"train": (0,)}
+    ).build()
+    assert native.meta is not None and native.temporal is not None
+    assert native.meta[native.temporal.timestamp_key].tolist() == pytest.approx([3.0, 3.05, 3.1])
+    assert native.meta["success"].tolist() == [False] * 3
 
 
 @pytest.mark.parametrize(

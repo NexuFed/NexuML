@@ -226,6 +226,9 @@ class NexuDataset(torch.utils.data.Dataset):
         source: str = "",
     ) -> pd.Series | None:
         keys = [key for key in (contract.stream_key, contract.episode_key) if key is not None]
+        identity = meta[keys]
+        if identity.isna().any().any():
+            raise ValueError("Missing temporal stream or episode identity")
         if contract.split_group_key is not None:
             column = meta[contract.split_group_key]
             if column.isna().any():
@@ -240,9 +243,6 @@ class NexuDataset(torch.utils.data.Dataset):
             return column.map(lambda group: ("lineage", group))
         if not keys:
             return None
-        identity = meta[keys]
-        if identity.isna().any().any():
-            raise ValueError("Missing temporal stream or episode identity")
         return pd.Series(
             [("source", source, *key) for key in identity.itertuples(index=False, name=None)],
             index=meta.index,

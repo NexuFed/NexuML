@@ -15,7 +15,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 - [x] 1.3 Add standard LeRobot v3 ExportBackend/native writer and ExportedDataset/read adapter: numeric features, text/tasks, metadata, video, optional lossless auxiliary sensors, finalize/cleanup and native upstream round trip.
 - [x] 1.4 Add general-purpose native Lance read/write backend for ordinary tensor/tabular datasets; separately qualify LeRobot-compatible Lance profile using upstream conversion and reader, including encoded-video parity and explicit unsupported write/edit behavior.
 - [x] 1.5 Integrate both backends into existing dataset export/inspection/loading CLI and SDK; handle ordered raw episodes rather than training-transformed samples; support local paths, no automatic uploads.
-- [ ] 1.6 Implement episode/source/parent-group splits, temporal alignment, metadata/provenance, train-only normalization, data-quality validation, missing/stale/invalid samples and explicit quarantine/rejection.
+- [x] 1.6 Implement episode/source/parent-group splits, temporal alignment, metadata/provenance, train-only normalization, data-quality validation, missing/stale/invalid samples and explicit quarantine/rejection.
 - [x] 1.7 Benchmark ordinary and episodic datasets across formats for size, write/read/decode/window throughput, workers/RAM and GPU feed. Qualify optional S3/object-store support independently; retain existing backend regressions.
 
 ## 2. Recording, conversion and augmentation — NexuML + NexuLibrary

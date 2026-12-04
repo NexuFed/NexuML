@@ -139,9 +139,9 @@ class _HDF5EpisodeDataset(NexuDataset):
             group = _local_link(file, spec.episode_group, h5)
             self.provenance = {"root": str(self.path), "format_version": version}
             if "env_args" in group.attrs:
-                environment = json.loads(group.attrs["env_args"])
-                if environment:
-                    self.provenance["environment"] = environment
+                self.provenance["environment_json"] = json.dumps(
+                    json.loads(group.attrs["env_args"]), sort_keys=True
+                )
             for split, names in spec.split_episodes.items():
                 for episode in names:
                     frames.append(self._read_episode(file, episode, split, h5))
