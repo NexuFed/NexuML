@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "nexuml>=0.2,<0.3",
+    "nexuml>=0.2",
     "torchaudio>=2.0",
     "torchmetrics>=1.0",
     "torchvision>=0.15",
@@ -44,8 +44,7 @@ audio = [
 ]
 data = [
     "datasets>=2.18",
-    # TorchCodec 0.11-0.15 support the locked Torch 2.11 release line.
-    "torchcodec>=0.11,<0.16",
+    "torchcodec>=0.11",
     "tqdm>=4.66",
 ]
 pretrained = [
@@ -57,8 +56,44 @@ eval = [
     "scikit-learn>=1.4",
     "umap-learn>=0.5",
 ]
+reinforcement = [
+    "nexuml[reinforcement]>=0.2",
+]
+rendering = [
+    "nexuml[rendering]>=0.2",
+    "nexuml-library[reinforcement]",
+    "gymnasium[classic-control]>=1",
+]
+video = [
+    "nexuml-library[rendering]",
+    "nexuml[video]>=0.2",
+]
+spectator = [
+    "nexuml-library[rendering]",
+    "viser>=1.1.1",
+]
+mujoco = [
+    "nexuml-library[reinforcement]",
+    "gymnasium[mujoco]>=1",
+]
+isaac = [
+    "nexuml-library[reinforcement,video]",
+    "isaaclab[isaacsim,ov,viser]>=3.0.0",
+]
+lerobot = [
+    "lerobot[dataset,diffusion]>=0.6",
+]
+hdf5 = [
+    "h5py>=3.16",
+]
+mcap = [
+    "mcap-ros2-support>=0.5.7",
+]
+robots = [
+    "nexuml-library[isaac,mujoco]",
+]
 all = [
-    "nexuml-library[audio,data,pretrained,eval]",
+    "nexuml-library[audio,data,pretrained,eval,reinforcement]",
 ]
 
 [project.entry-points."nexuml.libraries"]

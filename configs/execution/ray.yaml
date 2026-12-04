@@ -1,0 +1,6 @@
+# Shared checkout profile. Supply the Jobs address and any site selectors at launch.
+type: ray-jobs-sdk
+version: "1"
+params:
+  setup_command: [uv, sync, --locked, --python, "3.12", --extra, library, --extra, ray, --extra, reinforcement]
+  project_files: [README.md, LICENSE, src/nexuml, library/pyproject.toml, library/README.md, library/LICENSE, library/src]

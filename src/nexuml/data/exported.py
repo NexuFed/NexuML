@@ -53,6 +53,8 @@ class ExportedDataset(NexuDataset):
         config = yaml.safe_load(self._read_text("config.yaml")) or {}
         self.config = cast(dict[str, Any], config)
         self.backend = str(config.get("writer") or config.get("backend", "numpy"))
+        if self.backend in {"lance", "lerobot", "lerobot_lance"}:
+            self.worker_start_method = "spawn"
         if self._s3 is not None and self.backend != "webdataset":
             raise ValueError("Remote ExportedDataset currently supports WebDataset exports only")
         self.modality = str(config.get("modality", "generic"))
@@ -69,6 +71,10 @@ class ExportedDataset(NexuDataset):
         }
         self.key_specs = cast(dict[str, dict[str, Any]], config.get("key_specs", {}) or {})
         self.extra = cast(dict[str, Any], config.get("extra", {}) or {})
+        if self.backend in {"lerobot", "lerobot_lance"} and "temporal" in self.extra:
+            from nexuml.core.types import TemporalDatasetSpec
+
+            self.temporal = TemporalDatasetSpec.model_validate(self.extra["temporal"])
 
         metadata = self._load_metadata(config)
         if split is not None and "split" in metadata.columns:
@@ -123,6 +129,7 @@ class ExportedDataset(NexuDataset):
         )
         self._cached_export_idx: int | None = None
         self._cached_payload: dict[str, torch.Tensor] | None = None
+        self._lerobot_reader = None
 
         super().__init__(
             meta=metadata,
@@ -286,7 +293,7 @@ class ExportedDataset(NexuDataset):
         root = self._local_root()
         if self._tensordict_memmap is None:
             self._tensordict_memmap = TensorDict.load_memmap(root / "data")
-        sample: TensorDict = self._tensordict_memmap[export_idx]
+        sample = self._tensordict_memmap[export_idx]
         return {str(key): _to_tensor(value) for key, value in sample.items()}
 
     def _webdataset_payload(self, export_idx: int) -> dict[str, torch.Tensor]:
@@ -338,6 +345,12 @@ class ExportedDataset(NexuDataset):
             payload = self._torch_payload(export_idx)
         elif self.backend == "webdataset":
             payload = self._webdataset_payload(export_idx)
+        elif self.backend in {"lerobot", "lerobot_lance"}:
+            from nexuml.data.export.lerobot import open_lerobot_export
+
+            if self._lerobot_reader is None:
+                self._lerobot_reader = open_lerobot_export(self._local_root())
+            payload = self._lerobot_reader(export_idx)
         else:
             try:
                 backend_cls = get_export_backend(self.backend)
@@ -348,6 +361,9 @@ class ExportedDataset(NexuDataset):
         self._cached_export_idx = export_idx
         self._cached_payload = payload
         return payload
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**self.__dict__, "_lerobot_reader": None}
 
     def clone_with_meta(
         self,

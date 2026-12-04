@@ -1,0 +1,295 @@
+"""Hermetic Arena policy protocol checks with a synthetic physical contract."""
+
+import json
+import sys
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+import torch
+from tensordict import TensorDict
+from torch import nn
+
+from nexuml.core.compiler import compile, compile_context_from_interaction, compile_pipeline
+from nexuml.core.config import ResolvedConfig
+from nexuml.core.policy import CompiledPolicy
+from nexuml.core.torch_adapter import nn_module
+from nexuml.core.types import (
+    ActionChunkSpec,
+    LayerSpec,
+    PipelineSpec,
+    PolicySpec,
+    SensorProcessingContract,
+    TensorFieldContract,
+)
+from nexuml_library.action_adapters.adapters import DirectActionAdapter
+from nexuml_library.evaluation import arena
+from nexuml_library.evaluation.arena import ArenaPolicy, run_arena_condition
+from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
+from physical_fixture import physical_ppo
+
+
+@pytest.fixture
+def sample():
+    scenario = physical_ppo()
+    definition = scenario.interaction.environment
+    contract = definition.describe()
+    policy = CompiledPolicy.from_pipeline(compile(scenario), contract).eval()
+    return policy, contract, definition.bindings
+
+
+def native(num_envs=1, period=1 / 30):
+    return SimpleNamespace(
+        unwrapped=SimpleNamespace(
+            num_envs=num_envs,
+            step_dt=period,
+            single_action_space=SimpleNamespace(shape=(5,), dtype="float32"),
+            device="cpu",
+        )
+    )
+
+
+def test_arena_bridge_decodes_the_synthetic_policy_without_remapping(sample):
+    policy, contract, bindings = sample
+    observations = torch.linspace(-0.35, 0.35, 30).reshape(2, 15)
+    action_field = contract.actions["action"].model_copy(update={"description": "synthetic arm"})
+    batch_contract = contract.model_copy(
+        update={"num_envs": 2, "actions": {"action": action_field}}
+    )
+    adapter = ArenaPolicy(policy, batch_contract, bindings, deterministic=True)
+    expected = policy(TensorDict({"observation": observations}, batch_size=[2]))["action"]
+    action = adapter.get_action(native(2), {"policy": observations})
+    assert action.shape == (2, 5)
+    assert torch.equal(action, expected)
+
+
+@pytest.mark.parametrize("mismatch", ["joints", "mode", "period", "processing", "observation"])
+def test_arena_bridge_rejects_equal_width_but_different_semantics(sample, mismatch):
+    policy, contract, bindings = sample
+    action = contract.actions["action"]
+    observation = contract.observations["observation"]
+    if mismatch == "joints":
+        assert action.physical is not None
+        action = action.model_copy(
+            update={
+                "physical": action.physical.model_copy(
+                    update={"joints": action.physical.joints[::-1]}
+                )
+            }
+        )
+    if mismatch == "mode":
+        assert action.physical is not None
+        action = action.model_copy(
+            update={
+                "physical": action.physical.model_copy(update={"control_mode": "relative_position"})
+            }
+        )
+    if mismatch == "period":
+        contract = contract.model_copy(update={"control_period_s": 1 / 60})
+        action = action.model_copy(update={"rate_hz": 60.0})
+    if mismatch == "observation":
+        observation = observation.model_copy(update={"description": "reordered arm state"})
+    if mismatch == "processing":
+        bindings = bindings.model_copy(update={"processing": "raw"})
+    contract = contract.model_copy(
+        update={"actions": {"action": action}, "observations": {"observation": observation}}
+    )
+    with pytest.raises(ValueError, match="Evaluation|Arena"):
+        ArenaPolicy(policy, contract, bindings, deterministic=True)
+
+
+def test_arena_bridge_rejects_wrong_native_clock_and_missing_tensors(sample):
+    policy, contract, bindings = sample
+    adapter = ArenaPolicy(policy, contract, bindings, deterministic=True)
+    with pytest.raises(ValueError, match="control period"):
+        adapter.get_action(native(period=1 / 60), {"policy": torch.zeros(1, 15)})
+    with pytest.raises(ValueError, match="missing binding"):
+        adapter.get_action(native(), {})
+    with pytest.raises(ValueError, match="declared tensor"):
+        adapter.get_action(native(), {"policy": torch.zeros(15)})
+
+
+def test_arena_bridge_resets_only_the_streams_requested_by_arena(sample):
+    _, contract, bindings = sample
+
+    class Stateful:
+        processor = object()
+        stateful = True
+
+        def __init__(self):
+            self.contract = contract
+
+        def initialize_state(self, batch, *, device):
+            return TensorDict({"counter": torch.zeros(batch, device=device)}, batch_size=batch)
+
+        def step(self, observation, state, *, deterministic):
+            assert not deterministic
+            counter = state["counter"] + 1
+            return (
+                TensorDict({"action": counter[:, None].expand(-1, 5)}, batch_size=[2]),
+                TensorDict({"counter": counter}, batch_size=[2], device=state.device),
+            )
+
+        def reset_state(self, state, mask):
+            assert torch.equal(mask, torch.tensor([False, True]))
+            return state.masked_fill(mask, 0)
+
+    adapter = ArenaPolicy(
+        cast(CompiledPolicy, Stateful()),
+        contract.model_copy(update={"num_envs": 2}),
+        bindings.model_copy(update={"processing": "raw"}),
+        deterministic=False,
+    )
+    obs = {"policy": torch.zeros(2, 15)}
+    assert torch.equal(adapter.get_action(native(2), obs)[:, 0], torch.tensor([1.0, 1.0]))
+    adapter.reset(env_ids=torch.tensor([1]))
+    assert torch.equal(adapter.get_action(native(2), obs)[:, 0], torch.tensor([2.0, 1.0]))
+    adapter.reset()
+    assert torch.equal(adapter.get_action(native(2), obs)[:, 0], torch.tensor([1.0, 1.0]))
+
+
+def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample):
+    _, contract, bindings = sample
+    observation = TensorFieldContract(
+        shape=(10,),
+        dtype="float32",
+        sensor=SensorProcessingContract(
+            owner="package",
+            raw_shape=(5,),
+            raw_dtype="uint8",
+            raw_layout="vector",
+            units="normalized",
+            scale=0.25,
+            history_length=2,
+            initialization="zeros",
+        ),
+    )
+    contract = contract.model_copy(update={"observations": {"observation": observation}})
+    policy_spec = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="chunk"),
+        processor=SensorHistoryProcessor(),
+        action_chunk=ActionChunkSpec(output_key="chunk", horizon=2, replan_stride=2),
+    )
+    pipeline_spec = PipelineSpec(
+        stages={
+            "model": [
+                LayerSpec(
+                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(2, 5)),
+                    keys_in=["observation"],
+                    keys_out=["chunk"],
+                )
+            ]
+        }
+    )
+    config = ResolvedConfig.from_scenario(physical_ppo()).model_copy(
+        update={"pipeline": pipeline_spec, "policy": policy_spec}
+    )
+    pipeline = compile_pipeline(
+        pipeline_spec, context=compile_context_from_interaction(contract), resolved_config=config
+    )
+    policy = CompiledPolicy.from_pipeline(pipeline, contract).eval()
+    bridge = ArenaPolicy(
+        policy,
+        contract.model_copy(update={"num_envs": 2}),
+        bindings.model_copy(update={"processing": "raw"}),
+        deterministic=True,
+    )
+    with pytest.raises(ValueError, match="declared tensor"):
+        bridge.get_action(native(2), {"policy": torch.zeros(2, 10)})
+
+    def step(raw, expected):
+        readings = torch.tensor(raw, dtype=torch.uint8)[:, None].expand(-1, 5)
+        actions = bridge.get_action(native(2), {"policy": readings})
+        torch.testing.assert_close(actions, torch.tensor(expected)[:, None].expand(-1, 5))
+
+    step((1, 2), (0.0, 0.0))
+    bridge.reset(env_ids=torch.tensor([0]))
+    step((3, 4), (0.0, 0.5))
+    step((2, 3), (0.75, 1.0))
+    step((1, 2), (0.5, 0.75))
+
+
+def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):
+    versions = {
+        "isaaclab-arena": "0.4.1",
+        "isaaclab": "3.0.2",
+        "nvidia-curobo": "0.9.0",
+        "isaacsim": "6.2.1.0",
+    }
+    monkeypatch.setattr(arena, "version", versions.__getitem__)
+    monkeypatch.setattr(arena, "_source_revision", lambda p: "git-id" if p == "isaaclab" else None)
+    monkeypatch.setattr(arena, "find_spec", lambda _: object())
+    assert arena._runtime_identity() == {
+        "arena": {"version": "0.4.1", "revision": None},
+        "isaac_lab": {"version": "3.0.2", "revision": "git-id"},
+        "curobo": {"version": "0.9.0", "revision": None},
+        "isaac_sim": {"version": "6.2.1.0", "revision": None},
+    }
+    monkeypatch.setattr(arena, "find_spec", lambda _: None)
+    with pytest.raises(RuntimeError, match="no curobo import package"):
+        arena._runtime_identity()
+    versions["isaaclab"] = "2.3.0"
+    with pytest.raises(RuntimeError, match="requires Isaac Lab 3.0"):
+        arena._runtime_identity()
+
+
+@pytest.mark.parametrize("records", ["valid", "duplicate", "unknown_success", "missing"])
+def test_arena_condition_uses_native_runner_and_rejects_incomplete_results(
+    monkeypatch, sample, tmp_path, records
+):
+    policy, contract, bindings = sample
+    policy.train()
+    bridge = ArenaPolicy(policy, contract, bindings, deterministic=True)
+    env = native()
+    env.unwrapped.cfg = SimpleNamespace(seed=13)
+    recorder = env.unwrapped.episode_recorder = SimpleNamespace()
+    recorder.set_job_name = lambda name: setattr(recorder, "name", name)
+    recorder.set_output_path = lambda path: setattr(recorder, "path", path)
+    calls = []
+
+    def rollout(environment, adapter, *, num_steps, num_episodes):
+        assert environment is env and adapter is bridge
+        assert num_steps is None and num_episodes == 2
+        assert not policy.training and torch.is_inference_mode_enabled()
+        adapter.reset()
+        assert adapter.get_action(environment, {"policy": torch.zeros(1, 15)}).shape == (1, 5)
+        row = dict(job_name=recorder.name, env_id=0, seed=13, episode_length=120)
+        rows = [
+            {**row, "episode_in_env": 0, "success": True},
+            {**row, "episode_in_env": 1, "success": False, "variations": {"target": "left"}},
+        ]
+        if records == "missing":
+            rows.pop()
+        elif records == "duplicate":
+            rows[1]["episode_in_env"] = 0
+        elif records == "unknown_success":
+            rows[1]["success"] = None
+        recorder.path.write_text("\n".join(json.dumps(value) for value in rows))
+        calls.append(rows)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "isaaclab_arena.evaluation.policy_runner",
+        SimpleNamespace(rollout_policy=rollout),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "isaaclab_arena.recording.episode_results",
+        SimpleNamespace(
+            read_episode_records=lambda p: [json.loads(s) for s in p.read_text().splitlines()]
+        ),
+    )
+
+    def run():
+        return run_arena_condition(
+            env, bridge, condition="held-out", seed=13, episodes=2, output=tmp_path / "attempt"
+        )
+
+    if records == "valid":
+        assert run() == calls[0]
+    else:
+        with pytest.raises(ValueError, match="Arena (returned|completed)"):
+            run()
+    assert policy.training and bridge.state is None
+    with pytest.raises(FileExistsError):
+        run()

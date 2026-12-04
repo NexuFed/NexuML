@@ -159,3 +159,5 @@ studio/tsconfig.tsbuildinfo
 
 # ── Docker-specific ───────────────────────────────────────────────────────────
 .dockerignore
+# The workstation Dockerfile has its own context allowlist.
+/containers/isaac/

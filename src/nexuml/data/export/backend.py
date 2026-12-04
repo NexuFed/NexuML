@@ -45,6 +45,9 @@ class ExportBackend(ABC):
     stored as parquet alongside the backend-specific data directory.
     """
 
+    stage_local_output = False
+    requires_raw_episodes = False
+
     def __init__(self, **kwargs: Any) -> None:
         """Backends accept format-specific keyword arguments."""
 
@@ -82,6 +85,9 @@ class ExportBackend(ABC):
     @abstractmethod
     def finalize(self) -> dict[str, Any]:
         """Flush/close files. Return backend-specific metadata for config.yaml."""
+
+    def close(self) -> None:
+        """Release backend resources on success and failure."""
 
     @staticmethod
     @abstractmethod

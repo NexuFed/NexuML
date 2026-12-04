@@ -1,0 +1,310 @@
+---
+title: Read local LeRobot demonstrations
+description: Load offline episode-partitioned state and video data through the maintained reader.
+---
+
+`LeRobotDataSource` exposes finalized **LeRobot v3.0** datasets as ordinary
+NexuML `(x, y)` TensorDict pairs of frames or feature-specific windows. The integration is exercised
+against LeRobot **0.7.0**. Install `nexuml[lerobot]` in a separate environment
+from Isaac Sim. Both profiles use the workspace lock. Discovery and configuration
+do not import LeRobot, Isaac or ROS. Standard RGB video decoding uses PyAV.
+State/action and local video features are supported. Image-backed features
+(`dtype="image"`) are unsupported, including unselected columns: upstream image
+decoding can follow remote references. Such schemas are rejected before metadata
+or reader construction. Convert them explicitly with upstream tools first.
+
+For a complete public example, see [Record episodes, fit a policy, and evaluate in Isaac](https://github.com/NexuFed/NexuMLTutorial/blob/rg/robotics/tutorials/10_episodic_cartpole.md).
+
+## Explicit episode splits and shapes
+
+Supply a local dataset root, its repository identity and disjoint episode IDs.
+The root must already contain `meta/info.json`, `meta/stats.json`,
+`meta/tasks.parquet`, episode metadata parquet shards, and the selected episodes'
+data/video files. Finalize upstream recordings before reading them.
+There is no download, Hub fallback, streaming or replacement storage engine.
+
+```python
+from nexuml.core.types import DataSpec, DatasetSpec, LoaderSpec, TargetSpec
+from nexuml.data.creator import NexuDataCreator
+from nexuml_library.data.lerobot import LeRobotDataSource
+
+source = LeRobotDataSource(
+    root="/approved/local/demonstrations",
+    repo_id="your-organization/your-dataset",
+    split_episodes={"train": (0, 1), "val": (2,), "test": (3,)},
+    input_keys=("observation.state",),
+    action_key="action",
+)
+data = DataSpec(
+    datasets=[DatasetSpec(source=source, split_type="keep", modality="robot")],
+    # Set these to the actual reader tensor dimensions for your dataset.
+    input_shapes={"observation.state": [6]},
+    feature_key="observation.state",
+    targets=[TargetSpec(type="regression", key="action", num_outputs=6)],
+    loader=LoaderSpec(batch_size=32, num_workers=0),
+)
+module = NexuDataCreator().build(data)
+module.setup()
+x, y = next(iter(module.train_dataloader()))
+state = x["observation.state"]
+actions = y["action"]
+```
+
+Use `DataSpec.datasets` with **`split_type="keep"`**. The `DataSpec.source`
+shortcut and default `fit`/`all` row splits overwrite episode membership and are
+rejected. Ratio fields do not repartition these explicit episode splits. A split
+may be empty, but at least one episode must be selected overall. Episode IDs must
+be nonnegative integers and cannot repeat within or across splits. Input keys must
+be nonempty, unique and exclude the action target.
+For multiple sources, every LeRobot `DatasetSpec` must use `split_type="keep"`;
+this is checked before source metadata is changed or merged. The ordinary creator
+and loader preserve each source's tensor pair through the aggregate dataset.
+
+To consume RGB as well, add your actual video key, for example
+`"observation.images.wrist"`, to `input_keys` and supply its reader shape in
+`input_shapes` (typically `[3, height, width]`, not the stored HWC shape).
+The source preserves the maintained reader's tensors, dtypes and decoding/unit
+semantics unchanged, copying returned tensors to avoid shared-buffer mutation.
+It adds no normalization, augmentation or transforms. In particular, upstream RGB
+decoding may return float CHW values in `[0, 1]`; this is not a NexuML fitted
+normalization step. Upstream video-depth decoding/unit conversion also remains unchanged.
+For normalization, `source.build().train_stats()` aggregates the selected
+training episodes' native statistics. LeRobot's standard `meta/stats.json`
+describes the full recording; it is not the selected training split.
+
+For ACT training, add a `LeRobotACT` layer from
+`nexuml_library.layers.model.lerobot_act`. Use one LeRobot dataset with retained
+episode splits, current RGB/proprioception, and `action` offsets starting at
+zero and spaced at the recorded rate. Declare layer outputs
+`["action_chunk", "act_loss"]` and set `TrainingSpec.loss_keys` to
+`{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
+Lightning checkpoints. The exported ACT inference graph includes the
+train-only normalization and returns a full chunk in the recording's
+original action units. It runs in the separate Isaac profile without
+importing LeRobot or opening the training dataset. Re-export a trainer
+checkpoint if an older ACT package requires the training version of
+LeRobot in the simulator environment.
+To execute one action per simulator step, set `PolicySpec.action_chunk` to
+`ActionChunkSpec(output_key="action_chunk", horizon=..., replan_stride=...)`
+and point `DirectActionAdapter.source_key` at the same output. The horizon
+matches the action window; the stride is how many actions to use before
+replanning. Evaluation and playback reset pending actions with each
+environment episode.
+
+## Observation and action windows
+
+Set `delta_timestamps` on the same source to select offsets in seconds. For a
+10 Hz recording, these settings read three state observations and two actions:
+
+```python
+delta_timestamps = {
+    "observation.state": (-0.1, 0.0, 0.1),
+    "action": (0.0, 0.1),
+}
+```
+
+Offsets must align with the dataset's frame rate. Each configured field gets a
+leading time axis (including one-offset windows) and a boolean `<feature>_is_pad`
+mask in the same TensorDict. LeRobot repeats the nearest frame from the same
+episode at either edge. A `True` mask entry means padding; use `~mask` for valid
+targets. Fields without offsets keep their original shapes and have no padding
+mask. Update the declared input shapes to include the time axis. If an observation
+window includes future targets, select those positions for the loss and pass only
+current and past observations to the actor.
+
+## Read a converted Lance dataset
+
+Install `nexuml[lerobot-lance]`, then convert a finalized local LeRobot directory
+using the maintained companion converter:
+
+```bash
+lerobot-lance-convert --root ./recording --out ./recording-lance
+```
+
+Set the same `LeRobotDataSource.root` to `./recording-lance`. Keep the episode
+selection and feature offsets. The source recognizes the converter's
+`storage_format: lance` metadata and uses its native reader. Encoded MP4 video
+is retained in Lance and read with TorchCodec; use a compatible local FFmpeg
+runtime. This profile cannot be edited in place. Edit or extend the original
+LeRobot recording and convert to a new directory.
+
+## Export an ordered recording
+
+Describe raw fields in `DatasetSpec.temporal` with `TemporalDatasetSpec`.
+Name the episode, optional stream and timestamp columns, give the frame rate,
+and list the raw features. Use `"text"` for metadata columns such as `task`,
+`TensorFieldContract` with `modality="video"` for CHW RGB, and ordinary tensor
+contracts for lossless auxiliary arrays such as depth. Supply the `task`
+column and keep the original episode splits with `split_type="keep"`.
+If recordings share a source session or augmentation parent, point
+`split_group_key` at a metadata column containing the stable group identity.
+Declare separate sensor clocks with `feature_timestamp_keys` and an allowed
+`max_frame_skew_s` when the recording provides them. Rows outside the tolerance
+are rejected with the affected feature and count.
+
+```bash
+nexuml export-dataset --scenario-file recording.py --backend lerobot --output ./recording
+```
+
+Use `--backend lerobot_lance` with `nexuml[lerobot-lance]` to export the same
+raw episodes through the companion converter. Both exports are local and
+reject preprocessed data or windows. The native v3 clock starts at zero for
+each episode; the NexuML metadata sidecar retains the original timestamps,
+source identities and split membership. Both `LeRobotDataSource` and
+`ExportedDataset` retain that metadata. When a recorded metadata name also
+exists in native LeRobot, the source adds the original as `recorded_<name>`.
+Keep the recorded split when selecting an episode from a NexuML export.
+
+The companion reader decodes Lance RGB through TorchCodec. A locked Python
+install still needs shared FFmpeg libraries and, for the CUDA TorchCodec
+wheel, the matching CUDA NPP runtime. Standard LeRobot reads use PyAV;
+use that export on stock workers without those system libraries.
+
+To imitate only expert or corrected interval labels, keep a per-frame
+boolean metadata column and pass its name as `imitation_eligible_key`.
+Action windows must include offset zero. Ineligible targets join the
+padding mask, and windows with no eligible action are omitted.
+`train_stats()` computes action statistics from eligible training labels.
+Leave this option unset for dynamics data that should retain valid
+transitions from failures.
+
+For an existing frame-aligned HDF5 recording, install `nexuml[hdf5]` and use
+`HDF5EpisodeSource` from `nexuml_library.data.hdf5` as the scenario's dataset
+source. Map recorded fields with `tensor_paths`, select whole episode groups
+in `split_episodes`, and describe their shape, dtype and physical meaning in
+`temporal`. Map scalar sample annotations such as expert-label eligibility
+with `metadata_paths`. Set `timestamp_path` to the stored clock in seconds, or give the
+recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
+to `data`. This source reads local files without importing a simulator.
+
+For review-driven curation, set `curation` on the HDF5 source with an
+`EpisodeCuration` entry for each selected episode. Intervals use zero-based
+frame numbers, with the stop excluded. For example, an episode might use
+`intervention=((20, 33),)`, `imitation_eligible=((23, 33),)`,
+`dynamics_eligible=((0, 40),)` and `reward_eligible=((0, 41),)` after review.
+Each interval list is independent: an intervention does not approve an
+action as an imitation target. Use `imitation_eligible_key="imitation_eligible"`
+for masked LeRobot fitting. Dynamics and reward consumers can select their
+own boolean metadata column from the training split. Map proposed,
+commanded and executed actions as separate named tensors when recorded.
+Native processed targets are commands in control units, not measured motion.
+Mark benchmark episode groups with a boolean HDF5 `benchmark` attribute
+at collection; the source then accepts them only in `test`. Curation and
+benchmark labels survive both exports without changing the original recording.
+
+For Isaac Lab v1 recordings without RGB, run `rerender_episode_rgb` from
+`nexuml_library.environments.isaaclab_replay` in the simulator environment.
+Pass the same manager task with its calibrated raw RGB bindings, the source
+and a new output file, the camera keys, seed and device. Replay restores
+`initial_state` for frame zero and the preceding `states` snapshot for each
+later frame. This recovers pre-action CHW frames under
+`frames/observations/<camera_key>` without resimulating the commands. Use
+the output file as the HDF5 source; retain the parent's episode splits.
+Replay needs compatible state snapshots and a matching clock. Use the same
+assets, backend and scene variation as the original recording.
+
+To create that HDF5 file in an Isaac Lab manager task, call
+`configure_episode_recording` from
+`nexuml_library.environments.isaaclab_recording` in the task's existing
+`isaac_task_config` function. Supply a new `output` directory and the native
+observation paths. For example, `observations={"rgb": ("images", "rgb")}`
+with `channels_last=("rgb",)` writes CHW camera frames under
+`frames/observations/rgb`. `frames/timestamp` carries the episode clock;
+`actions` carries commands and `processed_actions` carries native control
+targets. `transitions` keeps reward and termination flags. Set the episode
+budget in the evaluation scenario and use a separate collection run from
+your held-out benchmark. Read `output/dataset.hdf5` in the data consumer.
+
+For new physical trajectories, set native reset events in the collection
+task's `isaac_task_config` function. For example, on the CartPole manager
+task, `cfg.events.reset_cart_position.params["position_range"] = (0.25, 0.26)`
+varies the initial slider offset before recording. Use separate seeds and
+leave the benchmark task configuration fixed.
+
+For visual variants of existing HDF5 training episodes, call
+`write_hdf5_rgb_variants(source, output, brightness=0.1, seed=7)`. The output
+contains only the selected training groups, with one brightness gain per
+episode shared across cameras and time. Open the copy as a second
+`HDF5EpisodeSource` with the same mappings and a train-only `split_episodes`.
+It shares the parent episode's `recording_group` by default, while keeping
+its own source identity. For online augmentation, use `ConsistentRGBJitter`
+in the training pipeline on normalized RGB tensors instead.
+
+For ROS 2 MCAP, install `nexuml[mcap]` and use `ROS2MCAPEpisodeSource` from
+`nexuml_library.data.mcap`. Put one episode per file and assign the files to
+splits with `split_files`. Each `MCAPField` maps a topic and, for numeric
+messages, a field (for example `MCAPField(topic="/joint_state", field="position")`).
+Raw `sensor_msgs/Image` camera mappings support `rgb8` and `bgr8`. Use
+`timebase="header"` when all mapped topics share a header clock; the default is
+MCAP log time. `clock_key` defaults to `action`. At each clock tick the source
+selects the most recent sample from every mapped topic, rejecting missing or
+stale samples. Declare `feature_timestamp_keys` to preserve the original
+sensor times. The source keeps decoded streams in memory.
+
+For Isaac Capture, use the local task recording: map an Isaac Lab
+`record_demos.py` HDF5 output with `HDF5EpisodeSource`, or open a finalized
+LeRobot v3 export with `LeRobotDataSource`. Native
+[Isaac Capture tracker MCAP](https://nvidia.github.io/IsaacCapture/v1.4.145/references/mcap_record_replay.html)
+contains tracking input, not ROS 2 robot transitions. Prefer the paired
+task HDF5 saved during capture. If only tracker MCAP is available, replay
+it in the matching simulator and retargeting configuration, with a native
+task recorder enabled, to collect new HDF5 transitions. This is a new
+simulated rollout: tracker files alone cannot recover the original reset
+state, robot action labels or camera frames.
+
+For ordinary numeric/boolean tensors and tabular metadata, install
+`nexuml[lance]` and use `nexuml export-dataset --backend lance` or
+`export_data_module(..., backend="lance")`. Reopen that export through
+`ExportedDataset`, or open its native `samples` table with LanceDB. That table
+is a general NexuML export and does not have the converted LeRobot layout.
+
+## Inspect identities, timing and declared provenance
+
+```python
+dataset = module.dataset
+train = dataset.get_split("train")
+rows = train.take([1, 0])  # Views retain the original reader mapping.
+print(rows.meta[["episode_index", "frame_index", "timestamp", "index", "source_index"]])
+print(dataset.info)             # Original info.json, including additional fields.
+print(dataset.provenance)       # Local root, repo identity, selection and key mapping.
+print(dataset.episode_metadata) # Selected upstream episode records.
+```
+
+`meta["index"]` is the dataset's original global frame index.
+`meta["source_index"]` is the row index in the episode-filtered maintained reader;
+it is not necessarily the global index. `get_split()` and nested `take()` map
+through this column rather than double-subsetting the reader.
+
+Per-frame scalar columns retain timestamps, episode/frame/task indices and
+other stored scalar annotations. Task text, selected episode metadata and declared
+top-level `provenance` are retained in `meta`; vector/video tensors are not
+eagerly materialized there. `label_names=[]` prevents these annotations from being
+inferred as supervised labels. Only `action_key` and its optional padding mask
+enter `y`.
+
+Provenance is retained **when supplied**, not invented: repository IDs and
+`robot_type` do not prove hardware origin, calibration, licensing, controller
+revision, intervention boundaries or permitted use. Review the actual dataset's
+licenses, retention and authorized-use metadata before training. Dataset content
+hashes and complete consumption reports are not produced by this slice.
+
+## Scope and checks
+
+This source does not align multi-rate sensors, resample, quarantine samples,
+validate physical action bounds or produce a timing/quality report. Assigning
+distinct episode IDs alone cannot prevent leakage between derived episodes. Language/structured event
+metadata remains upstream data, not an automatic tokenizer or model processor.
+No capture tools, model weights, simulator startup or hardware actuation occur.
+
+Focused offline CPU regression tests create tiny state and video recordings using
+upstream recording APIs; no external assets are fetched:
+
+```bash
+CPU_VISIBLE_DEVICES='' CUDA_VISIBLE_DEVICES='' .venv/bin/python -m pytest -q tests/core/test_lerobot_data.py
+```
+
+Optional reader tests skip without LeRobot; video tests additionally require PyAV
+and a public CPU H.264 encoder. Missing local prerequisites raise actionable
+`FileNotFoundError`; unsupported schema versions, missing selected episodes/keys
+and missing feature shapes fail explicitly rather than attempting conversion or
+remote repair.

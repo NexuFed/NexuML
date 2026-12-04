@@ -29,7 +29,7 @@ dependencies = [
     "typer>=0.9",
     "ruamel.yaml>=0.18",
     "rich>=13.0",
-    "requests>=2.0",
+    "requests>=2.32.4",
     "loguru>=0.7",
     "tensorboard>=2.0",
     "safetensors>=0.4",
@@ -48,15 +48,15 @@ Releases = "https://github.com/NexuFed/NexuML/releases"
 
 [project.optional-dependencies]
 api = [
-    "fastapi>=0.115,<1",
-    "uvicorn>=0.30,<1",
-    "websockets>=13,<17",
-    "psutil>=7,<9",
+    "fastapi>=0.115",
+    "uvicorn>=0.29",
+    "websockets>=13",
+    "psutil>=5.9.8",
 ]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
-    "httpx>=0.27,<1",
+    "httpx>=0.27",
     "ruff>=0.4",
     "ty",
 ]
@@ -65,6 +65,15 @@ audio = [
 ]
 data = [
     "tqdm>=4.66",
+]
+lance = [
+    "lancedb>=0.42.1",
+]
+hdf5 = [
+    "nexuml-library[hdf5]>=0.2",
+]
+mcap = [
+    "nexuml-library[mcap]>=0.2",
 ]
 tracking = [
     "mlflow>=2.0",
@@ -81,20 +90,57 @@ export = [
     "soundfile>=0.12",
 ]
 ray = [
-    "ray[default,train]>=2.57,<2.59",
+    "ray[default,train]>=2.57",
+]
+reinforcement = [
+    "torchrl>=0.14",
+    "gymnasium>=1",
+]
+rendering = [
+    "Pillow>=10",
+]
+spectator = [
+    "nexuml-library[spectator]>=0.2",
+]
+video = [
+    "nexuml[rendering]",
+    "imageio[ffmpeg]>=2.37",
+    "imageio-ffmpeg>=0.6",
 ]
 kubernetes = [
-    "kubernetes>=36,<37",
+    "kubernetes>=36",
 ]
 s3 = [
     "boto3>=1.34",
 ]
 library = [
-    "nexuml-library>=0.2,<0.3",
+    "nexuml-library>=0.2",
+]
+robots = [
+    "nexuml-library[robots]>=0.2",
+]
+isaac = [
+    "nexuml-library[isaac]>=0.2",
+]
+lerobot = [
+    "nexuml-library[lerobot]>=0.2",
+]
+lerobot-lance = [
+    "nexuml[lance,lerobot]",
+    "lerobot-lancedb>=0.3.1",
+]
+mujoco = [
+    "nexuml-library[mujoco]>=0.2",
 ]
 all = [
-    "nexuml[api,library,audio,data,tracking,tuning,export,ray,kubernetes,s3]",
+    "nexuml[api,library,audio,data,tracking,tuning,dali,export,ray,kubernetes,s3,reinforcement,rendering,video]",
 ]
+
+[dependency-groups]
+# Root-only backend/source selection is not inherited by editable consumers.
+native-sources = ["mujoco-usd-converter>=0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
+# The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
+isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]>=3.0", "hydra-core>=1.4.0rc3"]
 
 [project.scripts]
 nexuml = "nexuml.cli.main:app"
@@ -116,6 +162,9 @@ markers = [
     "requires_gpu: needs a CUDA device",
     "requires_data: needs NEXUML_RUN_DATA_TESTS=1 and a valid NEXUML_DATA_ROOT",
     "requires_optional(name): skipped if optional dependency is not installed",
+    "requires_simulator: opt-in simulator tests (NEXUML_RUN_SIMULATOR_TESTS=1)",
+    "requires_system: opt-in middleware/server tests (NEXUML_RUN_SYSTEM_TESTS=1)",
+    "requires_hardware: manual hardware validation (NEXUML_RUN_HARDWARE_TESTS=1)",
     "conformance_skip(reason): escape hatch for unsupported contract elements",
 ]
 
@@ -155,20 +204,81 @@ convention = "google"
 "src/nexuml/evaluation/__init__.py" = ["F822"]
 
 [tool.ty.environment]
-extra-paths = ["src", "library/src", "skills/nexuml-library/assets/minimal-library/src"]
+extra-paths = [
+    "src", "library/src", "skills/nexuml-library/assets/minimal-library/src",
+    "scripts", "tests/core", "tests/fixtures",
+]
 
 [tool.ty.src]
 exclude = ["docs"]
 
+[tool.uv]
+default-groups = ["native-sources"]
+# Standalone repository validation target, not published Python/backend restrictions.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.12'"]
+# Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
+index-strategy = "first-index"
+prerelease = "if-necessary"
+# Tested runtime versions; do not override conflicting upstream dependencies.
+constraint-dependencies = ["isaaclab==3.0.0", "lerobot==0.7.0", "torchrl==0.14.0"]
+# Isaac Sim and LeRobot require different filelock versions. Lock both profiles,
+# including their forwarding extras, but install them in separate environments.
+conflicts = [
+    [{ extra = "isaac" }, { extra = "lerobot" }],
+    [{ extra = "isaac" }, { extra = "lerobot-lance" }],
+    [{ extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ extra = "robots" }, { extra = "lerobot" }],
+    [{ extra = "robots" }, { extra = "lerobot-lance" }],
+    [{ extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot-lance" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot-lance" }],
+    [{ package = "nexuml-library", extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
+]
+override-dependencies = [
+    "packaging>=25.0",
+    "transformers>=5.10.4",
+    "numpy>=2.3.1; python_version < '3.14'",
+    # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
+    "numpy>=2.3.3; python_version >= '3.14'",
+    "urllib3>=2.8.0",
+    "usd-exchange>=3.0.1",
+    # Sim's 2.32.3 pin predates the CVE-2024-47081 netrc credential-leak fix.
+    "requests>=2.32.4",
+    # Sim and LeRobot must share one cv2 provider, not overwrite each other's files.
+    { package = { name = "lerobot" }, dependencies = ["opencv-python-headless-noffmpeg>=4.14.0.94rc3"] },
+]
+exclude-dependencies = [
+    { package = { name = "lerobot" }, dependencies = ["opencv-python-headless"] },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
 [[tool.uv.index]]
 name = "nvidia-pypi"
 url = "https://pypi.nvidia.com"
-explicit = true
+explicit = false
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
 
 [tool.uv.workspace]
 members = ["library"]
 
 [tool.uv.sources]
+torch = [{ index = "pytorch-cu130", group = "native-sources" }]
+torchvision = [{ index = "pytorch-cu130", group = "native-sources" }]
+torchaudio = [{ index = "pytorch-cu130", group = "native-sources" }]
+torchcodec = [{ index = "pytorch-cu130", group = "native-sources" }]
+isaaclab = { index = "nvidia-pypi" }
+mujoco-usd-converter = { index = "pypi" }
 nvidia-dali-cuda120 = [{ index = "nvidia-pypi" }]
 nexuml = { workspace = true } 
 nexuml-library = { workspace = true }

@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+import torch
 from tensordict import TensorDict
 
 from nexuml.data.dataset import NexuDataset
+
+if TYPE_CHECKING:
+    from nexuml.core.types import TemporalDatasetSpec
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +54,19 @@ class SuperDataset(NexuDataset):
             merged = self._apply_merge_labels(merged, meta_data_list, merge_labels)
 
         super().__init__(meta=merged, label_names=label_names, **kwargs)
+        start_methods = {
+            dataset.worker_start_method
+            for dataset in self.meta_data_list.values()
+            if dataset.worker_start_method is not None
+        }
+        if len(start_methods) > 1:
+            raise ValueError(
+                f"Dataset sources require incompatible worker methods: {start_methods}"
+            )
+        self.worker_start_method = next(iter(start_methods), None)
+        self.has_temporal_windows = any(
+            dataset.has_temporal_windows for dataset in self.meta_data_list.values()
+        )
 
     def _apply_merge_labels(
         self,
@@ -205,6 +223,49 @@ class SuperDataset(NexuDataset):
         if do_split:
             subset_dataset.split_meta(subset_dataset.split_ratio)
         return subset_dataset
+
+    def temporal_spec(self, index: int) -> TemporalDatasetSpec | None:
+        """Resolve the origin row using the same mapping as sample loading.
+
+        Returns:
+            The originating dataset's temporal contract, if declared.
+        """
+        assert self.meta is not None
+        row = self.meta.iloc[index]
+        return self.meta_data_list[row["source_dataset"]].temporal_spec(int(row["source_index"]))
+
+    def _split_groups(self) -> pd.Series | None:
+        assert self.meta is not None
+        if not any(dataset.temporal is not None for dataset in self.meta_data_list.values()):
+            return None
+        groups = pd.Series(
+            [("sample", index) for index in range(len(self.meta))],
+            index=self.meta.index,
+            dtype=object,
+        )
+        has_groups = False
+        for source, rows in self.meta.groupby("source_dataset", sort=False):
+            dataset = self.meta_data_list[str(source)]
+            if dataset.temporal is None:
+                continue
+            keys = self._group_rows(rows, dataset.temporal, str(source))
+            if keys is not None:
+                groups.loc[rows.index] = keys
+                has_groups = True
+        return groups if has_groups else None
+
+    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
+        if self.meta is not None:
+            row = self.meta.iloc[index]
+            source = self.meta_data_list.get(row.get("source_dataset"))
+            if source is not None and not source.label_names:
+                source_index = int(row.get("source_index", index))
+                x, y = source[source_index]
+                x = x.clone()
+                x["sample_index"] = torch.tensor(index, dtype=torch.long)
+                return x, y
+        # Convert metadata labels only after aggregate categorical/label-merging rules.
+        return super().__getitem__(index)
 
     def load_item(self, idx: int, row: pd.Series) -> TensorDict:
         source_name = row.get("source_dataset")

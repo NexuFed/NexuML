@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/**
+!library/pyproject.toml
+!library/README.md
+!library/LICENSE
+!library/src/**
+!containers/isaac/environment.sh
+**/__pycache__/
