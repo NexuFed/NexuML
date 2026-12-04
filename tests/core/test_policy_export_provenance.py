@@ -11,6 +11,7 @@ import torch
 from nexuml.core.compiler import compile
 from nexuml.core.export import export_package, load_inference_package, load_package
 from nexuml.core.policy import CompiledPolicy
+from nexuml.core.registry import UnknownComponentError, get_component_registry
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_ppo
@@ -86,6 +87,28 @@ def test_explicit_checkpoint_counter_and_identity_take_precedence(policy, tmp_pa
     assert set(state) == set(policy.pipeline.state_dict())
     _, _, loaded = load_inference_package(destination)
     assert loaded["checkpoint"] == metadata["checkpoint"]
+
+
+def test_materialized_policy_loads_without_archived_component_in_registry(
+    policy, monkeypatch, tmp_path
+):
+    destination = export_package(policy, tmp_path / "policy")
+    registry = get_component_registry()
+    environment = registry.entry_for_type(GymnasiumEnvironment)
+    get_entry = registry.get_entry
+
+    def without_environment(kind, name, version="1"):
+        if (kind, name, version) == (environment.kind, environment.name, environment.version):
+            raise UnknownComponentError("archived environment is unavailable")
+        return get_entry(kind, name, version)
+
+    monkeypatch.setattr(registry, "get_entry", without_environment)
+    loaded, config, _ = load_inference_package(destination)
+    assert loaded.contract.model_dump(mode="json") == policy.contract.model_dump(mode="json")
+    assert config.name == "pendulum-ppo"
+    assert config.interaction.environment is not None
+    with pytest.raises(UnknownComponentError, match="archived environment is unavailable"):
+        load_package(destination)
 
 
 @pytest.mark.parametrize("source", ["absent", "unrelated_module", "old_checkpoint"])

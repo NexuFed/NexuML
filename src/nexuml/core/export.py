@@ -1129,8 +1129,8 @@ def load_inference_package(
     """Load the packaged pipeline object directly from the torch.package artifact.
 
     If private components are absent from the local registry, a complete policy
-    retains its archived config. Rebuilding the scenario still requires those
-    components in the local registry.
+    retains its archived config for inspection. Pass a scenario explicitly for
+    operations requiring a live environment.
 
     Returns:
         Tuple of ``(pipeline, resolved_config, metadata)``.
@@ -1164,7 +1164,7 @@ def load_inference_package(
         pipeline.resolved_config = config
     metadata = dict(payload.get("metadata", {}))
     if "policy" in payload:
-        _load_policy_contract(metadata)
+        pipeline.contract = _load_policy_contract(metadata)
     assert config is not None, "Config must not be None for inference package"
     return pipeline, config, metadata
 
