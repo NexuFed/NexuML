@@ -84,11 +84,18 @@ class ROS2MCAPEpisodeSource(DataSourceDefinition):
 def _read_ros2_messages(file, topics):
     try:
         make_reader = import_module("mcap.reader").make_reader
+        no_decoder = import_module("mcap.exceptions").DecoderNotFoundError
         decoder = import_module("mcap_ros2.decoder").DecoderFactory()
     except ImportError as exc:
         raise ImportError("ROS 2 MCAP data requires the 'nexuml[mcap]' extra") from exc
     reader = make_reader(file, validate_crcs=True, decoder_factories=[decoder])
-    return reader.iter_decoded_messages(topics=list(topics))
+    try:
+        yield from reader.iter_decoded_messages(topics=list(topics))
+    except no_decoder as exc:
+        raise ValueError(
+            "Mapped MCAP topics must carry ROS 2 CDR messages. For Isaac Capture tracker "
+            "files, use native Isaac replay and a task recorder to create an episodic HDF5 export."
+        ) from exc
 
 
 def _stamp(message, value, topic: str, timebase: str) -> int:

@@ -144,3 +144,17 @@ def test_mcap_rejects_stale_frames_and_copies_in_different_splits(tmp_path):
     )
     with pytest.raises(ValueError, match="temporal split group"):
         NexuDataCreator().build(data)
+
+
+def test_mcap_rejects_native_tracker_payloads_with_conversion_guidance(tmp_path):
+    Writer = pytest.importorskip("mcap.writer").Writer
+    pytest.importorskip("mcap_ros2.decoder")
+    path = tmp_path / "tracker.mcap"
+    with path.open("wb") as file:
+        writer = Writer(file)
+        writer.start()
+        channel = writer.register_channel("/action", "flatbuffer", schema_id=0)
+        writer.add_message(channel, log_time=0, publish_time=0, data=b"tracker")
+        writer.finish()
+    with pytest.raises(ValueError, match="ROS 2 CDR.*Isaac Capture.*HDF5"):
+        _source(path).build()

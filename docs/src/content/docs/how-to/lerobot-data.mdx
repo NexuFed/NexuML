@@ -199,6 +199,17 @@ selects the most recent sample from every mapped topic, rejecting missing or
 stale samples. Declare `feature_timestamp_keys` to preserve the original
 sensor times. The source keeps decoded streams in memory.
 
+For Isaac Capture, use the local task recording: map an Isaac Lab
+`record_demos.py` HDF5 output with `HDF5EpisodeSource`, or open a finalized
+LeRobot v3 export with `LeRobotDataSource`. Native
+[Isaac Capture tracker MCAP](https://nvidia.github.io/IsaacCapture/v1.4.145/references/mcap_record_replay.html)
+contains tracking input, not ROS 2 robot transitions. Prefer the paired
+task HDF5 saved during capture. If only tracker MCAP is available, replay
+it in the matching simulator and retargeting configuration, with a native
+task recorder enabled, to collect new HDF5 transitions. This is a new
+simulated rollout: tracker files alone cannot recover the original reset
+state, robot action labels or camera frames.
+
 For ordinary numeric/boolean tensors and tabular metadata, install
 `nexuml[lance]` and use `nexuml export-dataset --backend lance` or
 `export_data_module(..., backend="lance")`. Reopen that export through
