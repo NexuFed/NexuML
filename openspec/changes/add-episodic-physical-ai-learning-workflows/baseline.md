@@ -189,4 +189,6 @@ benchmark are separate acceptance items.
 The same fixture also exports a `CompiledPolicy` with a two-action replan
 stride. It verifies sequential actions in a fresh process and checks that
 a two-environment batch replans only the reset stream while the other
-consumes its queued action.
+consumes its queued action. Policy-only restoration from the Lightning
+checkpoint also reproduces the action without reopening the recording;
+the checkpoint owns the training normalization tensors.

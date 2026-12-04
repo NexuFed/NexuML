@@ -205,7 +205,10 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         ScenarioSpec,
         TrainingSpec,
     )
-    from nexuml.training.lightning import NexuSession
+    from nexuml.training.lightning import (
+        NexuSession,
+        create_runtime_artifacts_from_trainer_checkpoint,
+    )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
     from nexuml_library.layers.model.lerobot_act import LeRobotACT
@@ -283,6 +286,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     resumed.fit()
     assert resumed.trainer.global_step > session.trainer.global_step
     assert not torch.equal(after_fit, resumed.pipeline.state_dict()[weight_name].cpu())
+    resumed.trainer.save_checkpoint(saved)
 
     resumed.pipeline.cpu().eval()
     frames = source.build().get_split("test")
@@ -309,6 +313,11 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     output = tmp_path / "package"
     export_package(policy, output)
     local_video_dataset.rename(tmp_path / "recording-unavailable")
+    restored = create_runtime_artifacts_from_trainer_checkpoint(saved, require_policy=True)
+    assert restored.data_module is None and restored.policy is not None
+    restored.policy.eval()
+    with torch.inference_mode():
+        torch.testing.assert_close(restored.policy(x.clone())["action"], expected[:, 0])
     result = subprocess.run(
         [
             sys.executable,

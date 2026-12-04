@@ -33,7 +33,7 @@ class LeRobotACT(LayerDefinition):
         Raises:
             ValueError: If selected features, time offsets or normalization are incompatible.
         """
-        from lerobot.configs.types import FeatureType
+        from lerobot.configs.types import FeatureType, PolicyFeature
         from lerobot.policies.act.configuration_act import ACTConfig
         from lerobot.policies.act.modeling_act import ACTPolicy
         from lerobot.processor import NormalizerProcessorStep, UnnormalizerProcessorStep
@@ -55,43 +55,53 @@ class LeRobotACT(LayerDefinition):
             raise ValueError(
                 "ACT requires current observations, an action window, and chunk/loss outputs"
             )
-        dataset = source.build()
         offsets = np.asarray(source.delta_timestamps["action"])
-        if not np.allclose(
-            offsets, np.arange(len(offsets)) / dataset.info["fps"], rtol=0, atol=1e-6
-        ):
-            raise ValueError("ACT action windows must start at zero and follow the recording rate")
-
-        selected = (*source.input_keys, "action")
-        features = dataset_to_policy_features(
-            {key: dataset.info["features"][key] for key in selected}
-        )
         inputs = {}
         camera_shapes = set()
         for key in source.input_keys:
-            feature = features[key]
-            shape = tuple(feature.shape)
-            if context.input_sizes.get(key) != shape:
-                raise ValueError(f"ACT input {key!r} must have recorded shape {shape}")
-            if (
-                feature.type == FeatureType.VISUAL
-                and key.startswith("observation.images.")
-                and shape[0] == 3
-            ):
+            shape = context.input_sizes.get(key, ())
+            if key.startswith("observation.images.") and len(shape) == 3 and shape[0] == 3:
+                kind = FeatureType.VISUAL
                 camera_shapes.add(shape)
-            elif (
-                key not in {"observation.state", "observation.environment_state"} or len(shape) != 1
-            ):
+            elif key in {"observation.state", "observation.environment_state"} and len(shape) == 1:
+                kind = FeatureType.STATE if key == "observation.state" else FeatureType.ENV
+            else:
                 raise ValueError(f"Unsupported ACT observation {key!r} with shape {shape}")
-            inputs[key] = feature
+            inputs[key] = PolicyFeature(kind, shape)
         if len(camera_shapes) > 1:
             raise ValueError("ACT camera views must have matching shapes")
-        action_shape = tuple(features["action"].shape)
+
+        restore = context.policy_restore_contract
+        if restore is not None:
+            if len(restore.actions) != 1:
+                raise ValueError("ACT requires one declared interaction action field")
+            action_shape = next(iter(restore.actions.values())).shape
+            stats = {}
+        else:
+            dataset = source.build()
+            if not np.allclose(
+                offsets, np.arange(len(offsets)) / dataset.info["fps"], rtol=0, atol=1e-6
+            ):
+                raise ValueError(
+                    "ACT action windows must start at zero and follow the recording rate"
+                )
+            selected = (*source.input_keys, "action")
+            recorded = dataset_to_policy_features(
+                {key: dataset.info["features"][key] for key in selected}
+            )
+            for key, feature in inputs.items():
+                if feature.type != recorded[key].type or feature.shape != tuple(
+                    recorded[key].shape
+                ):
+                    raise ValueError(f"ACT input {key!r} does not match the recorded feature")
+            action_shape = tuple(recorded["action"].shape)
+            stats = dataset.train_stats()
         if len(action_shape) != 1:
             raise ValueError("ACT requires vector actions")
+        outputs = {"action": PolicyFeature(FeatureType.ACTION, action_shape)}
         config = ACTConfig(
             input_features=inputs,
-            output_features={"action": features["action"]},
+            output_features=outputs,
             chunk_size=len(offsets),
             n_action_steps=len(offsets),
             pretrained_backbone_weights=None,
@@ -102,8 +112,9 @@ class LeRobotACT(LayerDefinition):
             device="cpu",
             push_to_hub=False,
         )
-        stats = dataset.train_stats()
+        features = {**inputs, **outputs}
         modes = {FeatureType(key): mode for key, mode in config.normalization_mapping.items()}
+        normalization: dict[str, torch.Tensor] = {}
         for key, feature in features.items():
             if feature.type == FeatureType.ENV:
                 continue
@@ -111,31 +122,53 @@ class LeRobotACT(LayerDefinition):
             if feature.type == FeatureType.VISUAL:
                 shape = (shape[0], 1, 1)
             for name in ("mean", "std"):
-                statistic = stats.get(key, {}).get(name)
-                if (
-                    statistic is None
-                    or statistic.shape != shape
-                    or not np.isfinite(statistic).all()
-                ):
-                    raise ValueError(
-                        f"ACT training episodes lack valid {name} statistics for {key!r}"
-                    )
+                if restore is not None:
+                    value = torch.zeros(shape, dtype=torch.float32)
+                else:
+                    statistic = stats.get(key, {}).get(name)
+                    if (
+                        statistic is None
+                        or statistic.shape != shape
+                        or not np.isfinite(statistic).all()
+                        or (name == "std" and (statistic < 0).any())
+                    ):
+                        raise ValueError(
+                            f"ACT training episodes lack valid {name} statistics for {key!r}"
+                        )
+                    value = torch.as_tensor(statistic, dtype=torch.float32)
+                normalization[f"{key}.{name}"] = value
         return _LeRobotACTRuntime(
             policy=ACTPolicy(config),
-            normalizer=NormalizerProcessorStep(features=features, norm_map=modes, stats=stats),
-            unnormalizer=UnnormalizerProcessorStep(features=features, norm_map=modes, stats=stats),
+            normalizer=NormalizerProcessorStep(features=features, norm_map=modes),
+            unnormalizer=UnnormalizerProcessorStep(features=features, norm_map=modes),
+            normalization=normalization,
             chunk_shape=(len(offsets), *action_shape),
             **context.runtime_kwargs(),
         )
 
 
 class _LeRobotACTRuntime(PipelineLayer):
-    def __init__(self, *, policy, normalizer, unnormalizer, chunk_shape, **kwargs):
+    def __init__(self, *, policy, normalizer, unnormalizer, normalization, chunk_shape, **kwargs):
         super().__init__(**kwargs)
         self.policy = policy
         self.normalizer = normalizer
         self.unnormalizer = unnormalizer
         self.chunk_shape = chunk_shape
+        self.stat_buffers: dict[str, str] = {}
+        for index, (key, value) in enumerate(normalization.items()):
+            buffer_name = f"train_stat_{index}"
+            self.register_buffer(buffer_name, value)
+            self.stat_buffers[key] = buffer_name
+        self._restore_normalization()
+
+    def _restore_normalization(self):
+        state = {key: self.get_buffer(name) for key, name in self.stat_buffers.items()}
+        self.normalizer.load_state_dict(state)
+        self.unnormalizer.load_state_dict(state)
+
+    def _load_from_state_dict(self, *args, **kwargs):
+        super()._load_from_state_dict(*args, **kwargs)
+        self._restore_normalization()
 
     def forward(
         self, x: TensorDict | torch.Tensor, y: TensorDict | None = None

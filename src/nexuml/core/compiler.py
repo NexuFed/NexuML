@@ -97,7 +97,7 @@ def compile_context_from_interaction(contract: InteractionContract) -> PipelineC
     )
 
 
-def compile(scenario: ScenarioSpec) -> CompiledPipeline:
+def compile(scenario: ScenarioSpec, *, restore_policy: bool = False) -> CompiledPipeline:
     """Compile a ScenarioSpec into a runnable CompiledPipeline.
 
     Steps:
@@ -108,6 +108,9 @@ def compile(scenario: ScenarioSpec) -> CompiledPipeline:
 
     Returns:
         Compiled pipeline ready for training or inference.
+
+    Raises:
+        ValueError: If policy restoration is requested without an interaction contract.
     """
     training = scenario.training if isinstance(scenario.training, TrainingSpec) else None
     contract = None
@@ -117,11 +120,17 @@ def compile(scenario: ScenarioSpec) -> CompiledPipeline:
         context = compile_context_from_interaction(contract)
     else:
         context = compile_context_from_data(scenario.data)
+    restore_contract = None
+    if restore_policy and training is not None:
+        if scenario.interaction is None:
+            raise ValueError("Offline policy restoration requires an interaction contract")
+        restore_contract = scenario.interaction.environment.describe()
     pipeline = compile_pipeline(
         scenario.pipeline,
         context=context,
         resolved_config=ResolvedConfig.from_scenario(scenario),
         training=training,
+        policy_restore_contract=restore_contract,
     )
     pipeline.interaction_contract = contract
     return pipeline
@@ -133,6 +142,7 @@ def compile_pipeline(
     context: PipelineCompileContext,
     resolved_config: ResolvedConfig,
     training: TrainingSpec | None = None,
+    policy_restore_contract: InteractionContract | None = None,
 ) -> CompiledPipeline:
     """Build one pipeline implementation from data or interaction metadata.
 
@@ -185,6 +195,7 @@ def compile_pipeline(
                 delay_epochs=spec.delay_epochs,
                 update_every_n_epochs=spec.update_every_n_epochs,
                 data=resolved_config.data if training is not None else None,
+                policy_restore_contract=policy_restore_contract,
             )
             layer = spec.component.build(layer_context)
             if not isinstance(layer, PipelineLayer):

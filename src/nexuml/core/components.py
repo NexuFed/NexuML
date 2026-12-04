@@ -65,6 +65,7 @@ class LayerBuildContext:
     delay_epochs: int = 0
     update_every_n_epochs: int = 1
     data: "specs.DataSpec | None" = None
+    policy_restore_contract: "specs.InteractionContract | None" = None
 
     def runtime_kwargs(self, **overrides: Any) -> dict[str, Any]:
         values = {
