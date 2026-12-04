@@ -8,11 +8,24 @@ from typing import cast
 import pytest
 import torch
 from tensordict import TensorDict
+from torch import nn
 
-from nexuml.core.compiler import compile
+from nexuml.core.compiler import compile, compile_context_from_interaction, compile_pipeline
+from nexuml.core.config import ResolvedConfig
 from nexuml.core.policy import CompiledPolicy
+from nexuml.core.torch_adapter import nn_module
+from nexuml.core.types import (
+    ActionChunkSpec,
+    LayerSpec,
+    PipelineSpec,
+    PolicySpec,
+    SensorProcessingContract,
+    TensorFieldContract,
+)
+from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.evaluation import arena
 from nexuml_library.evaluation.arena import ArenaPolicy, run_arena_condition
+from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
 from physical_fixture import physical_ppo
 
 
@@ -133,6 +146,67 @@ def test_arena_bridge_resets_only_the_streams_requested_by_arena(sample):
     assert torch.equal(adapter.get_action(native(2), obs)[:, 0], torch.tensor([2.0, 1.0]))
     adapter.reset()
     assert torch.equal(adapter.get_action(native(2), obs)[:, 0], torch.tensor([1.0, 1.0]))
+
+
+def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample):
+    _, contract, bindings = sample
+    observation = TensorFieldContract(
+        shape=(10,),
+        dtype="float32",
+        sensor=SensorProcessingContract(
+            owner="package",
+            raw_shape=(5,),
+            raw_dtype="uint8",
+            raw_layout="vector",
+            units="normalized",
+            scale=0.25,
+            history_length=2,
+            initialization="zeros",
+        ),
+    )
+    contract = contract.model_copy(update={"observations": {"observation": observation}})
+    policy_spec = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="chunk"),
+        processor=SensorHistoryProcessor(),
+        action_chunk=ActionChunkSpec(output_key="chunk", horizon=2, replan_stride=2),
+    )
+    pipeline_spec = PipelineSpec(
+        stages={
+            "model": [
+                LayerSpec(
+                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(2, 5)),
+                    keys_in=["observation"],
+                    keys_out=["chunk"],
+                )
+            ]
+        }
+    )
+    config = ResolvedConfig.from_scenario(physical_ppo()).model_copy(
+        update={"pipeline": pipeline_spec, "policy": policy_spec}
+    )
+    pipeline = compile_pipeline(
+        pipeline_spec, context=compile_context_from_interaction(contract), resolved_config=config
+    )
+    policy = CompiledPolicy.from_pipeline(pipeline, contract).eval()
+    bridge = ArenaPolicy(
+        policy,
+        contract.model_copy(update={"num_envs": 2}),
+        bindings.model_copy(update={"processing": "raw"}),
+        deterministic=True,
+    )
+    with pytest.raises(ValueError, match="declared tensor"):
+        bridge.get_action(native(2), {"policy": torch.zeros(2, 10)})
+
+    def step(raw, expected):
+        readings = torch.tensor(raw, dtype=torch.uint8)[:, None].expand(-1, 5)
+        actions = bridge.get_action(native(2), {"policy": readings})
+        torch.testing.assert_close(actions, torch.tensor(expected)[:, None].expand(-1, 5))
+
+    step((1, 2), (0.0, 0.0))
+    bridge.reset(env_ids=torch.tensor([0]))
+    step((3, 4), (0.0, 0.5))
+    step((2, 3), (0.75, 1.0))
+    step((1, 2), (0.5, 0.75))
 
 
 def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):

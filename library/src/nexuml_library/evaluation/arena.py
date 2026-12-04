@@ -132,10 +132,18 @@ class ArenaPolicy:
                     raise ValueError(f"Arena observation is missing binding for {key!r}")
                 value = value[part]
             declared = self.contract.observations[key]
+            sensor = declared.sensor
+            shape, dtype = declared.shape, declared.dtype
+            if (
+                self.bindings.processing == "raw"
+                and sensor is not None
+                and sensor.owner == "package"
+            ):
+                shape, dtype = sensor.raw_shape, sensor.raw_dtype
             if (
                 not isinstance(value, torch.Tensor)
-                or value.shape != (*batch, *declared.shape)
-                or value.dtype != getattr(torch, declared.dtype)
+                or value.shape != (*batch, *shape)
+                or value.dtype != getattr(torch, dtype)
                 or value.device != torch.device(native.device)
             ):
                 raise ValueError(f"Arena observation {key!r} does not match its declared tensor")
