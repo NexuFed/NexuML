@@ -24,7 +24,7 @@ Every required reference SHALL have documented local commands and appropriate Ra
 - **THEN** logs record versions, seed, budget, updates, task outcomes, resources and artifact identity, without redundant CPU copies or requiring visualization to train.
 
 ### Requirement: Tutorials and no regression
-NexuMLTutorial rg/robotics SHALL document public generic component authoring, simulator-generated datasets, LeRobot/Lance export and reading, temporal windows, simulator-free offline fitting, independent evaluation and local/Ray execution. Tutorials SHALL use public/minimal components and not depend on proprietary NexuLibrary. NexuML and NexuLibrary SHALL retain typed discovery, documented scenario conventions, optional dependencies and classical/supervised regression coverage.
+NexuMLTutorial rg/robotics SHALL document public generic component authoring, simulator-generated datasets, LeRobot/Lance export and reading, temporal windows, offline fitting without starting the simulator in the common dependency environment, independent evaluation and local/Ray execution. Tutorials SHALL use public/minimal components and not depend on proprietary NexuLibrary. NexuML and NexuLibrary SHALL retain typed discovery, documented scenario conventions, optional dependencies and classical/supervised regression coverage.
 
 #### Scenario: Tutorials and no regression is exercised
 - **WHEN** A clean user follows the tutorial on a supported runtime and runs an existing non-robotics scenario
@@ -36,3 +36,10 @@ This change SHALL own its six-workstream delivery checklist and specify exact ba
 #### Scenario: Standalone scoped acceptance and traceability is exercised
 - **WHEN** The proposal is implemented and reviewed
 - **THEN** a revision-bound matrix maps each requirement to tests, commands and evidence or explicit resource/device blocker, while original proposals and unrelated gates remain unchanged.
+
+### Requirement: Qualification uses the unified lock
+All required native learning, data and evaluation evidence SHALL identify accepted common uv.lock and shared runtime. Local and Ray execution SHALL use same compatible dependency set; validate both online Isaac and offline model learning without requiring different virtual environments or external model servers. Historical results from earlier runtime profiles SHALL remain attributable and be requalified where affected by new lock. Existing GR00T N1.7 reference results are historical comparison evidence, not a new integration gate.
+
+#### Scenario: A WAM checkpoint is trained and evaluated
+- **WHEN** The user runs offline training and subsequently scores the policy in Isaac Lab-Arena
+- **THEN** both runs use same installed dependency environment with documented separate job lifecycles, actual resume/export and held-out task results, and any dependency or resource blocker remains visible rather than hidden by another runtime.

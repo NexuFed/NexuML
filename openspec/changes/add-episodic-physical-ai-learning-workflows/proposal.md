@@ -6,11 +6,12 @@ Complete a simulation-first robot learning workflow on the existing NexuML archi
 
 ## What Changes
 
+- **One upgradeable Physical AI environment:** one uv-managed workspace, one combined install and one lock for Isaac Sim/Lab/Arena, TorchRL, LeRobot/Lance, ACT, SmolVLA, LeWAM and Cosmo. Use LeRobot-compatible Filelock in place of Isaac's old exact pin through a documented, tested consumer override. Avoid exact Python package pins in pyproject.toml; uv.lock records exact dependency resolutions. Separate jobs/processes in the same environment are allowed; separate model or simulator environments are not a fallback. Defer incompatible optional models.
 - **Data foundation:** add native LeRobot v3 and general-purpose Lance storage/export backends with a LeRobot-compatible Lance profile, optional episode/temporal capabilities, validation and source-aware splits. Retain all existing backends.
 - **Experience generation:** record simulated teleoperation, scripted expert, PPO teacher and policy rollouts directly in Isaac Lab/Sim; convert supported HDF5, MCAP, Isaac Capture and LeRobot recordings through existing dataset export. Include sensor replay, Mimic, domain randomization and cheap temporal augmentation; Cosmos Transfer is optional/resource-gated.
-- **Learning and policy execution:** complete native ACT, pretrained SmolVLA and lightweight LeWAM integrations through existing compiler, PipelineLayer, NexuSession/Lightning and CompiledPolicy; visual PPO and distillation; verified GR00T and SONIC paths; temporal chunks, processors, packaging and hierarchical execution. Reuse compatible Hugging Face loading components, not inference-only wrappers as trainers.
-- **SO-101:** reuse physical-contact task and Arena; deliver state PPO from scratch, camera PPO, visual distillation, ACT, SmolVLA, LeWAM and synthetic dataset recipes in NexuLibrary. Evaluate on shared held-out tasks; include language-conditioned multi-goal manipulation.
-- **Unitree G1:** deliver exact 29-body-DoF Isaac locomotion PPO, motion tracking, distillation, simulation teleop, LeRobot/Lance datasets, resource-gated SONIC and GR00T adaptation, and bounded lightweight WAM feasibility. No physical G1 or other robot is required.
+- **Learning and policy execution:** complete native ACT, pretrained SmolVLA, LeWAM from scratch and pretrained Cosmo Small WAM fine-tuning through existing compiler, PipelineLayer, NexuSession/Lightning and CompiledPolicy; native video-backed VAE calibration, staged training, EMA, temporal chunks, processors, packaging and action-conditioned evaluation. Retain visual PPO and distillation; reuse compatible Hugging Face loading components and upstream mathematics.
+- **SO-101:** reuse physical-contact cube-placement and Arena; deliver state PPO from scratch, camera PPO, visual distillation, ACT, SmolVLA, LeWAM and Cosmo with shared synthetic dataset recipes. Compare actual held-out placements, action-only vs joint objectives and action-conditioned world predictions.
+- **Unitree G1:** retain 29-body-DoF Isaac locomotion PPO, motion tracking, distillation, simulated teleop and LeRobot/Lance data. Assess and, if feasible within the shared runtime and approved resources, adapt LeWAM/Cosmo to existing Apple-to-Plate Pink IK/AGILE action/controller contract. Reuse existing GR00T N1.7 evidence as reference only; defer new GR00T (N1.7 adaptation and 2 Turbo) and SONIC integration/training. No physical robot required.
 - **Qualification:** Isaac Lab-Arena is the primary closed-loop evaluator for manipulation; native Isaac metrics for locomotion/tracking through the same independent evaluator. Qualify actual learning, resume/export/reload, held-out performance, local/Ray and tutorials.
 
 ## Capabilities
@@ -32,11 +33,11 @@ None directly in this proposal. Extend the existing implementation seams under t
 - NexuML: `src/nexuml/data/`, export/loader registry, typed data contracts, compiler/pipeline, training, policy/evaluation and existing CLI/SDK/execution seams; public optional library providers under `library/src/nexuml_library/`.
 - NexuLibrary: reusable components under `src/nexulibrary/`, runnable recipes under `configs/robotics/`, following existing SO-101 layout.
 - NexuMLTutorial: public standalone library examples and local/Ray walkthroughs.
-- Optional upstream dependencies: LeRobot, Lance/LanceDB, Isaac Lab/Sim/Arena/Mimic/Teleop, TorchRL, model-specific packages; pin compatible revisions in consumer lock, no unconditional native stack for classical ML.
+- Optional upstream dependencies: LeRobot, Lance/LanceDB, Isaac Lab/Sim/Arena/Mimic/Teleop, TorchRL, model-specific packages; resolve one combined workspace with uv; exact dependency resolutions in uv.lock only, no unconditional native stack for classical ML; separately record model/source/processor identities and licenses.
 
 ## Non-goals
 
-No NexuFL changes, new compiler/trainer/policy hierarchy, proprietary robotics storage engine, mandatory hardware actuation, mandatory MuJoCo, mandatory large WAM or Cosmos training, or broad unrelated roadmap completion. Existing DreamerV3, Diffusion Policy, pi0.5, FastWAM and other obligations remain separate, not prerequisites. No model/data upload, paid compute or large asset download without approval.
+No NexuFL changes, new compiler/trainer/policy hierarchy, proprietary robotics storage engine, mandatory hardware actuation, mandatory MuJoCo, mandatory large WAM or NVIDIA Cosmos training, separate simulator/offline/model environments, new GR00T or SONIC integration/training, or broad unrelated roadmap completion. Cosmo Small WAM is an in-scope lightweight model, not NVIDIA Cosmos Transfer. Existing DreamerV3, Diffusion Policy, pi0.5, FastWAM and other obligations remain separate, not prerequisites. No model/data upload, paid compute or large asset download without approval.
 
 ## Baselines
 

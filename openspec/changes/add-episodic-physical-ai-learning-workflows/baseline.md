@@ -1,5 +1,12 @@
 # Episodic learning baseline
 
+## Current execution decision — unified runtime and WAM recovery (2026-12-04)
+
+The user now directs one uv-managed environment for Isaac Sim/Lab/Arena, TorchRL, LeRobot/Lance, ACT, SmolVLA, LeWAM and Cosmo Small WAM. Historical split-profile lock and WAM deferral below describe prior experiments, not the current strategy. The user authorizes investigating a consumer override of Isaac Sim's filelock==3.25.2 in favor of LeRobot's compatible range, with real native and contention/cache validation. Exact package resolutions belong in uv.lock, not project metadata; keep only justified bounds. No separate offline/Isaac/model runtimes, even for incompatible foundation models. A disposable validation copy of the same candidate environment is allowed. Defer additional GR00T and SONIC work; retain prior N1.7/controller evidence and use existing Apple-to-Plate AGILE reference for lightweight WAM feasibility. This direction supersedes earlier recommendations to split runtimes or defer all WAM work. It does NOT establish any new runtime, calibrated model, training or closed-loop proof.
+
+See design.md D0/D3a/D3b and tasks.md §0/§3/§4/§5.8. LeWAM's import fix, native tests and manual train-only calibration are historical probe evidence only; solve video-backed calibration and full policy round-trip. Cosmo is an additional required pretrained SO-101 WAM candidate (https://github.com/Mandred009/Cosmo_Small_WAM), not NVIDIA Cosmos Transfer. Its source currently declares LeRobot 0.7.0 and NumPy <2.3; validate common versions, native checkpoint initialization, relative targets, temporal masks and actual Arena execution. No new package, model or simulator runs were executed by this amendment.
+
+
 OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
 Checked the local heads and their tracking refs on 2026-12-04:
 

@@ -31,11 +31,11 @@ Native domain randomization, camera/state replay, Isaac Lab-Mimic and inexpensiv
 - **THEN** new trajectories pass native success checks, visual derivatives retain aligned action labels and source-group split membership, and invalid augmentations are rejected.
 
 ### Requirement: Optional Cosmos visual augmentation
-A resource-gated Cosmos Transfer integration SHALL use maintained video/conditioning interfaces where compatible; preserve motion geometry, temporal and cross-camera consistency and original command alignment. Audit exact version/license/VRAM before downloads; keep lightweight alternatives functional. Cosmos Reason or similar learned scoring may supply auxiliary annotations but not substitute for native task success.
+A resource-gated NVIDIA Cosmos Transfer integration SHALL use maintained video/conditioning interfaces only if compatible with unified runtime; preserve motion geometry, temporal and cross-camera consistency and original command alignment. Audit exact version/license/VRAM before downloads; keep lightweight alternatives functional. Cosmos Reason or similar learned scoring may supply auxiliary annotations but not substitute for native task success.
 
 #### Scenario: Optional Cosmos visual augmentation is exercised
 - **WHEN** Cosmos exceeds available resources or changes robot/object geometry
-- **THEN** the optional gate is recorded as blocked or the invalid derivative is excluded; standard dataset creation and training still work.
+- **THEN** the optional gate is recorded as blocked/deferred without a separate runtime, or the invalid derivative is excluded; standard dataset creation and training still work.
 
 ### Requirement: Curation preserves feedback without benchmark leakage
 Recorded episodes SHALL retain success/failure, operator corrections and proposed versus executed actions as available. Curation SHALL distinguish eligibility for imitation, dynamics prediction and reward-based learning; a failed action SHALL NOT become an unconditional expert target. Evaluation benchmark episodes SHALL NOT enter training; separate collection runs may generate new training experiences.
@@ -43,3 +43,10 @@ Recorded episodes SHALL retain success/failure, operator corrections and propose
 #### Scenario: Curation preserves feedback without benchmark leakage is exercised
 - **WHEN** A policy fails a grasp and is corrected by a human in simulation
 - **THEN** failure and correction intervals are preserved, imitation samples select appropriate supervision, dynamics can use valid failure transitions, and dataset lineage remains reproducible.
+
+### Requirement: Counterfactual simulated experience preserves action-outcome identity
+For supported WAM forward prediction evaluation and optional training variants, Isaac recording SHALL support replay from equivalent validated initial states with distinct bounded command sequences, recording actual actions, future observations/states, native task outcomes, seed and parent identity. Existing capture and export paths SHALL remain the source of truth; frozen benchmark episodes and derivatives SHALL not enter training.
+
+#### Scenario: Two command sequences start from equivalent simulation states
+- **WHEN** The evaluator records actual outcomes and compares them with action-conditioned predictions
+- **THEN** each future target retains its corresponding command and initial-state identity, differences remain observable, and separately generated training variants preserve source-group splits.

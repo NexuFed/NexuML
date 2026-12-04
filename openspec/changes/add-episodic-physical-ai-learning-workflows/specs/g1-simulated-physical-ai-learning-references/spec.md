@@ -10,10 +10,10 @@ NexuLibrary SHALL use the official or maintained verified 29-body-DoF G1 embodim
 - **THEN** actual learned performance and native contracts are recorded; incompatible embodiment checkpoints reject.
 
 ### Requirement: G1 teacher/student and whole-body control
-NexuLibrary SHALL provide a distillation reference with privileged teacher and deployable student observations, and a resource-gated GEAR-SONIC or maintained compatible whole-body controller reference with pretrained inference, supported continued RL/distillation learning, checkpointing and controller-qualified execution. Audit native objective and checkpoint contracts; do not reimplement the entire controller or count frozen inference as continued training.
+NexuLibrary SHALL provide a distillation reference with privileged teacher and deployable student observations. Retain existing qualified AGILE controller for Apple-to-Plate; new SONIC or alternative foundation controller integration and continued training are deferred and do not gate this change. Preserve native objective and controller contracts, existing evidence and actuation boundaries.
 
 #### Scenario: G1 teacher/student and whole-body control is exercised
-- **WHEN** A supported G1 student or whole-body controller is adapted
+- **WHEN** A supported G1 student is adapted
 - **THEN** actual trainable changes, tracking/stability outcomes, reference parity and resource use are measured.
 
 ### Requirement: G1 teleoperation and dataset creation is simulation-only
@@ -27,16 +27,16 @@ NexuLibrary SHALL provide native Isaac Lab/Arena G1 teleoperation and Mimic wher
 - **WHEN** Human teleoperation requires XR and no supported device is available
 - **THEN** the reference documents any supported keyboard, gamepad or XR alternatives and reports the missing input device as the blocker.
 
-### Requirement: Pretrained G1 VLA with qualified controller
-NexuLibrary SHALL provide a resource-gated GR00T fine-tuning and closed-loop reference with a compatible G1 whole-body controller and action representation. Prefer GR00T N1.7 where verified; document the reason for any version-matched native Arena fallback. Preserve distinct joint/WBC and SONIC motion-token contracts and reject incompatible checkpoints.
+### Requirement: Preserve existing G1 VLA reference without new foundation integration
+NexuLibrary SHALL retain revision-bound GR00T N1.7 Apple-to-Plate and Pink IK/AGILE reference evidence for later comparison. Additional GR00T model integration, fine-tuning, GR00T 2 Turbo and SONIC controller work are deferred, not acceptance gates or reasons to add incompatible dependency environments. Preserve distinct joint/WBC and SONIC motion-token contracts; incompatible checkpoints SHALL reject without fabricated conversion.
 
-#### Scenario: Pretrained G1 VLA with qualified controller is exercised
-- **WHEN** A pretrained compatible VLA is adapted on simulated G1 demonstrations
-- **THEN** native processors and action mapping are validated, parameters update, resume/export works and Isaac Lab-Arena scores closed-loop loco-manipulation while the qualified controller maintains balance.
+#### Scenario: The current reference is selected for WAM comparison
+- **WHEN** Existing GR00T N1.7 results are used as baseline evidence
+- **THEN** exact task, action/observation contract and controller identity are retained, any differing protocols are disclosed, and no new GR00T or SONIC execution or training is required.
 
 ### Requirement: Lightweight G1 WAM feasibility
-NexuLibrary SHALL assess LeWAM or another maintained small world-action model for G1 upper-body or motion-reference learning. The report SHALL record the exact source and license, dataset/time/action mapping, controller contract and measured GPU memory where executable. Bounded real training and evaluation SHALL run only where feasible and approved.
+NexuLibrary SHALL assess LeWAM and Cosmo (or a justified maintained small WAM) for G1 Apple-to-Plate using existing Pink IK/AGILE action/controller contract. Verify exact recorded and processed state/action dimensions, named joint and motion targets, timebase, licenses, dataset and measured GPU memory in unified environment. Use same task and held-out setup where possible; bounded stationary upper-body learning with qualified lower-body references is acceptable as a separately labeled experiment, not evidence of full-body task parity. Bounded native training, complete export and Arena evaluation SHALL run only where feasible and approved. Do not assume equal observation/action dimensions, reuse incompatible SO-101 relative action mapping or translate SONIC tokens into AGILE targets. Scratch or partial-transfer learning SHALL be distinguished from pretrained full-model fine-tuning.
 
 #### Scenario: Lightweight G1 WAM feasibility is exercised
 - **WHEN** A candidate cannot fit approved compute or lacks a compatible action model
-- **THEN** the feasibility report identifies the missing prerequisite and other G1 workflows can complete; a tiny unrelated substitute is not evidence of humanoid WAM capability.
+- **THEN** the feasibility report identifies missing prerequisite, affected trial stays conditional and other G1 workflows can complete; no isolated environment or tiny unrelated substitute counts as humanoid WAM capability.

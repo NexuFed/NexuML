@@ -21,12 +21,12 @@ NexuLibrary SHALL provide runnable dataset configurations for simulated teleop, 
 
 #### Scenario: One simulated SO-101 dataset pipeline is exercised
 - **WHEN** The same generated dataset is opened from both storage backends
-- **THEN** ACT, SmolVLA and LeWAM can consume their required fields and windows without collecting real data or starting simulation during offline training.
+- **THEN** ACT, SmolVLA, LeWAM and Cosmo can consume their required fields and windows without collecting real data or starting simulation during offline training.
 
-### Requirement: ACT, SmolVLA and LeWAM end-to-end references
-NexuLibrary SHALL expose distinct runnable scenarios for ACT training from scratch, fine-tuning a real pretrained SmolVLA checkpoint, and a lightweight maintained LeWAM world-action reference (train from scratch or documented compatible checkpoint adaptation). Use actual native objectives; LeWAM future observation and action outputs SHALL be evaluated separately, and action-conditioned dynamics only if supported. Freeze exact versions/licenses and verify compatible camera/action schema.
+### Requirement: ACT, SmolVLA, LeWAM and Cosmo end-to-end references
+NexuLibrary SHALL expose distinct runnable scenarios for ACT training from scratch, fine-tuning a real pretrained SmolVLA checkpoint, a lightweight maintained LeWAM world-action reference trained from scratch, and actual pretrained Cosmo Small WAM fine-tuning. Use actual native objectives; WAM future observation/state and action outputs SHALL be evaluated separately, and action-conditioned dynamics where supported. Both WAMs must use the shared runtime and actual existing simulated cube-placement dataset, not require a new hardware recording. Freeze exact versions/licenses and verify compatible camera/action schema.
 
-#### Scenario: ACT, SmolVLA and LeWAM end-to-end references is exercised
+#### Scenario: ACT, SmolVLA, LeWAM and Cosmo end-to-end references are exercised
 - **WHEN** Each model is trained on the synthetic SO-101 data, checkpointed, resumed and exported
 - **THEN** real optimization, offline held-out losses and independent closed-loop Isaac Lab-Arena evaluation on the matching task are recorded. No toy substitute or successful dataset capture counts as trained-model proof.
 
@@ -36,3 +36,10 @@ NexuLibrary SHALL extend the existing manipulation environment to a small multi-
 #### Scenario: Language conditioning and comparable outcomes is exercised
 - **WHEN** A SmolVLA policy receives two different valid task instructions in comparable scenes
 - **THEN** instruction-conditioned success and failure are measured, and the report distinguishes functional smoke tests from measured learning quality.
+
+### Requirement: Matched WAM control and action-conditioned prediction comparisons
+NexuLibrary SHALL compare ACT, SmolVLA, LeWAM action-only and joint objectives, and pretrained Cosmo fine-tuning on frozen held-out Isaac Lab-Arena cube-placement setups with actual policy actions. Preserve data/split identity and report model pretraining, camera availability, action representation, effective control rate, horizon, budget, predictive metrics, latency/VRAM and task-success uncertainty. Qualify a matched wrist-only baseline for Cosmo's released checkpoint rather than treating a two-camera policy as identical-input. For supported forward prediction modes evaluate alternate action sequences from equivalent initial simulator state, measuring actual and predicted future scene/object/state effects over horizons, with copy-last-frame and shuffled/ignored-action controls.
+
+#### Scenario: A WAM predicts plausible scenes but action-conditioned futures are insensitive
+- **WHEN** The same initial state is restored and different bounded command sequences are predicted and replayed in Isaac
+- **THEN** each prediction is compared against actual corresponding outcome, differences and failures are reported, and visual plausibility or finite losses alone do not establish closed-loop control or useful action-conditioned dynamics.
