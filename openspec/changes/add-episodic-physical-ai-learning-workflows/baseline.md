@@ -240,3 +240,15 @@ of the exported student used seeds 10000 and 10001, with two native truncations
 and mean return 0.0621. The reference scene ends after four control steps and
 has no task-success metric, so this qualifies the integration rather than
 policy quality on SO-101 or G1.
+
+## Native HDF5 collection smoke
+
+`tests/core/test_isaaclab_integration.py::test_native_recording_exports_frames_actions_and_outcomes`
+collected two four-step Newton CartPole episodes using the native Isaac Lab
+recorder and existing independent policy evaluator. The file contains
+pre-action camera/state, command and processed action targets, reset state,
+post-step dynamics state, rewards, and exact 60 Hz timestamps and truncation
+flags. It contained no empty reset-only episodes. Standard LeRobot and its
+Lance profile exported the recording from outside the simulator process
+with exact state/action parity. Human teleoperation, Isaac Capture-native
+import, and camera replay from image-free SO-101/G1 recordings remain open.

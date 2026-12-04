@@ -724,6 +724,50 @@ def _local_fit_round(output):
     (output / "oracle.json").write_text(json.dumps({"critic": capture.critic}) + "\n")
 
 
+def _configure_episode_cartpole(cfg: object, *, output_dir: str) -> None:
+    from nexuml_library.environments.isaaclab_recording import configure_episode_recording
+    from nexuml_library.scenarios.reinforcement.isaaclab_sensor_cartpole_task import (
+        configure_sensor_cartpole,
+    )
+
+    configure_sensor_cartpole(cfg, modalities=["rgb"], width=32, height=32)
+    configure_episode_recording(
+        cfg,
+        output=output_dir,
+        observations={"rgb": ("images", "rgb"), "state": ("policy",)},
+        channels_last=("rgb",),
+        max_steps=8,
+    )
+
+
+def _record_episodes(output):
+    import torch
+
+    from isaaclab_job import _configure_episode_cartpole
+    from nexuml.core.compiler import compile
+    from nexuml.core.policy import CompiledPolicy
+    from nexuml.core.types import PolicyEvaluationSpec
+    from nexuml.evaluation.policy import evaluate_policy
+    from nexuml_library.environments.isaaclab import isaac_task_config
+    from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_rgb_cartpole_ppo
+
+    scenario = isaac_rgb_cartpole_ppo()
+    definition = scenario.interaction.environment
+    scenario.interaction.environment = definition.model_copy(
+        update={
+            "task_config": isaac_task_config(
+                _configure_episode_cartpole, output_dir=str(output / "recording")
+            )
+        }
+    )
+    scenario.policy_evaluation = PolicyEvaluationSpec(
+        episodes=2, seed=10000, max_steps_per_episode=8
+    )
+    policy = CompiledPolicy.from_pipeline(compile(scenario)).to(torch.device("cuda:0"))
+    metrics = evaluate_policy(policy, scenario)
+    assert metrics["eval/policy/episodes"] == 2
+
+
 if __name__ == "__main__":
     reference, phase, directory = sys.argv[1:]
     task_root = Path(directory) / reference
@@ -735,6 +779,8 @@ if __name__ == "__main__":
         _cancel_native()
     elif phase == "placement":
         _placement(Path(directory))
+    elif phase == "record":
+        _record_episodes(Path(directory))
     elif phase == "local-fit":
         _local_fit_round(task_root)
     elif phase.startswith("paired-"):

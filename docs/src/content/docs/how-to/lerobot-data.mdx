@@ -158,6 +158,18 @@ recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
 to `data`. This source reads local files without importing a simulator.
 Camera features must already be present in the recording.
 
+To create that HDF5 file in an Isaac Lab manager task, call
+`configure_episode_recording` from
+`nexuml_library.environments.isaaclab_recording` in the task's existing
+`isaac_task_config` function. Supply a new `output` directory and the native
+observation paths. For example, `observations={"rgb": ("images", "rgb")}`
+with `channels_last=("rgb",)` writes CHW camera frames under
+`frames/observations/rgb`. `frames/timestamp` carries the episode clock;
+`actions` carries commands and `processed_actions` carries native control
+targets. `transitions` keeps reward and termination flags. Set the episode
+budget in the evaluation scenario and use a separate collection run from
+your held-out benchmark. Read `output/dataset.hdf5` in the data consumer.
+
 For ROS 2 MCAP, install `nexuml[mcap]` and use `ROS2MCAPEpisodeSource` from
 `nexuml_library.data.mcap`. Put one episode per file and assign the files to
 splits with `split_files`. Each `MCAPField` maps a topic and, for numeric

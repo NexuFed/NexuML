@@ -1,5 +1,6 @@
 """Opt-in prepared-profile acceptance; each native app owns a fresh child process."""
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -156,6 +157,72 @@ def test_native_snapshot_evaluator_runs_on_a_ray_gpu(tmp_path):
 def test_native_terminal_pixels_match_the_ending_scene_not_reset_scene(tmp_path):
     log = _run([ROOT / "tests/fixtures/isaaclab_terminal_rgb.py"], tmp_path, "terminal-rgb")
     assert "NATIVE_TERMINAL_PIXEL_AND_SCENE_IDENTITY_VERIFIED" in log
+
+
+def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    _run([JOB, "cartpole", "record", tmp_path], tmp_path, "native-recording")
+    recording_path = tmp_path / "recording/dataset.hdf5"
+    with h5py.File(recording_path, "r") as recording:
+        assert recording.attrs["format_version"] == 1
+        assert list(recording["data"]) == ["demo_0", "demo_1"]
+        for episode in recording["data"].values():
+            assert episode.attrs["num_samples"] == 4
+            assert episode["frames/observations/rgb"].shape == (4, 3, 32, 32)
+            assert episode["frames/observations/state"].shape == (4, 4)
+            assert episode["frames/timestamp"][:].tolist() == pytest.approx(
+                [0, 1 / 60, 2 / 60, 3 / 60]
+            )
+            assert episode["actions"].shape == episode["processed_actions"].shape == (4, 1)
+            assert episode["transitions/truncated"][:].tolist() == [False, False, False, True]
+
+    pytest.importorskip("lerobot")
+    import torch
+
+    from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, TensorFieldContract
+    from nexuml.data.creator import NexuDataCreator
+    from nexuml.data.export import export_data_module
+    from nexuml.data.exported import ExportedDataset
+    from nexuml_library.data.hdf5 import HDF5EpisodeSource
+
+    source = HDF5EpisodeSource(
+        root=str(recording_path),
+        split_episodes={"train": ("demo_0",), "test": ("demo_1",)},
+        tensor_paths={
+            "observation.images.front": "frames/observations/rgb",
+            "observation.state": "frames/observations/state",
+            "action": "actions",
+        },
+        timestamp_path="frames/timestamp",
+        task="Balance the pole",
+        format_version=1,
+        temporal=TemporalDatasetSpec(
+            episode_key="episode",
+            rate_hz=60,
+            features={
+                "observation.images.front": TensorFieldContract(
+                    shape=(3, 32, 32), dtype="uint8", modality="video"
+                ),
+                "observation.state": TensorFieldContract(shape=(4,), dtype="float32"),
+                "action": TensorFieldContract(shape=(1,), dtype="float32"),
+                "task": "text",
+            },
+        ),
+    )
+    module = NexuDataCreator().build(
+        DataSpec(datasets=[DatasetSpec(source=source, split_type="keep")])
+    )
+    native = module.dataset.get_split("test")
+    for backend in ("lerobot", "lerobot_lance"):
+        if backend == "lerobot_lance" and importlib.util.find_spec("lerobot_lancedb") is None:
+            break
+        out = export_data_module(module, tmp_path / backend, backend=backend)
+        restored = ExportedDataset(out).get_split("test")
+        for index in range(len(native)):
+            original, command = native[index]
+            replayed, action = restored[index]
+            torch.testing.assert_close(original["observation.state"], replayed["observation.state"])
+            torch.testing.assert_close(command, action)
 
 
 @pytest.mark.parametrize(
