@@ -472,6 +472,18 @@ both the pinned Apple-to-Plate checkpoint and the evaluator's required
 `nvidia/Cosmos-Reason2-2B` repository. Neither gated model nor the dataset
 was downloaded.
 
+Both repositories have separate, automatically approved account access
+forms. An account with both grants can use an ordinary READ token; a wider
+token cannot grant access. The pinned [GR00T loader](https://github.com/NVIDIA/Isaac-GR00T/blob/4b1dca9d88d2a0b9ea5a65aa61c82ff89f5c4f0e/gr00t/model/modules/qwen3_backbone.py)
+loads Cosmos Reason2 as the policy's vision-language backbone. Arena
+placement scoring still uses the task's native contact and release predicate.
+The [published download recipe](https://github.com/NVIDIA-ISAAC/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/docs/_includes/artifacts/g1-checkpoint.md.inc)
+excludes training state. Public file metadata reports 12.58 GB for the
+three GR00T shards and 4.88 GB for the Cosmos weight file at
+`9ce19a195e423419c349abfc86fd07178b230561`. These are transfer sizes,
+not peak GPU memory. Confirm both file endpoints and the separate server
+runtime before transferring weights.
+
 ## SO-101 scratch PPO reference smoke
 
 NexuLibrary `c8fdb03` adds `configs/robotics/so101_pick_place/scratch.py`.
