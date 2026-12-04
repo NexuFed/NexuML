@@ -50,7 +50,6 @@ def test_native_source_and_backend_choices_are_only_root_tool_configuration():
         {"index": "pytorch-cu130", "group": "native-sources"}
     ]
     assert core["tool"]["uv"]["default-groups"] == ["native-sources"]
-    assert "packaging==25.0" in core["tool"]["uv"]["override-dependencies"]
     assert core["tool"]["uv"]["index-strategy"] == "first-index"
     for manifest in (core, library):
         for requirements in [
@@ -74,7 +73,33 @@ def test_native_validation_lock_has_one_opencv_provider():
     assert Version(requests["version"]) >= Version("2.32.4")
 
 
-def test_numpy_override_keeps_native_pin_and_uses_a_python314_wheel_release():
+def test_workspace_dependency_requirements_use_only_minimum_versions():
+    for path in (Path("pyproject.toml"), Path("library/pyproject.toml")):
+        manifest = tomllib.loads(path.read_text())
+        project = manifest["project"]
+        uv = manifest.get("tool", {}).get("uv", {})
+        groups = (
+            project["dependencies"],
+            *project["optional-dependencies"].values(),
+            *manifest.get("dependency-groups", {}).values(),
+            uv.get("constraint-dependencies", []),
+            uv.get("override-dependencies", []),
+            uv.get("exclude-dependencies", []),
+        )
+        for group in groups:
+            for entry in group:
+                requirements = [entry]
+                if isinstance(entry, dict):
+                    assert "version" not in entry["package"]
+                    requirements = entry["dependencies"]
+                for value in requirements:
+                    assert all(bound.operator == ">=" for bound in Requirement(value).specifier), (
+                        path,
+                        value,
+                    )
+
+
+def test_numpy_override_supports_python314_wheels():
     core = tomllib.loads(Path("pyproject.toml").read_text())
     overrides = [
         Requirement(value)
@@ -82,15 +107,9 @@ def test_numpy_override_keeps_native_pin_and_uses_a_python314_wheel_release():
         if isinstance(value, str) and Requirement(value).name == "numpy"
     ]
     for python, version in [("3.12", "2.3.1"), ("3.13", "2.3.1"), ("3.14", "2.3.3")]:
-        selected = [
-            req
-            for req in overrides
-            if req.marker is None
-            or req.marker.evaluate({"python_version": python, "python_full_version": python + ".0"})
-        ]
-        assert len(selected) == 1 and str(selected[0].specifier) == "==" + version
-    lock = tomllib.loads(Path("uv.lock").read_text())
-    assert next(p["version"] for p in lock["package"] if p["name"] == "numpy") == "2.3.1"
+        marker_env = {"python_version": python, "python_full_version": python + ".0"}
+        selected = [req for req in overrides if req.marker and req.marker.evaluate(marker_env)]
+        assert len(selected) == 1 and str(selected[0].specifier) == ">=" + version
 
 
 def test_download_dependency_does_not_leak_netrc_to_a_different_host(tmp_path, monkeypatch):

@@ -48,16 +48,15 @@ Releases = "https://github.com/NexuFed/NexuML/releases"
 
 [project.optional-dependencies]
 api = [
-    "fastapi>=0.115,<1",
-    "uvicorn>=0.29,<1",
-    "websockets>=13,<17",
-    # API process ownership uses APIs supported by Isaac Sim's pinned psutil.
-    "psutil>=5.9.8,<9",
+    "fastapi>=0.115",
+    "uvicorn>=0.29",
+    "websockets>=13",
+    "psutil>=5.9.8",
 ]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
-    "httpx>=0.27,<1",
+    "httpx>=0.27",
     "ruff>=0.4",
     "ty",
 ]
@@ -68,13 +67,13 @@ data = [
     "tqdm>=4.66",
 ]
 lance = [
-    "lancedb>=0.42.1,<0.43",
+    "lancedb>=0.42.1",
 ]
 hdf5 = [
-    "nexuml-library[hdf5]>=0.2,<0.3",
+    "nexuml-library[hdf5]>=0.2",
 ]
 mcap = [
-    "nexuml-library[mcap]>=0.2,<0.3",
+    "nexuml-library[mcap]>=0.2",
 ]
 tracking = [
     "mlflow>=2.0",
@@ -91,47 +90,47 @@ export = [
     "soundfile>=0.12",
 ]
 ray = [
-    "ray[default,train]>=2.57,<2.59",
+    "ray[default,train]>=2.57",
 ]
 reinforcement = [
     "torchrl>=0.14",
-    "gymnasium>=1,<2",
+    "gymnasium>=1",
 ]
 rendering = [
-    "Pillow>=10,<13",
+    "Pillow>=10",
 ]
 spectator = [
-    "nexuml-library[spectator]>=0.2,<0.3",
+    "nexuml-library[spectator]>=0.2",
 ]
 video = [
     "nexuml[rendering]",
-    "imageio[ffmpeg]>=2.37,<3",
-    "imageio-ffmpeg>=0.6,<0.7",
+    "imageio[ffmpeg]>=2.37",
+    "imageio-ffmpeg>=0.6",
 ]
 kubernetes = [
-    "kubernetes>=36,<37",
+    "kubernetes>=36",
 ]
 s3 = [
     "boto3>=1.34",
 ]
 library = [
-    "nexuml-library>=0.2,<0.3",
+    "nexuml-library>=0.2",
 ]
 robots = [
-    "nexuml-library[robots]>=0.2,<0.3",
+    "nexuml-library[robots]>=0.2",
 ]
 isaac = [
-    "nexuml-library[isaac]>=0.2,<0.3",
+    "nexuml-library[isaac]>=0.2",
 ]
 lerobot = [
-    "nexuml-library[lerobot]>=0.2,<0.3",
+    "nexuml-library[lerobot]>=0.2",
 ]
 lerobot-lance = [
     "nexuml[lance,lerobot]",
-    "lerobot-lancedb>=0.3.1,<0.4",
+    "lerobot-lancedb>=0.3.1",
 ]
 mujoco = [
-    "nexuml-library[mujoco]>=0.2,<0.3",
+    "nexuml-library[mujoco]>=0.2",
 ]
 all = [
     "nexuml[api,library,audio,data,tracking,tuning,dali,export,ray,kubernetes,s3,reinforcement,rendering,video]",
@@ -139,9 +138,9 @@ all = [
 
 [dependency-groups]
 # Root-only backend/source selection is not inherited by editable consumers.
-native-sources = ["mujoco-usd-converter==0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
+native-sources = ["mujoco-usd-converter>=0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
 # The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
-isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]", "hydra-core>=1.4.0rc3,<1.5"]
+isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]>=3.0", "hydra-core>=1.4.0rc3"]
 
 [project.scripts]
 nexuml = "nexuml.cli.main:app"
@@ -217,26 +216,24 @@ exclude = ["docs"]
 default-groups = ["native-sources"]
 # Standalone repository validation target, not published Python/backend restrictions.
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.12'"]
-# The pinned Lab/Sim stack publishes prerelease native wheels on NVIDIA's index.
+# Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
 index-strategy = "first-index"
 prerelease = "if-necessary"
-# Ray collection requires the TorchRL 0.14.0 lifecycle in this workspace lock.
-constraint-dependencies = ["lerobot==0.6.1", "torchrl==0.14.0", "isaaclab==3.0.0"]
 override-dependencies = [
-    "packaging==25.0",
-    "transformers==5.10.4",
-    "numpy==2.3.1; python_version < '3.14'",
-    # Keep the native 3.12 profile; 2.3.3 supplies ordinary CPython 3.14 wheels.
-    "numpy==2.3.3; python_version == '3.14'",
-    "urllib3==2.8.0",
-    "usd-exchange==3.0.1",
+    "packaging>=25.0",
+    "transformers>=5.10.4",
+    "numpy>=2.3.1; python_version < '3.14'",
+    # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
+    "numpy>=2.3.3; python_version >= '3.14'",
+    "urllib3>=2.8.0",
+    "usd-exchange>=3.0.1",
     # Sim's 2.32.3 pin predates the CVE-2024-47081 netrc credential-leak fix.
-    "requests==2.34.2",
+    "requests>=2.32.4",
     # Sim and LeRobot must share one cv2 provider, not overwrite each other's files.
-    { package = { name = "lerobot", version = "0.6.1" }, dependencies = ["opencv-python-headless-noffmpeg==4.14.0.94rc3"] },
+    { package = { name = "lerobot" }, dependencies = ["opencv-python-headless-noffmpeg>=4.14.0.94rc3"] },
 ]
 exclude-dependencies = [
-    { package = { name = "lerobot", version = "0.6.1" }, dependencies = ["opencv-python-headless"] },
+    { package = { name = "lerobot" }, dependencies = ["opencv-python-headless"] },
 ]
 
 [[tool.uv.index]]

@@ -85,7 +85,7 @@ def test_index_source_and_constraint_changes_stale_lock(checkout, relative, conf
     manifest = checkout / relative
     text = manifest.read_text()
     if configuration.startswith("\n[tool.uv]\n") and "\n[tool.uv]\n" in text:
-        text = re.sub(r"(?m)^constraint-dependencies = .+$", configuration.splitlines()[-1], text)
+        text = text.replace("\n[tool.uv]\n", configuration, 1)
     else:
         text += configuration
     manifest.write_text(text)
