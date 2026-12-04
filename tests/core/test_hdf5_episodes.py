@@ -10,7 +10,7 @@ from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, Tensor
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.export import export_data_module
 from nexuml.data.exported import ExportedDataset
-from nexuml_library.data.hdf5 import HDF5EpisodeSource, write_hdf5_rgb_variants
+from nexuml_library.data.hdf5 import EpisodeCuration, HDF5EpisodeSource, write_hdf5_rgb_variants
 from nexuml_library.data.lerobot import LeRobotDataSource
 
 
@@ -65,8 +65,32 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     pytest.importorskip("lerobot")
     if backend == "lerobot_lance":
         pytest.importorskip("lerobot_lancedb")
-    _, root = recording
-    data = DataSpec(datasets=[DatasetSpec(source=_source(root), split_type="keep")])
+    h5, root = recording
+    with h5.File(root, "r+") as file:
+        file["data/demo_0"].attrs["benchmark"] = True
+        for episode in file["data"].values():
+            episode["proposed"] = episode["actions"][:] + 1
+            episode["executed"] = episode["actions"][:] + 2
+    base = _source(root)
+    action = base.temporal.features["action"]
+    source = _source(
+        root,
+        split_episodes={"train": ("demo_1",), "test": ("demo_0",)},
+        tensor_paths={**base.tensor_paths, "proposed": "proposed", "executed": "executed"},
+        temporal=base.temporal.model_copy(
+            update={"features": {**base.temporal.features, "proposed": action, "executed": action}}
+        ),
+        curation={
+            "demo_0": EpisodeCuration(),
+            "demo_1": EpisodeCuration(
+                intervention=((0, 1),),
+                imitation_eligible=((0, 1),),
+                dynamics_eligible=((0, 2),),
+                reward_eligible=((0, 3),),
+            ),
+        },
+    )
+    data = DataSpec(datasets=[DatasetSpec(source=source, split_type="keep")])
     module = NexuDataCreator().build(data)
     export = export_data_module(module, tmp_path / "dataset", backend=backend)
     restored = ExportedDataset(export)
@@ -75,6 +99,7 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     assert train.meta["timestamp"].tolist() == pytest.approx([3.1, 3.0])
     assert train.meta["success"].tolist() == [False, False]
     assert train.meta["seed"].tolist() == [11, 11]
+    assert restored.get_split("test").meta["benchmark"].tolist() == [True] * 3
     provenance = train.meta.iloc[0]["provenance"]
     assert json.loads(provenance["environment_json"]) == {
         "env_name": "Example-Sim",
@@ -85,17 +110,26 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     torch.testing.assert_close(x["observation.state"], torch.tensor([5.0, 6.0]))
     torch.testing.assert_close(y["action"], torch.tensor([1.125, 1.125]))
     native = LeRobotDataSource(
-        root=str(export), repo_id="local/hdf5", split_episodes={"train": (0,)}
+        root=str(export),
+        repo_id="local/hdf5",
+        split_episodes={"train": (0,)},
+        input_keys=("observation.state", "proposed", "executed"),
     ).build()
     assert native.meta is not None and native.temporal is not None
     assert native.meta[native.temporal.timestamp_key].tolist() == pytest.approx([3.0, 3.05, 3.1])
     assert native.meta["success"].tolist() == [False] * 3
+    assert native.meta["intervention"].tolist() == [True, False, False]
+    assert native.meta["dynamics_eligible"].tolist() == [True, True, False]
+    assert native.meta["reward_eligible"].tolist() == [True] * 3
+    x, y = native[1]
+    torch.testing.assert_close(x["proposed"], y["action"] + 1)
+    torch.testing.assert_close(x["executed"], y["action"] + 2)
     curated = LeRobotDataSource(
         root=str(export),
         repo_id="local/hdf5",
         split_episodes={"train": (0,)},
         delta_timestamps={"action": (0.0, 0.05)},
-        imitation_eligible_key="expert",
+        imitation_eligible_key="imitation_eligible",
     ).build()
     assert len(curated) == 1
     assert curated[0][1]["action_is_pad"].tolist() == [False, True]
@@ -103,6 +137,24 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     stats = curated.train_stats()["action"]
     assert stats["count"].tolist() == [1]
     np.testing.assert_array_equal(stats["mean"], [1.125, 1.125])
+    with pytest.raises(ValueError, match="recorded NexuML splits"):
+        LeRobotDataSource(
+            root=str(export), repo_id="local/hdf5", split_episodes={"train": (1,)}
+        ).build()
+
+
+def test_hdf5_curation_rejects_benchmark_training_and_overlapping_intervals(recording):
+    h5, root = recording
+    with h5.File(root, "r+") as file:
+        file["data/demo_0"].attrs["benchmark"] = True
+    with pytest.raises(ValueError, match="benchmark episode .* must stay in the test split"):
+        _source(root, split_episodes={"train": ("demo_0",)}).build()
+    with pytest.raises(ValueError, match="invalid imitation_eligible intervals"):
+        _source(
+            root,
+            split_episodes={"train": ("demo_1",)},
+            curation={"demo_1": EpisodeCuration(imitation_eligible=((0, 2), (1, 3)))},
+        ).build()
 
 
 def test_persistent_rgb_variants_keep_train_lineage_and_supervision(recording, tmp_path):

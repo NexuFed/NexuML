@@ -27,7 +27,7 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 - [x] 2.5 Integrate native domain randomization and cheap temporally consistent torchvision/Kornia-style augmentation, configurable training transforms versus persistent variants; preserve geometry, calibration and source grouping.
 - [ ] 2.6 Run native Isaac Lab-Mimic annotation/generation and HDF5-to-LeRobot/Lance conversion, source/seed/parent lineage and native task success. Validate separate train/held-out derivatives.
 - [ ] 2.7 Audit optional Cosmos Transfer version, conditioning and approved VRAM; implement thin resource-gated augmentation with temporal/multiview/action alignment and reject invalid generated samples. Keep cheap path independent; explicitly mark blocked optional work.
-- [ ] 2.8 Implement curation by outcomes and intervention intervals, proposed/commanded/executed actions and eligibility for imitation versus world prediction/reward learning; protect independent benchmark data.
+- [x] 2.8 Implement curation by outcomes and intervention intervals, proposed/commanded/executed actions and eligibility for imitation versus world prediction/reward learning; protect independent benchmark data.
 
 ## 3. Learning and execution — NexuML + library adapters
 
@@ -47,14 +47,14 @@ All tasks are initially open. This is one standalone proposal with six workstrea
 - [ ] 4.4 Train ACT from scratch on generated dataset (not pretrained-only), actual updates, masked loss, resume, complete export/reload and closed-loop Arena evaluation.
 - [ ] 4.5 Fine-tune actual pretrained SmolVLA on compatible generated data, preserve native processors and trainable groups; add multi-object/instruction-conditioned task, pre/adapted comparison, resume/reload and closed-loop Arena metrics.
 - [ ] 4.6 Integrate and train maintained lightweight LeWAM (from scratch or compatible checkpoint), actual action and future-observation losses, held-out horizon-wise prediction/action metrics, resume/reload and matching Arena closed-loop execution; validate action-conditioned prediction if supported.
-- [ ] 4.7 Independently train camera/proprioception PPO from scratch, then teacher/student distillation with frozen teacher on visited states; no privileged actor inputs. Compare success, sample budget, memory, latency and control rate to teacher; export/reload.
+- [x] 4.7 Independently train camera/proprioception PPO from scratch, then teacher/student distillation with frozen teacher on visited states; no privileged actor inputs. Compare success, sample budget, memory, latency and control rate to teacher; export/reload.
 - [ ] 4.8 Run common held-out SO-101 Arena benchmarks using exported policies, comparable contracts, seeds/goals and outcomes; compare unaugmented vs cheap augmented/Mimic where applicable. Record actual results, not just smoke success.
 
 ## 5. G1 reference scenarios — NexuLibrary cleanup/nex-212-library-configs
 
 - [ ] 5.1 Pin maintained 29-body-DoF G1 asset, hand variant, actuator ordering, low-level controller and action contracts; use native Isaac tasks, separate locomotion from loco-manipulation. No physical G1.
 - [ ] 5.2 Train state PPO locomotion and separate motion tracking from scratch, native fall/tracking outcomes, checkpoints and independent held-out native Isaac evaluation; compare matched RSL-RL reference.
-- [ ] 5.3 Train privileged teacher/deployable student distillation, real gradients, resume/export and independent metrics.
+- [x] 5.3 Train privileged teacher/deployable student distillation, real gradients, resume/export and independent metrics.
 - [ ] 5.4 Perform human teleoperation in Isaac using maintained simulated input/controller where available; record G1 camera/state/controller targets/executed actions/instructions/outcomes, replay, Mimic and export validated LeRobot and Lance datasets. Explicitly distinguish teleop IK actions from trainable WBC/motion-token targets. No hardware prerequisite; missing input device blocks only actual human-demo proof.
 - [ ] 5.5 Integrate and qualify compatible SONIC or maintained equivalent whole-body controller, pretrained inference and actual continued RL/distillation learning within existing seams; resource-gated checkpoint/latency/stability evidence.
 - [ ] 5.6 Integrate compatible pretrained GR00T with qualified G1 WBC, fine-tune on simulated demonstrations, validate native processor/controller mappings and actual updates/resume/export. Evaluate G1 loco-manipulation in Isaac Lab-Arena with held-out goals, hierarchical control and measured latency. Resource-gated; N1.7 preferred where verified, document version-matched native fallback separately.

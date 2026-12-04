@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Self
 import numpy as np
 import pandas as pd
 import torch
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
@@ -23,6 +23,15 @@ from nexuml.data.dataset import NexuDataset
 
 _RelativePath = Annotated[str, Field(min_length=1)]
 _RECORDING_GROUP = "recording_group"
+
+
+class EpisodeCuration(BaseModel, extra="forbid"):
+    """Explicit approved half-open frame intervals; unlisted frames are ineligible."""
+
+    intervention: tuple[tuple[int, int], ...] = ()
+    imitation_eligible: tuple[tuple[int, int], ...] = ()
+    dynamics_eligible: tuple[tuple[int, int], ...] = ()
+    reward_eligible: tuple[tuple[int, int], ...] = ()
 
 
 @data_source("HDF5Episodes")
@@ -39,12 +48,15 @@ class HDF5EpisodeSource(DataSourceDefinition):
     timestamp_path: _RelativePath | None = None
     task: str | None = None
     format_version: int | None = Field(default=None, ge=0)
+    curation: dict[_RelativePath, EpisodeCuration] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_mapping(self) -> Self:
         episodes = [name for names in self.split_episodes.values() for name in names]
         if not episodes or len(set(episodes)) != len(episodes) or any("/" in s for s in episodes):
             raise ValueError("Select unique HDF5 episode group names across splits")
+        if self.curation and self.curation.keys() != set(episodes):
+            raise ValueError("Declare HDF5 curation for every selected episode")
         for path in (
             self.episode_group,
             *episodes,
@@ -86,8 +98,11 @@ class HDF5EpisodeSource(DataSourceDefinition):
             "provenance",
             "seed",
             "success",
+            "benchmark",
             "rgb_brightness_gain",
         }
+        if self.curation:
+            reserved.update(EpisodeCuration.model_fields)
         if self.temporal.split_group_key is None:
             reserved.add(_RECORDING_GROUP)
         text_keys = {key for key, field in self.temporal.features.items() if field == "text"}
@@ -256,6 +271,11 @@ class _HDF5EpisodeDataset(NexuDataset):
         count = lengths.pop()
         if int(episode.attrs.get("num_samples", count)) != count:
             raise ValueError(f"HDF5 episode {name!r} is missing declared frames")
+        benchmark = episode.attrs.get("benchmark", False)
+        if not isinstance(benchmark, (bool, np.bool_)):
+            raise ValueError(f"HDF5 episode {name!r} has a non-boolean benchmark marker")
+        if benchmark and split != "test":
+            raise ValueError(f"HDF5 benchmark episode {name!r} must stay in the test split")
         index = np.arange(count)
         if self.spec.timestamp_path is not None:
             timestamps = _local_dataset(episode, self.spec.timestamp_path, h5)[:]
@@ -284,6 +304,8 @@ class _HDF5EpisodeDataset(NexuDataset):
         for key in ("seed", "success"):
             if key in episode.attrs:
                 meta[key] = episode.attrs[key]
+        if self.spec.curation or "benchmark" in episode.attrs:
+            meta["benchmark"] = bool(benchmark)
         if "rgb_brightness_gain" in episode.attrs:
             meta["rgb_brightness_gain"] = float(episode.attrs["rgb_brightness_gain"])
         for key in (self.spec.temporal.stream_key, self.spec.temporal.split_group_key):
@@ -311,6 +333,16 @@ class _HDF5EpisodeDataset(NexuDataset):
                     f"HDF5 episode {name!r} metadata {key!r} must be a scalar per frame"
                 )
             meta[key] = values[:]
+        if curation := self.spec.curation.get(name):
+            for label, intervals in curation.model_dump().items():
+                mask = np.zeros(count, dtype=bool)
+                previous_stop = 0
+                for start, stop in sorted(intervals):
+                    if not previous_stop <= start < stop <= count:
+                        raise ValueError(f"HDF5 episode {name!r} has invalid {label} intervals")
+                    mask[start:stop] = True
+                    previous_stop = stop
+                meta[label] = mask
         return meta
 
     def validate_split_type(self, split_type: str) -> None:

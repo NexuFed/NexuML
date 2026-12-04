@@ -151,6 +151,11 @@ source identities and split membership. Both `LeRobotDataSource` and
 exists in native LeRobot, the source adds the original as `recorded_<name>`.
 Keep the recorded split when selecting an episode from a NexuML export.
 
+The companion reader decodes Lance RGB through TorchCodec. A locked Python
+install still needs shared FFmpeg libraries and, for the CUDA TorchCodec
+wheel, the matching CUDA NPP runtime. Standard LeRobot reads use PyAV;
+use that export on stock workers without those system libraries.
+
 To imitate only expert or corrected interval labels, keep a per-frame
 boolean metadata column and pass its name as `imitation_eligible_key`.
 Action windows must include offset zero. Ineligible targets join the
@@ -167,6 +172,22 @@ in `split_episodes`, and describe their shape, dtype and physical meaning in
 with `metadata_paths`. Set `timestamp_path` to the stored clock in seconds, or give the
 recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
 to `data`. This source reads local files without importing a simulator.
+
+For review-driven curation, set `curation` on the HDF5 source with an
+`EpisodeCuration` entry for each selected episode. Intervals use zero-based
+frame numbers, with the stop excluded. For example, an episode might use
+`intervention=((20, 33),)`, `imitation_eligible=((23, 33),)`,
+`dynamics_eligible=((0, 40),)` and `reward_eligible=((0, 41),)` after review.
+Each interval list is independent: an intervention does not approve an
+action as an imitation target. Use `imitation_eligible_key="imitation_eligible"`
+for masked LeRobot fitting. Dynamics and reward consumers can select their
+own boolean metadata column from the training split. Map proposed,
+commanded and executed actions as separate named tensors when recorded.
+Native processed targets are commands in control units, not measured motion.
+Mark benchmark episode groups with a boolean HDF5 `benchmark` attribute
+at collection; the source then accepts them only in `test`. Curation and
+benchmark labels survive both exports without changing the original recording.
+
 For Isaac Lab v1 recordings without RGB, run `rerender_episode_rgb` from
 `nexuml_library.environments.isaaclab_replay` in the simulator environment.
 Pass the same manager task with its calibrated raw RGB bindings, the source

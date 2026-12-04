@@ -449,7 +449,11 @@ separate controller qualification.
   for the tested fine-tuning recipe. Inference footprint for the published
   checkpoint plus the simulator was not measured on the local 4080 SUPER.
 
-No reference assets, datasets or weights were downloaded for this audit.
+The 38.2 MB robot USD was fetched separately for local velocity tracking.
+Following approval to fetch the published inference checkpoint and matching
+scene, Hugging Face denied even a pinned download dry run. The NVIDIA evaluation
+runner separately requires model access to `nvidia/Cosmos-Reason2-2B`.
+Neither gated model nor the dataset was downloaded.
 
 ## SO-101 scratch PPO reference smoke
 
@@ -497,6 +501,29 @@ reached the native time limit on every held-out episode.
 Both learners failed the placement objective at this budget. Reward
 differences do not establish grasp or placement quality.
 
+NexuLibrary `abd5f7c` adds independent front-RGB/proprioception PPO and
+online visual distillation with the seed-17 state policy as teacher.
+Each visual learner used 262,144 frames and changed both visual encoder and
+action-head weights. The distillation trainer's teacher weights matched the
+input artifact bitwise. Each package reloaded without the critic's privileged
+inputs and ran native evaluation on seeds 10000–10049. All three reached
+the 120-step limit with 0 placements. The task runs at 20 Hz.
+
+| Policy | Optimizer steps | Placements | Mean return | Forward p50/p95/p99 (ms) | GPU allocator peak / process RSS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| State teacher | 4,096 | 0/50 | 3.25561 | 0.311 / 0.338 / 0.355 | 22 / 1,283 |
+| Camera PPO | 4,096 | 0/50 | 2.01859 | 0.388 / 0.421 / 0.441 | 22 / 1,363 |
+| Camera student | 64 | 0/50 | 1.39635 | 0.399 / 0.426 / 0.436 | 22 / 1,363 |
+
+Forward measurements use 250 synchronized batch-one calls after 50 warmup
+calls on the RTX 4080 SUPER, excluding simulation and image acquisition.
+Camera PPO package SHA-256:
+`175412ddc33ab77dc4f88c660304a16cfde64a59c2d16b093eb7c8460aaf2754`.
+Camera student package SHA-256:
+`1afdbbc87df26ba55290a88b708b08689a4a839053de3cf6591076db5b82a3ec`.
+These establish learning and deployment behavior; the placement task
+remains unsolved at this budget and Arena scoring remains open.
+
 ## Public CartPole episode tutorial
 
 NexuMLTutorial `b3f459e`, run against NexuML `82042289`, provides
@@ -515,6 +542,20 @@ with matching mean return 0.05427 and two native truncations. The local
 package also loaded with LeRobot and Lance imports blocked. Scripted force
 sweeps qualify the public workflow, not learned balance; the independent
 evaluator uses the public native scene, with Arena setup documented separately.
+
+Remote stock-worker job `raysubmit_h37zqNsGYDMsua6Z` reached locked setup
+and failed because `uv sync --offline` could not find the pinned torchaudio
+wheel in its worker cache. After download approval, `raysubmit_1KeV9xbtN4UUMiNa`
+installed binary dependencies from the workspace lock and confirmed
+CPython 3.12.13, Ray 2.57.0, PyTorch and torchaudio 2.11.0+cu130, CUDA on
+an RTX 4070, and no Isaac Lab installation. Its fit reached the Lance
+RGB decoder and failed to load TorchCodec: the stock cu128 worker exposes
+NPP 12, whereas the cu130 TorchCodec wheel needs `libnppicc.so.13`.
+Shared FFmpeg libraries were also absent from the system loader cache.
+The standard LeRobot export uses PyAV and completed 16 GPU optimizer steps
+in `raysubmit_1Uw9MaTUuXjFiCLD`, with held-out offline action MSE 1.06591
+and separate trainer and inference artifacts. These results do not qualify
+Lance RGB on the stock worker.
 
 ## SO-101 dual-camera episode capture
 
@@ -540,6 +581,23 @@ The seed-162 train-only brightness variant used a shared gain of `1.025019`
 for both cameras, preserving calibration, timing and native controls exactly.
 Both exports reopened with 194 train and 99 test frames. Assigning the
 original and variant to opposite splits failed without publishing output.
+
+Isaac Lab 3.0's installed SO-101 registry has the cube-stack joint,
+absolute-pose IK and leader-arm teleop tasks. The IK path accepts xyz,
+XYZW orientation and analog gripper closedness; it cannot be appended to
+the recorded six-action joint data by shape or field-name substitution.
+The installed Mimic registry has Franka stacking and G1 absolute
+loco-manipulation, but no SO-101 stack entry. A SO-101 integration needs
+its own task-space mapping and a qualified replay of the converted
+targets. Human capture still requires a compatible input device.
+
+The simulator-free HDF5 regression exercises a failed episode with distinct
+proposed, commanded and executed actions and a separately approved correction.
+Both native exports preserve independent imitation, dynamics and reward
+eligibility, outcomes and intervention intervals. The imitation reader masks
+unapproved actions and normalizes only approved training targets. A marked
+benchmark is rejected from the HDF5 training split, and the LeRobot reader
+rejects attempts to reinterpret its recorded test split as training.
 
 HDF5 SHA-256: seed 162
 `e8fb6af73fac125310749016bb5135dd890ff52ab6099c817bc1a1828236ddfa`;
@@ -568,6 +626,17 @@ quality comparisons remain open.
 A separate clean offline process loaded this same ACT package and checked
 two-stream action and replan parity across selective reset without invoking
 Isaac, Ray or Lance.
+
+With the one-line LeWAM import fix applied only to scratch source, a CPU
+probe read the same two-camera Lance export with two observed frames,
+two future frames and four action steps. It changed autoencoder weights,
+recalibrated from each unwindowed train frame once, then changed both
+native action and future prediction heads. The held-out sample returned
+finite native action/world objectives of 1.18691/0.69976, and the same
+policy produced a finite action chunk and action-conditioned
+RGB predictions for both cameras. This is native source compatibility
+evidence; the ordinary locked dependency, NexuSession adapter and
+closed-loop LeWAM evaluation remain open.
 
 ## G1 native flat velocity tracking
 
@@ -599,3 +668,24 @@ RSL-RL exported actor SHA-256:
 `ea2ee7c8348344650edcc3eed89c779aa1526699590e55a1f9e9684718fa77c1`.
 Neither trained stable walking at this budget. This is native velocity
 tracking; it does not qualify motion tracking, SONIC or G1 manipulation.
+
+NexuLibrary `aefa625` makes the RSL-RL comparison reproducible and counts
+actual optimizer steps. The verification repeat again completed 1,280
+steps and fell in 50/50 episodes (mean length 136.46). A longer NexuML fit
+at 2,097,152 frames and 32,768 optimizer steps fell in 49/50 episodes
+(mean length 173.82, mean return −7.28901; terminal planar/yaw errors
+0.62883 m/s and 1.41371 rad/s). Long-run inference SHA-256:
+`1deffc57af77847b1e8973104597c478e6a2106b6106adf58fe4f2122e30de47`.
+
+NexuLibrary `0d7d20b` distills that longer-run teacher into a policy
+with 96 inputs that omit privileged base linear velocity. The frozen
+99-input teacher remained bitwise unchanged. Training was interrupted
+after update 1, then restarted in a fresh process and completed 64
+updates over 262,144 total frames. Student parameters changed on both
+sides of the checkpoint. Independent evaluation on seeds 11000–11049
+loaded the exported student without the teacher checkpoint: 49 falls,
+mean length 187.76, mean return −7.49784; terminal planar/yaw errors
+0.75048 m/s and 1.38685 rad/s. A separate two-episode check also loaded
+the package without a scenario file or teacher environment variable.
+Student inference SHA-256:
+`d8f13ce5dc1bcfe5e8391ffaf60891fb01872b690e6051a04d154920c35d5396`.
