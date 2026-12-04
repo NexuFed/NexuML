@@ -466,11 +466,11 @@ separate controller qualification.
   checkpoint plus the simulator was not measured on the local 4080 SUPER.
 
 The 38.2 MB robot USD was fetched separately for local velocity tracking.
-Following approval to fetch the published inference checkpoint and matching
-scene, the supplied Hugging Face credentials were denied file access to
-both the pinned Apple-to-Plate checkpoint and the evaluator's required
-`nvidia/Cosmos-Reason2-2B` repository. Neither gated model nor the dataset
-was downloaded.
+The first file checks were denied before the account accepted both access
+forms. After acceptance, authenticated metadata requests for the first
+Apple-to-Plate weight shard and the Cosmos weight file passed at their
+pinned revisions with the same READ token. No model weights or dataset
+were downloaded.
 
 Both repositories have separate, automatically approved account access
 forms. An account with both grants can use an ordinary READ token; a wider
@@ -481,8 +481,23 @@ The [published download recipe](https://github.com/NVIDIA-ISAAC/GR00T-E2E-Refere
 excludes training state. Public file metadata reports 12.58 GB for the
 three GR00T shards and 4.88 GB for the Cosmos weight file at
 `9ce19a195e423419c349abfc86fd07178b230561`. These are transfer sizes,
-not peak GPU memory. Confirm both file endpoints and the separate server
-runtime before transferring weights.
+not peak GPU memory.
+
+The cached G1 USD passed a source-only contract check. Its 43 named
+revolute joints exactly match both upstream joint declarations, with
+29 body joints and 14 hand joints. The declared model state selects
+31 upper-body/waist joints; the native leg controller owns the other
+12. The configured head camera and chunk both match the published
+evaluation recipe. This does not qualify simulator joint order, the
+controller loop, or predictions from the checkpoint. Receipt:
+`/tmp/opencode/episodic-g1-assets-mJA2hv/contract-preflight.yf96wf/result.json`.
+
+The existing GR00T checkout is `e29d8fc` (the Arena N1.6 reference), with
+no ready interpreter. The pinned N1.7 server `4b1dca9d` requires Python
+3.10 and `deepspeed==0.17.6` on Linux x86-64. PyPI lists only a source
+archive for that version; no binary was found in the upstream release
+or NVIDIA Python index. A compatible prebuilt server or binary dependency
+set is still needed. The older N1.6 checkout is not a substitute.
 
 ## SO-101 scratch PPO reference smoke
 
@@ -834,5 +849,5 @@ results below were verified against NexuLibrary `d9dd140` and NexuMLTutorial
 | Experience | Native SO-101 scripted/teacher recording, replay, grouped splits, train-only augmentation and separate failure curation. | Human SO-101/G1 teleop needs compatible input/retargeting; SO-101 Mimic needs a task-space recording and corresponding subtask annotations. |
 | Policy | Native ACT updates/resume/export, portable chunks and selective reset; visual PPO and frozen-teacher distillation. | SmolVLA lacks a binary-only dependency solution; LeWAM's verified import correction is not on upstream `main`. General latent history and measured asynchronous controller execution remain open. |
 | SO-101 | Matching six-action Newton state, vision and ACT evaluations. ACT cohorts scored 0/50 placements each. | Six-action Arena scoring, native Mimic comparison, instruction-conditioned SmolVLA and the LeWAM reference. |
-| G1 | Pinned 29-body-joint velocity task and RSL-RL comparison; exported student scored 49/50 falls. | Maintained tracking needs a compatible Lab runtime; SONIC and G1 manipulation need qualified models/controllers. Both gated inference repositories denied file access. |
+| G1 | Pinned 29-body-joint velocity comparison; exported student scored 49/50 falls. Both inference repositories granted access; USD joint names match the published Apple-to-Plate config. | Maintained tracking needs a compatible Lab runtime; G1 manipulation still needs the binary N1.7 server and qualified Arena/controller execution. |
 | Evaluation and tutorial | Standalone CartPole capture, local/stock Ray GPU fit, fresh remote headless scoring and separately rendered playback. | Wider qualification of the remaining references, including the native Arena viewer; CartPole does not cover them. |
