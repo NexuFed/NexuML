@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from nexuml.cli.main import app
 from nexuml.core.components import ActionAdapterDefinition, EnvironmentDefinition
 from nexuml.core.config import ResolvedConfig
+from nexuml.core.export import _policy_contract_hash
 from nexuml.core.registry import ComponentRegistry
 from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
@@ -378,7 +379,11 @@ def test_train_without_interaction_needs_no_environment_scope(monkeypatch):
 def replay(lifetime, monkeypatch):
     state = SimpleNamespace(scenario=scenario(), error=None, stage="evaluate", finalize_error=None)
     contract = state.scenario.interaction.environment.describe().model_dump(mode="json")
-    state.metadata = {"artifact_kind": "policy", "interaction_contract": contract}
+    state.metadata = {
+        "artifact_kind": "policy",
+        "interaction_contract": contract,
+        "interaction_contract_hash": _policy_contract_hash(contract),
+    }
     state.steps = []
     monkeypatch.setattr(
         "nexuml.core.export.load_inference_package",

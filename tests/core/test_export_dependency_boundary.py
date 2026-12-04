@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 
 @pytest.fixture
@@ -20,6 +21,7 @@ def policy() -> dict[str, Any]:
         "_RUNTIME_TOP_LEVELS",
         "_STDLIB_MODULES",
         "_is_runtime_module",
+        "_config_models",
         "_discover_pipeline_module_packages",
         "_apply_package_policy",
         "_validate_package_policy",
@@ -42,6 +44,8 @@ def policy() -> dict[str, Any]:
         "sys": sys,
         "fnmatch": fnmatch,
         "ast": ast,
+        "BaseModel": BaseModel,
+        "CompiledPolicy": type("CompiledPolicy", (), {}),
         "_resolve_distribution": lambda module: (module.split(".")[0], "1.0"),
     }
     # Compile only policy definitions; even module-level NexuML/Torch imports stay unexecuted.
@@ -53,7 +57,8 @@ def _apply(policy, module_names):
     actions = {"extern": [], "intern": [], "deny": []}
     exporter = SimpleNamespace(**{name: values.append for name, values in actions.items()})
     layers = [type("Layer", (), {"__module__": name})() for name in module_names]
-    custom = policy["_apply_package_policy"](exporter, SimpleNamespace(modules=lambda: layers))
+    pipeline = SimpleNamespace(modules=lambda: layers, resolved_config=None)
+    custom = policy["_apply_package_policy"](exporter, pipeline)
     return actions, custom
 
 

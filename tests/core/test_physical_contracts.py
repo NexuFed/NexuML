@@ -139,7 +139,9 @@ def test_legacy_absence_keeps_its_previous_checks_without_claiming_physical_qual
             field.pop("physical")
     old = InteractionContract.model_validate(data)
     assert old.physical is None and old.actions["action"].physical is None
-    _validate_evaluation_contract(old, current)
+    _validate_evaluation_contract(old, old)
+    with pytest.raises(ValueError, match="actions field 'action'"):
+        _validate_evaluation_contract(old, current)
     with pytest.raises(ValueError, match="physical system identity"):
         _validate_evaluation_contract(current, old)
 
@@ -197,4 +199,6 @@ class Contract(BaseModel):
             field.pop("physical")
     old = old_module.Contract.model_validate(data)
     assert not hasattr(old, "physical") and not hasattr(old.actions["action"], "physical")
-    _validate_evaluation_contract(old, current)
+    _validate_evaluation_contract(old, InteractionContract.model_validate(data))
+    with pytest.raises(ValueError, match="actions field 'action'"):
+        _validate_evaluation_contract(old, current)

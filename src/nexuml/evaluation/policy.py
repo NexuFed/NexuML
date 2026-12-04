@@ -285,7 +285,7 @@ def _evaluate_episodes(
                 total, steps = 0.0, 0
                 state = (
                     policy.initialize_state(expected_batch, device=device)
-                    if policy.action_chunk is not None
+                    if getattr(policy, "action_chunk", None) is not None
                     else None
                 )
                 agent_totals = {

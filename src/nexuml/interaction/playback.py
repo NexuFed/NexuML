@@ -147,7 +147,7 @@ def play_policy(
             paused, speed = False, 1.0
             observation = runtime.reset(seed=seed)
             state = None
-            stateful = policy.stateful
+            stateful = getattr(policy, "stateful", getattr(policy, "processor", None) is not None)
             while True:
                 if stop.is_set() or (viewer_is_running is not None and not viewer_is_running()):
                     reason = "stop_requested"
