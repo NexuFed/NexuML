@@ -432,7 +432,11 @@ swapping the close front frame across starts changed the first predicted
 arm command by 0.092–0.196 mean absolute normalized units. Swapping the
 wrist frame changed it by 0.011–0.033. The close-view policy uses image
 information, but that sensitivity does not establish accurate approach
-control on novel resets.
+control on novel resets. Replacing the smoke-test transformer with the
+full-size ACT model on the same PPO cohort and 5,425-update budget
+reduced offline loss to 0.21021. It still scored 0/8, with a maximum
+cube height of 4.72 cm among those starts. Package SHA-256:
+`8a9afc1c3386d2e982e128f173643498ebee6b90950b2399c9ecca05e500fba8`.
 
 Detailed receipts and rollout traces are in
 `/tmp/opencode/so101-placement-fix/`.
