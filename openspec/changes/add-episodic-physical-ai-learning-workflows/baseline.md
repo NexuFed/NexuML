@@ -229,3 +229,14 @@ uses the pre-reset privileged state and evaluation never copies it out.
 frames or windows. Its fixture verifies a shared photometric gain across
 views and times, unchanged action labels and identity in evaluation. Native
 randomization and persistent variants remain separate work.
+
+`OnlineDistillation` uses the ordinary collection loop and matches a frozen
+teacher's actions on visited states. The CPU Pendulum fixture verified
+resuming after interruption, unchanged teacher tensors, student updates and
+standalone student inference. A local GPU run trained a native PhysX state
+CartPole teacher for 128 transitions (8 optimizer steps), then a native Newton
+RGB student for 128 transitions (2 optimizer steps). Fresh-process evaluation
+of the exported student used seeds 10000 and 10001, with two native truncations
+and mean return 0.0621. The reference scene ends after four control steps and
+has no task-success metric, so this qualifies the integration rather than
+policy quality on SO-101 or G1.

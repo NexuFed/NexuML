@@ -57,6 +57,90 @@ def smoke_scenario(factory):
     return scenario
 
 
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("torchrl")
+def test_online_distillation_uses_visited_states_and_keeps_teacher_frozen(tmp_path, monkeypatch):
+    from lightning.pytorch.callbacks import Callback
+
+    from nexuml_library.environments.gymnasium import _GymnasiumRuntime
+    from nexuml_library.reinforcement.algorithms.distillation import OnlineDistillation
+
+    options = dict(
+        accelerator="cpu",
+        log_dir=tmp_path / "logs",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    )
+    teacher_scenario = smoke_scenario(pendulum_ppo)
+    teacher = NexuSession.from_scenario(teacher_scenario, **options).fit()
+    teacher_path = tmp_path / "teacher"
+    export_package(teacher.runtime.policy, teacher_path)
+
+    student_scenario = smoke_scenario(pendulum_ppo)
+    student_scenario.training.algorithm = OnlineDistillation(
+        teacher_package=str(teacher_path),
+        teacher_inputs={"observation": "privileged"},
+    )
+    definition = student_scenario.interaction.environment
+    contract = definition.describe()
+    student_scenario.interaction.environment = definition.model_copy(
+        update={
+            "contract": contract.model_copy(
+                update={"critic_observations": {"privileged": contract.observations["observation"]}}
+            )
+        }
+    )
+    observe = _GymnasiumRuntime._observation
+
+    def observe_with_privilege(runtime, env, value):
+        state = observe(runtime, env, value)
+        if runtime.context.purpose == "train":
+            state["privileged"] = state["observation"].clone()
+        return state
+
+    monkeypatch.setattr(_GymnasiumRuntime, "_observation", observe_with_privilege)
+    checkpoint = tmp_path / "partial-distillation.ckpt"
+    visits = []
+
+    class SaveAfterFirstBatch(Callback):
+        def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+            visits.append(batch["privileged"].clone())
+
+        def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
+            trainer.save_checkpoint(checkpoint)
+            raise RuntimeError("interrupt after one update")
+
+    student = NexuSession.from_scenario(student_scenario, **options)
+    algorithm = student.lightning_module.algorithm
+    assert algorithm.rollout_policy.in_keys == ["observation"]
+    frozen = {key: value.clone() for key, value in algorithm.teacher.state_dict().items()}
+    before = (
+        torch.nn.utils.parameters_to_vector(student.runtime.policy.parameters()).detach().clone()
+    )
+    student.trainer.callbacks.append(SaveAfterFirstBatch())
+    with pytest.raises(RuntimeError, match="interrupt after one update"):
+        student.fit()
+    assert len(visits) == 1 and visits[0].shape == (16, 3)
+
+    resumed = NexuSession.from_trainer_checkpoint(checkpoint, **options).fit()
+    assert int(resumed.lightning_module.frames) == 32
+    assert resumed.trainer.global_step == 2
+    policy = resumed.runtime.policy
+    assert policy is not None
+    assert not torch.equal(before, torch.nn.utils.parameters_to_vector(policy.parameters()))
+    for key, value in resumed.lightning_module.algorithm.teacher.state_dict().items():
+        torch.testing.assert_close(value, frozen[key], rtol=0, atol=0)
+    assert all(not parameter.requires_grad for parameter in algorithm.teacher.parameters())
+
+    student_path = tmp_path / "student"
+    export_package(policy, student_path)
+    teacher_path.rename(tmp_path / "teacher-unavailable")
+    restored, _, _ = load_inference_package(student_path)
+    observation = TensorDict({"observation": visits[0]}, [16])
+    with torch.inference_mode():
+        torch.testing.assert_close(restored(observation)["action"], policy(observation)["action"])
+
+
 def test_rl_configuration_requires_interaction_and_nested_components_round_trip():
     with pytest.raises(ValidationError, match="interaction and policy"):
         ScenarioSpec(name="invalid", training=ReinforcementLearningSpec(algorithm=PPO()))
