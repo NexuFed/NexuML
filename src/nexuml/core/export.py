@@ -1128,11 +1128,16 @@ def load_inference_package(
 ) -> tuple[CompiledPipeline | CompiledPolicy, ResolvedConfig, dict[str, Any]]:
     """Load the packaged pipeline object directly from the torch.package artifact.
 
+    If private components are absent from the local registry, a complete policy
+    retains its archived config. Rebuilding the scenario still requires those
+    components in the local registry.
+
     Returns:
         Tuple of ``(pipeline, resolved_config, metadata)``.
 
     Raises:
         FileNotFoundError: If no package artifact exists at *path*.
+        UnknownComponentError: If a component is unavailable and there is no archived policy config.
     """
     path = Path(path)
     package_path = path / PACKAGE_FILENAME if path.is_dir() else path
@@ -1141,7 +1146,18 @@ def load_inference_package(
 
     payload = _load_packaged_payload(package_path)
     pipeline = payload.get("policy", payload["pipeline"])
-    config = _normalize_config(payload["resolved_config"])
+    from nexuml.core.registry import UnknownComponentError
+
+    try:
+        config = _normalize_config(payload["resolved_config"])
+    except UnknownComponentError:
+        if "policy" not in payload or not callable(
+            getattr(pipeline.pipeline.resolved_config, "to_scenario", None)
+        ):
+            raise
+        # A materialized policy already carries its typed scenario and private
+        # definitions in the archive's namespace.
+        config = pipeline.pipeline.resolved_config
     if "policy" in payload:
         pipeline.pipeline.resolved_config = config
     else:
