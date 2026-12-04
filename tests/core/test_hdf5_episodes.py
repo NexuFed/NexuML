@@ -60,6 +60,32 @@ def _source(root, **overrides):
     )
 
 
+def test_hdf5_source_reads_channels_last_video_under_a_chw_contract(recording):
+    h5, root = recording
+    rgb = np.arange(90, dtype=np.uint8).reshape(3, 2, 5, 3)
+    with h5.File(root, "r+") as file:
+        for episode in file["data"].values():
+            episode["rgb"] = rgb
+    base = _source(root)
+    key = "observation.images.head"
+    fields = {
+        **base.temporal.features,
+        key: TensorFieldContract(shape=(3, 2, 5), dtype="uint8", modality="video"),
+    }
+    spec = _source(
+        root,
+        tensor_paths={**base.tensor_paths, key: "rgb"},
+        channels_last=(key,),
+        temporal=base.temporal.model_copy(update={"features": fields}),
+    )
+    x, _ = spec.build()[0]
+    torch.testing.assert_close(x[key], torch.from_numpy(rgb[0].transpose(2, 0, 1)))
+    with pytest.raises(ValueError, match="disagrees with shape"):
+        spec.model_copy(update={"channels_last": ()}).build()
+    with pytest.raises(ValueError, match="must declare CHW video"):
+        _source(root, channels_last=("observation.state",))
+
+
 @pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
 def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tmp_path, backend):
     pytest.importorskip("lerobot")

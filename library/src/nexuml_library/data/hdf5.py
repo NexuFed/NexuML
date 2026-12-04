@@ -36,12 +36,16 @@ class EpisodeCuration(BaseModel, extra="forbid"):
 
 @data_source("HDF5Episodes")
 class HDF5EpisodeSource(DataSourceDefinition):
-    """Map named episode groups and fields to the ordinary NexuML tensor pairs."""
+    """Map named episode groups and fields to NexuML tensors.
+
+    Video contracts use CHW shapes; declare ``channels_last`` for HWC recordings.
+    """
 
     root: str = Field(min_length=1)
     episode_group: _RelativePath = "data"
     split_episodes: dict[Literal["train", "val", "test"], tuple[_RelativePath, ...]]
     tensor_paths: dict[str, _RelativePath]
+    channels_last: tuple[str, ...] = ()
     metadata_paths: dict[str, _RelativePath] = Field(default_factory=dict)
     target_keys: tuple[str, ...] = ("action",)
     temporal: TemporalDatasetSpec
@@ -75,6 +79,12 @@ class HDF5EpisodeSource(DataSourceDefinition):
         }
         if not declared_tensors or declared_tensors != self.tensor_paths.keys():
             raise ValueError("Map every declared HDF5 tensor field exactly once")
+        for key in self.channels_last:
+            field = self.temporal.features.get(key)
+            if not isinstance(field, TensorFieldContract) or (
+                field.modality != "video" or len(field.shape) != 3
+            ):
+                raise ValueError(f"HDF5 channels_last field {key!r} must declare CHW video")
         if (
             set(self.target_keys) - declared_tensors
             or len(set(self.target_keys)) != len(self.target_keys)
@@ -257,11 +267,10 @@ class _HDF5EpisodeDataset(NexuDataset):
             field = self.spec.temporal.features[key]
             assert isinstance(field, TensorFieldContract)
             values = _local_dataset(episode, path, h5)
-            if (
-                values.ndim == 0
-                or values.shape[1:] != field.shape
-                or values.dtype.name != field.dtype
-            ):
+            shape = field.shape
+            if key in self.spec.channels_last:
+                shape = (*shape[1:], shape[0])
+            if values.ndim == 0 or values.shape[1:] != shape or values.dtype.name != field.dtype:
                 raise ValueError(
                     f"HDF5 episode {name!r} field {key!r} disagrees with shape or dtype"
                 )
@@ -369,5 +378,7 @@ class _HDF5EpisodeDataset(NexuDataset):
                         f"HDF5 feature {key!r} is nonfinite at frame {row['frame_index']}"
                     )
                 tensor = torch.from_numpy(array)
+                if key in self.spec.channels_last:
+                    tensor = tensor.movedim(-1, 0).contiguous()
                 (targets if key in self.spec.target_keys else inputs)[key] = tensor
         return TensorDict(inputs, []), TensorDict(targets, []) if targets else None
