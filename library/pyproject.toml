@@ -87,6 +87,9 @@ lerobot = [
 hdf5 = [
     "h5py>=3.16,<4",
 ]
+mcap = [
+    "mcap-ros2-support>=0.5.7,<0.6",
+]
 robots = [
     "nexuml-library[isaac,lerobot,mujoco]",
 ]

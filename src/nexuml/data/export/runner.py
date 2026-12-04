@@ -95,10 +95,17 @@ def export_data_module(
         ValueError: If there are no samples or an unsupported remote backend is requested.
         FileExistsError: If a staged local export would replace an existing dataset.
     """
-    data_module.setup()
-    split_datasets = _resolve_data_module_splits(data_module, splits)
     backend_name = backend.backend_name() if isinstance(backend, WriterSpec) else backend
     backend_type = get_export_backend(backend_name)
+    path_text = str(path)
+    remote = is_s3_uri(path_text)
+    if remote:
+        if backend_name != "webdataset":
+            raise ValueError("S3 dataset export currently supports backend='webdataset' only")
+        backend_kwargs["s3_uri"] = path_text
+
+    data_module.setup()
+    split_datasets = _resolve_data_module_splits(data_module, splits)
     episode_schema = None
     if backend_type.requires_raw_episodes:
         if transform is not None:
@@ -118,13 +125,6 @@ def export_data_module(
         ],
         ignore_index=True,
     )
-    path_text = str(path)
-    remote = is_s3_uri(path_text)
-    if remote:
-        if backend_name != "webdataset":
-            raise ValueError("S3 dataset export currently supports backend='webdataset' only")
-        backend_kwargs["s3_uri"] = path_text
-
     target_dir = Path(path)
     if not remote and backend_type.stage_local_output:
         if target_dir.exists() and (not target_dir.is_dir() or any(target_dir.iterdir())):

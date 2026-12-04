@@ -73,6 +73,9 @@ lance = [
 hdf5 = [
     "nexuml-library[hdf5]>=0.2,<0.3",
 ]
+mcap = [
+    "nexuml-library[mcap]>=0.2,<0.3",
+]
 tracking = [
     "mlflow>=2.0",
 ]

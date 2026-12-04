@@ -125,6 +125,18 @@ def test_export_data_module_numpy(tmp_path):
     assert (export_dir / "config.yaml").exists()
 
 
+@pytest.mark.parametrize("backend", ["lance", "lerobot", "lerobot_lance"])
+def test_local_backends_reject_remote_destination_before_loading_data(backend, monkeypatch):
+    module = create_data_module_from_spec(_make_simple_scenario())
+
+    def forbidden(*_args):
+        pytest.fail("A local-only export cannot open the data module for an S3 destination")
+
+    monkeypatch.setattr(module, "setup", forbidden)
+    with pytest.raises(ValueError, match="S3 dataset export currently supports.*webdataset"):
+        export_data_module(module, "s3://unused/recording", backend=backend)
+
+
 def test_export_data_module_lance_roundtrip(tmp_path):
     lancedb = pytest.importorskip("lancedb")
     from nexuml.data.exported import ExportedDataset

@@ -156,6 +156,17 @@ recorded `rate_hz` to reconstruct a uniform clock. `episode_group` defaults
 to `data`. This source reads local files without importing a simulator.
 Camera features must already be present in the recording.
 
+For ROS 2 MCAP, install `nexuml[mcap]` and use `ROS2MCAPEpisodeSource` from
+`nexuml_library.data.mcap`. Put one episode per file and assign the files to
+splits with `split_files`. Each `MCAPField` maps a topic and, for numeric
+messages, a field (for example `MCAPField(topic="/joint_state", field="position")`).
+Raw `sensor_msgs/Image` camera mappings support `rgb8` and `bgr8`. Use
+`timebase="header"` when all mapped topics share a header clock; the default is
+MCAP log time. `clock_key` defaults to `action`. At each clock tick the source
+selects the most recent sample from every mapped topic, rejecting missing or
+stale samples. Declare `feature_timestamp_keys` to preserve the original
+sensor times. The source keeps decoded streams in memory.
+
 For ordinary numeric/boolean tensors and tabular metadata, install
 `nexuml[lance]` and use `nexuml export-dataset --backend lance` or
 `export_data_module(..., backend="lance")`. Reopen that export through

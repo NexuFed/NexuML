@@ -144,7 +144,15 @@ failure reproduced on `ad88ef9a`, before the Lance implementation.
 The HDF5 fixture proves aligned tensor and metadata export without a simulator.
 Native replay/re-render of recordings with missing cameras remains open.
 Group-aware splitting, sensor clock rejection and selected-episode
-normalization are available; multi-rate resampling remains open.
+normalization are available.
+
+The ROS 2 MCAP reader was verified with `mcap` `1.7.0` and
+`mcap-ros2-support` `0.5.7` on local CDR fixtures. The 20 Hz reference
+actions, 50 Hz state and asynchronous camera stream retain their original
+times. Both log time and header time work, and a camera frame slightly after
+the current control tick is not selected. Stale samples and duplicate
+recordings across splits are rejected. The result exports as standard
+LeRobot. Isaac Capture-native input and recorded field data were not tested.
 
 ## Local storage benchmark
 
@@ -171,7 +179,10 @@ microbenchmark. RSS sums the process and workers, including shared pages.
 Single-pass timings include runtime initialization and filesystem cache
 effects. They do not measure end-to-end training or native SO-101 camera
 throughput. The benchmark qualifies local filesystem operation only; S3,
-multi-host reads and object-store consistency remain unqualified.
+multi-host reads and object-store consistency remain unqualified. A separate
+capability test confirms these three local-only backends reject S3 export
+before setting up the data module or opening any client. Existing WebDataset
+S3 handling is separate.
 
 ## Native ACT learning smoke
 

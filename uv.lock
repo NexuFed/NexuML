@@ -2527,6 +2527,18 @@ wheels = [
 ]
 
 [[package]]
+name = "lz4"
+version = "4.4.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/51/f1b86d93029f418033dddf9b9f79c8d2641e7454080478ee2aab5123173e/lz4-4.4.5.tar.gz", hash = "sha256:5f0b9e53c1e82e88c10d7c180069363980136b9d7a8306c4dca4f760d60c39f0", size = 172886, upload-time = "2025-11-03T13:02:36.061Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/d9/e3867222474f6c1b76e89f3bd914595af69f55bf2c1866e984c548afdc15/lz4-4.4.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:24092635f47538b392c4eaeff14c7270d2c8e806bf4be2a6446a378591c5e69e", size = 1368249, upload-time = "2025-11-03T13:01:51.273Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/fb/ba9256c48266a09012ed1d9b0253b9aa4fe9cdff094f8febf5b26a4aa2a2/lz4-4.4.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:451039b609b9a88a934800b5fc6ee401c89ad9c175abf2f4d9f8b2e4ef1afc64", size = 1368257, upload-time = "2025-11-03T13:02:03.35Z" },
+    { url = "https://files.pythonhosted.org/packages/80/4f/4d946bd1624ec229b386a3bc8e7a85fa9a963d67d0a62043f0af0978d3da/lz4-4.4.5-cp313-cp313t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a2af2897333b421360fdcce895c6f6281dc3fab018d19d341cf64d043fc8d90d", size = 1369406, upload-time = "2025-11-03T13:02:13.683Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/01/d52c7b11eaa286d49dae619c0eec4aabc0bf3cda7a7467eb77c62c4471f3/lz4-4.4.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0bba042ec5a61fa77c7e380351a61cb768277801240249841defd2ff0a10742f", size = 1368661, upload-time = "2025-11-03T13:02:23.208Z" },
+]
+
+[[package]]
 name = "makefun"
 version = "1.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2625,6 +2637,31 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/bd/c0/9f7c9a46090390368a4d7bcb76bb87a4a36c421e4c0792cdb53486ffac7a/matplotlib_inline-0.2.2.tar.gz", hash = "sha256:72f3fe8fce36b70d4a5b612f899090cd0401deddc4ea90e1572b9f4bfb058c79", size = 8150, upload-time = "2026-05-08T17:33:33.49Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/09/5b161152e2d90f7b87f781c2e1267494aef9c32498df793f73ad0a0a494a/matplotlib_inline-0.2.2-py3-none-any.whl", hash = "sha256:3c821cf1c209f59fb2d2d64abbf5b23b67bcb2210d663f9918dd851c6da1fcf6", size = 9534, upload-time = "2026-05-08T17:33:32.055Z" },
+]
+
+[[package]]
+name = "mcap"
+version = "1.7.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "lz4" },
+    { name = "zstandard" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ce/2a/6460d5ef74579cbd65b4b7caa767d41b93eb28b40617ccd5bb652cc35d96/mcap-1.7.0.tar.gz", hash = "sha256:330bb88af45f0f82e0af35806fe6a9f07dc32bad1a891f08ad6fa20bd7109a95", size = 37036, upload-time = "2026-12-02T19:40:28.421Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d3/e9/964210a03ee2b43cae1cac77e4ec5158b89c151876b660dabaa160864bcd/mcap-1.7.0-py3-none-any.whl", hash = "sha256:472c93a96511a24342b1b6c70fe3021a555de27c1d91ecfd3c6a2e2fb9ba37b3", size = 26669, upload-time = "2026-12-02T19:40:27.192Z" },
+]
+
+[[package]]
+name = "mcap-ros2-support"
+version = "0.5.7"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mcap" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/84/0d/f6da01d8e4b73861dba17fd2ebd9a78d2fd4fa582ad348cf18d16a79a7e1/mcap_ros2_support-0.5.7.tar.gz", hash = "sha256:8ddb67e452a6e2963664e29bc8868e61d7011b72feb2b62832ed444e27ca3ab8", size = 23295, upload-time = "2025-12-24T21:25:37.614Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/92/c5/8e8636099c180031436a011908a22216c25e6cb7790ba748212e203317c4/mcap_ros2_support-0.5.7-py3-none-any.whl", hash = "sha256:349f0e0f7af8ebeb516003e801ea5c5de5b4b65359ce4a17a8d98b25a9cea260", size = 22086, upload-time = "2025-12-24T21:25:36.425Z" },
 ]
 
 [[package]]
@@ -3079,6 +3116,9 @@ lerobot-lance = [
 library = [
     { name = "nexuml-library" },
 ]
+mcap = [
+    { name = "nexuml-library", extra = ["mcap"] },
+]
 mujoco = [
     { name = "nexuml-library", extra = ["mujoco"] },
 ]
@@ -3150,6 +3190,7 @@ requires-dist = [
     { name = "nexuml-library", extras = ["hdf5"], marker = "extra == 'hdf5'", editable = "library" },
     { name = "nexuml-library", extras = ["isaac"], marker = "extra == 'isaac'", editable = "library" },
     { name = "nexuml-library", extras = ["lerobot"], marker = "extra == 'lerobot'", editable = "library" },
+    { name = "nexuml-library", extras = ["mcap"], marker = "extra == 'mcap'", editable = "library" },
     { name = "nexuml-library", extras = ["mujoco"], marker = "extra == 'mujoco'", editable = "library" },
     { name = "nexuml-library", extras = ["robots"], marker = "extra == 'robots'", editable = "library" },
     { name = "nexuml-library", extras = ["spectator"], marker = "extra == 'spectator'", editable = "library" },
@@ -3182,7 +3223,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.29,<1" },
     { name = "websockets", marker = "extra == 'api'", specifier = ">=13,<17" },
 ]
-provides-extras = ["api", "dev", "audio", "data", "lance", "hdf5", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "spectator", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "lerobot-lance", "mujoco", "all"]
+provides-extras = ["api", "dev", "audio", "data", "lance", "hdf5", "mcap", "tracking", "tuning", "dali", "export", "ray", "reinforcement", "rendering", "spectator", "video", "kubernetes", "s3", "library", "robots", "isaac", "lerobot", "lerobot-lance", "mujoco", "all"]
 
 [package.metadata.requires-dev]
 isaac-image = [
@@ -3249,6 +3290,9 @@ isaac = [
 lerobot = [
     { name = "lerobot", extra = ["dataset", "diffusion"] },
 ]
+mcap = [
+    { name = "mcap-ros2-support" },
+]
 mujoco = [
     { name = "gymnasium", extra = ["mujoco"] },
     { name = "nexuml", extra = ["reinforcement"] },
@@ -3290,6 +3334,7 @@ requires-dist = [
     { name = "lerobot", extras = ["dataset", "diffusion"], marker = "extra == 'lerobot'", specifier = ">=0.6" },
     { name = "librosa", marker = "extra == 'audio'", specifier = ">=0.10" },
     { name = "matplotlib", marker = "extra == 'eval'", specifier = ">=3.8" },
+    { name = "mcap-ros2-support", marker = "extra == 'mcap'", specifier = ">=0.5.7,<0.6" },
     { name = "nexuml", editable = "." },
     { name = "nexuml", extras = ["reinforcement"], marker = "extra == 'reinforcement'", editable = "." },
     { name = "nexuml", extras = ["rendering"], marker = "extra == 'rendering'", editable = "." },
@@ -3313,7 +3358,7 @@ requires-dist = [
     { name = "umap-learn", marker = "extra == 'eval'", specifier = ">=0.5" },
     { name = "viser", marker = "extra == 'spectator'", specifier = ">=1.1.1,<2" },
 ]
-provides-extras = ["audio", "data", "pretrained", "eval", "reinforcement", "rendering", "video", "spectator", "mujoco", "isaac", "lerobot", "hdf5", "robots", "all"]
+provides-extras = ["audio", "data", "pretrained", "eval", "reinforcement", "rendering", "video", "spectator", "mujoco", "isaac", "lerobot", "hdf5", "mcap", "robots", "all"]
 
 [[package]]
 name = "numba"
