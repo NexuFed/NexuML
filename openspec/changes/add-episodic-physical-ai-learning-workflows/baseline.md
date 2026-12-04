@@ -6,6 +6,97 @@ The user now directs one uv-managed environment for Isaac Sim/Lab/Arena, TorchRL
 
 See design.md D0/D3a/D3b and tasks.md §0/§3/§4/§5.8. LeWAM's import fix, native tests and manual train-only calibration are historical probe evidence only; solve video-backed calibration and full policy round-trip. Cosmo is an additional required pretrained SO-101 WAM candidate (https://github.com/Mandred009/Cosmo_Small_WAM), not NVIDIA Cosmos Transfer. Its source currently declares LeRobot 0.7.0 and NumPy <2.3; validate common versions, native checkpoint initialization, relative targets, temporal masks and actual Arena execution. No new package, model or simulator runs were executed by this amendment.
 
+## Shared-runtime qualification in progress — 2026-12-04
+
+The manifest pin removal and strict spec validation are in NexuML `446bbf52`.
+The 398-package repository lock still preserves the previous install selections.
+The following disposable probes did not sync the normal workspace.
+
+- **Kit plus offline fitting.** A copy of the existing Python 3.12.16 environment
+  was synced with a disposable lock (`0a621a6e4bdd78dfb4a3931da10f1083a4af03120c848828bf5673314161bcb4`,
+  SHA-256). On an RTX 4080 SUPER, one interpreter used Lab 3.0.0, Sim 6.2.0.0,
+  LeRobot 0.7.0, Filelock 4.3.2, NumPy 2.2.6, OpenCV
+  `opencv-python-headless-noffmpeg` 4.14.0.94rc3, Torch 2.11.0+cu130,
+  TorchRL 0.14.0, TorchCodec 0.11.1+cu130 and Transformers 5.22.2.
+  Filelock reentry, cross-process exclusion while held, release and local model
+  cache lookup passed. The CartPole test kept the public tutorial's capture,
+  conversion and regression learner, with an explicit Kit PhysX/RTX camera
+  configuration. It recorded six reset episodes, converted to both formats,
+  completed 16 optimizer steps offline (held-out MSE `0.1374443918466568`)
+  and scored the reloaded package at `0.11509689223021269` mean return on
+  two fresh Kit episodes. Both Kit runs cleared the simulation context.
+  The Kit processes used the vendor environment shim and vendor USD libraries
+  before the workspace USD distribution; an unqualified launch failed on USD
+  symbol resolution. Offline processes needed neither launcher setting.
+- **Packaging and upstream bounds.** The candidate replaced Sim Core's
+  `filelock==3.25.2` with `>=4.2.1,<5` for LeRobot; Sim Kernel's NumPy 2.3.1
+  and Click 8.3.3 pins with `>=2.2,<2.3` and `>=8.4.2,<9` for the WAM
+  stack and LeRobot's Hub client; and Lab's Transformers 5.10.4 with
+  `>=5.22,<5.23` for SmolVLA. The Arena-oriented candidate also tested
+  `websockets>=16.1.1,<17` against Kernel's `>=12,<15`. These are scoped
+  experiments; remove each override when upstream permits the shared range.
+  The dependency check reports those metadata mismatches, the existing
+  security overrides (Kernel `urllib3==2.7.0`, `requests==2.32.3`), and the
+  LeRobot OpenCV distribution substitution. No clean dependency-check claim.
+  The pip Sim probe reused a cached `idna-ssl` wheel only in the disposable
+  lock. The ordinary pip Sim binary plan still rejects the source-only
+  `idna-ssl==1.1.0` edge; the vendor Kit base supplies it.
+- **SmolVLA dependencies.** Upstream `num2words==0.5.14` depends on `docopt`.
+  Two local builds of the unmodified `docopt==0.6.2` sdist
+  (`49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491`)
+  with uv 0.13.5, Python 3.12.16, hash-checked Setuptools 81.0.0 and
+  `SOURCE_DATE_EPOCH=1400000000` produced the same pure-Python wheel
+  (`2a671cc3dd7eacb088b2c059463fb9e948987b9f21faa4324a82746bca6abef6`).
+  In a disposable sync, `num2words`, the parser, SmolVLA policy and native
+  processor factory imported and ran the parser checks without importing
+  Isaac. The resulting lock (`9b03e66ca277dbe9810309a7dcf0b44cadfca1bd5e3cc12a7f550535cf9083e8`)
+  also used WebSockets 16.1.1. The Kit capture, conversion, 16-step offline
+  fit, reload and independent two-episode evaluation reproduced the same
+  results. The LeRobot data and packaging checks passed (103 tests).
+  No pretrained weights were fetched or fitted. The ordinary upstream
+  install is still blocked by wheel availability; the
+  [argparse change](https://github.com/savoirfairelinux/num2words/pull/623)
+  remains open.
+- **Arena.** The official `main` resolved to `a9ecd4a49ac09e4562490e86cbcf1b05ac180e2b`
+  in the probe. WebSockets 16.1.1 has upstream wheels; the issue is the Sim
+  Kernel upper bound. With scoped overrides the pip Sim graph resolved 448
+  packages. Both the pip and vendor Kit binary plans stop at the official
+  Arena Git package, and the graph also has wheel gaps for cuRobo v2
+  (`78fd485fa82d9b9a063fb4985e371814587e666a`), `moviepy==1.0.3`,
+  `nflows==0.14` (sensitivity analysis) and `imgui==2.0.0` (teleop UI,
+  no Linux x86-64 CPython 3.12 wheel).
+  These upstream declarations remain in effect. Six-action Arena and full
+  unified local/Ray qualification remain open.
+- **SO-101 ACT and LeWAM.** The disposable Lab/LeRobot candidate completed
+  a 13-step CUDA ACT fit from NexuLibrary `2933fd2` using its native scenario,
+  with held-out loss `0.8060351014137268`, a trainer checkpoint and an
+  exported policy. The [LeWAM port](patches/lewam-lerobot-0.7.patch) applies
+  with `git apply` to upstream `5639900ea73b9fd4c684eb7dd84c9af23bf3be5d`.
+  It fixes the processor import, moves WAM autocast precision to
+  `autocast_dtype` (LeRobot 0.7 owns parameter `dtype`), and lets the native
+  calibration use decoded local videos and explicit training episode IDs.
+  A supplied base-frame reader uses the same path for Lance. Old LeWAM
+  recipes that set the string autocast `dtype` must use `autocast_dtype`
+  with this port.
+  All 85 upstream tests passed (`MUJOCO_GL=egl`) in the Kit-capable
+  disposable interpreter. A native VAE update changed its posterior weights.
+  The subsequent six-episode calibration visited 693 frames (front and
+  wrist: 1,386 images; 12,474 latent values per channel). Train IDs were
+  0–5; episode 6 was excluded. Standard LeRobot/PyAV, the existing Lance
+  reader and a temporary lossless image-backed fixture made from the same
+  decoded frames produced identical frame-sequence digests
+  (`9ddb3081fcda33a8790f79a0007fa9f10d8be52b2a92ef030e2267a32ee1c493`).
+  Means and sample standard deviations matched at absolute tolerance `1e-6`;
+  calibrated checkpoints strictly reloaded, including processor files.
+  The probes do not qualify NexuSession stage resume, CompiledPolicy export
+  or Arena rollout for LeWAM.
+- **Cosmo Small.** The initial `Mandred009/cosmo-wam-so101-cubes` metadata
+  probe returned HTTP 401. The author's public
+  `Mandred009/cosmo-wam-so101-stack91-dino` at
+  `8c0ca708bd74c0edfea59729b08f84b6c45dcacd` lists MIT `vae.pt`
+  (165,454,065 bytes) and `wam.pt` (204,569,451 bytes). The DINO checkpoint
+  remains a candidate; no weights or encoder assets were downloaded.
+
 
 OpenSpec change: `add-episodic-physical-ai-learning-workflows`.
 Checked the local heads and their tracking refs on 2026-12-04:

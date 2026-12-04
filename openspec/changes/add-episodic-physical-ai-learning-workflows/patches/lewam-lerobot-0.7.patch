@@ -1,0 +1,308 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -11,7 +11,7 @@
+ license = { file = "LICENSE" }
+ authors = [{ name = "LeRobot-WAM contributors" }]
+ dependencies = [
+-  "lerobot==0.6.1",
++  "lerobot>=0.7,<0.8",
+   "numpy>=2.0,<2.3",
+   "Pillow>=10.4",
+   "safetensors>=0.4",
+--- a/scripts/train_action_only.sh
++++ b/scripts/train_action_only.sh
+@@ -48,7 +48,7 @@
+   --policy.path="${ae_checkpoint}" \
+   --policy.training_phase=world_model \
+   --policy.device="${device}" \
+-  --policy.dtype="${dtype}" \
++  --policy.autocast_dtype="${dtype}" \
+   --policy.action_only=true \
+   --policy.action_loss_weight=1.0 \
+   --policy.world_loss_weight=0.0 \
+--- a/scripts/train_autoencoder.sh
++++ b/scripts/train_autoencoder.sh
+@@ -48,7 +48,7 @@
+   --dataset.use_imagenet_stats=false \
+   --policy.type=wam \
+   --policy.device="${device}" \
+-  --policy.dtype="${dtype}" \
++  --policy.autocast_dtype="${dtype}" \
+   --policy.training_phase=autoencoder \
+   --policy.model_image_height="${model_image_height}" \
+   --policy.model_image_width="${model_image_width}" \
+--- a/scripts/train_world_model.sh
++++ b/scripts/train_world_model.sh
+@@ -48,7 +48,7 @@
+   --policy.path="${ae_checkpoint}" \
+   --policy.training_phase=world_model \
+   --policy.device="${device}" \
+-  --policy.dtype="${dtype}" \
++  --policy.autocast_dtype="${dtype}" \
+   --policy.require_calibrated_latents=true \
+   --policy.action_only=false \
+   --policy.action_loss_weight=1.0 \
+--- a/src/lerobot_policy_wam/benchmark.py
++++ b/src/lerobot_policy_wam/benchmark.py
+@@ -156,7 +156,7 @@
+         input_features=input_features,
+         output_features=output_features,
+         device=str(device),
+-        dtype=str(dtype).removeprefix("torch."),
++        autocast_dtype=str(dtype).removeprefix("torch."),
+         training_phase="world_model",
+         num_inference_steps=num_inference_steps,
+         gradient_checkpointing=gradient_checkpointing,
+--- a/src/lerobot_policy_wam/calibrate.py
++++ b/src/lerobot_policy_wam/calibrate.py
+@@ -25,7 +25,7 @@
+
+ import torch
+ from torch import Tensor
+-from torch.utils.data import DataLoader
++from torch.utils.data import DataLoader, Dataset
+
+ from .benchmark import _autocast_context, _dtype_from_name, _resolve_device, _synchronize
+ from .configuration_wam import WAMConfig
+@@ -192,11 +192,6 @@
+     if len(train_episodes) + len(heldout_episodes) != metadata.total_episodes:
+         raise RuntimeError("Per-task split did not partition every dataset episode exactly once.")
+     return train_episodes, heldout_episodes, task_splits
+-
+-
+-def _episode_frame_count(metadata: Any, episodes: list[int]) -> int:
+-    lengths = metadata.episodes["length"]
+-    return sum(int(lengths[episode]) for episode in episodes)
+
+
+ def _prepare_images(images: Tensor, expected_shape: tuple[int, int, int], device: torch.device) -> Tensor:
+@@ -257,7 +252,12 @@
+     return copied
+
+
+-def run_calibration(args: argparse.Namespace) -> dict[str, Any]:
++def run_calibration(
++    args: argparse.Namespace, *, frames: Dataset[dict[str, Tensor]] | None = None
++) -> dict[str, Any]:
++    """Calibrate local base frames; supplied readers must use explicit train IDs."""
++    if frames is not None and args.train_episodes is None:
++        raise ValueError("A supplied base-frame reader requires explicit training episodes.")
+     if args.batch_size < 1:
+         raise ValueError("--batch-size must be positive.")
+     if args.num_workers < 0:
+@@ -289,14 +289,23 @@
+     from lerobot.datasets import LeRobotDataset, LeRobotDatasetMetadata
+
+     metadata = LeRobotDatasetMetadata(args.dataset, root=args.root, revision=args.revision)
+-    if metadata.video_keys:
+-        raise ValueError(
+-            f"Calibration requires image-backed base frames; video keys found: {metadata.video_keys}."
+-        )
+-    camera_keys = tuple(sorted(metadata.image_keys))
++    camera_keys = tuple(sorted(metadata.camera_keys))
+     if not camera_keys:
+         raise ValueError("Dataset has no image cameras to calibrate.")
+-    train_episodes, heldout_episodes, task_splits = _split_episodes_per_task(metadata, args.heldout_fraction)
++    if args.train_episodes is None:
++        train_episodes, heldout_episodes, task_splits = _split_episodes_per_task(
++            metadata, args.heldout_fraction
++        )
++        split_method = "last_ceil_fraction_episodes_per_task"
++    else:
++        train_episodes = sorted(args.train_episodes)
++        available = set(metadata.episodes["episode_index"])
++        selected = set(train_episodes)
++        if not selected or len(selected) != len(train_episodes) or not selected <= available:
++            raise ValueError("--train-episodes must contain unique dataset episode IDs.")
++        heldout_episodes = sorted(available - selected)
++        task_splits = []
++        split_method = "explicit_train_episodes"
+
+     source_config = WAMConfig.from_pretrained(str(checkpoint))
+     if not isinstance(source_config, WAMConfig):
+@@ -323,7 +332,7 @@
+
+     runtime_config = copy.deepcopy(source_config)
+     runtime_config.device = str(device)
+-    runtime_config.dtype = str(dtype).removeprefix("torch.")
++    runtime_config.autocast_dtype = str(dtype).removeprefix("torch.")
+     policy = WAMPolicy.from_pretrained(
+         str(checkpoint),
+         config=runtime_config,
+@@ -334,16 +343,22 @@
+     policy.requires_grad_(False)
+     policy.eval()
+
+-    dataset = LeRobotDataset(
+-        args.dataset,
+-        root=args.root,
+-        episodes=train_episodes,
+-        delta_timestamps=None,
+-        revision=args.revision,
+-        return_uint8=True,
+-        download_videos=False,
+-    )
+-    expected_dataset_frames = _episode_frame_count(metadata, train_episodes)
++    dataset = (
++        frames
++        if frames is not None
++        else LeRobotDataset(
++            args.dataset,
++            root=args.root,
++            episodes=train_episodes,
++            delta_timestamps=None,
++            revision=args.revision,
++            return_uint8=True,
++            download_videos=False,
++            video_backend=args.video_backend,
++        )
++    )
++    episode_lengths = {episode: int(metadata.episodes[episode]["length"]) for episode in train_episodes}
++    expected_dataset_frames = sum(episode_lengths.values())
+     if len(dataset) != expected_dataset_frames:
+         raise RuntimeError(
+             f"Base dataset contains {len(dataset)} rows, but episode metadata totals {expected_dataset_frames}."
+@@ -384,8 +399,10 @@
+                 frame_id = (int(episode_index), int(frame_index))
+                 if frame_id in seen_frame_ids:
+                     raise RuntimeError(f"Dataset emitted base frame {frame_id} more than once.")
+-                if frame_id[0] not in train_episodes or frame_id[0] in heldout_episodes:
++                if frame_id[0] not in episode_lengths:
+                     raise RuntimeError(f"Held-out episode leakage while reading base frame {frame_id}.")
++                if not 0 <= frame_id[1] < episode_lengths[frame_id[0]]:
++                    raise RuntimeError(f"Base frame {frame_id} is outside its episode bounds.")
+                 seen_frame_ids.add(frame_id)
+                 frame_sequence_digest.update(f"{frame_id[0]}:{frame_id[1]}\n".encode())
+
+@@ -423,7 +440,7 @@
+     # Preserve the source runtime defaults in the published config. Device and
+     # calibration autocast are execution details recorded in the receipt.
+     policy.config.device = source_config.device
+-    policy.config.dtype = source_config.dtype
++    policy.config.autocast_dtype = source_config.autocast_dtype
+     policy.to("cpu")
+
+     with TemporaryDirectory(prefix=f".{output_dir.name}.tmp-", dir=output_dir.parent) as temporary_name:
+@@ -483,8 +500,8 @@
+                 "image_cameras": list(camera_keys),
+             },
+             "split": {
+-                "method": "last_ceil_fraction_episodes_per_task",
+-                "heldout_fraction": args.heldout_fraction,
++                "method": split_method,
++                "heldout_fraction": args.heldout_fraction if args.train_episodes is None else None,
+                 "train_episodes": train_episodes,
+                 "heldout_episodes": heldout_episodes,
+                 "task_splits": task_splits,
+@@ -555,7 +570,10 @@
+     )
+     parser.add_argument("--root", type=Path, help="Optional explicit LeRobot dataset root/cache.")
+     parser.add_argument("--revision", help="Optional pinned dataset revision.")
+-    parser.add_argument("--heldout-fraction", type=float, default=0.10)
++    split = parser.add_mutually_exclusive_group()
++    split.add_argument("--heldout-fraction", type=float, default=0.10)
++    split.add_argument("--train-episodes", type=int, nargs="+")
++    parser.add_argument("--video-backend", help="Decoder for locally cached RGB videos.")
+     parser.add_argument("--batch-size", type=int, default=64)
+     parser.add_argument("--num-workers", type=int, default=0)
+     parser.add_argument(
+--- a/src/lerobot_policy_wam/configuration_wam.py
++++ b/src/lerobot_policy_wam/configuration_wam.py
+@@ -72,7 +72,7 @@
+     # Training phase: autoencoder, world_model, or joint_finetune.
+     training_phase: str = "world_model"
+     joint_autoencoder_weight: float = 0.1
+-    dtype: str = "bfloat16"
++    autocast_dtype: str = "bfloat16"
+     use_ema: bool = True
+     ema_decay: float = 0.9999
+
+@@ -131,8 +131,8 @@
+                 "joint_finetune changes the VAE and cannot preserve a frozen calibrated target; "
+                 "set require_calibrated_latents=false explicitly for this experimental phase."
+             )
+-        if self.dtype not in {"bfloat16", "float16", "float32"}:
+-            raise ValueError("dtype must be bfloat16, float16, or float32.")
++        if self.autocast_dtype not in {"bfloat16", "float16", "float32"}:
++            raise ValueError("autocast_dtype must be bfloat16, float16, or float32.")
+         if not 0.0 <= self.conditional_training_prob < 0.5:
+             raise ValueError("conditional_training_prob must be in [0, 0.5).")
+         if not 0.0 <= self.endpoint_training_prob < 1.0:
+--- a/src/lerobot_policy_wam/evaluate_world.py
++++ b/src/lerobot_policy_wam/evaluate_world.py
+@@ -325,7 +325,7 @@
+     if not isinstance(config, WAMConfig):
+         raise TypeError(f"Checkpoint contains {type(config).__name__}, not WAMConfig.")
+     config.device = str(device)
+-    config.dtype = str(dtype).removeprefix("torch.")
++    config.autocast_dtype = str(dtype).removeprefix("torch.")
+     if args.inference_steps is not None:
+         if not 1 <= args.inference_steps <= config.num_diffusion_steps:
+             raise ValueError(f"--inference-steps must be in [1, {config.num_diffusion_steps}].")
+--- a/src/lerobot_policy_wam/modeling_wam.py
++++ b/src/lerobot_policy_wam/modeling_wam.py
+@@ -484,7 +482,7 @@
+             "bfloat16": torch.bfloat16,
+             "float16": torch.float16,
+             "float32": torch.float32,
+-        }[self.config.dtype]
++        }[self.config.autocast_dtype]
+         if dtype == torch.float32 or device.type not in {"cuda", "cpu"}:
+             return contextlib.nullcontext()
+         return torch.autocast(device_type=device.type, dtype=dtype)
+--- a/src/lerobot_policy_wam/preflight.py
++++ b/src/lerobot_policy_wam/preflight.py
+@@ -274,7 +274,7 @@
+             input_features=input_features,
+             output_features=output_features,
+             device=str(device),
+-            dtype=str(dtype).removeprefix("torch."),
++            autocast_dtype=str(dtype).removeprefix("torch."),
+             training_phase="autoencoder",
+             **_profile_overrides(args.profile),
+         )
+--- a/src/lerobot_policy_wam/processor_wam.py
++++ b/src/lerobot_policy_wam/processor_wam.py
+@@ -15,7 +15,7 @@
+     make_policy_processor_pipelines,
+ )
+ from lerobot.processor.pipeline import ProcessorStep, ProcessorStepRegistry
+-from lerobot.types import EnvTransition, TransitionKey
++from lerobot.lerobot_types import EnvTransition, TransitionKey
+ from torch import Tensor
+
+ from .configuration_wam import WAMConfig
+--- a/src/lerobot_policy_wam/sim/rollout.py
++++ b/src/lerobot_policy_wam/sim/rollout.py
+@@ -49,7 +49,8 @@
+     config = WAMConfig.from_pretrained(str(checkpoint))
+     config.device = device
+     # bfloat16 autocast is a CUDA feature here; everything else samples in float32.
+-    config.dtype = config.dtype if resolved.type == "cuda" else "float32"
++    if resolved.type != "cuda":
++        config.autocast_dtype = "float32"
+     if use_ema is not None:
+         config.use_ema = use_ema
+     if n_action_steps is not None:
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -33,7 +33,7 @@
+                 ACTION_KEY: PolicyFeature(type=FeatureType.ACTION, shape=(2,)),
+             },
+             "device": "cpu",
+-            "dtype": "float32",
++            "autocast_dtype": "float32",
+             "n_obs_steps": 2,
+             "action_horizon": 4,
+             "n_action_steps": 2,
+--- a/tests/test_configuration.py
++++ b/tests/test_configuration.py
+@@ -35,7 +35,7 @@
+             {"training_phase": "joint_finetune", "require_calibrated_latents": True},
+             "cannot preserve a frozen calibrated target",
+         ),
+-        ({"dtype": "float64"}, "dtype"),
++        ({"autocast_dtype": "float64"}, "autocast_dtype"),
+         ({"conditional_training_prob": 0.5}, "conditional_training_prob"),
+         ({"endpoint_training_prob": 1.0}, "endpoint_training_prob"),
+         (
