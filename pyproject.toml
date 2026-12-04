@@ -219,6 +219,24 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and py
 # Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
 index-strategy = "first-index"
 prerelease = "if-necessary"
+# Tested runtime versions; do not override conflicting upstream dependencies.
+constraint-dependencies = ["isaaclab==3.0.0", "lerobot==0.7.0", "torchrl==0.14.0"]
+# Isaac Sim and LeRobot require different filelock versions. Lock both profiles,
+# including their forwarding extras, but install them in separate environments.
+conflicts = [
+    [{ extra = "isaac" }, { extra = "lerobot" }],
+    [{ extra = "isaac" }, { extra = "lerobot-lance" }],
+    [{ extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ extra = "robots" }, { extra = "lerobot" }],
+    [{ extra = "robots" }, { extra = "lerobot-lance" }],
+    [{ extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { extra = "lerobot-lance" }],
+    [{ package = "nexuml-library", extra = "isaac" }, { package = "nexuml-library", extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot" }],
+    [{ package = "nexuml-library", extra = "robots" }, { extra = "lerobot-lance" }],
+    [{ package = "nexuml-library", extra = "robots" }, { package = "nexuml-library", extra = "lerobot" }],
+]
 override-dependencies = [
     "packaging>=25.0",
     "transformers>=5.10.4",

@@ -7,11 +7,53 @@ resolution-markers = [
 supported-markers = [
     "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
+conflicts = [[
+    { package = "nexuml", extra = "isaac" },
+    { package = "nexuml", extra = "lerobot" },
+], [
+    { package = "nexuml", extra = "isaac" },
+    { package = "nexuml", extra = "lerobot-lance" },
+], [
+    { package = "nexuml", extra = "isaac" },
+    { package = "nexuml-library", extra = "lerobot" },
+], [
+    { package = "nexuml", extra = "lerobot" },
+    { package = "nexuml", extra = "robots" },
+], [
+    { package = "nexuml", extra = "lerobot-lance" },
+    { package = "nexuml", extra = "robots" },
+], [
+    { package = "nexuml", extra = "robots" },
+    { package = "nexuml-library", extra = "lerobot" },
+], [
+    { package = "nexuml", extra = "lerobot" },
+    { package = "nexuml-library", extra = "isaac" },
+], [
+    { package = "nexuml", extra = "lerobot-lance" },
+    { package = "nexuml-library", extra = "isaac" },
+], [
+    { package = "nexuml-library", extra = "isaac" },
+    { package = "nexuml-library", extra = "lerobot" },
+], [
+    { package = "nexuml", extra = "lerobot" },
+    { package = "nexuml-library", extra = "robots" },
+], [
+    { package = "nexuml", extra = "lerobot-lance" },
+    { package = "nexuml-library", extra = "robots" },
+], [
+    { package = "nexuml-library", extra = "lerobot" },
+    { package = "nexuml-library", extra = "robots" },
+]]
 
 [manifest]
 members = [
     "nexuml",
     "nexuml-library",
+]
+constraints = [
+    { name = "isaaclab", specifier = "==3.0.0", index = "https://pypi.nvidia.com/" },
+    { name = "lerobot", specifier = "==0.7.0" },
+    { name = "torchrl", specifier = "==0.14.0" },
 ]
 overrides = [
     { package = { name = "lerobot" }, dependencies = [{ name = "opencv-python-headless-noffmpeg", specifier = ">=4.14.0.94rc3" }] },
@@ -163,7 +205,8 @@ name = "alphashape"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "click-log" },
     { name = "networkx" },
     { name = "numpy" },
@@ -442,9 +485,24 @@ wheels = [
 name = "click"
 version = "8.3.3"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/bb/63/f9e1ea081ce35720d8b92acde70daaedace594dc93b693c869e0d5910718/click-8.3.3.tar.gz", hash = "sha256:398329ad4837b2ff7cbe1dd166a4c0f8900c3ca3a218de04466f38f6497f18a2", size = 328061, upload-time = "2026-04-22T15:11:27.506Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ae/44/c1221527f6a71a01ec6fbad7fa78f1d50dfa02217385cf0fa3eec7087d59/click-8.3.3-py3-none-any.whl", hash = "sha256:a2bf429bb3033c89fa4936ffb35d5cb471e3719e1f3c8a7c3fff0b8314305613", size = 110502, upload-time = "2026-04-22T15:11:25.044Z" },
+]
+
+[[package]]
+name = "click"
+version = "8.5.1"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c0cf2e8317e03d97ed29bf4cac709fe328904ae92a38/click-8.5.1.tar.gz", hash = "sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4", size = 399151, upload-time = "2026-11-06T17:37:01.021Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
 ]
 
 [[package]]
@@ -452,7 +510,8 @@ name = "click-log"
 version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/32/32/228be4f971e4bd556c33d52a22682bfe318ffe57a1ddb7a546f347a90260/click-log-0.4.0.tar.gz", hash = "sha256:3970f8570ac54491237bcdb3d8ab5e3eef6c057df29f8c3d1151a51a9c23b975", size = 9985, upload-time = "2022-03-13T11:10:15.262Z" }
 wheels = [
@@ -856,10 +915,12 @@ version = "4.8.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dill" },
-    { name = "filelock" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "fsspec", extra = ["http"] },
     { name = "httpx" },
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.16.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "multiprocess" },
     { name = "numpy" },
     { name = "packaging" },
@@ -901,9 +962,9 @@ name = "diffusers"
 version = "0.39.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "filelock" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" } },
     { name = "httpx" },
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" } },
     { name = "importlib-metadata" },
     { name = "numpy" },
     { name = "pillow" },
@@ -1073,9 +1134,24 @@ wheels = [
 name = "filelock"
 version = "3.25.2"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/94/b8/00651a0f559862f3bb7d6f7477b192afe3f583cc5e26403b44e59a55ab34/filelock-3.25.2.tar.gz", hash = "sha256:b64ece2b38f4ca29dd3e810287aa8c48182bbecd1ae6e9ae126c9b35f1382694", size = 40480, upload-time = "2026-03-11T20:45:38.487Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a4/a5/842ae8f0c08b61d6484b52f99a03510a3a72d23141942d216ebe81fefbce/filelock-3.25.2-py3-none-any.whl", hash = "sha256:ca8afb0da15f229774c9ad1b455ed96e85a81373065fb10446672f64444ddf70", size = 26759, upload-time = "2026-03-11T20:45:37.437Z" },
+]
+
+[[package]]
+name = "filelock"
+version = "4.3.2"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b2/de/99f4266dc2b97503fe35af46d4bf54ea4d434bc322992103145c9de7da95/filelock-4.3.2.tar.gz", hash = "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3", size = 744182, upload-time = "2026-11-27T22:58:32.45Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d7/4f/6429bb372197194e65bb33885cd112c7008c2b9cf7496285874aa274e506/filelock-4.3.2-py3-none-any.whl", hash = "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b", size = 244905, upload-time = "2026-11-27T22:58:31.01Z" },
 ]
 
 [[package]]
@@ -1084,7 +1160,8 @@ version = "3.1.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "blinker" },
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "markupsafe" },
@@ -1388,16 +1465,14 @@ wheels = [
 
 [[package]]
 name = "hf-xet"
-version = "1.5.1"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4b/2d/57fd21d84d93efb4bd0b962383790e19dd1bc053501b4264c97903b4e83e/hf_xet-1.5.1.tar.gz", hash = "sha256:51ef4500dab3764b41135ee1381a4b62ce56fc54d4c92b719b59e597d6df5bf6", size = 876636, upload-time = "2026-06-08T23:02:53.897Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2f/18/d91c20f815df6cc496a5d0ad8db6d274dad5c0cfcd59babfa2440a9aba44/hf_xet-1.8.0.tar.gz", hash = "sha256:10ed23b51dacf7917d64f335c25048deb470efa755e9989b218fc0531386138e", size = 1013014, upload-time = "2026-10-30T10:04:33.741Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/b4/d5c01e0eb6d9f2ca2dacd84d0d1b71e6cfbb2ef3208c968528e010e9b3d7/hf_xet-1.5.1-cp313-cp313t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:6f7a04a8ad962422e225bc49fbbac99dc1806764b1f3e54dbd154bffa7593947", size = 4505658, upload-time = "2026-06-08T23:02:17.196Z" },
-    { url = "https://files.pythonhosted.org/packages/48/a7/e5a7afaacf6c1791fdbeeac42951fb81c3d2bc482992b115dedcc86d963e/hf_xet-1.5.1-cp313-cp313t-musllinux_1_2_x86_64.whl", hash = "sha256:f61e3665892a6c8c5e765395838b8ddf36185da835253d4bc4509a81e49fb342", size = 4711062, upload-time = "2026-06-08T23:02:21.863Z" },
-    { url = "https://files.pythonhosted.org/packages/4e/44/7ffdc2e184b0d41fc0f683ba3936ef669ab63cf242cf36ef50e57d683668/hf_xet-1.5.1-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:bf67e6ed10260cef62e852789dc91ebb03f382d5bdc4b1dbeb64763ea275e7d6", size = 4505881, upload-time = "2026-06-08T23:02:30.257Z" },
-    { url = "https://files.pythonhosted.org/packages/03/f3/9d8ceab30f44f36c1679b1b8683054c71a0dadc787dbf07421891742d3ca/hf_xet-1.5.1-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:4f561cbbb92f80960772059864b7fb07eae879adde1b2e781ec6f86f6ac26c59", size = 4711565, upload-time = "2026-06-08T23:02:35.454Z" },
-    { url = "https://files.pythonhosted.org/packages/de/cc/f99f4bc7295023d7bd9ebbfd51f75cc530ca262c1227666268b8208f4b77/hf_xet-1.5.1-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:892e3a3a3aecc12aded8b93cf4f9cd059282c7de0732f7d55026f3abdf474350", size = 4514864, upload-time = "2026-06-08T23:02:44.497Z" },
-    { url = "https://files.pythonhosted.org/packages/fb/d1/90a498d05447980b977b1669246eeeeae4cfb0ea3e7a286eaba627f91bf9/hf_xet-1.5.1-cp37-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:6208adb15d192b90e4c2ad2a27ed864359b2cb0f2494eb6d7c7f3699ac02e2bf", size = 4719498, upload-time = "2026-06-08T23:02:49.268Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/1f/c26154b3a053b637c0984db0db9fdacbbfc257bdc2e95e9bc0782b745b0c/hf_xet-1.8.0-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:3ecfe2934448cca55a4c42732b60f985266aecb241905945219b3d388aceb7ba", size = 4281780, upload-time = "2026-10-30T10:04:07.35Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/08/92e03e3ac4eaeab046359093c447c03c8c30b577c2b1e1687dc747654f1c/hf_xet-1.8.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:f42940869572dc2b05dfe06f4cc398c6291503e086ddc4eddfb7a6ab9409ad01", size = 4493381, upload-time = "2026-10-30T10:04:13.022Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/1e/1e8ecc05ef034e9a95c18ed32d2ec07905a7cd2ca611a9d88e25ee1f4850/hf_xet-1.8.0-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:29dab7c904cd1914a0439c6e1306c12c7497c8bd32290fbe563ebf51ca4b6d6d", size = 4292483, upload-time = "2026-10-30T10:04:22.875Z" },
+    { url = "https://files.pythonhosted.org/packages/48/77/886f09e91a5eadb054ce03b8855323cd2a72f20db76ab4119e0ecda65eef/hf_xet-1.8.0-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:1ebaf248c9bef8bb0c9d1d8d71db1fdf0cac14f922cc7a936a81adbf12eb5f01", size = 4500689, upload-time = "2026-10-30T10:04:28.394Z" },
 ]
 
 [[package]]
@@ -1480,20 +1555,46 @@ wheels = [
 name = "huggingface-hub"
 version = "1.16.1"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
 dependencies = [
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "hf-xet" },
-    { name = "httpx" },
-    { name = "packaging" },
-    { name = "pyyaml" },
-    { name = "tqdm" },
-    { name = "typer" },
-    { name = "typing-extensions" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "fsspec", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "hf-xet", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "httpx", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "packaging", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "pyyaml", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "tqdm", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "typer", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "typing-extensions", marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/48/0f/ed994dbade67a54407c28cab96ef845e0e6d25500be56aca6394f8bfc9dd/huggingface_hub-1.16.1.tar.gz", hash = "sha256:7f1dc4c5ec21aed69be630ad0c3378616be16f3de1a47b141c0e812965d9c832", size = 792534, upload-time = "2026-05-21T18:40:00.908Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/79/621a7dbb80c70974f73a597275351ebe03ce5bc65cb5f8f4acb5859252bc/huggingface_hub-1.16.1-py3-none-any.whl", hash = "sha256:64340de934b9ce37857ef85a82de72f5629e8a270f9119eabb12bf495eb53c22", size = 668176, upload-time = "2026-05-21T18:39:58.596Z" },
+]
+
+[[package]]
+name = "huggingface-hub"
+version = "1.33.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
+dependencies = [
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "fsspec", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "hf-xet", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "httpx", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "packaging", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "pyyaml", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "tqdm", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "typing-extensions", marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/25/2a/484d112c0d8fc5f665d7b65137ac9cdb2953c982391598c3597968a12ee7/huggingface_hub-1.33.0.tar.gz", hash = "sha256:367be21a201db9523eddf8aeac7048f2602c1b308691c97640d5e72ed188007e", size = 1043548, upload-time = "2026-09-24T09:49:29.971Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/16/963096d224b80909432dc16561a615fd33d2d13beef3ce4c63fa25e40867/huggingface_hub-1.33.0-py3-none-any.whl", hash = "sha256:04e434b06e100eddbce9a6e817d72693a7884b10a79bd67ab48080d5c07eb899", size = 846435, upload-time = "2026-09-24T09:49:28.059Z" },
 ]
 
 [[package]]
@@ -1660,7 +1761,8 @@ dependencies = [
     { name = "daqp" },
     { name = "einops" },
     { name = "fast-simplification" },
-    { name = "filelock" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "gitpython" },
     { name = "gymnasium" },
     { name = "h5py" },
@@ -1712,8 +1814,8 @@ wheels = [
 
 [package.optional-dependencies]
 isaacsim = [
-    { name = "isaacsim", extra = ["all", "extscache"] },
-    { name = "pyjwt", extra = ["crypto"] },
+    { name = "isaacsim", extra = ["all", "extscache"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "pyjwt", extra = ["crypto"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
 ]
 ov = [
     { name = "ovphysx" },
@@ -1825,8 +1927,8 @@ dependencies = [
     { name = "contourpy" },
     { name = "cryptography" },
     { name = "cycler" },
-    { name = "etils", extra = ["epath"] },
-    { name = "filelock" },
+    { name = "etils", extra = ["epath"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" } },
     { name = "fonttools" },
     { name = "fsspec" },
     { name = "glfw" },
@@ -1846,7 +1948,7 @@ dependencies = [
     { name = "mujoco-warp" },
     { name = "nest-asyncio" },
     { name = "networkx" },
-    { name = "newton", extra = ["sim"] },
+    { name = "newton", extra = ["sim"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
     { name = "newton-usd-schemas" },
     { name = "numpy-stl" },
     { name = "oauthlib" },
@@ -1944,7 +2046,7 @@ dependencies = [
     { name = "attrs" },
     { name = "boto3" },
     { name = "charset-normalizer" },
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" } },
     { name = "coverage" },
     { name = "fastapi" },
     { name = "frozenlist" },
@@ -2351,14 +2453,16 @@ wheels = [
 
 [[package]]
 name = "lerobot"
-version = "0.6.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cmake" },
     { name = "draccus" },
     { name = "einops" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" } },
+    { name = "fsspec" },
     { name = "gymnasium" },
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" } },
     { name = "numpy" },
     { name = "opencv-python-headless-noffmpeg" },
     { name = "packaging" },
@@ -2371,9 +2475,9 @@ dependencies = [
     { name = "torchvision" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/87/98/797e5685dd1dc6b932fa6b3c477b0ec37e4e952e36124152df81be02cce5/lerobot-0.6.1.tar.gz", hash = "sha256:2111d67d72d9f6c2379e3b8d3ea41b58855066314d88f9c0893579b7707f04b5", size = 1348864, upload-time = "2026-08-03T14:19:56.512Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/75/8a71facc037271c10d3da257ae8d4cf4c907ed495846f4d142215a5403fc/lerobot-0.7.0.tar.gz", hash = "sha256:1fe5613ee2e336e76902348b85b3f691c7e9a0f27b9da2fa703291280a610fb2", size = 2151905, upload-time = "2026-11-05T17:13:36.098Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/c0/8b17580cfae9d970edc1b9138a2231fb5416eb2e8e03e3c79f4355f978c2/lerobot-0.6.1-py3-none-any.whl", hash = "sha256:1894516040c65f80a45bd9741f8174aae90ed5d93da0627ab4f1a85fd8d75e90", size = 1728105, upload-time = "2026-08-03T14:19:54.439Z" },
+    { url = "https://files.pythonhosted.org/packages/87/4e/0734cf66040c30861931ad849b2d1e52f4bf0ad6a2d04499e7aa800e355c/lerobot-0.7.0-py3-none-any.whl", hash = "sha256:9610020fc4710db19d549233459a30625362b02c65f7e7d81a19d7ef2ca7eb76", size = 2603217, upload-time = "2026-11-05T17:13:33.471Z" },
 ]
 
 [package.optional-dependencies]
@@ -2743,7 +2847,8 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "cachetools" },
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "cloudpickle" },
     { name = "databricks-sdk" },
     { name = "fastapi" },
@@ -2802,7 +2907,7 @@ version = "1.38.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
-    { name = "pyjwt", extra = ["crypto"] },
+    { name = "pyjwt", extra = ["crypto"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
     { name = "requests" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b8/1f/10f9d47a63d3a2e61b2c43e15bee6b95682aab827018f9a1b97a80787e25/msal-1.38.0.tar.gz", hash = "sha256:4f10ff1257bacfd1781f22e85bd2b8d43ad1b490f3b6aafd7906671cadedd464", size = 203411, upload-time = "2026-08-24T10:22:46.053Z" }
@@ -3092,7 +3197,7 @@ hdf5 = [
     { name = "nexuml-library", extra = ["hdf5"] },
 ]
 isaac = [
-    { name = "nexuml-library", extra = ["isaac"] },
+    { name = "nexuml-library", extra = ["isaac"], marker = "extra == 'extra-6-nexuml-isaac' or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-14-nexuml-library-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-14-nexuml-library-robots') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-6-nexuml-lerobot-lance' and extra == 'extra-6-nexuml-robots')" },
 ]
 kubernetes = [
     { name = "kubernetes" },
@@ -3101,12 +3206,12 @@ lance = [
     { name = "lancedb" },
 ]
 lerobot = [
-    { name = "nexuml-library", extra = ["lerobot"] },
+    { name = "nexuml-library", extra = ["lerobot"], marker = "(extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-14-nexuml-library-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-14-nexuml-library-robots') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-isaac') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-6-nexuml-lerobot-lance' and extra == 'extra-6-nexuml-robots')" },
 ]
 lerobot-lance = [
     { name = "lancedb" },
     { name = "lerobot-lancedb" },
-    { name = "nexuml-library", extra = ["lerobot"] },
+    { name = "nexuml-library", extra = ["lerobot"], marker = "(extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-14-nexuml-library-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-14-nexuml-library-robots') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-isaac') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-14-nexuml-library-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-6-nexuml-lerobot-lance' and extra == 'extra-6-nexuml-robots')" },
 ]
 library = [
     { name = "nexuml-library" },
@@ -3128,7 +3233,7 @@ rendering = [
     { name = "pillow" },
 ]
 robots = [
-    { name = "nexuml-library", extra = ["robots"] },
+    { name = "nexuml-library", extra = ["robots"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
 ]
 s3 = [
     { name = "boto3" },
@@ -3278,12 +3383,12 @@ hdf5 = [
     { name = "h5py" },
 ]
 isaac = [
-    { name = "gymnasium", extra = ["classic-control"] },
-    { name = "isaaclab", extra = ["isaacsim", "ov", "viser"] },
-    { name = "nexuml", extra = ["reinforcement", "rendering", "video"] },
+    { name = "gymnasium", extra = ["classic-control"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "isaaclab", extra = ["isaacsim", "ov", "viser"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "nexuml", extra = ["reinforcement", "rendering", "video"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
 ]
 lerobot = [
-    { name = "lerobot", extra = ["dataset", "diffusion"] },
+    { name = "lerobot", extra = ["dataset", "diffusion"], marker = "extra == 'extra-14-nexuml-library-lerobot' or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-14-nexuml-library-robots' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot') or (extra == 'extra-6-nexuml-isaac' and extra == 'extra-6-nexuml-lerobot-lance') or (extra == 'extra-6-nexuml-lerobot' and extra == 'extra-6-nexuml-robots') or (extra == 'extra-6-nexuml-lerobot-lance' and extra == 'extra-6-nexuml-robots')" },
 ]
 mcap = [
     { name = "mcap-ros2-support" },
@@ -3304,10 +3409,9 @@ rendering = [
     { name = "nexuml", extra = ["reinforcement", "rendering"] },
 ]
 robots = [
-    { name = "gymnasium", extra = ["classic-control", "mujoco"] },
-    { name = "isaaclab", extra = ["isaacsim", "ov", "viser"] },
-    { name = "lerobot", extra = ["dataset", "diffusion"] },
-    { name = "nexuml", extra = ["reinforcement", "rendering", "video"] },
+    { name = "gymnasium", extra = ["classic-control", "mujoco"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "isaaclab", extra = ["isaacsim", "ov", "viser"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "nexuml", extra = ["reinforcement", "rendering", "video"], marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
 ]
 spectator = [
     { name = "gymnasium", extra = ["classic-control"] },
@@ -3335,7 +3439,7 @@ requires-dist = [
     { name = "nexuml", extras = ["rendering"], marker = "extra == 'rendering'", editable = "." },
     { name = "nexuml", extras = ["video"], marker = "extra == 'video'", editable = "." },
     { name = "nexuml-library", extras = ["audio", "data", "pretrained", "eval", "reinforcement"], marker = "extra == 'all'", editable = "library" },
-    { name = "nexuml-library", extras = ["isaac", "lerobot", "mujoco"], marker = "extra == 'robots'", editable = "library" },
+    { name = "nexuml-library", extras = ["isaac", "mujoco"], marker = "extra == 'robots'", editable = "library" },
     { name = "nexuml-library", extras = ["reinforcement"], marker = "extra == 'mujoco'", editable = "library" },
     { name = "nexuml-library", extras = ["reinforcement"], marker = "extra == 'rendering'", editable = "library" },
     { name = "nexuml-library", extras = ["reinforcement", "video"], marker = "extra == 'isaac'", editable = "library" },
@@ -4486,14 +4590,15 @@ wheels = [
 
 [[package]]
 name = "python-discovery"
-version = "1.6.0"
+version = "1.9.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "filelock" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/91/96/0f93e27c9f60a650838f2118159aa115fd5732c0716247917b7ba7ede665/python_discovery-1.6.0.tar.gz", hash = "sha256:6393b4eae1be8b2182670635e7baff89ac21cb9f8e86fd1ff40c7b1144febb4c", size = 82849, upload-time = "2026-08-28T17:30:02.366Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a7/8b/8ba2210506a25f82481d554833e475218d9d36e8bf1bb91649ba7d5ace32/python_discovery-1.9.9.tar.gz", hash = "sha256:6dfa5a9d3bb478eaf4f4e6afe55dc8367ec4bcca61715c7f5542d3c5b2df51e8", size = 153198, upload-time = "2026-11-30T15:50:31.977Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/5e/21abf578182fb15006a57faf3711a1e659e29d600d19b6e557eae908c81d/python_discovery-1.6.0-py3-none-any.whl", hash = "sha256:d4e244cf17b8b29819ed78003d55fbacf86eda23425b075454fff9271b79377a", size = 38451, upload-time = "2026-08-28T17:30:01.236Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/63/22938d0afd3aff802a052c9d56fd118d305b752ef17f52e49e5d89f493d5/python_discovery-1.9.9-py3-none-any.whl", hash = "sha256:a69460fe821973cbe7586c6ddb6ccf2261debf2c05691b82c5c31a847615c309", size = 100440, upload-time = "2026-11-30T15:50:30.413Z" },
 ]
 
 [[package]]
@@ -4624,8 +4729,10 @@ name = "ray"
 version = "2.57.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
-    { name = "filelock" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "jsonschema" },
     { name = "msgpack" },
     { name = "packaging" },
@@ -5168,7 +5275,8 @@ name = "timm"
 version = "1.0.27"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.16.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "pyyaml" },
     { name = "safetensors" },
     { name = "torch" },
@@ -5194,7 +5302,8 @@ name = "tokenizers"
 version = "0.22.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.16.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/73/6f/f80cfef4a312e1fb34baf7d85c72d4411afde10978d4657f8cdd811d3ccc/tokenizers-0.22.2.tar.gz", hash = "sha256:473b83b915e547aa366d1eee11806deaf419e17be16310ac0a14077f1e28f917", size = 372115, upload-time = "2026-01-05T10:45:15.988Z" }
 wheels = [
@@ -5218,7 +5327,8 @@ source = { registry = "https://download.pytorch.org/whl/cu130" }
 dependencies = [
     { name = "cuda-bindings" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"] },
-    { name = "filelock" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "fsspec" },
     { name = "jinja2" },
     { name = "networkx" },
@@ -5335,7 +5445,8 @@ name = "transformers"
 version = "5.10.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "huggingface-hub" },
+    { name = "huggingface-hub", version = "1.16.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "huggingface-hub", version = "1.33.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "numpy" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -5402,7 +5513,8 @@ version = "0.25.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "rich" },
     { name = "shellingham" },
 ]
@@ -5510,7 +5622,8 @@ name = "uvicorn"
 version = "0.29.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
+    { name = "click", version = "8.3.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "click", version = "8.5.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
     { name = "h11" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/49/8d/5005d39cd79c9ae87baf7d7aafdcdfe0b13aa69d9a1e3b7f1c984a2ac6d2/uvicorn-0.29.0.tar.gz", hash = "sha256:6a69214c0b6a087462412670b3ef21224fa48cae0e452b5883e8e8bdfdd11dd0", size = 40894, upload-time = "2024-03-20T06:43:25.747Z" }
@@ -5520,17 +5633,19 @@ wheels = [
 
 [[package]]
 name = "virtualenv"
-version = "21.7.8"
+version = "21.15.14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distlib" },
-    { name = "filelock" },
+    { name = "filelock", version = "3.25.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-isaac' or extra == 'extra-14-nexuml-library-robots' or extra == 'extra-6-nexuml-isaac' or extra == 'extra-6-nexuml-robots' or (extra != 'extra-14-nexuml-library-lerobot' and extra != 'extra-6-nexuml-lerobot' and extra != 'extra-6-nexuml-lerobot-lance')" },
+    { name = "filelock", version = "4.3.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-14-nexuml-library-lerobot' or extra == 'extra-6-nexuml-lerobot' or extra == 'extra-6-nexuml-lerobot-lance'" },
+    { name = "packaging" },
     { name = "platformdirs" },
     { name = "python-discovery" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/08/1c/69faa2e6a83484e2a8227bce5cfaa183941c5720f99c48f204931d286b07/virtualenv-21.7.8.tar.gz", hash = "sha256:1dc49c790072a9072cb1803f9bd62aa69cd583077cada32390f75505cdc64c9b", size = 5347580, upload-time = "2026-09-01T13:36:13.894Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/20/e2/3f823c1394acf9e22d1f0e700d0edf3398209e99c04f69bcd50c279913ea/virtualenv-21.15.14.tar.gz", hash = "sha256:6c6e7aaf88064767c75c32a9df92eaa425cee5db4cc21caf031a78d89375d57f", size = 5737917, upload-time = "2026-11-27T23:02:28.548Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9f/34/88d507d4a4030fa559788de9c690a214f9a4053aa1d91cfb60e9b36127c2/virtualenv-21.7.8-py3-none-any.whl", hash = "sha256:3040eb3cbf5d32b10ffd57d167e6a162237ad82ba7d8cf1400a1efed593d85ac", size = 5324617, upload-time = "2026-09-01T13:36:11.248Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/71/1c7c4f72f4df10ef3cfe443631cdc0bae881a8abcb6bc87f2f442113dbd8/virtualenv-21.15.14-py3-none-any.whl", hash = "sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1", size = 5751246, upload-time = "2026-11-27T23:02:25.785Z" },
 ]
 
 [[package]]

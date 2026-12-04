@@ -88,20 +88,24 @@ or a new from-scratch policy.
 
 ## Runtime compatibility to verify
 
-The workspace manifests declare minimum dependency versions; exact
-resolutions belong in the generated `uv.lock`. The lock remains on LeRobot
-`0.6.1`: a targeted attempt to resolve `0.7.0` with the same workspace failed
-because LeRobot needs `filelock>=4.2.1`, while Isaac Sim 6.2 core declares
-`filelock==3.25.2`. The scoped OpenCV provider substitution applies to
-LeRobot by package name, independent of its version.
+The workspace pins LeRobot `0.7.0`, Isaac Lab `3.0.0` and TorchRL `0.14.0`
+at the root; published requirements retain their compatibility minimums.
+A single generated `uv.lock` resolves separate Isaac and offline LeRobot
+profiles. LeRobot needs `filelock>=4.2.1`; Isaac Sim 6.2 core keeps its
+declared `filelock==3.25.2`. The scoped OpenCV provider substitution applies
+to LeRobot by package name. `[robots]` selects Isaac and MuJoCo; use
+`--extra lerobot-lance` in a separate environment for offline fitting.
 
 Use the official Isaac Lab-Arena Git repository's `main` branch when it can
 join the lock. A separate resolution probe fetched `main` at `a9ecd4a4`,
 which includes the evaluator packaging fix absent from the older release
 branch. Resolution still fails: Arena declares `websockets==16.1.1` and
-Isaac Sim 6.2 kernel declares `websockets>=12,<15`. Arena's current MoviePy
-and cuRobo source requirements also need a binary-compatible path before
-enabling this profile. No submodule or non-resolving dependency was added.
+Isaac Sim 6.2 kernel declares `websockets>=12,<15`. Resolving Arena with
+the prebuilt Isaac workstation's dependency group instead of the Sim
+Python distribution succeeds in a temporary lock. Its binary-only
+install fails on the Git distribution; the graph also includes source-only
+MoviePy 1.0.3 and nflows 0.14, and cuRobo from Git. No submodule or unusable
+Arena profile was added to the workspace lock.
 
 - Existing workspace lock and workstation image: Isaac Lab `3.0.0`, Isaac
   Sim `6.2.0.0`, TorchRL `0.14.0`. Retain the prepared Isaac lane and a separate

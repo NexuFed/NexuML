@@ -5,9 +5,9 @@ description: Load offline episode-partitioned state and video data through the m
 
 `LeRobotDataSource` exposes finalized **LeRobot v3.0** datasets as ordinary
 NexuML `(x, y)` TensorDict pairs of frames or feature-specific windows. The integration is exercised
-against LeRobot **0.6.1**. Install the optional `nexuml[lerobot]` dependencies in
-your approved environment before building a dataset; discovery and configuration
-do not import LeRobot, Isaac or ROS. RGB video decoding requires PyAV.
+against LeRobot **0.7.0**. Install `nexuml[lerobot]` in a separate environment
+from Isaac Sim. Both profiles use the workspace lock. Discovery and configuration
+do not import LeRobot, Isaac or ROS. Standard RGB video decoding uses PyAV.
 State/action and local video features are supported. Image-backed features
 (`dtype="image"`) are unsupported, including unselected columns: upstream image
 decoding can follow remote references. Such schemas are rejected before metadata

@@ -69,7 +69,7 @@ params:
   setup_command:
     - sh
     - -c
-    - 'uv sync --locked --python 3.12 --all-packages --all-extras && "$UV_PROJECT_ENVIRONMENT/bin/python" tests/fixtures/physical_ai_native_setup.py'
+    - 'uv sync --locked --python 3.12 --all-packages --extra all --extra isaac --extra spectator && "$UV_PROJECT_ENVIRONMENT/bin/python" tests/fixtures/physical_ai_native_setup.py'
   py_executable: >-
     sh -c 'export LD_LIBRARY_PATH="$UV_PROJECT_ENVIRONMENT/native-runtime/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; exec "$UV_PROJECT_ENVIRONMENT/bin/python" -u -X faulthandler "$@"' nexuml-private-python
   entrypoint_resources:

@@ -90,7 +90,7 @@ mcap = [
     "mcap-ros2-support>=0.5.7",
 ]
 robots = [
-    "nexuml-library[isaac,lerobot,mujoco]",
+    "nexuml-library[isaac,mujoco]",
 ]
 all = [
     "nexuml-library[audio,data,pretrained,eval,reinforcement]",

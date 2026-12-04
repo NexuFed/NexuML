@@ -72,8 +72,10 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
-          # Type-check every optional source against the locked native Python profile.
-          uv sync --locked --all-packages --all-extras --python 3.12
+          # Keep Isaac and LeRobot dependencies out of each other's runtime.
+          uv sync --locked --all-packages --all-extras --no-extra lerobot --no-extra lerobot-lance --python 3.12
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot" \
+            uv sync --locked --extra lerobot-lance --python 3.12 --no-build --no-install-workspace
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
 
@@ -103,7 +105,7 @@ jobs:
       - name: Type check
         id: type
         continue-on-error: true
-        run: ty check
+        run: ty check --extra-search-path "$RUNNER_TEMP/nexuml-lerobot/lib/python3.12/site-packages"
 
       - name: Verify static checks
         if: ${{ always() && (steps.lint.outcome != 'success' || steps.format.outcome != 'success' || steps.type.outcome != 'success') }}
@@ -144,7 +146,7 @@ jobs:
         run: |
           # The native workspace lock only covers Python 3.12.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
-            uv sync --locked --all-packages --extra all --extra dev --python 3.12
+            uv sync --locked --all-packages --extra all --extra dev --extra lerobot-lance --extra hdf5 --python 3.12
           else
             uv venv --python "${{ matrix.python-version }}" "$UV_PROJECT_ENVIRONMENT"
             uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" -e ".[dev,all,dali]"

@@ -16,7 +16,7 @@ def test_robots_is_library_owned_forwarded_and_excluded_from_all():
     integrations = list(map(Requirement, library["project"]["optional-dependencies"]["robots"]))
     assert len(integrations) == 1
     assert integrations[0].name == "nexuml-library"
-    assert integrations[0].extras == {"isaac", "lerobot", "mujoco"}
+    assert integrations[0].extras == {"isaac", "mujoco"}
     for manifest in (core, library):
         project = manifest["project"]
         assert project["requires-python"] == ">=3.12"
@@ -73,7 +73,7 @@ def test_native_validation_lock_has_one_opencv_provider():
     assert Version(requests["version"]) >= Version("2.32.4")
 
 
-def test_workspace_dependency_requirements_use_only_minimum_versions():
+def test_workspace_pins_are_separate_from_published_requirements():
     for path in (Path("pyproject.toml"), Path("library/pyproject.toml")):
         manifest = tomllib.loads(path.read_text())
         project = manifest["project"]
@@ -82,7 +82,6 @@ def test_workspace_dependency_requirements_use_only_minimum_versions():
             project["dependencies"],
             *project["optional-dependencies"].values(),
             *manifest.get("dependency-groups", {}).values(),
-            uv.get("constraint-dependencies", []),
             uv.get("override-dependencies", []),
             uv.get("exclude-dependencies", []),
         )
@@ -97,6 +96,14 @@ def test_workspace_dependency_requirements_use_only_minimum_versions():
                         path,
                         value,
                     )
+    core = tomllib.loads(Path("pyproject.toml").read_text())
+    pins = list(map(Requirement, core["tool"]["uv"]["constraint-dependencies"]))
+    lock = tomllib.loads(Path("uv.lock").read_text())
+    for requirement in pins:
+        versions = [
+            package["version"] for package in lock["package"] if package["name"] == requirement.name
+        ]
+        assert versions and all(version in requirement.specifier for version in versions)
 
 
 def test_numpy_override_supports_python314_wheels():
