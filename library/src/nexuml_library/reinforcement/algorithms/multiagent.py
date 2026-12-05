@@ -344,6 +344,9 @@ class _MultiAgentRuntime(nn.Module):
         Raises:
             ValueError: If the physical environment/time axes are missing.
         """
+        if rollout.ndim == 3 and rollout.names[-1] == "time":
+            # Collector workers contribute independent sets of environments.
+            rollout = rollout.flatten(0, 1)
         if rollout.ndim != 2:
             raise ValueError("Grouped GAE requires root [environment,time] rollout axes")
         if "shifted_valid" in rollout.keys():

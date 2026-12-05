@@ -136,6 +136,29 @@ def test_native_loss_estimator_identity_axes_and_real_owned_updates(factory):
 
 
 @pytest.mark.parametrize("factory", [isaac_pendulum_ippo, isaac_pendulum_mappo])
+def test_grouped_worker_batches_preserve_independent_gae(factory):
+    policy, algorithm = build(factory)
+    first = rollout(policy, algorithm, seed=7)
+    second = rollout(policy, algorithm, seed=8)
+    first["next", "cart", "done"][:, 2] = True
+    first["next", "cart", "terminated"][:, 2] = True
+    first["cart", "valid"][:, 3:] = False
+    second["next", "cart", "done"][:, 1] = True
+    second["next", "cart", "truncated"][:, 1] = True
+
+    workers = torch.stack((first, second))
+    assert workers.batch_size == (2, 2, 5) and workers.names[-1] == "time"
+    combined = algorithm.prepare(workers)
+    assert combined.batch_size == (4, 5)
+    expected = torch.cat((algorithm.prepare(first), algorithm.prepare(second)))
+    for group in policy.contract.groups:
+        for key in ("valid", "action_log_prob", "advantage", "value_target"):
+            torch.testing.assert_close(combined[group, key], expected[group, key])
+        for key in ("terminated", "truncated"):
+            assert torch.equal(combined["next", group, key], expected["next", group, key])
+
+
+@pytest.mark.parametrize("factory", [isaac_pendulum_ippo, isaac_pendulum_mappo])
 def test_local_actor_and_ippo_value_independence_and_mappo_cross_group_gradients(factory):
     policy, algorithm = build(factory)
     data = rollout(policy, algorithm)
