@@ -304,17 +304,23 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             and torch.device(device) != torch.device("cuda", learner_index)
         ):
             raise ValueError("Resolved learner must use the selected CUDA device index")
-        if len(indices) != 1 and learner_index is None:
+        if len(indices) == 1:
+            return
+        if learner_index is None:
             raise ValueError(
                 "Isaac split placement requires an explicit learner CUDA device index "
                 "(training.devices='N,')"
             )
-        if len(indices) != 1 and (
+        if (
             self.physics != "isaacsim_physx"
             or self.arena_factory is not None
             or self.describe().groups
         ):
             raise ValueError("Isaac split placement is limited to single-agent PhysX")
+        if collector.policy_sync_interval_batches != 1:
+            raise ValueError("Isaac split placement requires policy publication after every batch")
+        if str(training.precision) != "32-true":
+            raise ValueError("Isaac split placement requires training.precision='32-true'")
 
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Validate playback mode without opening a native application.

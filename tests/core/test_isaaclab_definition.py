@@ -473,6 +473,23 @@ def test_preflight_accepts_same_cuda_device_without_probing(
     assert reference_environment().validate_training(training, device=learner) is None
 
 
+@pytest.mark.parametrize("inference", ["cuda:0", "cuda:1"])
+def test_split_preflight_requires_current_policy_and_full_precision(training, inference):
+    training.devices = "1,"
+    training.collector.policy_device = inference
+    definition = reference_environment()
+    definition.validate_training(training, device="cuda:1")
+
+    training.collector.policy_sync_interval_batches = 2
+    with pytest.raises(ValueError, match="policy publication after every batch"):
+        definition.validate_training(training, device="cuda:1")
+
+    training.collector.policy_sync_interval_batches = 1
+    training.precision = "16-mixed"
+    with pytest.raises(ValueError, match="training.precision='32-true'"):
+        definition.validate_training(training, device="cuda:1")
+
+
 def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
     training.accelerator = "cpu"
     training.collector = CollectorSpec.model_validate(
