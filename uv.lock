@@ -3493,6 +3493,11 @@ isaac-image = [
     { name = "nexuml", extra = ["all", "dev"] },
     { name = "nexuml-library", extra = ["all", "mujoco", "video"] },
 ]
+isaac-kitless = [
+    { name = "hydra-core" },
+    { name = "isaaclab" },
+    { name = "nexuml", extra = ["library", "reinforcement"] },
+]
 native-sources = [
     { name = "mujoco-usd-converter" },
     { name = "torch" },
@@ -3570,6 +3575,11 @@ isaac-image = [
     { name = "isaaclab", extras = ["ov", "viser"], specifier = ">=3.0", index = "https://pypi.nvidia.com/" },
     { name = "nexuml", extras = ["all", "dev"], editable = "." },
     { name = "nexuml-library", extras = ["all", "mujoco", "video"], editable = "library" },
+]
+isaac-kitless = [
+    { name = "hydra-core", specifier = ">=1.4.0rc3" },
+    { name = "isaaclab", specifier = ">=3.0,<3.1", index = "https://pypi.nvidia.com/" },
+    { name = "nexuml", extras = ["library", "reinforcement"], editable = "." },
 ]
 native-sources = [
     { name = "mujoco-usd-converter", specifier = ">=0.6.1", index = "https://pypi.org/simple" },
