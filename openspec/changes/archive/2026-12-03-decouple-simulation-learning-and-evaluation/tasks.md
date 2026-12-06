@@ -42,7 +42,7 @@ robots and real-world recordings are outside this change.
 ## 2. Independent device placement (optional split; direct CUDA is primary)
 
 - [x] 2.1 Extend existing collector config/validation for independent environment, rollout policy, storage and learner devices; preserve direct single-GPU defaults, native batches and no forced host copies.
-- [ ] 2.2 Qualify optional same-host separate-GPU simulation/inference and GPU learner with one synchronous collector; implement explicit admission, mapping and device-to-device or measured batch staging, actual frame/terminal/GAE/weight parity, cleanup and baseline comparison. Never require CPU learning. Implement software and negative tests first; if two compatible visible GPUs unavailable, leave only live evidence blocked.
+- [x] 2.2 Qualify optional same-host separate-GPU simulation/inference and GPU learner with one synchronous collector; implement explicit admission, mapping and device-to-device or measured batch staging, actual frame/terminal/GAE/weight parity, cleanup and baseline comparison. Never require CPU learning. Implement software and negative tests first; if two compatible visible GPUs unavailable, leave only live evidence blocked.
 - [x] 2.3 Test CPU/GPU transition ownership and batch boundaries; record GPU memory/utilization and copy throughput separately from physics/learning time.
 
 ## 2a. Primary distributed GPU learning (co-located DDP; implement before optional split/remote expansion)

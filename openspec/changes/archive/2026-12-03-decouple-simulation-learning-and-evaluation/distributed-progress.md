@@ -576,11 +576,75 @@ NEXUML_RUN_SIMULATOR_TESTS=1 NEXUML_TEST_RAY_NATIVE_SNAPSHOT=1 \
   -q tests/core/test_isaaclab_integration.py -k snapshot_evaluator
 ```
 
+## Same-host split PPO on main-gpu-01
+
+**§2.2 passed.** `default/nex212-pair-kit-s2` ran the five
+`native_ppo_placement` tests at `e8803f4bd45203417b41a52680316be4243b8691`
+(5 passed in 222.79 s). Each PhysX layout ran 128 native and exported
+frames, two 64-frame rollouts, eight optimizer steps and a fresh native
+process. The oracle forced both a track-limit termination and an
+independent timeout, distinguished the final state from the reset state,
+checked GAE against an independent recurrence and ending-state critic
+value, and compared the batch leaves and published weights bit-for-bit.
+Both behavior likelihoods matched the current actor within the fixture's
+tolerance. The collector shut down and each PhysX context cleared.
+
+The Job used `nvcr.io/nvidia/isaac-sim:6.2.0` at digest
+`sha256:bcb96e0b87c28ad446a2a6a2f0fdb7d82b9867f18b96a94c796912c61f07337f`
+and installed the workspace's `isaac-image` group with
+`uv sync --locked --no-build --no-install-workspace`; only the two
+workspace distributions were built. Lock SHA-256:
+`792ba905b0292e634cb58e6f9c8c48dc50003e8d88ca68b9f96abd8dc7f493fe`.
+CPython 3.12.14, Isaac Lab 3.0.0, Torch 2.11.0+cu130, TorchRL 0.14.0,
+TensorDict 0.14.2, Lightning 2.6.5, Newton 1.6.1 and Warp 1.17.0.
+The image supplied Kit; the registry Isaac Sim Python extra was not installed.
+The actual `default/nex212-pair-harbor-s1` image pull timed out before it
+could resolve the pinned Harbor manifest; NGC worked without a pull secret.
+
+One container saw both RTX 5060 Ti GPUs (16,311 MiB each, driver 620.70.06,
+compute 12.0, PCIe topology `PHB`). CUDA ordinals 0 and 1 mapped to
+`GPU-58b0088d-5e5f-bbcf-af6d-6f324ef171d1` at `01:00.0` and
+`GPU-307c9a8a-0bd6-d87d-9a5e-fda85d9041b5` at `03:00.0`. CUDA reported
+no peer access in either direction. Both 64 MiB `.to()` copies matched
+every value; CUPTI reported DtoH and HtoD, 64 MiB per leg. Fenced wall
+medians over six warm copies were 2.956 and 2.980 ms (22.70 and 22.52 GB/s).
+The application kept simulation, inference, rollouts and optimizers on
+their declared GPUs; host staging was in the CUDA transfer.
+
+Matched benchmark in `default/nex212-pair-profile-s3`: native
+`Isaac-Cartpole` with `isaacsim_physx`, seed 0, 64 worlds, 16 ticks/batch,
+eight batches, one PPO epoch and two minibatches per batch. Each layout
+finished 8,192 native frames and 32 optimizer steps. Discarding the first
+two batches, the rate uses the median of summed phase durations:
+
+| Inference / learner (simulation and storage `cuda:0`) | Warm frames/s | Median collect / batch copy / update / publication (ms) | Cross-GPU logical bytes: batch / weights |
+| --- | ---: | --- | --- |
+| `cuda:0` / `cuda:0` | 12,034 | 76.228 / 0.012 / 8.847 / — | 0 / 0 |
+| `cuda:0` / `cuda:1` | 12,622 | 70.662 / 0.288 / 9.763 / 0.630 | 67,584 / 18,440 |
+| `cuda:1` / `cuda:1` | 11,930 | 77.273 / 0.253 / 8.692 / — | 67,584 / 0 |
+
+Split inference also includes per-step device transfers in collection time.
+Training losses were finite; the layouts ended 65/54/59 track-limit
+episodes in this short run. The dedicated 128-frame oracle supplies the
+timeout evidence. This single-seed benchmark measures placement overhead.
+`nex212-pair-kit-s2` exited zero in the container; its workstation log
+wrapper failed after the suite completed. `nex212-pair-profile-s3` emitted
+all three valid state receipts and cleared every native context before its
+subsequent visual setup failed because the upstream container lacked Git.
+Both Jobs and their pods were removed. The independent Newton RGB test
+uses the candidate source directly instead of patching in the image.
+
+Workstation receipts: `/tmp/opencode/nex212-main-gpu-pair-sI27Ti/`.
+`nex212-pair-kit-s2.log` SHA-256:
+`8c7e9d2df4841c0b1b966a536d0cbd218fdec74c9eedc388879ed770a0df920b`.
+`nex212-pair-profile-s3.log` SHA-256:
+`eeac710ff691aa4a48bbc34ef6162f468547e601be406527aa129482d7fc7360`.
+
 ## Pending acceptance and reproduction
 
 | Task | Software status | Live status |
 | --- | --- | --- |
-| 2.2 | Explicit GPU roles, validation, and TorchRL device transfers implemented | Separate-device and P2P receipts need a compatible GPU pair |
+| 2.2 | Explicit GPU roles, validation, and TorchRL device transfers implemented | [Pass for same-host PhysX with measured CUDA staging](#same-host-split-ppo-on-main-gpu-01) |
 | 2a.2–2a.3 | NCCL preflight and matched benchmark runnable | Two-node fit/resume, strong/weak scaling, fixed-global held-out outcomes and NCCL payloads measured; same-host peer still unqualified |
 | 2a.4 | Synthetic pressure, transfer, terminal/GAE and weight-parity fixture; public native RGB fit fixture | Co-located native image-input fit passes; split visual and large-model results unqualified |
 | 3.4–3.5 | Actor admission, CUDA learner, published weights and native checkpoint/recovery proven with local resources | Three-node fit, export and resume passed with a simulator-free GPU learner; matched direct, remote and two-node DDP rates measured. Grouped Ray rollout unsupported |
