@@ -640,13 +640,129 @@ Workstation receipts: `/tmp/opencode/nex212-main-gpu-pair-sI27Ti/`.
 `nex212-pair-profile-s3.log` SHA-256:
 `eeac710ff691aa4a48bbc34ef6162f468547e601be406527aa129482d7fc7360`.
 
+### Native visual PPO and memory pressure
+
+`default/nex212-pair-final-s4` completed on `main-gpu-01` with exit 0.
+Its checked input archive SHA-256 was
+`f1f6e4507d2aa0fd40be66786b7752fb3c38d1a9148338164a4fe1585d16b554`
+at candidate `4380eb505032db5c24b86e04d4b3cb3cfab62c2b`. The exercised
+application, tests, manifests and lock match commit
+`32a0ad83c1868cf61037a4c037fb8b41227c89a4`. The same upstream image
+reported bundled version `6.2.0-rc.14+release.52805.02189a84.gl`.
+The image, dependency lock, devices and driver match the state proof above.
+The installed workspace wheel SHA-256 values were
+`782a7a1d78cac01bb911832e916edcb45c45aa063e928edc3507fb39003e4eb8`
+for `nexuml` and
+`8f78aed8302e32425e37c26968faf14177e70a9c79d0bf8f58e3333e4f23fcdf`
+for `nexuml-library`.
+
+The existing RGB Cartpole recipe uses the Lab camera scene with Newton/MJWarp
+and the native Newton renderer. Each world produces one 32×32 RGB frame per
+60 Hz control tick; the GPU runtime builds two normalized FP32 CHW history
+frames. Camera geometry SHA-256:
+`e096e71095db08a90719aeedd2a81d379e3d125245f99b74d545b93bd69fdad5`.
+Split admission now includes single-agent Newton/MJWarp with a direct
+collector, explicit CUDA roles, FP32 and per-batch publication. Split
+process/Ray placement, grouped/Arena tasks, and OvPhysX are outside this
+receipt. The focused negative tests reject unsupported native split
+topologies, stale publication, mixed split precision, FSDP and mixed-precision
+RL DDP before constructing the native environment. No PEFT, frozen-backbone
+optimization, sharded checkpoint/export or VLA objective is qualified.
+
+The existing native suite passed **7 tests**, including co-located RGB
+(symmetric and asymmetric critics), split learner and split inference,
+plus all three PhysX placements. Each native test finished **128 frames,
+two batches and eight optimizer steps** and reloaded its export at frame
+128. In both RGB split profiles the learner batch preserved every stored
+leaf bit-for-bit. The native terminal RGB histories matched the learner's
+ending histories before reset. Truncation bootstrapped from the ending
+critic observation; GAE and value targets matched the independent reference.
+Both batches used exact current actor weights and reproduced the behavior
+likelihood. All configurations released their collectors and native contexts.
+The final focused software suite passed **127 tests**.
+
+Matched visual benchmark: seed 0, four worlds, 16 ticks/batch, one PPO
+epoch and two minibatches per batch. Eight batches yielded **512 frames
+and 32 optimizer steps** per layout. Each recorded 128 native timeouts and
+no track-limit terminations. Rates use the median summed phase time after
+the first two batches. Memory values are peak Torch allocations and
+maximum sampled device-wide usage, in MiB, grouped by CUDA ordinal:
+
+| Inference / learner (simulation and storage `cuda:0`) | Warm frames/s | Median collect / batch copy / update / publication (ms) | Torch peak / sampled device use, GPU 0; GPU 1 |
+| --- | ---: | --- | --- |
+| `cuda:0` / `cuda:0` | 1,094 | 51.547 / 0.008 / 6.969 / — | 41.91 / 313; — |
+| `cuda:0` / `cuda:1` | 1,085 | 50.734 / 0.459 / 7.379 / 0.410 | 18.82 / 275; 39.14 / 235 |
+| `cuda:1` / `cuda:1` | 959 | 58.231 / 0.455 / 7.725 / — | 8.94 / 263; 38.39 / 235 |
+
+Each visual batch stored 3,147,904 logical bytes, of which 3,145,728
+were processed RGB. The four raw frames used 12,288 bytes per tick.
+The actor replica used 786,824 bytes, critic 1,590,020 bytes and Adam
+moment tensors 4,753,688 bytes; moments stayed on the learner GPU.
+In both split profiles the CUPTI batch trace recorded 3,147,904 bytes
+for each staging leg. Split learner also staged each 786,824-byte
+actor publication; split inference shared the learner actor and traced
+1,574,528 bytes to inference and 2,048 back to simulation during a
+64-frame collection. There were minor host copies for native bookkeeping,
+but no CPU policy inference, optimizer compute or model offload.
+The state-only repeat at this revision yielded 13,634 / 13,335 / 11,545
+warm frames/s on the same pair; this is a placement comparison, with
+variation between runs, not a speedup or learning-quality claim.
+
+The separate synthetic FP32 CNN pressure fixture ran all three layouts
+with 2,048 128×128 RGB frames, batch 64 and 128 channels. It compared
+every transferred pixel, both policy publications and a termination vs.
+timeout GAE oracle. It used 96 MiB RGB storage, 15,368-byte replicas,
+30,752 bytes of Adam state, a 12 MiB normalized input and a 124.03 MiB
+convolution output. Placing inference on GPU 1 reduced the maximum
+allocated CUDA memory on GPU 0 from 365.20 to 96.00 MiB in the warm
+forward phase while GPU 1 held 281.14 MiB. The warm split-inference
+input, action return and learner copy moved 3,145,728 / 512 / 100,663,296
+logical bytes in 0.396 / 0.051 / 4.457 ms; the update used 5.431 ms and
+peaked at 501.16 MiB on GPU 1. The 16-channel repeat reached 176.65 MiB
+on the learner, and the 32,768-channel 16×16 case used 3,932,168 bytes
+per model replica with 7,864,352 bytes of Adam state. Asking for an
+oversized working set or a CPU role failed admission with an actionable
+diagnostic before model allocation.
+
+**§2a.4 passed.** In `default/nex212-pair-headroom-s6`, the same image and
+committed source compared two inference placements with a real
+12,673,587,610-byte reservation on GPU 0. GPU 0 had 3,834,511,360 free
+bytes. Admission rejected inference on that GPU: its 1,166,340,104-byte
+estimated working set exceeded the fixture's 25% free-VRAM budget.
+With the same 512-channel CNN, images, minibatch and reservation, placing inference
+with learning on GPU 1 passed both iterations and their parity checks.
+The warm 96 MiB batch transfer took 4.447 ms, forward took 9.401 ms, and
+the update took 20.566 ms with a 1,696,197,120-byte allocation peak on
+GPU 1. GPU 0 recovered 12,675,186,688 free bytes after the reservation
+and cache were released. The selection used the fixture's conservative
+admission budget; it did not attempt a real OOM. An earlier bootstrap,
+`nex212-pair-headroom-s5`, failed before GPU pressure because it did not
+load the upstream image's Python environment. The retry loaded the
+vendor environment and added no packages.
+
+See [raw receipts and replay inputs](same-host-placement-receipts.tar.gz).
+Archive SHA-256: `8e91e58d67a7f9716c8959cb5a27085eb5281c128882e52306c6b2a141ecc040`.
+`nex212-pair-final-s4.log` and `headroom/nex212-pair-headroom-s6.log` SHA-256:
+`6642bb70812bcb38eebd15f65a96d52f45b7656406da7bad5b7dabee355c7d0e`
+and `f7b342a6c4fe821367f7cc5646b3d5909f0dfc8b881c0fd986ae148d1950f648`.
+Both Jobs completed with exit 0. A subsequent exact-name API check found
+none of the eight owned Jobs or their pods. The archived replay commands
+accept fresh Job names and use the matching committed source:
+
+```bash
+NEX212_SOURCE_REVISION=32a0ad83c1868cf61037a4c037fb8b41227c89a4 \
+  bash "$RECEIPTS/run-job.sh" "$FRESH_JOB_NAME" kit
+NEX212_SOURCE_REVISION=32a0ad83c1868cf61037a4c037fb8b41227c89a4 \
+  bash "$RECEIPTS/headroom/run-job.sh" "$FRESH_HEADROOM_JOB_NAME" kit-pressure
+```
+
 ## Pending acceptance and reproduction
 
 | Task | Software status | Live status |
 | --- | --- | --- |
 | 2.2 | Explicit GPU roles, validation, and TorchRL device transfers implemented | [Pass for same-host PhysX with measured CUDA staging](#same-host-split-ppo-on-main-gpu-01) |
 | 2a.2–2a.3 | NCCL preflight and matched benchmark runnable | Two-node fit/resume, strong/weak scaling, fixed-global held-out outcomes and NCCL payloads measured; same-host peer still unqualified |
-| 2a.4 | Synthetic pressure, transfer, terminal/GAE and weight-parity fixture; public native RGB fit fixture | Co-located native image-input fit passes; split visual and large-model results unqualified |
+| 2a.4 | RGB terminal/GAE, policy publication, and split-admission regressions | [Pass for same-host Newton/MJWarp RGB and measured GPU memory pressure](#native-visual-ppo-and-memory-pressure); large models remain outside this reference |
 | 3.4–3.5 | Actor admission, CUDA learner, published weights and native checkpoint/recovery proven with local resources | Three-node fit, export and resume passed with a simulator-free GPU learner; matched direct, remote and two-node DDP rates measured. Grouped Ray rollout unsupported |
 | 4.4 | Rank-zero snapshots, separate process/Ray GPU evaluation and bounded cancellation | Native Kit-less PPO and separate-node GPU snapshot evaluation overlapped; final snapshot drained |
 | 4a.1, 4a.4, 4a.6 | Typed viewer selection, restricted native Kit toolbar, endpoint admission, native headless RGB and selected-rank/collector Viser routing tested | Two-node Viser attach, disconnect and cancel passed. NVIDIA client decoded and displayed moving Cartpole policy playback via private NetBird. Socket release passed in separate runs. Forwarded Windows X11 remains unqualified. |

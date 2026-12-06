@@ -30,7 +30,7 @@ limits. The evidence below does not broaden the historical lanes.
 | Installed simulator-free CUDA learner | Pass from the generated workspace lock and installed wheels: 32 frames/eight optimizer steps, then fresh resume to 48 frames/12 steps and reload of both exports. This direct-PPO CI check does not qualify a clean native simulator install or a released image. |
 | Fresh official Isaac install (§6.3) | Pass on an RTX 5080 pod: one locked environment ran Newton CUDA fit/resume without Kit and 24 headless PhysX playback steps with Kit. The three accepted upstream metadata conflicts remain. Graphics playback is qualified separately on the prepared image; this pod did not exercise OvPhysX. |
 | Same-host native state PPO (§2.2) | [Pass on two RTX 5060 Ti GPUs](distributed-progress.md#same-host-split-ppo-on-main-gpu-01): native PhysX control, split learner, and split inference; real terminal and timeout GAE, staged transfers, exact weights and exports. Warm rates 12,034 / 12,622 / 11,930 frames/s, respectively. No peer access on this pair. |
-| Direct native RGB and visual pressure | Native co-located RGB and asymmetric critic passed. The two-GPU synthetic pressure fixture passed all three role placements, including version and terminal/truncation GAE oracles. Native split RGB is a separate qualification. |
+| Same-host native RGB and memory pressure (§2a.4) | [Pass on the same pair](distributed-progress.md#native-visual-ppo-and-memory-pressure): co-located, split learner and split inference with native Newton/MJWarp RGB PPO at 1,094 / 1,085 / 959 warm frames/s. The independent CUDA headroom workload rejected inference on the constrained simulation GPU and passed when inference moved to the learner GPU. FP32 single-agent direct PPO; no PEFT, sharding or VLA claim. |
 
 Post-merge evidence at `70204139` and the follow-up checkpoint guard is
 recorded in the [ledger](distributed-progress.md#post-merge-checks):
@@ -318,5 +318,5 @@ This follows the [design's ownership and precedence](design.md#related-changes-o
 Sync only qualified deltas into authoritative specs at archival; do not
 rewrite historical requirements or completion records.
 
-OpenSpec task statuses are authoritative. Leave remaining tasks unchecked and
-do not archive the change as complete.
+OpenSpec task statuses are authoritative. Receipts qualify the recorded
+profiles and do not broaden historical lanes.
