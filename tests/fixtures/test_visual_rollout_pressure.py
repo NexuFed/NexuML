@@ -57,7 +57,7 @@ def test_rgb_terminal_gae_cpu_reference():
     _check_gae(torch.device("cpu"), torch.device("cpu"))
 
 
-@pytest.mark.parametrize("configuration", ["split-learner", "split-inference", "fsdp", "ddp-mixed"])
+@pytest.mark.parametrize("configuration", ["ovphysx", "process", "fsdp", "ddp-mixed"])
 def test_native_rgb_rejects_unqualified_configuration(configuration, monkeypatch):
     from nexuml.execution.semantics import ExecutionError, ensure_distributed_semantics
     from nexuml.training.reinforcement import NexuRLLightningModule
@@ -80,8 +80,13 @@ def test_native_rgb_rejects_unqualified_configuration(configuration, monkeypatch
         match = "training.strategy='auto' or 'ddp'"
     else:
         training.devices = "1,"
-        if configuration == "split-inference":
-            training.collector.policy_device = "cuda:1"
-        match = "split placement is limited to single-agent PhysX"
+        training.collector.policy_device = "cuda:1"
+        if configuration == "process":
+            training.collector.backend = "process"
+        else:
+            scenario.interaction.environment = scenario.interaction.environment.model_copy(
+                update={"physics": "ovphysx"}
+            )
+        match = "split placement requires direct single-agent PhysX or Newton/MJWarp"
     with pytest.raises(ValueError, match=match):
         NexuRLLightningModule(scenario)

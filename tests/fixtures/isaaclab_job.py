@@ -495,14 +495,16 @@ def _placement(config):
     learner = torch.device(f"cuda:{training.devices.rstrip(',')}")
     transfer = NexuRLLightningModule.transfer_batch_to_device
     check_terminal = scenario.name == "isaac-cartpole-ppo"
+    check_rgb = "rgb" in scenario.interaction.environment.describe().observations
     privilege = tuple(scenario.interaction.environment.describe().critic_observations)
     native_step = _IsaacLabRuntime.step
     stepped_frames = 0
     first_final = None
+    native_rgb = []
 
     def step(runtime, action):
         nonlocal stepped_frames, first_final
-        if not stepped_frames:
+        if check_terminal and not stepped_frames:
             # End one episode by leaving the track and another by timeout.
             native = runtime.native
             robot = native.scene["robot"]
@@ -514,8 +516,12 @@ def _placement(config):
             robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(positions))
             native.episode_length_buf[1] = native.max_episode_length - 1
         transition = native_step(runtime, action)
-        if not stepped_frames:
+        if check_terminal and not stepped_frames:
             first_final = transition.observation["observation"].clone()
+        if check_rgb:
+            frame = transition.observation["rgb"]
+            assert frame.device == torch.device(spec.env_device)
+            native_rgb.append(frame.clone())
         stepped_frames += action.numel()
         return transition
 
@@ -531,6 +537,7 @@ def _placement(config):
     class Placement(Callback):
         batches = 0
         gae_batches = 0
+        rgb_reset_differences = 0
         initial_critic = None
         initial_actor = None
 
@@ -570,6 +577,21 @@ def _placement(config):
                 ending = batch["next", "observation"][:, 0]
                 torch.testing.assert_close(ending, first_final, rtol=0, atol=0, check_device=False)
                 assert (ending[:2] != batch["observation"][:2, 1]).any(dim=-1).all()
+            if check_rgb:
+                rgb = batch["rgb"]
+                following = batch["next"]
+                ending = following["rgb"]
+                assert rgb.dtype == ending.dtype == torch.float32 and rgb.shape[-3:] == (6, 32, 32)
+                torch.testing.assert_close(
+                    ending, torch.stack(native_rgb, dim=1), rtol=0, atol=0, check_device=False
+                )
+                native_rgb.clear()
+                timeout = following["truncated"][:, :-1, 0]
+                assert timeout.any()
+                self.rgb_reset_differences += (
+                    (ending[:, :-1][timeout] != rgb[:, 1:][timeout]).flatten(1).any(1).sum().item()
+                )
+            if self.batches == 0 and (check_terminal or check_rgb):
                 pl_module.algorithm.gae.register_forward_hook(self.check_gae)
             assert collector.env_device == torch.device(spec.env_device)
             assert all(p.device == inference for p in collector.policy.parameters())
@@ -610,15 +632,21 @@ def _placement(config):
     proof = Placement()
     with (
         patch.object(NexuRLLightningModule, "transfer_batch_to_device", checked_transfer),
-        patch.object(_IsaacLabRuntime, "step", step) if check_terminal else nullcontext(),
+        patch.object(_IsaacLabRuntime, "step", step)
+        if (check_terminal or check_rgb)
+        else nullcontext(),
     ):
         result = run(scenario, observer=proof, enable_progress_bar=False)
     assert proof.batches == 2 and result.trainer.global_step == 8
     assert result.lightning_module.fit_device == str(learner)
     assert result.lightning_module._collector is None
-    if check_terminal:
+    if check_terminal or check_rgb:
         assert proof.gae_batches == proof.batches and stepped_frames == training.total_frames
+    if check_terminal:
         print("NATIVE_PPO_TERMINAL_AND_GAE_VERIFIED", flush=True)
+    if check_rgb:
+        assert proof.rgb_reset_differences > 0
+        print("NATIVE_PPO_RGB_TERMINAL_AND_GAE_VERIFIED", flush=True)
     if privilege:
         trained = result.lightning_module.algorithm
         for before, module in (

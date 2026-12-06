@@ -474,10 +474,11 @@ def test_preflight_accepts_same_cuda_device_without_probing(
 
 
 @pytest.mark.parametrize("inference", ["cuda:0", "cuda:1"])
-def test_split_preflight_requires_current_policy_and_full_precision(training, inference):
+@pytest.mark.parametrize("physics", ["isaacsim_physx", "newton_mjwarp"])
+def test_split_preflight_requires_current_policy_and_full_precision(training, inference, physics):
     training.devices = "1,"
     training.collector.policy_device = inference
-    definition = reference_environment()
+    definition = reference_environment(physics=physics)
     definition.validate_training(training, device="cuda:1")
 
     training.collector.policy_sync_interval_batches = 2

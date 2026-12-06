@@ -276,6 +276,8 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
     [
         (True, 0, 0, False),
         (True, 0, 0, True),
+        (True, 0, 1, False),
+        (True, 1, 1, False),
         (False, 0, 0, False),
         (False, 0, 1, False),
         (False, 1, 1, False),
@@ -283,6 +285,8 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
     ids=[
         "rgb-colocated",
         "rgb-asymmetric",
+        "rgb-split-learner",
+        "rgb-split-inference",
         "physx-colocated",
         "physx-split-learner",
         "physx-split-inference",
@@ -299,7 +303,6 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner, asymmetric):
     from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_rgb_cartpole_ppo
     from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
-    # The RGB reference uses Newton; direct split placement is only supported with PhysX.
     reference = isaac_rgb_cartpole_ppo if rgb else isaac_cartpole_ppo
     scenario = reference(total_frames=128, frames_per_batch=64, num_envs=4)
     training = scenario.training
@@ -331,6 +334,8 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner, asymmetric):
     assert "NATIVE_PPO_PLACEMENT_AND_ON_POLICY_PARITY_VERIFIED" in log
     if asymmetric:
         assert "NATIVE_ASYMMETRIC_PPO_VERIFIED" in log
+    if rgb:
+        assert "NATIVE_PPO_RGB_TERMINAL_AND_GAE_VERIFIED" in log
     if not rgb:
         assert "NATIVE_PPO_TERMINAL_AND_GAE_VERIFIED" in log
         assert "SimulationContext cleared" in log

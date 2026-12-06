@@ -312,11 +312,14 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                 "(training.devices='N,')"
             )
         if (
-            self.physics != "isaacsim_physx"
+            self.physics not in ("isaacsim_physx", "newton_mjwarp")
+            or collector.backend != "direct"
             or self.arena_factory is not None
             or self.describe().groups
         ):
-            raise ValueError("Isaac split placement is limited to single-agent PhysX")
+            raise ValueError(
+                "Isaac split placement requires direct single-agent PhysX or Newton/MJWarp"
+            )
         if collector.policy_sync_interval_batches != 1:
             raise ValueError("Isaac split placement requires policy publication after every batch")
         if str(training.precision) != "32-true":
