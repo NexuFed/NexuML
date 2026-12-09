@@ -171,7 +171,8 @@ class _PPORuntime(nn.Module):
         ]
 
     def update(self, rollout, *, lightning_module, optimizers):
-        rollout = rollout.detach().clone()
+        # GAE adds fields; the actor and critic still copy inputs before running layers.
+        rollout = rollout.detach().clone(False)
         with torch.no_grad():
             self.gae(rollout)
         flat = rollout.reshape(-1)

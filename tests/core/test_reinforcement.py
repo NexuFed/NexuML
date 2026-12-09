@@ -90,6 +90,12 @@ def test_ppo_actor_parameters_log_prob_and_gradients_match_compiled_rgb_policy(t
         },
         batch_size=[4],
     )
+    untouched = observation.clone()
+
+    def inplace_image_preprocess(_pipeline, args):
+        args[0]["rgb"].mul_(0.5)
+
+    preprocess = policy.pipeline.register_forward_pre_hook(inplace_image_preprocess)
     parameters = policy.forward_parameters(observation)
     rollout = actor(observation.clone())
     for key in adapter.parameter_keys.values():
@@ -109,10 +115,13 @@ def test_ppo_actor_parameters_log_prob_and_gradients_match_compiled_rgb_policy(t
         strict=True,
     ):
         torch.testing.assert_close(actual_grad, expected_grad, rtol=0, atol=0)
+    torch.testing.assert_close(observation, untouched, rtol=0, atol=0)
 
+    # Export an ordinary graph; the in-place hook above only probes input ownership.
+    preprocess.remove()
     package = export_package(policy, tmp_path / "policy")
     actor_input = observation.select(*contract.observations)
-    expected_action = adapter(parameters, deterministic=True)["action"].detach()
+    expected_action = policy(actor_input)["action"].detach()
     inputs = tmp_path / "actor-input.pt"
     torch.save((actor_input.to_dict(), expected_action), inputs)
     subprocess.run(
@@ -545,7 +554,9 @@ def test_lightning_collects_only_after_the_previous_learner_update(
             rollout_sizes.append(rollout.numel())
             sample_ids.append([])
             rollout["transition_id"] = torch.arange(rollout.numel()).reshape(rollout.batch_size)
+            original = rollout.clone()
             yield rollout
+            torch.testing.assert_close(rollout, original, rtol=0, atol=0)
 
     def trace_minibatch(_loss, args):
         (samples,) = args

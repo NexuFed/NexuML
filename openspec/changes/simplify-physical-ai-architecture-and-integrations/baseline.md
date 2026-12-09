@@ -174,3 +174,12 @@ IPPO and MAPPO retained grouped parameter, action and target axes. The grouped
 tests compared local and centralized critic dependence, terminal/truncation
 targets, team rewards, and identical losses and gradients after perturbing
 masked targets and advantages.
+
+At PPO GAE preparation, a detached container copy replaced the deep rollout
+clone. The 64-transition CUDA comparison (current and final `[3,128,128]`
+RGB, privileged state critic) measured 25,208,320 versus 36,864 peak allocated
+bytes above the input, with identical advantages and targets. Both inputs stayed
+on the learner GPU. This measures preparation, not whole-job memory or throughput.
+The numerical actor test kept in-place layer writes away from caller observations;
+the native buffer-reuse and Newton/PPO oracles also passed. Actor/critic input
+clones and copies of reused simulator output are still needed.
