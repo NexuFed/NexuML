@@ -75,23 +75,29 @@ openspec validate <change> --strict
 `ruff format .` writes formatting; `--check` does not. Use the relevant source/test subset
 during iteration, then the required gate set before requesting review.
 
-## Optional simulator and system tests
+## Simulator and system tests
 
 `requires_simulator` needs `NEXUML_RUN_SIMULATOR_TESTS=1`; `requires_system` needs
 `NEXUML_RUN_SYSTEM_TESTS=1` and configured middleware/server. Hardware tests remain
 manual and require `NEXUML_RUN_HARDWARE_TESTS=1` plus operator review.
 
-The CI `rl-simulators` dispatch input runs scoped CPU visual/MuJoCo and real
-headless GIF/MP4 tests with library `video,mujoco` extras. Normal CI does not install
-these media/simulator extras or start ROS/Gazebo, CARLA or hardware. These checks
-need no tracking server, GPU renderer or stochastic reward threshold:
+Push CI trains and evaluates small MuJoCo CartPole and Reacher policies on CPU.
+It also runs the native Isaac Lab CartPole transition test on a CUDA runner.
+The Isaac job installs the locked `isaac` extra, starts Isaac Sim with PhysX
+and no visualizer, and resolves CartPole assets through Isaac's normal asset
+provider. It needs no pre-cached image, display, or running simulator.
+
+The CI `rl-simulators` dispatch input adds the broader CPU visual/MuJoCo and
+headless GIF/MP4 checks. These need no tracking server, GPU renderer or
+stochastic reward threshold:
 
 ```bash
-uv pip install -e ".[dev,reinforcement]" -e "./library[video,mujoco]"
+uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
 NEXUML_RUN_SIMULATOR_TESTS=1 SDL_VIDEODRIVER=dummy CUDA_VISIBLE_DEVICES='' \
-  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest \
+  OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python -m pytest \
   tests/core/test_simulation_scenarios.py tests/core/test_rl_evaluation.py \
-  tests/tracking/test_evaluation_media.py -q
+  tests/tracking/test_evaluation_media.py \
+  'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' -q
 gh workflow run ci.yml --ref <branch> -f rl-simulators=true
 ```
 

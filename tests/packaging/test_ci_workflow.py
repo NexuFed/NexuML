@@ -558,10 +558,7 @@ def test_required_ci_checks_every_job_and_fails_closed(tmp_path):
     step = gate["steps"][0]
     result_env = {key: value for key, value in step["env"].items() if key.endswith("_RESULT")}
     assert set(result_env.values()) == {f"${{{{ needs.{name}.result }}}}" for name in gate["needs"]}
-    optional = {"RL_SIMULATORS_REQUESTED": "rl-simulators", "ISAACLAB_REQUESTED": "isaaclab"}
-    for key, job in optional.items():
-        assert step["env"][key] == jobs[job]["if"]
-    results = {**dict.fromkeys(result_env, "success"), **dict.fromkeys(optional, "true")}
+    results = dict.fromkeys(result_env, "success")
     env = {**os.environ, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
 
     def run(values):
@@ -577,12 +574,6 @@ def test_required_ci_checks_every_job_and_fails_closed(tmp_path):
     for name in result_env:
         for outcome in ("failure", "skipped", "cancelled"):
             assert run({**results, name: outcome}) == 1, (name, outcome)
-    for requested in optional:
-        result_key = requested.removesuffix("_REQUESTED") + "_RESULT"
-        assert run({**results, requested: "false", result_key: "skipped"}) == 0
-        for outcome in ("failure", "cancelled", "unknown"):
-            assert run({**results, requested: "false", result_key: outcome}) == 1
-        assert run({**results, requested: "unknown"}) == 1
 
 
 def test_ci_identity_checks_tags_before_builds_and_tests():
@@ -592,7 +583,7 @@ def test_ci_identity_checks_tags_before_builds_and_tests():
     assert identity["steps"][-1]["run"] == "python scripts/release_candidate.py eligibility"
     for name in ("static", "package", "studio-static", "studio-build"):
         assert jobs[name]["runs-on"] == "ika-runner"
-    for name in ("static", "test", "studio-static", "docs-checks"):
+    for name in ("static", "test", "studio-static", "docs-checks", "rl-simulators", "isaaclab"):
         assert jobs[name]["needs"] == "release-identity"
     assert set(jobs["docs-checks"]["with"]) == {"version"}
 

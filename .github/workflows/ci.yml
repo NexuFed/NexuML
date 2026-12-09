@@ -4,11 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       rl-simulators:
-        description: Run optional visual/MuJoCo and GIF/MP4 RL integration smokes
-        type: boolean
-        default: false
-      isaaclab:
-        description: Run Isaac GPU acceptance using the pre-cached NEXUML_ISAAC_IMAGE
+        description: Also run the extended visual, MuJoCo, and GIF/MP4 checks
         type: boolean
         default: false
   push:
@@ -281,82 +277,63 @@ jobs:
           if-no-files-found: error
 
   rl-simulators:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
+    needs: release-identity
     runs-on: ika-runner
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+      NEXUML_RUN_SIMULATOR_TESTS: "1"
+      SDL_VIDEODRIVER: dummy
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v10.0.1
         with:
           version: "latest"
-      - name: Install simulator prerequisites
+      - uses: ./.github/actions/prepare-release
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Train and evaluate with MuJoCo on CPU
         run: |
-          uv venv --python 3.12
-          source .venv/bin/activate
-          uv pip install -e ".[dev,reinforcement,tracking]" -e "./library[video,mujoco]"
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - name: Run CPU simulator integrations
-        env:
-          NEXUML_RUN_SIMULATOR_TESTS: "1"
-          SDL_VIDEODRIVER: dummy
-          CUDA_VISIBLE_DEVICES: ""
-        run: >-
-          python -m pytest tests/core/test_simulation_scenarios.py
-          tests/core/test_rl_evaluation.py tests/tracking/test_evaluation_media.py
-          tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco] -q
+          uv sync --locked --python 3.12 --extra dev --extra mujoco
+          .venv/bin/python -c "import mujoco, torchrl"
+          .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py::test_mujoco_policy_smoke
+      - name: Run extended CPU simulator and media checks
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
+        run: |
+          uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
+          .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py \
+            tests/core/test_rl_evaluation.py tests/tracking/test_evaluation_media.py \
+            'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' \
+            -k 'not test_mujoco_policy_smoke'
 
   isaaclab:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.isaaclab }}
+    needs: release-identity
     runs-on: ika-runner-gpu
     timeout-minutes: 40
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v10.0.1
         with:
           version: "latest"
-      - name: Smoke test locked simulator-free CUDA learner
-        run: |
-          mkdir -p "$RUNNER_TEMP/isaaclab-output"
-          output="$(mktemp -d "$RUNNER_TEMP/isaaclab-output/learner.XXXXXX")"
-          scratch="$(mktemp -d "$RUNNER_TEMP/nexuml-learner.XXXXXX")"
-          trap 'rm -rf -- "$scratch"' EXIT
-          export UV_PROJECT_ENVIRONMENT="$scratch/.venv"
-          export NEXUML_LOGS_ROOT="$output/logs"
-          uv sync --locked --python 3.12 --no-default-groups --no-install-workspace --no-build \
-            --extra library --extra reinforcement --extra ray
-          uv build --all-packages --wheel --out-dir "$output/wheels"
-          uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --no-deps "$output/wheels/"*.whl
-          uv pip check --python "$UV_PROJECT_ENVIRONMENT/bin/python"
-          "$UV_PROJECT_ENVIRONMENT/bin/python" -I tests/fixtures/installed_cuda_learner.py "$output"
-      - name: Run prepared Isaac profile without installs or image pulls
+      - uses: ./.github/actions/prepare-release
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Install the locked Isaac runtime
+        run: uv sync --locked --python 3.12 --extra dev --extra isaac
+      - name: Step and reset Isaac Lab CartPole on GPU without a visualizer
         env:
-          NEXUML_ISAAC_IMAGE: ${{ vars.NEXUML_ISAAC_IMAGE }}
+          OMNI_KIT_ACCEPT_EULA: "YES"
+          NEXUML_RUN_SIMULATOR_TESTS: "1"
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
         run: |
-          test -n "$NEXUML_ISAAC_IMAGE"
-          docker image inspect "$NEXUML_ISAAC_IMAGE" >/dev/null
-          install -d -m 0777 "$RUNNER_TEMP/isaaclab-output"
-          docker run --rm --pull never --gpus '"device=0"' --cpus 4 --memory 16g --shm-size 2g \
-            --cap-drop ALL --security-opt no-new-privileges \
-            -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics \
-            -e ACCEPT_EULA=Y -e OMNI_KIT_ACCEPT_EULA=YES \
-            -e NEXUML_RUN_SIMULATOR_TESTS=1 \
-            -e TMPDIR=/workspace/output \
-            -e NEXUML_RUN_SYSTEM_TESTS=0 -e NEXUML_RUN_HARDWARE_TESTS=0 \
-            --workdir /workspace/nexuml \
-            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace/nexuml,readonly" \
-            --mount "type=bind,source=$RUNNER_TEMP/isaaclab-output,target=/workspace/output" \
-            "$NEXUML_ISAAC_IMAGE" /bin/bash -c '
-              export PYTHONPATH="$PWD/src:$PWD/library/src${PYTHONPATH:+:$PYTHONPATH}"
-              exec /env/bin/python tests/fixtures/isaaclab_run.py -m pytest \
-                tests/core/test_isaaclab_integration.py -q \
-                --basetemp=/workspace/output/pytest -o cache_dir=/workspace/output/pytest-cache
-            '
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: isaaclab-acceptance
-          path: ${{ runner.temp }}/isaaclab-output
-          if-no-files-found: warn
-          retention-days: 7
+          unset DISPLAY WAYLAND_DISPLAY
+          .venv/bin/python -c 'import isaaclab, isaacsim, torch; assert torch.cuda.is_available(), "CUDA is unavailable"'
+          .venv/bin/python -m pytest -q \
+            'tests/core/test_isaaclab_integration.py::test_native_manager_and_direct_transition_oracle[isaacsim_physx-Isaac-Cartpole-Direct]'
+
   studio-static:
     name: Studio static
     needs: release-identity
@@ -568,8 +545,6 @@ jobs:
           STUDIO_PACKAGE_RESULT: ${{ needs.studio-package.result }}
           RL_SIMULATORS_RESULT: ${{ needs.rl-simulators.result }}
           ISAACLAB_RESULT: ${{ needs.isaaclab.result }}
-          RL_SIMULATORS_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
-          ISAACLAB_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.isaaclab }}
         run: |
           echo "release-identity: $IDENTITY_RESULT"
           echo "docs: $DOCS_RESULT"
@@ -579,6 +554,8 @@ jobs:
           echo "studio-static: $STUDIO_STATIC_RESULT"
           echo "studio-build: $STUDIO_BUILD_RESULT"
           echo "studio-package: $STUDIO_PACKAGE_RESULT"
+          echo "rl-simulators: $RL_SIMULATORS_RESULT"
+          echo "isaaclab: $ISAACLAB_RESULT"
 
           {
             echo "## CI results"
@@ -592,8 +569,8 @@ jobs:
             echo "| Studio static | $STUDIO_STATIC_RESULT |"
             echo "| Studio build | $STUDIO_BUILD_RESULT |"
             echo "| Studio packages | $STUDIO_PACKAGE_RESULT |"
-            echo "| Optional RL simulators (requested: $RL_SIMULATORS_REQUESTED) | $RL_SIMULATORS_RESULT |"
-            echo "| Optional Isaac Lab (requested: $ISAACLAB_REQUESTED) | $ISAACLAB_RESULT |"
+            echo "| CPU MuJoCo | $RL_SIMULATORS_RESULT |"
+            echo "| Headless Isaac Lab | $ISAACLAB_RESULT |"
             echo ""
             echo "Linux project/tool verified here; macOS and Windows are disabled, not verified."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -605,18 +582,12 @@ jobs:
              [ "$PACKAGE_RESULT" != "success" ] || \
              [ "$STUDIO_STATIC_RESULT" != "success" ] || \
              [ "$STUDIO_BUILD_RESULT" != "success" ] || \
-             [ "$STUDIO_PACKAGE_RESULT" != "success" ]; then
-            echo "One or more required CI jobs failed."
-            exit 1
-          fi
-          case "$RL_SIMULATORS_REQUESTED:$RL_SIMULATORS_RESULT" in
-            true:success|false:success|false:skipped) ;;
-            *) echo "RL simulator checks failed or requested checks were skipped"; exit 1 ;;
-          esac
-          case "$ISAACLAB_REQUESTED:$ISAACLAB_RESULT" in
-            true:success|false:success|false:skipped) ;;
-            *) echo "Isaac Lab checks failed or requested checks were skipped"; exit 1 ;;
-          esac
+             [ "$STUDIO_PACKAGE_RESULT" != "success" ] || \
+             [ "$RL_SIMULATORS_RESULT" != "success" ] || \
+             [ "$ISAACLAB_RESULT" != "success" ]; then
+             echo "One or more required CI jobs failed."
+             exit 1
+           fi
 
       - uses: actions/checkout@v5
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
