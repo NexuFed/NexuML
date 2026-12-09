@@ -153,3 +153,24 @@ interaction, and incompatible checkpoint task/backend changes rejected before
 learner or simulator allocation. The historical null-contract package still
 requires its original reader. Vial application assets and reset data remain
 under the NexuLibrary qualification.
+
+## Shared PPO actor and ordered targets
+
+The state-plus-RGB policy with a privileged critic matched the previous
+parameter path on outputs, sampled-action log probability and actor gradients.
+A fresh process loaded the export and decoded the same actions. The §1 CartPole
+checkpoint restored all 38 named tensors exactly and matched its original
+actor export without a checkpoint-key migration.
+
+Native Newton RGB/asymmetric and Kit PhysX colocated PPO passed actual
+collector/learner weight and log-probability checks, terminal bootstrap and GAE
+oracles, learning and actor reload. The two-rank Gloo replay matched the global
+minibatch reference for metrics and optimizer updates; the separate process
+collectors used current weights. Single- and multi-slot CPU minibatches used
+each collected transition once, including a short final minibatch. Batched
+sequence-dependent actors fail before collector construction.
+
+IPPO and MAPPO retained grouped parameter, action and target axes. The grouped
+tests compared local and centralized critic dependence, terminal/truncation
+targets, team rewards, and identical losses and gradients after perturbing
+masked targets and advantages.

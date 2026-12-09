@@ -33,6 +33,7 @@ from nexuml.core.types import (
     RLEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
+    TensorFieldContract,
 )
 from nexuml.reinforcement.collector import (
     EnvironmentFactory,
@@ -46,7 +47,7 @@ from nexuml.training.reinforcement import evaluate_policy
 from nexuml_library.action_adapters.adapters import CategoricalActionAdapter
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.reinforcement.algorithms.ppo import PPO
-from nexuml_library.reinforcement.policies import PolicyHead
+from nexuml_library.reinforcement.policies import PolicyHead, continuous_policy_mlp
 from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo, pendulum_ppo
 
 
@@ -56,6 +57,95 @@ def smoke_scenario(factory):
     scenario.training.algorithm = PPO(update_epochs=1, minibatch_size=8)
     scenario.policy_evaluation = RLEvaluationSpec(episodes=2, max_steps_per_episode=10, seed=3)
     return scenario
+
+
+@pytest.mark.requires_optional("torchrl")
+@pytest.mark.requires_optional("gymnasium")
+def test_ppo_actor_parameters_log_prob_and_gradients_match_compiled_rgb_policy(tmp_path):
+    scenario = smoke_scenario(pendulum_ppo)
+    environment = scenario.interaction.environment
+    contract = environment.describe()
+    state = contract.observations["observation"]
+    contract = contract.model_copy(
+        update={
+            "observations": {
+                **contract.observations,
+                "rgb": TensorFieldContract(shape=(3, 32, 32), dtype="float32", modality="image"),
+            },
+            "critic_observations": {"privileged": state},
+        }
+    )
+    scenario.interaction.environment = environment.model_copy(update={"contract": contract})
+    scenario.pipeline = continuous_policy_mlp(tuple(contract.observations), hidden_dims=(8,))
+    module = NexuRLLightningModule(scenario).eval()
+    policy = module.policy
+    actor = module.algorithm.rollout_policy
+    adapter = cast(Any, policy.action_adapter)
+    assert module.algorithm.critic.in_keys == ["privileged"]
+    observation = TensorDict(
+        {
+            "observation": torch.randn(4, *state.shape),
+            "rgb": torch.rand(4, 3, 32, 32),
+            "privileged": torch.randn(4, *state.shape),
+        },
+        batch_size=[4],
+    )
+    parameters = policy.forward_parameters(observation)
+    rollout = actor(observation.clone())
+    for key in adapter.parameter_keys.values():
+        torch.testing.assert_close(rollout[key], parameters[key], rtol=0, atol=0)
+    action = rollout["action"].detach()
+    log_prob = adapter.distribution_class(
+        **{name: parameters[key] for name, key in adapter.parameter_keys.items()},
+        **adapter.distribution_kwargs,
+    ).log_prob(action)
+    torch.testing.assert_close(rollout["action_log_prob"], log_prob)
+    weights = tuple(policy.pipeline.parameters())
+    assert list(actor.parameters()) == list(weights)
+    actual = actor.get_dist(observation.clone()).log_prob(action)
+    for actual_grad, expected_grad in zip(
+        torch.autograd.grad(actual.sum(), weights),
+        torch.autograd.grad(log_prob.sum(), weights),
+        strict=True,
+    ):
+        torch.testing.assert_close(actual_grad, expected_grad, rtol=0, atol=0)
+
+    package = export_package(policy, tmp_path / "policy")
+    actor_input = observation.select(*contract.observations)
+    expected_action = adapter(parameters, deterministic=True)["action"].detach()
+    inputs = tmp_path / "actor-input.pt"
+    torch.save((actor_input.to_dict(), expected_action), inputs)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys, torch
+from tensordict import TensorDict
+from nexuml.core.export import load_inference_package
+policy, _, _ = load_inference_package(sys.argv[1])
+observation, expected = torch.load(sys.argv[2], weights_only=True)
+torch.testing.assert_close(policy(TensorDict(observation, [4]))['action'], expected, rtol=0, atol=0)
+""",
+            str(package),
+            str(inputs),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.requires_optional("gymnasium")
+@pytest.mark.requires_optional("torchrl")
+def test_ppo_rejects_batch_aware_temporal_graph_before_collecting(monkeypatch):
+    scenario = smoke_scenario(cartpole_ppo)
+    scenario.policy.batch_mode = "preserve"
+
+    def unexpected_build(*args, **kwargs):
+        pytest.fail("launched an environment for an unsupported learner layout")
+
+    monkeypatch.setattr(GymnasiumEnvironment, "build", unexpected_build)
+    with pytest.raises(ValueError, match="PPO requires independent transitions"):
+        NexuRLLightningModule(scenario)
 
 
 @pytest.mark.requires_optional("gymnasium")
@@ -434,11 +524,14 @@ def test_lightning_collects_only_after_the_previous_learner_update(
     num_envs,
 ):
     collected_after_batches = []
+    sample_ids = []
+    rollout_sizes = []
     spec = smoke_scenario(cartpole_ppo)
     assert isinstance(spec.training, ReinforcementLearningSpec)
     spec.training.total_frames = total_frames
     spec.training.frames_per_batch = frames_per_batch
     spec.training.collector = CollectorSpec(num_envs_per_collector=num_envs)
+    spec.training.algorithm = PPO(update_epochs=1, minibatch_size=4)
     session = NexuSession(
         spec,
         log_dir=tmp_path,
@@ -449,11 +542,21 @@ def test_lightning_collects_only_after_the_previous_learner_update(
     def traced_iteration(self):
         for rollout in self.collector:
             collected_after_batches.append(int(session.lightning_module.get_buffer("batches")))
+            rollout_sizes.append(rollout.numel())
+            sample_ids.append([])
+            rollout["transition_id"] = torch.arange(rollout.numel()).reshape(rollout.batch_size)
             yield rollout
 
+    def trace_minibatch(_loss, args):
+        (samples,) = args
+        assert samples.names == ["sample"]
+        sample_ids[-1].extend(samples["transition_id"].tolist())
+
     monkeypatch.setattr(RolloutDataset, "__iter__", traced_iteration)
+    session.lightning_module.algorithm.loss.register_forward_pre_hook(trace_minibatch)
     session.fit()
     assert collected_after_batches == [0, 1]
+    assert [sorted(ids) for ids in sample_ids] == [list(range(size)) for size in rollout_sizes]
 
 
 @pytest.mark.requires_optional("torchrl")

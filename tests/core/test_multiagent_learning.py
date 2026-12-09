@@ -86,6 +86,13 @@ def test_native_loss_estimator_identity_axes_and_real_owned_updates(factory):
     policy, algorithm = build(factory)
     data = rollout(policy, algorithm)
     assert data.batch_size == (2, 5) and data.numel() == 10
+    compiled = policy.forward_parameters(data)
+    assert compiled.names == data.names
+    for group, actor_ids in policy.actor_ids.items():
+        assert compiled[group].batch_size == data[group].batch_size
+        adapter = cast(Any, policy.actors[actor_ids[0]].action_adapter)
+        for key in adapter.parameter_keys.values():
+            torch.testing.assert_close(compiled[group, key], data[group, key], rtol=0, atol=0)
     prepared = algorithm.prepare(data)
     optimizers = algorithm.configure_optimizers()
     parameter_ids = [
@@ -374,8 +381,9 @@ def test_shifted_valid_native_terminal_counterexample_and_integration_denial():
         algorithm.prepare(batch)
 
 
-def test_native_masked_loss_matches_independent_clipped_surrogate_and_smooth_l1():
-    policy, algorithm = build(isaac_pendulum_mappo)
+@pytest.mark.parametrize("factory", [isaac_pendulum_ippo, isaac_pendulum_mappo])
+def test_native_masked_loss_matches_independent_clipped_surrogate_and_smooth_l1(factory):
+    policy, algorithm = build(factory)
     data = rollout(policy, algorithm)
     data["cart", "valid"][:, 3:] = False
     prepared = algorithm.prepare(data)
@@ -398,18 +406,22 @@ def test_native_masked_loss_matches_independent_clipped_surrogate_and_smooth_l1(
     )
     torch.testing.assert_close(native["loss_critic"], error[mask].mean())
 
-    def gradients(batch):
+    def losses_and_gradients(batch):
         algorithm.zero_grad(set_to_none=True)
         torch.manual_seed(8)
         values = loss(batch)
-        sum(values[key] for key in ("loss_objective", "loss_entropy", "loss_critic")).backward()
-        return [None if p.grad is None else p.grad.clone() for p in algorithm.parameters()]
+        terms = [values[key] for key in ("loss_objective", "loss_entropy", "loss_critic")]
+        sum(terms).backward()
+        return (
+            [term.detach() for term in terms],
+            [None if p.grad is None else p.grad.clone() for p in algorithm.parameters()],
+        )
 
-    baseline = gradients(view.clone())
+    baseline = losses_and_gradients(view.clone())
     changed = view.clone()
     changed["cart", "value_target"][~mask] = 1e6
     changed["cart", "advantage"][~mask] = -1e6
-    torch.testing.assert_close(gradients(changed), baseline, rtol=0, atol=0)
+    torch.testing.assert_close(losses_and_gradients(changed), baseline, rtol=0, atol=0)
 
 
 def test_inactive_body_still_informs_centralized_world_state():

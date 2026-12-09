@@ -44,6 +44,14 @@ class PPO(RLAlgorithmDefinition):
             raise ValueError("DDP PPO cannot use a critic that requires a post-train fit")
 
     def build(self, context: RLAlgorithmBuildContext) -> nn.Module:
+        policy_spec = context.policy.pipeline.resolved_config.policy
+        if policy_spec is not None and (
+            policy_spec.batch_mode == "preserve" or policy_spec.action_chunk is not None
+        ):
+            raise ValueError(
+                "PPO requires independent transitions; sequence-dependent policies and action "
+                "chunks need a learner that preserves rollout context"
+            )
         try:
             # Keep learner-only dependencies out of portable actor manifests.
             ProbabilisticActor = import_module("torchrl.modules").ProbabilisticActor
@@ -60,8 +68,8 @@ class PPO(RLAlgorithmDefinition):
         actor = ProbabilisticActor(
             cast(
                 Any,
-                _PipelineModule(
-                    context.policy.pipeline,
+                _ActorParameters(
+                    context.policy,
                     list(context.contract.observations),
                     list(adapter.parameter_keys.values()),
                 ),
@@ -117,6 +125,20 @@ class PPO(RLAlgorithmDefinition):
         return _PPORuntime(self, actor, critic, loss, gae)
 
 
+class _ActorParameters(TensorDictModuleBase):
+    def __init__(self, policy, in_keys, out_keys):
+        super().__init__()
+        # Keep the existing checkpoint path and optimizer scope for the shared pipeline.
+        self.pipeline = policy.pipeline
+        self._forward_parameters = policy.forward_parameters
+        self.in_keys, self.out_keys = in_keys, out_keys
+
+    def forward(self, tensors):
+        parameters = self._forward_parameters(tensors.select(*self.in_keys))
+        tensors.update(parameters.select(*self.out_keys))
+        return tensors
+
+
 class _PipelineModule(TensorDictModuleBase):
     def __init__(self, pipeline, in_keys, out_keys):
         super().__init__()
@@ -153,6 +175,8 @@ class _PPORuntime(nn.Module):
         with torch.no_grad():
             self.gae(rollout)
         flat = rollout.reshape(-1)
+        # GAE consumed the ordered trajectory; each PPO minibatch entry is now independent.
+        flat.names = ["sample"]
         world_size = lightning_module.trainer.world_size
         self.loss.normalize_advantage = world_size == 1
         metrics = {}

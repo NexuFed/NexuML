@@ -89,9 +89,11 @@ def run(directory, mode):
             if mode == "process":
                 # Catch stale collector weights on the rollout after the first update.
                 with torch.no_grad():
-                    dist = pl_module.algorithm.rollout_policy.get_dist(batch.clone())
+                    samples = batch.reshape(-1)
+                    samples.names = ["sample"]
+                    dist = pl_module.algorithm.rollout_policy.get_dist(samples)
                     torch.testing.assert_close(
-                        dist.log_prob(batch["action"]), batch["action_log_prob"]
+                        dist.log_prob(samples["action"]), samples["action_log_prob"]
                     )
             receipts["rollouts"].append(batch.clone())
             receipts["rng"].append(torch.random.get_rng_state())

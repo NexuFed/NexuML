@@ -72,10 +72,11 @@ caller's responsibility; NexuML cannot infer temporal meaning from a tensor size
 
 Fixed histories/multimodal inputs may also use named **feature** axes through
 `TensorFieldContract.axes` and `DataSpec.input_contracts`. This preserves their
-rank without adding a sequence dataset engine. Neither layout mode implements
-hidden-state ownership, recurrence, chunk scheduling, stride, partial resets or
-processors. Those remain explicit extensions of `CompiledPolicy` in the existing
-Physical AI plan—not separate `RobotPolicy` or `VLAPolicy` classes.
+rank without adding a sequence dataset engine. PPO can learn from an observation
+that already contains processed history, such as Isaac's RGB stack. It computes
+GAE on the ordered rollout before sampling independent transitions. PPO rejects
+`batch_mode="preserve"` and action chunks before collection because shuffled
+minibatches cannot replay their sequence context.
 
 ## Evaluation independent of the learner
 

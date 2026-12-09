@@ -292,10 +292,12 @@ def _train(task, stage, root):
         assert len(learner) == len(collector)
         assert all(torch.equal(a, b) for a, b in zip(learner, collector))
         with torch.no_grad():
-            distribution = module.algorithm.rollout_policy.get_dist(rollout.clone())
+            samples = rollout.reshape(-1)
+            samples.names = ["sample"]
+            distribution = module.algorithm.rollout_policy.get_dist(samples)
             torch.testing.assert_close(
-                distribution.log_prob(rollout["action"]),
-                rollout["action_log_prob"],
+                distribution.log_prob(samples["action"]),
+                samples["action_log_prob"],
                 rtol=1e-4,
                 atol=1e-5,
             )
@@ -605,9 +607,11 @@ def _placement(config):
                 check_device=False,
             )
             with torch.no_grad():
+                samples = batch.reshape(-1)
+                samples.names = ["sample"]
                 torch.testing.assert_close(
-                    actor.get_dist(batch.clone()).log_prob(batch["action"]),
-                    batch["action_log_prob"],
+                    actor.get_dist(samples).log_prob(samples["action"]),
+                    samples["action_log_prob"],
                     rtol=1e-4,
                     atol=1e-5,
                 )
@@ -616,8 +620,8 @@ def _placement(config):
                     for key in privilege:
                         assert batch[key].device == learner and batch["next", key].device == learner
                     torch.testing.assert_close(
-                        actor.get_dist(batch.exclude(*privilege)).log_prob(batch["action"]),
-                        batch["action_log_prob"],
+                        actor.get_dist(samples.exclude(*privilege)).log_prob(samples["action"]),
+                        samples["action_log_prob"],
                         rtol=1e-4,
                         atol=1e-5,
                     )
@@ -702,10 +706,12 @@ def _local_fit_round(output):
                 return
             assert _state_hash(pl_module.policy.state_dict()) == base_hash
             with torch.no_grad():
-                distribution = pl_module.algorithm.rollout_policy.get_dist(batch.clone())
+                samples = batch.reshape(-1)
+                samples.names = ["sample"]
+                distribution = pl_module.algorithm.rollout_policy.get_dist(samples)
                 torch.testing.assert_close(
-                    distribution.log_prob(batch["action"]),
-                    batch["action_log_prob"],
+                    distribution.log_prob(samples["action"]),
+                    samples["action_log_prob"],
                     rtol=1e-4,
                     atol=1e-5,
                 )
