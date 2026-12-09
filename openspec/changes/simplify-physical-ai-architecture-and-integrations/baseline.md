@@ -258,8 +258,8 @@ and headless Newton camera observations including the ending scene. Single-slot
 Kit evaluation emitted a decoded TensorBoard GIF through the normal CLI path.
 The isolated Docker replay did not provide a decoded policy receipt. Earlier
 NetBird policy playback and standalone editor decoding are separate evidence.
-Keep task 5.4 open for a current private Kit playback run that verifies both
-decoded policy motion and socket reuse.
+The patched-wheel private Kit result below verifies decoded policy motion,
+cancellation and socket reuse independently of Viser.
 
 ## Ray collector placement
 
@@ -496,6 +496,14 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   143 as soon as control returns to Python. The callback regression
   failed against the earlier wheel and passed against the new wheel;
   223 focused playback and Isaac lifecycle tests passed.
+  The patched wheel from `92b4626d` passed on the private RTX 4090 worker
+  (`nex212-policy-play-zrbbg`). The occupied TCP port was rejected before
+  Kit launch. Headless playback had neither listener while running.
+  Chromium decoded moving 1920×1080 policy frames (4 through 43), then
+  stayed attached while SIGTERM unwound at the Python control boundary,
+  cleared the simulation context and exited 143. Both listeners closed.
+  TCP sockets remained in `TIME_WAIT`; both ports could be bound again
+  after 63 seconds. The Job and its decoder pod were removed.
   Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
 - **Stock Ray worker:** The public four-batch Cartpole command submitted
   `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile.

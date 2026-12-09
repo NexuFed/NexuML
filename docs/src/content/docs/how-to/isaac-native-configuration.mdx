@@ -346,8 +346,10 @@ nexuml play /worker/artifacts/policy --scenario-file play_scenario.py \
 
 With NVIDIA's native client, connect to the advertised private address,
 verify actual policy-driven motion over TCP signaling **and** UDP media,
-then stop the run and verify both sockets close. The Ray Jobs HTTP endpoint
-and TCP port forwarding cannot carry UDP media. The `.k8s/isaac/`
+then stop the run and verify both listeners close. An attached TCP connection
+can remain in `TIME_WAIT` after the listener closes. If the restart reports
+that TCP 49100 is unavailable, wait for the connection to expire before retrying.
+The Ray Jobs HTTP endpoint and TCP port forwarding cannot carry UDP media. The `.k8s/isaac/`
 workstation templates document the prepared NetBird route for the editor
 and a separate playback pod. NexuML does not configure network access,
 displays, or tunnels. WebRTC and local Kit are playback-only and never
