@@ -1,5 +1,7 @@
 """Opt-in prepared-profile acceptance; each native app owns a fresh child process."""
 
+from hashlib import sha256
+from importlib.metadata import distribution
 import importlib.util
 import json
 import os
@@ -126,6 +128,31 @@ def test_native_manager_and_direct_transition_oracle(tmp_path, task, physics):
     assert log.count("NATIVE_TRANSITION_GAE") == 7
     assert "NATIVE_ADAPTER_TRANSITIONS_VERIFIED" in log
     assert "NATIVE_EXPLICIT_MASK_RESET_VERIFIED" in log
+    (receipt,) = [
+        json.loads(line.removeprefix("Isaac runtime provenance: "))
+        for line in log.splitlines()
+        if line.startswith("Isaac runtime provenance: ")
+    ]
+    assert (receipt["task"], receipt["physics"], receipt["site_device"]) == (
+        task,
+        physics,
+        "cuda:0",
+    )
+    assert receipt["python"] == ".".join(map(str, sys.version_info[:3]))
+    engine = {
+        "newton_mjwarp": "newton",
+        "isaacsim_physx": "isaacsim-kernel",
+        "ovphysx": "ovphysx",
+    }[physics]
+    for name in ("isaaclab", engine, "torch", "torchrl"):
+        installed = distribution(name)
+        assert receipt["packages"][name]["version"] == installed.version
+        if record := installed.read_text("RECORD"):
+            assert (
+                receipt["packages"][name]["installed_record_sha256"]
+                == sha256(record.encode()).hexdigest()
+            )
+    assert receipt["workspace_lock_sha256"] == sha256((ROOT / "uv.lock").read_bytes()).hexdigest()
 
 
 def test_native_snapshot_evaluator_uses_its_own_gpu_process(tmp_path):

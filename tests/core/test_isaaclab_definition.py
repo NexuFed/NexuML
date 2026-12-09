@@ -149,7 +149,6 @@ def test_static_contract_identity_configuration_and_inference(
     )
     assert definition.model_dump() == {
         "task": task,
-        "revision": _REVISION,
         "physics": "isaacsim_physx",
         "presets": (),
         "task_config": isaac_task_config(configure_state_reference).model_dump(),
@@ -181,6 +180,12 @@ def test_static_contract_identity_configuration_and_inference(
         "params": definition.model_dump(mode="json"),
     }
     assert restore_component(kind="environment", value=lowered) == definition
+    legacy = {**lowered, "params": {**lowered["params"], "revision": _REVISION}}
+    assert restore_component(kind="environment", value=legacy) == definition
+    assert definition.checkpoint_identity()["params"]["revision"] == _REVISION
+    legacy["params"]["revision"] = "0" * 40
+    with pytest.raises(ValidationError, match="not the qualified revision"):
+        restore_component(kind="environment", value=legacy)
     assert isinstance(spec.policy.action_adapter, GaussianActionAdapter)
     training = spec.training
     assert isinstance(training, ReinforcementLearningSpec)
@@ -216,7 +221,7 @@ def test_static_contract_identity_configuration_and_inference(
     assert restored.training.total_frames == 512
     assert restored.training.frames_per_batch == 128
     assert restored.training.collector.num_envs_per_collector == 8
-    assert _REVISION in yaml and "IsaacLabEnvironment" in yaml
+    assert "revision:" not in yaml and "IsaacLabEnvironment" in yaml
     pipeline = compile(restored)
     assert restored.policy.action_adapter is not None
     policy = CompiledPolicy(pipeline, restored.policy.action_adapter.build(contract), contract)

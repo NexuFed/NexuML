@@ -4,11 +4,13 @@ description: Configure native tasks and isolate approved runtime dependencies wi
 ---
 
 Use `IsaacLabEnvironment` for a trusted installed native task, portable I/O
-meaning and typed configuration. The current environment component version is
-**2**, for Isaac Lab 3.0.0, Isaac Sim 6.2.0 and Python 3.12. Source checkouts
-use the pinned Lab revision `70ab24fec3eabf51222817db0cdb5a4e7133bd7e`.
-Restore current-schema definitions directly; there is no legacy native-config
-reader. Historical EA results do not qualify this runtime.
+meaning and typed configuration. Component version **2** recipes select the task
+and its physics, bindings and configuration. Earlier version 2 recipes with the
+qualified source revision still restore. The worker logs `Isaac runtime provenance`
+with the installed versions, available source revisions and installed `RECORD`
+digests, resolved task and physics configuration, device and workspace lock digest
+when running from the editable workspace. Checkpoint continuation still checks
+task identity and physical contracts separately.
 
 Static scenario discovery, `describe()`, resolve and YAML restoration do not
 launch Isaac, execute configuration functions or allocate CUDA. Native execution

@@ -612,7 +612,9 @@ def native_launch(monkeypatch, tmp_path):
         "distribution",
         lambda name: SimpleNamespace(
             version=state.version,
-            read_text=lambda filename: json.dumps(state.origin) if state.origin else None,
+            read_text=lambda filename: (
+                json.dumps(state.origin) if filename == "direct_url.json" and state.origin else None
+            ),
             locate_file=lambda name: source.parent.parent / name,
         ),
     )
@@ -967,6 +969,10 @@ def test_actual_source_checkout_revision_is_used_without_wheel_vcs_metadata(
     monkeypatch.setattr(_isaaclab_runtime.subprocess, "check_output", revision)
     with _isaaclab_runtime.isaaclab_process():
         runtime = native_launch.build(physics="newton_mjwarp")
+        assert runtime.provenance["packages"]["isaaclab"] == {
+            "version": "3.0.0",
+            "source_revision": reference_environment().revision,
+        }
         runtime.close()
     assert calls == [["git", "-C", str(checkout), "rev-parse", "HEAD"]]
 

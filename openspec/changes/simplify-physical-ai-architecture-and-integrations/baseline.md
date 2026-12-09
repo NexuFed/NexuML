@@ -137,3 +137,19 @@ does not install DALI. The upstream metadata audit still reports the expected
 override differences; its non-zero result is not a native startup failure.
 The regenerated lock SHA-256 is
 `ae6e53693dac4fe359311474025a7a28111bc3d4335cc86ba31d5b743d6aa7f1`.
+
+## Installed Isaac provenance
+
+The base profile, with no `isaaclab` module installed, resolved `isaac-cartpole-ppo`
+and restored its version 2 YAML with the earlier revision field. Fresh manager and
+direct CartPole workers for Newton, Kit PhysX and OvPhysX reported their resolved
+task/config type, device, Python, selected dependencies, installed `RECORD` digests
+and workspace lock digest. All six worker receipts matched the locked test
+interpreter; the source-checkout test separately verified the reported Git revision.
+
+The 448 portable/native-admission and Ray Job resume tests passed, including
+backend changes rejected before launch, changed sensor geometry rejected before
+interaction, and incompatible checkpoint task/backend changes rejected before
+learner or simulator allocation. The historical null-contract package still
+requires its original reader. Vial application assets and reset data remain
+under the NexuLibrary qualification.

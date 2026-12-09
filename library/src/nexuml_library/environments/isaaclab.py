@@ -1,7 +1,7 @@
 """Portable native task declarations; simulation exists only inside an owned job."""
 
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar
 
 import torch
 from pydantic import Field, FiniteFloat, model_validator
@@ -31,9 +31,8 @@ class IsaacLabEnvironment(EnvironmentDefinition):
     """Trusted registered task plus explicit portable configuration and I/O meaning."""
 
     task: str = Field(min_length=1, pattern=r"\S")
-    revision: Literal["70ab24fec3eabf51222817db0cdb5a4e7133bd7e",] = (
-        "70ab24fec3eabf51222817db0cdb5a4e7133bd7e"
-    )
+    # Source-checkout admission guard; not part of portable recipe parameters.
+    revision: ClassVar[str] = "70ab24fec3eabf51222817db0cdb5a4e7133bd7e"
     physics: str | None = "isaacsim_physx"
     presets: tuple[str, ...] = ()
     task_config: IsaacTaskConfigSpec | None = None
@@ -49,6 +48,15 @@ class IsaacLabEnvironment(EnvironmentDefinition):
     viewer: ViserSpec | None = None
     webrtc: WebRTCSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     arena_factory: FactorySpec | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _restore_legacy_revision(cls, data):
+        if not isinstance(data, dict) or "revision" not in data:
+            return data
+        if data["revision"] != cls.revision:
+            raise ValueError("Isaac Lab revision in the saved config is not the qualified revision")
+        return {key: value for key, value in data.items() if key != "revision"}
 
     @model_validator(mode="after")
     def _validate_profile(self):
@@ -127,6 +135,8 @@ class IsaacLabEnvironment(EnvironmentDefinition):
             ValueError: If a declared native task source is unavailable.
         """
         identity = super().checkpoint_identity()
+        # Older checkpoints saved this same native source guard as a recipe field.
+        identity["params"]["revision"] = self.revision
         identity["params"].pop("viewer", None)
         identity["params"].pop("replay_view", None)
         identity["params"].pop("webrtc", None)

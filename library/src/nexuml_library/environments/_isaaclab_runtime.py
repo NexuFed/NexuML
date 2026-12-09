@@ -2,12 +2,14 @@
 
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
+from hashlib import file_digest, sha256
 from importlib import import_module
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 import json
 import math
 import os
 from pathlib import Path
+import platform
 import signal
 import subprocess
 import sys
@@ -495,6 +497,63 @@ def _create_environment(owner, definition, context):
         raise ValueError("Native task is not a supported manager/direct RL environment")
     owner.resolved_task = resolved_task
     owner.resolved_config = import_module("isaaclab.utils").to_dict(cfg)
+    packages = {}
+    physics_type = type(cfg.sim.physics)
+    physics_module = physics_type.__module__.partition(".")[0]
+    package_names = ["isaaclab", "torch", "torchrl"]
+    kit = has_kit()
+    if kit:
+        package_names.extend(("isaacsim-core", "isaacsim-kernel"))
+    if physics_module == "isaaclab_ov":
+        package_names.append("ovphysx")
+    if physics_module == "isaaclab_newton":
+        package_names.append("newton")
+    if composition:
+        package_names.append("isaaclab-arena")
+    for name in package_names:
+        try:
+            dist = installed if name == "isaaclab" else distribution(name)
+        except PackageNotFoundError:
+            continue
+        identity = {"version": dist.version}
+        package_revision = revision
+        if name != "isaaclab":
+            package_origin = json.loads(dist.read_text("direct_url.json") or "{}")
+            package_revision = package_origin.get("vcs_info", {}).get("commit_id")
+        if name != "isaaclab" or source == installed_source:
+            if record := dist.read_text("RECORD"):
+                identity["installed_record_sha256"] = sha256(record.encode()).hexdigest()
+        if package_revision is not None:
+            identity["source_revision"] = package_revision
+        packages[name] = identity
+    physical = owner.contract.physical
+    config_type = type(cfg)
+    owner.provenance = {
+        "task": resolved_task,
+        "task_config": f"{config_type.__module__}.{config_type.__qualname__}",
+        "physics": definition.physics,
+        "physics_config": f"{physics_type.__module__}.{physics_type.__qualname__}",
+        "purpose": context.purpose,
+        "worker_rank": context.worker_rank,
+        "site_device": str(device),
+        "python": ".".join(map(str, sys.version_info[:3])),
+        "os": platform.system(),
+        "os_release": platform.release(),
+        "machine": platform.machine(),
+        "cuda": torch.version.cuda,
+        "packages": packages,
+        "declared_asset_id": physical.asset_id if physical is not None else None,
+    }
+    config_file = getattr(sys.modules.get(config_type.__module__), "__file__", None)
+    if config_file and Path(config_file).is_file():
+        with Path(config_file).open("rb") as stream:
+            owner.provenance["task_config_sha256"] = file_digest(stream, "sha256").hexdigest()
+    runtime_source = Path(__file__).resolve()
+    workspace = runtime_source.parents[4]
+    lock = workspace / "uv.lock"
+    if runtime_source.parents[2] == workspace / "library" / "src" and lock.is_file():
+        with lock.open("rb") as stream:
+            owner.provenance["workspace_lock_sha256"] = file_digest(stream, "sha256").hexdigest()
     if owner._rendering:
         from nexuml_library.environments._isaaclab_rgb import position_camera
 
@@ -506,6 +565,7 @@ class _IsaacLabRuntime:
 
     def __init__(self, definition, context):
         self.native: Any = None
+        self.provenance: dict | None = None
         self._launcher = None
         self._arena_registration = None
         self._spectator_type = None
@@ -565,6 +625,11 @@ class _IsaacLabRuntime:
         try:
             _create_environment(self, definition, context)
             self._validate_native(definition)
+            if self.provenance is not None:
+                print(
+                    f"Isaac runtime provenance: {json.dumps(self.provenance, sort_keys=True)}",
+                    flush=True,
+                )
         except BaseException as primary:
             try:
                 self.close()
