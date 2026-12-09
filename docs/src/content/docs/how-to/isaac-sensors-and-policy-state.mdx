@@ -190,15 +190,16 @@ Choose any recipe from the table; resolve is static and does not launch Isaac:
 ```bash
 export PYTHONPATH="$PWD/src:$PWD/library/src"
 recipe=isaac-rgb-cartpole-ppo
+run=$(mktemp -d)
 .venv/bin/python -m nexuml resolve "$recipe" \
-  --output /tmp/opencode/isaac-sensor.yaml
+  --output "$run/scenario.yaml"
 # Native execution only in the already-approved stack, with available resources.
-.venv/bin/python -m nexuml train --config /tmp/opencode/isaac-sensor.yaml \
+.venv/bin/python -m nexuml train --config "$run/scenario.yaml" \
   -O training.total_frames=32 -O training.frames_per_batch=16 \
   -O training.collector.num_envs_per_collector=2 \
-  -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8
-# Separately exported complete policy; run replay in a fresh process after training.
-.venv/bin/python -m nexuml evaluate /approved/run/policy --device cuda:0 \
+  -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
+  -O "exports=[{\"output\":\"$run/policy\"}]"
+.venv/bin/python -m nexuml evaluate "$run/policy" --device cuda:0 \
   -O policy_evaluation.episodes=2 -O policy_evaluation.max_steps_per_episode=120
 ```
 

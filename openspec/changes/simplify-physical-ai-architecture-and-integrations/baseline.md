@@ -577,3 +577,40 @@ The fixed remote Viser suite, the four 128-frame Ray grouped commands, the
 remote external-processing example, and the live Gazebo pytest require
 their own receipts. Earlier local grouped, headless Gazebo and viewport
 results are not substitutes.
+
+### Public Isaac guide reruns on `a838110a`
+
+The local runs used the installed `physical` prefix above and the two edited
+guides. Paths are relative to `/tmp/opencode/nex212-public-examples.WpCgdB/`.
+
+- **RGB and custom CLI:** each resolved and trained for 32 frames / 8 optimizer
+  steps, exported into its own fresh run directory and evaluated that export
+  in a new process (2/2 episodes each). The custom command restored
+  `epoch=0-step=4.ckpt` and finished at step 8. Receipts:
+  `isaac-sensors-and-policy-state-block.log`, `custom-final-block.log`;
+  `custom-partial.sha256` records the separately checked intermediate copy.
+- **Python SDK and viewport:** the typed `set_horizon` declaration resolved
+  against the reference environment contract (`typed-functions.log`).
+  `scoped-fit-retry.log` records 32 frames / 40 optimizer steps with the
+  recipe defaults; `scoped-replay-retry.log` loaded `sdk-policy/` in a fresh
+  process and evaluated 2/2 episodes (mean length 39.5). The local Kit
+  viewport reached 120 steps / 120 transitions and cleared `SimulationContext`
+  (`local-viewport-retry.log`).
+- **Built guides:** `guides-build-copy.log` records the versioned and changelog
+  builds on Node 22.23.4; `guides-links.log` confirms rendered links, fragments
+  and assets passed. These were local preview builds.
+
+The following Ray jobs used `pool_gpu_workers` on a stock worker with an
+RTX 4000 Ada. The uploaded implementation digest was
+`bd12300de0f74932d10f90dda588d700b501c2fc8ba5e8528657e47229fb0d15`.
+Each receipt below names its attempt directory. The private stage logs were
+read back from the `ray-data` PVC and SHA-256 checked against that receipt;
+the matching digests are in `<case>/stages/digests.json`. All listed stages
+reported cleanup.
+
+| Case directory | Ray job and submitter revision | Verified result |
+| --- | --- | --- |
+| `isaac-pendulum-ippo` | `a7f1601ba9544bbfa8bee8f114facf3c`, clean `d0662e34` | 128 frames / 32 optimizer steps, two actors and both IPPO critics changed after resume; fresh evaluation 2/2 episodes; six stage hashes matched. |
+| `isaac-pendulum-mappo` | `5d2231770ef142c9ba615303f6bf753b`, dirty `a838110a` | 128 / 24, two actors and the central critic changed after resume; fresh evaluation 2/2; six hashes matched. |
+| `remote-external` | `9cc729216ea6474782b9bb8f4b51703a`, clean `a838110a` | Mixed Cartpole with external processing: 1,024 / 160, changed actor, fresh evaluation 2/2 four-step episodes; six hashes matched. |
+| `remote-viewer` | `6783d815ff5c4f709ff1dec401dfbfca`, clean `d0662e34` | Fixed native viewer suite: **8 passed in 356.87 s**, no skips (`stages/native-viewer.log`); both the driver and suite log hashes matched. |

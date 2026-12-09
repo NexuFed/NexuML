@@ -407,11 +407,12 @@ def replace_horizon(
 
 ```python
 from my_tasks.configuration import set_horizon
-from nexuml_library.environments.isaaclab import (
-    IsaacLabEnvironment, IsaacTaskConfigSpec, isaac_task_config,
+from nexuml_library.environments.isaaclab import IsaacTaskConfigSpec, isaac_task_config
+from nexuml_library.scenarios.reinforcement.isaaclab_state_task import (
+    reference_environment,
 )
 
-definition = IsaacLabEnvironment(
+definition = reference_environment(
     task="Isaac-Cartpole",
     physics="isaacsim_physx",
     task_config=isaac_task_config(set_horizon, seconds=2.0),
@@ -545,17 +546,20 @@ prefix or alternate trainer is needed:
 
 ```bash
 export PYTHONPATH="$PWD/src:$PWD/library/src"
-export NEXUML_LOGS_ROOT=/tmp/opencode/isaac-custom-job
+run=$(mktemp -d)
+export NEXUML_LOGS_ROOT="$run"
 .venv/bin/python -m nexuml resolve isaac-custom-cartpole-ppo \
-  --output /tmp/opencode/isaac-custom.yaml
+  --output "$run/scenario.yaml"
 # Native execution: only with the approved stack/device/assets already available.
-.venv/bin/python -m nexuml train --config /tmp/opencode/isaac-custom.yaml \
+.venv/bin/python -m nexuml train --config "$run/scenario.yaml" \
   -O training.total_frames=32 -O training.frames_per_batch=16 \
   -O training.collector.num_envs_per_collector=2 \
-  -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8
-.venv/bin/python -m nexuml train --trainer-checkpoint /approved/run/intermediate.ckpt
-# Separately exported complete policy; replay runs in a fresh process.
-.venv/bin/python -m nexuml evaluate /approved/run/policy --device cuda:0 \
+  -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
+  -O "callbacks=[{\"factory\":\"lightning.pytorch.callbacks:ModelCheckpoint\",\"kwargs\":{\"dirpath\":\"$run/checkpoints\",\"every_n_train_steps\":4,\"save_top_k\":-1}}]" \
+  -O "exports=[{\"output\":\"$run/policy\"}]"
+# Resume the half-budget checkpoint with its saved export configuration.
+.venv/bin/python -m nexuml train --trainer-checkpoint "$run/checkpoints/epoch=0-step=4.ckpt"
+.venv/bin/python -m nexuml evaluate "$run/policy" --device cuda:0 \
   -O policy_evaluation.episodes=2 -O policy_evaluation.max_steps_per_episode=120
 ```
 
