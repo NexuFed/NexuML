@@ -343,8 +343,17 @@ def test_current_shared_optimizer_continuation_matches_uninterrupted(factory, tm
     "option", [{"normalize_advantage": True}, {"average_gae": True}, {"value_norm": "PopArt"}]
 )
 def test_unqualified_masked_normalization_rejects(definition, option):
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match=f"{next(iter(option))} is fixed"):
         definition(**option)
+
+
+@pytest.mark.parametrize("definition", [IPPO, MAPPO])
+def test_legacy_fixed_normalization_does_not_survive_restoration(definition):
+    legacy = {"normalize_advantage": False, "average_gae": False, "value_norm": None}
+    restored = definition.model_validate(legacy)
+    assert restored == definition()
+    assert not restored.model_dump().keys() & legacy.keys()
+    assert not definition.model_json_schema()["properties"].keys() & legacy.keys()
 
 
 def test_shifted_valid_native_terminal_counterexample_and_integration_denial():
@@ -537,7 +546,7 @@ def test_native_default_advantage_standardization_ignores_custom_loss_mask_stati
     view["cart", "advantage"][~mask] = 1e5
     second = native(view.clone())["loss_objective"]
     assert not torch.allclose(first, second)
-    assert not algorithm.definition.normalize_advantage
+    assert "normalize_advantage" not in algorithm.definition.model_dump()
 
 
 def test_existing_lightning_step_counts_only_physical_frames_and_labels_group_rewards(monkeypatch):

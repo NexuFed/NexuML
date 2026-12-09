@@ -137,17 +137,9 @@ shared trunk and distinct group heads; different widths are not padded. Actors
 always see their declared local fields. Image-based centralized critics require
 an explicit existing compiled `critic_encoders` graph producing `features`.
 
-Both use native TorchRL 0.14 `IPPOLoss`/`MAPPOLoss` and `MultiAgentGAE`, not copied
-PPO or GAE equations. Defaults are:
-
-```python
-normalize_advantage = False
-average_gae = False
-value_norm = None
-```
-
-Other normalization selections reject until validity-aware statistics and
-checkpoint continuation are qualified. `shifted_valid` is an estimator-specific
+Both use native TorchRL `IPPOLoss`/`MAPPOLoss` and `MultiAgentGAE`. Grouped
+training leaves advantage normalization, GAE averaging and value
+normalization off. `shifted_valid` is an estimator-specific
 trajectory-shift key, not an agent loss mask. The integration uses the separate
 group `valid` mask and genuine termination/truncation facts.
 

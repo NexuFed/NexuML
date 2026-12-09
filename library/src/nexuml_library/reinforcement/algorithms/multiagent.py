@@ -2,10 +2,10 @@
 
 from importlib import import_module
 from math import prod
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import torch
-from pydantic import Field
+from pydantic import Field, model_validator
 from tensordict import TensorDict
 from tensordict.nn import TensorDictModuleBase
 from torch import nn
@@ -33,9 +33,21 @@ class IPPO(RLAlgorithmDefinition):
     update_epochs: int = Field(default=10, gt=0)
     minibatch_size: int = Field(default=256, gt=0)
     max_grad_norm: float = Field(default=0.5, gt=0)
-    normalize_advantage: Literal[False] = False
-    average_gae: Literal[False] = False
-    value_norm: None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def restore_fixed_normalization(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        params = dict(value)
+        for field, default in {
+            "normalize_advantage": False,
+            "average_gae": False,
+            "value_norm": None,
+        }.items():
+            if params.pop(field, default) is not default:
+                raise ValueError(f"{field} is fixed at {default!r} in grouped PPO")
+        return params
 
     def build(self, context: RLAlgorithmBuildContext) -> nn.Module:
         return _MultiAgentRuntime(self, context, centralized=False)

@@ -350,3 +350,9 @@ decoded the original zero-observation action. Misplaced legacy episode
 fields identify `policy_evaluation` as the owner even when both blocks
 were supplied. The CLI, recording bounds, zero-episode and separate
 playback tests passed in the 229-case matrix.
+
+IPPO and MAPPO no longer publish normalization options. An earlier native
+IPPO checkpoint using the old disabled defaults restored and passed
+continuation validation with its original task configuration. Equivalent
+defaults are dropped when reading; changed values name the fixed option.
+The grouped numerical and checkpoint matrix passed 104 tests.
