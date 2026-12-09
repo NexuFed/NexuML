@@ -469,6 +469,11 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   policy frames or cleanup with a client still attached. A separate RTX
   4000 Ada attempt failed before launch because the container runtime
   could not mount the NVIDIA persistence socket. No node settings changed.
+  The longer RTX 4090 retry (`nex212-policy-play-6n8d4`) again completed
+  headless playback and reached native WebRTC signaling, but the browser
+  did not stay connected through policy-scene readiness. The Job exited
+  unsuccessfully and was deleted. Attached-client cancellation and port
+  reuse remain unverified.
   Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
 - **Stock Ray worker:** The public four-batch Cartpole command submitted
   `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile. The
