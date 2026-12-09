@@ -321,3 +321,12 @@ and both optional formats without loading LeRobot or Isaac. The former
 `LeRobotBackend` imports still resolve the registered class for callers
 and writer paths saved in older configs. Remove those aliases only once
 the public imports and serialized factory paths can be retired.
+
+The LeRobot, HDF5 and backend matrix passed 83 tests; the six MCAP cases
+then passed with the locked MCAP extra installed. The same HDF5 and MCAP
+episodes exported to both LeRobot formats and retained frame values,
+task annotations and action windows. HDF5 tests also checked train-only
+normalization, imitation masks, episode partitions and original timestamps.
+Missing metadata, frame shards and video fail locally with network entry
+points blocked. The converted reader now rejects missing Lance video
+tables before native open, including when reopening an SDK export.

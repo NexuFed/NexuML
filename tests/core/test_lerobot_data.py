@@ -959,6 +959,15 @@ class TestLocalLeRobot:
             export_data_module(NexuDataCreator().build(wrong), failed, backend=backend)
         assert not failed.exists()
 
+        video = (
+            output / "videos.lance"
+            if backend == "lerobot_lance"
+            else next(output.glob("videos/*/*/*.mp4"))
+        )
+        video.rename(tmp_path / "missing-video")
+        with pytest.raises(FileNotFoundError, match="Missing local LeRobot"):
+            ExportedDataset(output)[0]
+
     def test_missing_video_never_downloads(self, local_video_dataset):
         for path in local_video_dataset.glob("videos/*/*/*.mp4"):
             path.unlink()

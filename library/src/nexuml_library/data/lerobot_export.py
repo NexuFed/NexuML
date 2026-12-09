@@ -15,7 +15,7 @@ import torch
 from nexuml.core.types import TemporalDatasetSpec, TensorFieldContract
 from nexuml.data.export.backend import ExportBackend, register_export_backend
 
-from .lerobot import _local_info, _open_frame_reader
+from .lerobot import _local_info, _open_frame_reader, _require_lance_tables
 
 
 @register_export_backend("lerobot")
@@ -270,7 +270,6 @@ def _open_export(root: Path):
         A callable mapping export row indices to feature tensors.
 
     Raises:
-        FileNotFoundError: If the local native shards are incomplete.
         ImportError: If the optional profile reader is unavailable.
     """
     import yaml
@@ -280,8 +279,7 @@ def _open_export(root: Path):
     repo_id = config["extra"]["repo_id"]
     info = _local_info(root, tuple(spec["key"] for spec in keys.values()))
     if info.get("storage_format") == "lance":
-        if not (root / "frames.lance").is_dir():
-            raise FileNotFoundError(f"Missing local LeRobot Lance frames at {root}")
+        _require_lance_tables(root, any(f["dtype"] == "video" for f in info["features"].values()))
         try:
             lance = import_module("lerobot_lancedb")
         except ImportError as exc:

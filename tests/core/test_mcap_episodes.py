@@ -10,6 +10,7 @@ from nexuml.core.types import DataSpec, DatasetSpec, TemporalDatasetSpec, Tensor
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.export import export_data_module
 from nexuml.data.exported import ExportedDataset
+from nexuml_library.data.lerobot import LeRobotDataSource
 from nexuml_library.data.mcap import MCAPField, ROS2MCAPEpisodeSource
 
 
@@ -97,8 +98,11 @@ def _source(path, **updates):
 
 
 @pytest.mark.parametrize("timebase", ["log", "header"])
-def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase):
+@pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
+def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase, backend):
     pytest.importorskip("lerobot")
+    if backend == "lerobot_lance":
+        pytest.importorskip("lerobot_lancedb")
     path = _write_mcap(tmp_path / "recording.mcap")
     data = DataSpec(
         datasets=[DatasetSpec(source=_source(path, timebase=timebase), split_type="keep")]
@@ -117,7 +121,7 @@ def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     assert dataset.meta["episode"].tolist() == [digest] * 3
 
-    output = export_data_module(module, tmp_path / "export", backend="lerobot")
+    output = export_data_module(module, tmp_path / "export", backend=backend)
     restored = ExportedDataset(output)
     assert restored.meta is not None
     assert restored.meta["episode"].tolist() == [digest] * 3
@@ -125,6 +129,19 @@ def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase):
     restored_y = restored[1][1]
     assert restored_y is not None
     torch.testing.assert_close(restored_y["action"], y["action"])
+    native = LeRobotDataSource(
+        root=str(output),
+        repo_id="local/recording",
+        split_episodes={"train": (0,)},
+        delta_timestamps={"action": (0.0, 0.05)},
+    ).build()
+    assert native.meta["task"].tolist() == ["Move the object"] * 3
+    assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.05, 0.1])
+    (_, final), (_, previous) = native[2], native[1]
+    assert final is not None and previous is not None
+    torch.testing.assert_close(previous["action"], torch.tensor([[0.6, -0.6], [1.1, -1.1]]))
+    torch.testing.assert_close(final["action"], torch.tensor([[1.1, -1.1], [1.1, -1.1]]))
+    assert final["action_is_pad"].tolist() == [False, True]
 
 
 def test_mcap_rejects_stale_frames_and_copies_in_different_splits(tmp_path):

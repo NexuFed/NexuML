@@ -467,6 +467,12 @@ def _open_frame_reader(
     return reader
 
 
+def _require_lance_tables(root: Path, has_video: bool) -> None:
+    for table in ("frames", "videos") if has_video else ("frames",):
+        if not (root / f"{table}.lance").is_dir():
+            raise FileNotFoundError(f"Missing local LeRobot Lance table: {root / f'{table}.lance'}")
+
+
 def _open_lance(
     root: Path,
     episodes: list[int],
@@ -475,9 +481,7 @@ def _open_lance(
     has_video: bool,
     delta_timestamps: dict[str, list[float]] | None,
 ):
-    for table in ("frames", "videos") if has_video else ("frames",):
-        if not (root / f"{table}.lance").is_dir():
-            raise FileNotFoundError(f"Missing local LeRobot Lance table: {root / f'{table}.lance'}")
+    _require_lance_tables(root, has_video)
     try:
         import pyarrow as pa
 
