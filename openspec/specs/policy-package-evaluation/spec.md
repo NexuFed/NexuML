@@ -22,20 +22,19 @@ Allow users to evaluate and record trusted exported policy packages without star
 
 ### Requirement: Replay uses ordinary evaluation and logging overrides
 
-The command SHALL accept repeatable `-O`/`--override key.path=value` using existing coercion, validation, ordering, and override-summary conventions. Evaluation seeds/counts/horizons, media format/limits, and native logging SHALL be configurable without a second configuration syntax. Overrides SHALL NOT silently replace packaged executable policy state.
+The evaluation command SHALL accept repeatable `-O`/`--override key.path=value` using the existing coercion, validation, ordering and summary conventions. `policy_evaluation` settings and native logging SHALL be configurable without a second syntax. Overrides SHALL NOT silently replace packaged executable policy state.
 
 #### Scenario: Users request a seeded MP4 replay
-- **WHEN** `nexuml evaluate <policy-package> -O training.evaluation.seed=7 -O training.evaluation.video.enabled=true -O training.evaluation.video.format=mp4` runs with the required prerequisites
-- **THEN** the shared evaluator executes the requested seeded evaluation and publishes MP4/JSON through the selected native logging backends
-- **AND** overrides are shown with key, old value, and new value
+- **WHEN** `nexuml evaluate <policy-package> -O policy_evaluation.seed=7 -O policy_evaluation.video.enabled=true -O policy_evaluation.video.format=mp4` runs with the required prerequisites
+- **THEN** the shared evaluator publishes the seeded MP4 and JSON through the selected native loggers and reports each override's key, old value and new value.
 
 #### Scenario: An invalid override is supplied
-- **WHEN** an override path/value is invalid or attempts an unsupported replacement of packaged policy state
-- **THEN** the command identifies the problem and exits nonzero before evaluation
+- **WHEN** a path or value is invalid or attempts an unsupported replacement of packaged state
+- **THEN** the command identifies the problem and exits nonzero before evaluation.
 
 #### Scenario: Replay is scalar-only
-- **WHEN** recording is disabled and the command evaluates a compatible environment
-- **THEN** scalar evaluation does not require or import GIF/MP4 encoders
+- **WHEN** recording is disabled for a compatible evaluation environment
+- **THEN** replay does not require or import GIF/MP4 encoders.
 
 ### Requirement: Replay owns a separate traceable evaluation run
 

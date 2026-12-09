@@ -8,16 +8,15 @@ Provide optional Isaac Lab GPU simulation with reproducible prerequisites, porta
 
 ### Requirement: Isaac uses a reproducible isolated compatibility profile
 
-The integration SHALL identify exact source revisions and resolved Python, simulation, PyTorch and CUDA dependencies per isolated profile. The initial profile SHALL remain Linux x86_64 EA/Isaac Sim PhysX. The upstream vial task SHALL use a separately pinned Newton MJWarp profile. Preparation SHALL NOT mutate the ordinary environment or silently switch profiles.
+The primary Physical AI Python environment SHALL be isolated from unrelated workloads, not divided by task or algorithm. Isaac Lab/Sim, TorchRL and LeRobot SHALL share the workspace lock. PhysX and Newton MJWarp remain distinct task/backend selections with independent native proof. A prerequisite conflict SHALL NOT cause a silent backend change, downgrade or second installation.
 
 #### Scenario: The approved candidate profile is prepared
-- **WHEN** an operator explicitly approves preparing the integration environment
-- **THEN** its manifest records the EA source revision, simulator version, Python/PyTorch/CUDA builds, dependency resolution, and operating-system/container identity
-- **AND** native execution is verified before the profile is described as tested
+- **WHEN** preparing the primary group on the supported Linux platform
+- **THEN** the lock fixes dependency resolution and native run metadata records installed source/build identities where available, Python, simulator, Torch/CUDA and OS/container identity. Only demonstrated combinations are called tested.
 
 #### Scenario: The installation cannot satisfy the profile
-- **WHEN** the resolver or runtime requires an incompatible dependency or backend
-- **THEN** preparation reports the conflict without modifying the ordinary environment or substituting a different profile
+- **WHEN** a backend cannot resolve or run within that environment
+- **THEN** the failing dependency or runtime prerequisite is identified without mutating unrelated environments or treating another backend as proof.
 
 ### Requirement: Prerequisites and downloads require explicit operator action
 
@@ -33,28 +32,27 @@ The integration SHALL diagnose missing runtime, GPU/graphics access, assets, or 
 
 ### Requirement: Provider configuration remains portable without Isaac
 
-Isaac scenarios SHALL support registry discovery, resolved configuration round trips, and policy-contract description without importing or launching simulator libraries. Portable definitions SHALL identify task, source revision, physics selection, observations, actions, and control timing without retaining live runtime handles.
+Portable Isaac definitions SHALL identify task, native config/bindings, physics, observation/action semantics and control timing without requiring authors to enter a dependency commit. Registry discovery, restoration and contract description SHALL work without native imports or live handles. Actual runtime and task source identities SHALL be recorded at execution; asset integrity and exact checkpoint continuation checks remain required.
 
 #### Scenario: Discovery runs in a normal CPU environment
-- **WHEN** Isaac imports are blocked during scenario discovery and configuration restoration
-- **THEN** the original three reference definitions, the vial-placement definition and their static contracts remain available without simulator allocation
+- **WHEN** Isaac imports are blocked during discovery and configuration restoration
+- **THEN** installed reference definitions and their static contracts remain available without simulator allocation. SO-101 application recipes are discovered from NexuLibrary when it is installed.
 
 #### Scenario: Runtime and declared contract disagree
-- **WHEN** an instantiated task differs in shape, dtype, action meaning, joint order, or control period from its declared profile
-- **THEN** execution fails before collecting training data rather than silently rewriting the policy contract
+- **WHEN** shape, dtype, units, action meaning, joint order or control period differs
+- **THEN** execution fails before collection without silently rewriting the policy contract.
 
 ### Requirement: One runtime owns one native batch
 
-The provider SHALL materialize one native Isaac batch at the execution site using the requested environment count and device. It SHALL expose distinct environment batch axes without adding them to per-observation/action field shapes. Unsupported execution topology SHALL fail before simulator allocation.
+The provider SHALL build one native Isaac batch per selected simulation worker at its declared device and width. Environment axes SHALL NOT enter feature shapes. The training/execution layer SHALL reject generically invalid placement and the provider SHALL reject unsupported native topology before allocation. Qualified direct and independent placements retain their existing resource ownership.
 
 #### Scenario: A batched state task starts
-- **WHEN** a supported single-GPU direct run requests N environments
-- **THEN** one simulation owns N independent episodes with GPU-resident observations/actions and correctly shaped rewards and done flags
-- **AND** no outer environment loop or process vectorizer creates N simulator applications
+- **WHEN** a supported direct run requests N environments on one GPU
+- **THEN** one simulation owns N episodes, with GPU-resident tensors and correctly shaped rewards/flags; no outer vectorizer builds N applications.
 
 #### Scenario: An unsupported topology is requested
-- **WHEN** Isaac requests process/Ray collection, multiple learner GPUs, asynchronous collection, or mismatched simulator/policy devices
-- **THEN** a focused error rejects that combination before any simulator starts
+- **WHEN** a selection requires unsupported concurrent contexts, asynchronous on-policy batches or an unqualified device combination
+- **THEN** configuration fails before native startup. A validated separate learner or remote simulator is not rejected solely for being separate.
 
 ### Requirement: Shutdown releases only owned resources
 
@@ -79,16 +77,15 @@ The operator-approved fast-shutdown profile SHALL finish environment cleanup, ch
 
 ### Requirement: Installation reuses the existing NVIDIA development container
 
-The supported setup SHALL install and run both profiles inside the existing NexuVibe NVIDIA DevContainer without a required worker container or separate development profile. It SHALL preserve normal tools and `/env`, use isolated Python 3.12 environments and editable NexuML packages, and provide explicit interpreter and launch commands independent of worker-image paths.
+The existing NVIDIA DevContainer SHALL run the primary locked workspace, editable NexuML packages and native tools via an explicit project interpreter, without installing into `/env`, requiring an additional worker container or using fixed worker mount paths.
 
 #### Scenario: An operator prepares a profile inside the development container
-- **WHEN** the documented approved installation is executed
-- **THEN** native and NexuML commands use the selected isolated interpreter and editable source checkout
-- **AND** dependency checks, source/import identities and resolved manifests are recorded without changing `/env`, the ordinary lock or the other profile
+- **WHEN** the documented setup is executed
+- **THEN** native and NexuML commands use the selected project interpreter and record installed identities without modifying the project lock or another environment.
 
 #### Scenario: Inherited workspace settings target the shared environment
-- **WHEN** environment or library-path settings would redirect installation or load another profile's CUDA libraries
-- **THEN** setup explicitly isolates those settings or fails before mutation rather than installing into `/env`
+- **WHEN** inherited settings redirect installs or CUDA library resolution elsewhere
+- **THEN** setup explicitly selects the intended environment or fails before mutation.
 
 ### Requirement: Container recreation remains operator-controlled
 
@@ -114,8 +111,12 @@ Simulator-owning jobs SHALL use the selected pinned profile's supported import/l
 
 ### Requirement: Profile mismatches fail without replacing dependencies or assets
 
-Task configuration and artifacts SHALL identify profile, backend and source/asset/reset-data identities. Incompatible task/profile combinations SHALL fail before simulation or policy actions, not upgrade an environment, change physics or reinterpret old checkpoints. Required pinned asset content SHALL be verified before trusted-format loading, with missing Git LFS data diagnosed explicitly.
+Runtime checks SHALL distinguish task/backend compatibility, asset/reset-data integrity and exact continuation identity from installed dependency provenance. Incompatible selections SHALL fail before interaction, without upgrading dependencies, switching physics or reinterpreting earlier checkpoints. Pinned asset content SHALL be verified before trusted-format loading; missing Git LFS content SHALL be diagnosed explicitly.
+
+#### Scenario: An installed task is selected with a missing prerequisite
+- **WHEN** the required task/backend, dependencies or verified asset content are unavailable
+- **THEN** the job identifies the mismatch and does not change the installation, fetch a substitute robot or execute policy actions.
 
 #### Scenario: A vial-placement task is selected in the EA environment
-- **WHEN** its required tutorial revision, dependencies or assets are absent or incompatible
-- **THEN** execution identifies the required isolated profile or missing content without modifying the working EA installation
+- **WHEN** the installed NexuLibrary vial application requires the qualified Newton backend
+- **THEN** the runtime rejects an incompatible backend or unverified asset/reset data. The owning Isaac backend change verifies the application case once available.

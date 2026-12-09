@@ -65,8 +65,8 @@ Native configuration/lifecycle acceptance SHALL include existing manager/direct 
 
 ### Requirement: NC6 Native qualification respects the pinned resource boundary
 
-This change SHALL use the approved worktree environment and pinned Lab/Sim/TorchRL/PyTorch-CUDA selections. Native work SHALL monitor free space and stop owned work at 4 GiB free, using bounded resources. It SHALL NOT alter `/env`, drivers or containers, install replacements, download large pretrained models, expose public listeners, use unauthorized paid/cloud compute, actuate hardware or interfere with other jobs/worktrees.
+Native qualification SHALL use the approved workspace lock, selected backend and operator-provided compute, storage and network limits. It SHALL preserve unrelated environments, drivers, containers, jobs and data. A historical campaign's disk threshold or machine address SHALL NOT become a product default. Qualification does not authorize hardware actuation, public listeners, large downloads or unapproved provisioning.
 
 #### Scenario: Required native prerequisites are absent
-- **WHEN** disk falls below the minimum or graphics/assets/runtime prerequisites are unavailable
-- **THEN** dependent execution stops with the exact blocker and leaves acceptance unverified instead of provisioning infrastructure, disturbing other jobs or claiming a skipped gate passed
+- **WHEN** an assigned resource limit is reached or graphics, assets or runtime prerequisites are unavailable
+- **THEN** stop affected owned work, report the exact blocker, and leave the affected claim unverified. Do not change the host or disturb other work.

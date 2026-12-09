@@ -66,12 +66,11 @@ Fast CPU tests SHALL verify metadata, configuration, failure behavior, and optio
 
 ### Requirement: Development-container workflows are executable without a worker image
 
-Documentation SHALL provide exact isolated setup, editable-install, interpreter/debug selection, native probe, train, checkpoint/resume, export, scalar/recorded replay and artifact-inspection commands inside the existing NVIDIA DevContainer. Commands SHALL identify the selected profile and work without user source edits, fixed worker mount paths or an additional running container.
+Documentation SHALL show the primary locked workspace setup, editable installation and interpreter selection in the existing NVIDIA DevContainer. Native probes, train, checkpoint/resume, export, scalar/recorded replay and artifact inspection SHALL use that interpreter and the selected native backend, without user source edits, worker-specific paths or a second container.
 
 #### Scenario: A developer follows the documented workflow
-- **WHEN** the approved container prerequisites and isolated profile are prepared
-- **THEN** the commands execute from the documented checkout with the selected interpreter and produce native NexuML checkpoints, exports, metrics and media
-- **AND** repeat setup verifies or reuses matching sources without overwriting unrelated environments, staged work or reset data
+- **WHEN** the developer prepares the documented prerequisites and runs the example
+- **THEN** it produces the stated NexuML artifacts, metrics and media. Repeating setup reuses the lock without overwriting unrelated environments, staged work or reset data.
 
 ### Requirement: Tutorial-native validation precedes NexuML manipulation claims
 
@@ -83,9 +82,8 @@ The pinned upstream vial task SHALL pass bounded native task-discovery, asset/re
 
 ### Requirement: Expanded completion preserves historical evidence without borrowing it
 
-The original 42 completed tasks SHALL retain their evidence and completion state. New DevContainer installation, both-profile audit and vial-placement gates SHALL remain unchecked until verified. Final evidence SHALL identify source/environment manifests and commands per profile, distinguish controlled task success from learned policy success, and preserve unrelated roadmap gates.
+Historical results SHALL retain their original revision, environment, commands and scope. New claims for the primary workspace and its PhysX and Newton references SHALL identify the executed tasks, resolved runtime and outcomes, separating native control, learning updates, learned success and replay. Outstanding prerequisites and unrelated roadmap items remain visible.
 
 #### Scenario: The original integration is complete but the extension is not
-- **WHEN** only the previously validated worker-image tests have passed
-- **THEN** the baseline remains recorded as complete while the expanded change is in progress
-- **AND** no DevContainer-native, Newton or manipulation correctness claim is inferred from those original passes
+- **WHEN** only the original worker-image reference has passed
+- **THEN** its evidence remains valid for that revision; the new environment, contact-based vial task and other unexecuted combinations remain unverified.

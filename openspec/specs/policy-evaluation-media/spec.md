@@ -8,16 +8,15 @@ Record bounded evaluation behavior as portable GIF/MP4 artifacts through native 
 
 ### Requirement: Recording configuration selects explicit export modes
 
-`training.evaluation.video` SHALL be a nested typed configuration supporting `enabled=False`, `format="gif"`, `max_frames=500`, `max_size=256`, and `fps=None`. Format SHALL accept only `gif`, `mp4`, or `both`; numeric limits SHALL be positive and any explicit FPS finite/positive. Recording with zero evaluation episodes SHALL be rejected.
+`policy_evaluation.video` SHALL be the typed evaluation recording configuration, with defaults `enabled=False`, `format="gif"`, `max_frames=500`, `max_size=256`, `fps=None`. Format SHALL accept `gif`, `mp4` or `both`; limits and any finite explicit FPS SHALL be positive. Recording with zero evaluation episodes SHALL be rejected.
 
 #### Scenario: Ordinary overrides enable both formats
-- **WHEN** users set `training.evaluation.video.enabled=true` and `training.evaluation.video.format=both`
-- **THEN** the settings survive ordinary overrides, YAML restoration, and checkpoint scenario restoration
-- **AND** each selected evaluation records one episode for GIF and MP4 export
+- **WHEN** `policy_evaluation.video.enabled=true` and `policy_evaluation.video.format=both` are set by ordinary overrides
+- **THEN** YAML and checkpoint restoration retain the values and the selected evaluation produces both files from one episode.
 
 #### Scenario: Recording is disabled or invalid
-- **WHEN** recording is disabled, or its format/limits/FPS/episode combination is invalid
-- **THEN** disabled recording performs no rendering/encoding, while invalid configuration fails with a focused diagnostic before a long run
+- **WHEN** recording is disabled, or its format, bounds, FPS or episode count is invalid
+- **THEN** disabled recording performs no rendering/encoding and invalid configuration fails with a focused diagnostic before a long run.
 
 ### Requirement: Rendering is optional and separate from policy observations
 

@@ -8,21 +8,19 @@ Let users compare policy behavior during finite-frame training through reproduci
 
 ### Requirement: Evaluation scheduling uses ordinary typed configuration
 
-`training.evaluation` SHALL retain its episode count, policy mode, seed, and optional episode-step limit, and add `every_n_frames=None` and `at_start=False`. An interval, when supplied, SHALL be a positive integer. The configuration SHALL round-trip through YAML and checkpoints and support ordinary nested overrides.
+`training.evaluation` SHALL contain `every_n_frames=None` and `at_start=False`; an explicit interval SHALL be a positive integer. Episode count, mode, seed, horizon, placement and media SHALL come from `policy_evaluation`. Both configurations SHALL round-trip through YAML and checkpoints and support ordinary nested overrides.
 
 #### Scenario: Existing configuration omits scheduling
-- **WHEN** an existing RL scenario omits initial/periodic/media evaluation options
-- **THEN** plain fit does not gain unconditional evaluation and the ordinary run still performs final evaluation
-- **AND** existing scalar metric/result keys remain available
+- **WHEN** an RL scenario omits initial and periodic evaluation
+- **THEN** plain fit does not gain unconditional evaluation, and the ordinary run retains final evaluation and its existing scalar result keys.
 
 #### Scenario: Invalid schedule is supplied
-- **WHEN** an interval is zero/negative or an existing episode/step-limit constraint is violated
-- **THEN** configuration fails with a field-specific diagnostic before a long run begins
+- **WHEN** a frame interval or episode/step limit violates its field constraint
+- **THEN** validation identifies the owning field before training starts.
 
 #### Scenario: Evaluation is disabled
-- **WHEN** the evaluation episode count is zero and recording is disabled
-- **THEN** no evaluation runtime, episode loop, or recording encoder is used
-- **AND** evaluation returns an empty scalar result
+- **WHEN** the episode count is zero and recording is disabled
+- **THEN** no runtime, episode loop or encoder is created and the scalar result is empty.
 
 ### Requirement: Periodic evaluation is driven by collected frames
 

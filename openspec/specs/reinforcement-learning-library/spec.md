@@ -212,27 +212,15 @@ Normal CI SHALL not download or boot CARLA, Isaac Sim, Gazebo, or other heavy ru
 
 ### Requirement: Reinforcement dependencies are layered
 
-The root package SHALL define:
-
-```toml
-[project.optional-dependencies]
-reinforcement = [
-    "torchrl>=0.14,<0.15",
-    "gymnasium>=1,<2",
-]
-```
-
-with exact compatible bounds confirmed against the lockfile during implementation.
-
-The library package SHALL expose a corresponding `reinforcement` optional dependency for maintained RL examples. Simulator-specific Python dependencies such as MuJoCo SHALL be kept in separate extras where practical.
-
-ROS 2, Gazebo, Isaac, and CARLA system installations SHALL NOT be pulled into the base `reinforcement` extra merely to make the scenario catalog complete.
+Root and library reinforcement extras SHALL expose compatible TorchRL/Gymnasium without requiring heavy simulators. Metadata SHALL state necessary compatibility constraints; the generated workspace `uv.lock` SHALL own exact Python resolutions and Git revisions. The primary `physical-ai` group SHALL compose the compatible robotics stack without making it a base distribution requirement.
 
 #### Scenario: User installs the reinforcement extra
+- **WHEN** installing `nexuml[reinforcement]` or `nexuml-library[reinforcement]`
+- **THEN** compatible RL primitives are available while MuJoCo, ROS 2/Gazebo, Isaac and CARLA remain separately enabled.
 
-- **WHEN** a user installs `nexuml[reinforcement]` or `nexuml-library[reinforcement]`
-- **THEN** the compatible TorchRL/Gymnasium stack is available
-- **AND** MuJoCo and ROS 2/Gazebo/Isaac/CARLA prerequisites remain separate optional installations.
+#### Scenario: A compatibility exception is retained
+- **WHEN** a dependency restriction, scoped override or private-API release guard is necessary
+- **THEN** its owner records the specific conflict, vulnerability or incompatible behavior, affected selection, reproducing check and removal condition. An available version outside the tested lock is not presumed qualified.
 
 ### Requirement: Physical-AI follow-up modes remain possible
 

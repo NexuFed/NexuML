@@ -24,19 +24,19 @@ Actor/critic construction SHALL reuse composable NexuML graphs and suitable nati
 
 ### Requirement: TL3 Masks and normalization preserve valid targets
 
-Initial MARL defaults SHALL be `normalize_advantage=False`, `average_gae=False`, `value_norm=None`. Group loss masks SHALL exclude inactive/padded samples without repurposing `shifted_valid`. Real terminal/truncation boundaries SHALL remain intact. Optional normalization SHALL require public-API proof of validity-aware statistics, update frequency and continuation for the exact layout or reject that combination.
+IPPO/MAPPO SHALL use unnormalized advantages, unaveraged GAE and no value normalization in the supported layout. Unsupported alternatives SHALL NOT be advertised as configurable. Group masks SHALL exclude inactive/padded samples without repurposing `shifted_valid`; real termination/truncation boundaries SHALL remain intact.
 
 #### Scenario: Inactive unused reward and target values change
-- **WHEN** finite invalid suffix entries are perturbed without changing valid physical critic state
-- **THEN** valid advantages, targets and gradients remain unchanged and true termination still prevents bootstrap while time limits bootstrap from final observations
+- **WHEN** invalid finite suffix entries change without changing valid physical critic state
+- **THEN** valid advantages, targets and gradients agree; true termination prevents bootstrap and time limits bootstrap from final observations.
 
 #### Scenario: A generic mask is proposed as shifted validity
-- **WHEN** the pinned counterexample with a true-terminal target is tested
-- **THEN** the estimator-specific `shifted_valid` behavior is exposed and the integration uses genuine boundaries plus a separate group loss mask, not that substitution
+- **WHEN** testing the true-terminal counterexample
+- **THEN** the estimator uses real episode boundaries, with a separate loss mask for invalid group entries.
 
 #### Scenario: Unqualified normalization is requested
-- **WHEN** its statistics would include invalid entries or its update/checkpoint semantics are unproven
-- **THEN** configuration rejects that option rather than silently using biased statistics or a custom numerical workaround
+- **WHEN** a caller requests unsupported normalization
+- **THEN** validation rejects it without silently accepting or ignoring the value. Migration of an identified old artifact may discard only its equivalent fixed defaults.
 
 ### Requirement: TL4 Unique parameters have unique optimizer ownership
 

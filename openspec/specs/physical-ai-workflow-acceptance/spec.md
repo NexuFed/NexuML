@@ -8,12 +8,11 @@ Make release claims for the implemented Physical AI foundation depend on reprodu
 
 ### Requirement: W1 Advertised recipes have an explicit acceptance inventory
 
-The release inventory SHALL enumerate every advertised runnable recipe, its exact task/backend/environment prerequisites and its required CLI, visual, learning and recovery gates. Source discovery SHALL be reconciled with that inventory. Missing or newly discovered recipes SHALL remain unverified until classified rather than silently omitted.
+Release qualification SHALL reconcile current public scenario discovery with advertised runnable recipes, their task/backend prerequisites and required CLI, visual, learning and recovery proofs. Missing or newly discovered recipes SHALL be reported until classified. Ordinary behavior tests SHALL NOT require a historical recipe count, source spelling or edits to archived specifications.
 
 #### Scenario: A registered scenario has no acceptance row
-- **WHEN** discovered reinforcement recipes are compared with the frozen inventory
-- **THEN** the missing recipe is reported and inventory acceptance fails
-- **AND** unavailable external integrations are identified as boundaries, not passed runnable examples
+- **WHEN** a new recipe appears through normal discovery
+- **THEN** current qualification identifies it as unclassified and cannot claim complete inventory coverage until resolved. A test of an existing recipe remains valid; unavailable external integrations are not reported as passing.
 
 ### Requirement: W2 CLI proof executes real public commands
 

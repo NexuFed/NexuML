@@ -8,12 +8,11 @@ Provide mandatory native Viser spectator viewing during training and replay with
 
 ### Requirement: V1 Private read-only construction is an early feasibility gate
 
-Before substantial implementation, the pinned native viewer SHALL be qualified for private read-only construction using supported APIs or a narrow isolated adapter reusing native scene rendering. Vendor-file edits, process-global monkeypatches and a second renderer SHALL NOT be used. Unqualified construction SHALL fail closed; Viser SHALL remain a required incomplete deliverable, not be deferred or removed. If early feasibility fails, viewer-dependent work SHALL stop and the maintainer SHALL receive a decision-ready blocker report; independently safe headless work MAY proceed only after an explicit maintainer decision, without closing Viser or overall acceptance.
+Viser SHALL remain supported for private, read-only native training and separately selected playback. Prefer public native construction and shutdown when qualified; otherwise retain the smallest verified instance-local adapter using native scene rendering. Vendor edits, process-global monkeypatches and a second renderer SHALL NOT be used. Unqualified viewer startup SHALL fail closed without disabling independently supported headless jobs.
 
 #### Scenario: Native construction relies on global server reassignment
-- **WHEN** no supported hook or qualified instance-local adapter can avoid that path and bind privately before listening
-- **THEN** the feasibility gate records the precise blocker and viewer-dependent work stops without exposing a viewer or claiming this pass complete
-- **AND** any continued independent headless A/B work requires an explicit maintainer decision; Viser acceptance remains blocked
+- **WHEN** a proposed native path cannot bind privately before listening, honor the selected port, deny simulation mutation or release its owned resources
+- **THEN** it cannot replace the verified adapter. If no safe path exists, fail the viewer request with the precise limitation; headless success does not count as Viser qualification.
 
 ### Requirement: V2 Spectator requests cannot mutate simulation
 

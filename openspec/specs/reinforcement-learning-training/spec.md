@@ -159,32 +159,19 @@ For collector topologies in which rollout workers do not share the learner's liv
 
 ### Requirement: Reinforcement evaluation is explicit and episodic
 
-`ReinforcementLearningSpec` SHALL contain an `RLEvaluationSpec` with at least:
-
-- episode count;
-- deterministic/stochastic policy mode;
-- seed;
-- optional max steps per episode.
-
-`InteractionSpec` SHALL support an optional evaluation-environment override; otherwise the training environment definition is reused to create a fresh evaluation runtime.
+`ScenarioSpec.policy_evaluation` SHALL own episode count, deterministic/stochastic selection, seed, optional step limit, media and evaluation placement. `training.evaluation` SHALL own RL scheduling only. Dataset evaluation remains separate. `interaction.evaluation_environment` SHALL override the training definition for a fresh compatible evaluation runtime.
 
 #### Scenario: PPO run completes
-
-- **WHEN** training finishes and evaluation episodes are positive
-- **THEN** NexuML creates a fresh evaluation environment at the evaluation execution site
-- **AND** reports mean episode return, return standard deviation, mean episode length, and termination/truncation counts or rates where available.
+- **WHEN** the run finishes with positive evaluation episodes
+- **THEN** a fresh evaluation runtime at the selected site reports mean and standard deviation of return, mean episode length and available termination/truncation counts or rates.
 
 #### Scenario: Domain-randomized training uses fixed evaluation
-
-- **WHEN** `interaction.evaluation_environment` is configured
-- **THEN** evaluation uses that definition rather than reusing the training environment definition
-- **AND** the deployable policy is unchanged.
+- **WHEN** an evaluation environment definition is supplied
+- **THEN** evaluation uses it without changing the deployed policy; otherwise it creates a fresh instance from the training definition.
 
 #### Scenario: Deterministic evaluation is configured
-
-- **WHEN** evaluation requests deterministic policy behavior
-- **THEN** `CompiledPolicy` invokes the action adapter's deterministic mode
-- **AND** no PPO learner object is required to choose the deterministic action.
+- **WHEN** deterministic evaluation is requested
+- **THEN** the compiled actor uses deterministic decoding without requiring the PPO learner.
 
 ### Requirement: RL results reuse the existing public result surface
 
@@ -207,3 +194,15 @@ RL runs SHALL use a mode-appropriate lifecycle of fit -> fresh episodic evaluati
 - **WHEN** an existing supervised scenario is executed
 - **THEN** it follows the same lifecycle as before this change
 - **AND** no RL branch changes its datamodule, validation, post-train-fit, or test behavior.
+
+### Requirement: The learning method owns transition sampling
+
+PPO SHALL compute GAE on ordered per-environment trajectories before sampling independent transitions. Grouped algorithms SHALL preserve agent/group alignment, masks and critic context through target computation and minibatching. Stateful, sequence and batch-aware combinations SHALL preserve their required axes or fail explicitly before optimization.
+
+#### Scenario: An episode ends inside a vectorized rollout
+- **WHEN** a batch contains `[env,time]` transitions from different episodes
+- **THEN** targets agree with the ordered reference: true termination prevents bootstrap, truncation uses the correct final observation, and advantages do not cross episode boundaries. Shuffling happens only after targets exist.
+
+#### Scenario: A method cannot consume ordered history
+- **WHEN** its actor or processor requires sequence state the learner cannot reconstruct
+- **THEN** the unsupported pairing is rejected rather than treating time or agent positions as IID samples.

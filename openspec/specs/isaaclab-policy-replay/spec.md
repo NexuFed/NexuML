@@ -82,17 +82,16 @@ Replay SHALL finalize existing native loggers and owned simulator/media resource
 
 ### Requirement: Tutorial replay uses its declared state policy and renderer
 
-Vial-placement replay SHALL run in its isolated Newton profile from canonical home starts, using the exported state policy and nominal tutorial evaluation settings. Requested recording SHALL use a verified headless camera through the pinned Newton renderer without adding actor camera inputs or starting Isaac Sim. Unsupported rendering SHALL remain an explicit incomplete gate, not trigger a backend switch.
+The NexuLibrary vial application SHALL use the shared evaluator with the qualified Newton backend in a fresh process in the primary workspace, from canonical home starts under nominal tutorial settings with the exported state policy. Recording SHALL use a verified headless Newton camera without adding actor inputs or starting Isaac Sim. Unavailable rendering SHALL fail the requested recording without switching backends. The Isaac backend change owns this application's replay qualification.
 
 #### Scenario: A vial policy is evaluated with both media formats
-- **WHEN** the user selects the documented Newton profile, renderer and bounded recording
-- **THEN** one evaluated rollout supplies GIF, MP4, animated TensorBoard preview when configured and native artifacts with correct terminal-scene identity
-- **AND** logs identify home-start rows/seeds, task/profile and renderer without claiming learned success from return alone
+- **WHEN** the documented Newton renderer and bounded recording are selected
+- **THEN** one rollout supplies GIF, MP4, native artifacts and configured animated TensorBoard preview with correct terminal-scene identity; logs identify start rows/seeds, task, backend, runtime and renderer, not success inferred from return alone.
 
 #### Scenario: A scalar or GIF-only tutorial replay omits MP4 extras
 - **WHEN** only the selected output's prerequisites are installed
-- **THEN** evaluation and requested output succeed without importing an MP4 encoder
+- **THEN** scalar evaluation and requested GIF output work without importing an MP4 encoder.
 
 #### Scenario: Recorded Newton replay is cancelled
-- **WHEN** cancellation occurs before encoding or delivery finishes
-- **THEN** the run preserves cancellation status, finalizes native loggers, releases owned runtime/media resources and publishes no incomplete recording as a successful artifact
+- **WHEN** cancellation occurs during evaluation, encoding or delivery
+- **THEN** cancellation remains visible, native loggers finalize, owned resources close, and incomplete recordings are not published as successful artifacts.

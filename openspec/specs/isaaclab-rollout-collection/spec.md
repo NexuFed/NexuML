@@ -82,17 +82,15 @@ Checkpoint resume SHALL restore policy, critic, optimizer state, update counters
 
 ### Requirement: TorchRL integration is audited against pinned runtime behavior
 
-Both profiles SHALL have an evidence-linked audit against the user-linked TorchRL IsaacLab guide and their actual installed sources. The audit SHALL cover launch order, process ownership, batch/device/spec mapping, mutable buffers, reset/final states, numerical GAE, action/log-probability consistency, on-policy synchronization and cleanup. Each item SHALL identify pass, justified non-applicability or an unresolved blocker.
+Each claimed task/backend path in the primary locked environment SHALL have checks against installed behavior: launch order and ownership, batch/device mapping, mutable buffers, partial resets, final versus reset states, numerical GAE, action/log probabilities, on-policy synchronization and cleanup. An upstream guide or another backend's result SHALL NOT establish equivalence.
 
 #### Scenario: A guide example differs from the implemented bridge
-- **WHEN** wrapper choice, startup order or another recommendation differs
-- **THEN** the report records the pinned source behavior and focused tests supporting the choice, or leaves the gate unresolved
-- **AND** the guide's recurrent, multi-GPU and asynchronous examples do not expand this feed-forward single-GPU scope
+- **WHEN** choosing a maintained wrapper instead of the canonical interaction bridge
+- **THEN** use the wrapper only if it passes those checks on the target; otherwise retain the working path and identify the gap. A published recurrent or asynchronous example does not qualify those modes.
 
 #### Scenario: The tutorial profile is evaluated for integration correctness
-- **WHEN** native tests exercise its real batch and the selected bridge
-- **THEN** no-done, partial/all-done, termination, truncation, simultaneous flags, masked resets and buffer-reuse cases preserve final/reset identity and expected GAE values
-- **AND** the original EA passes are not substituted for new-profile evidence
+- **WHEN** running the real native batch and selected bridge with no, some or all environments done
+- **THEN** terminated, truncated and simultaneous flags, masked resets, final observations, reused buffers and GAE agree with the reference; PhysX results do not qualify Newton or vice versa.
 
 ### Requirement: Bridge selection preserves numerical correctness over wrapper preference
 
