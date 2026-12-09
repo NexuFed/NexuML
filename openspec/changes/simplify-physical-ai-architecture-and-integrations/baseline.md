@@ -206,3 +206,17 @@ predictions. A submitted v1 receipt was rejected before opening the dataset.
 The NexuLibrary fit script builds manifests at runtime; its static fixture
 test still reads the old top-level `tensors` path and needs the schema 3
 path (`manifest.tensors`) and role names in that repository.
+
+## Public Gymnasium vector replacement
+
+On the workspace lock, `SyncVectorEnv` with autoreset disabled matched the
+canonical Gym slot loop for seeded one- and three-slot CartPole, Pendulum and
+CPU MuJoCo InvertedPendulum. Discrete and continuous actions, untouched slots,
+terminal versus explicitly reset observations and retained buffers agreed.
+An all-false mask returned the current batch in NexuML but raised in the
+public vector. When the second constructor raised, the public vector left the
+first slot open; NexuML closed it. Actual RGB rendering through the spectator
+path rendered only slot zero; `render_frame` accepted single-slot evaluation
+and rejected the three-slot training batch. No listener was needed for this
+render-path check. Retain the slot loop until the replacement passes the
+no-op mask, construction rollback and selected-slot rendering comparisons.
