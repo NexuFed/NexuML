@@ -475,6 +475,19 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   optimizer steps and closed the listener. Logs, images and pixel counts:
   `/tmp/opencode/nex212-viser-watch.LF8U2B/local-gym/`. The private native
   browser lifecycle checks above are separate.
+  The documented IKA Ray Jobs command with `--watch 8081` also succeeded on
+  the stock GPU worker. On the first run (`raysubmit_rNYRpeJ6JtdhVCNs`,
+  262,144 frames), the short browser capture showed the sidebar only. On
+  the full-budget repeat (`raysubmit_XyU1nDBeifTiQ5qM`, same uploaded source),
+  dev-container Firefox connected via `127.0.0.1:18081` forwarded to the job
+  pod's loopback port 8081. The first sample had no meshes; the next had three.
+  Fourteen fixed-camera captures had distinct cart positions and all thirteen
+  consecutive pairs changed in the cart-and-pole crop. Ray reported success
+  with 2,097,152 frames, 10,240 optimizer steps and a policy export on this
+  attempt. The server stopped and the private forward closed. Browser messages,
+  screenshots, motion GIF, job ID, worker disk observations and CLI logs:
+  `/tmp/opencode/nex212-viser-scene.aF5IOl/`. This is a training-viewer result;
+  it does not rerun the fixed remote suite or establish held-out return.
 - **WebRTC:** A private Harbor Kit job on RTX 4090 (`nex212-policy-play-xtbvm`)
   loaded the current application wheels. The headless run stepped four
   times and released both ports. The decoder received a stream during

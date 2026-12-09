@@ -51,9 +51,9 @@ worker-local venv, then runs training; no custom image or submitter-venv change
 is needed. The [shared profile](/how-to/training-backends/ray/#reuse-a-project-execution-profile)
 selects installation inputs. Set the Isaac extra, site pool and durable per-run
 paths at launch. See the [SDK lifecycle recipe](/how-to/training-backends/ray/#submission-and-paths)
-for resume, export, evaluation and playback. The public workflow was tested on a
-local Ray cluster with a prepared runtime; that is not a GPU-pool or clean-image
-qualification.
+for resume, export, evaluation and playback. Training with `--watch 8081` was
+also verified on a stock IKA GPU worker: a browser connected through a private
+port-forward and displayed the moving cart and pole.
 
 From the repository root, with the local Ray CLI and `nexuml[ray]` installed:
 
@@ -163,7 +163,9 @@ kubectl -n ray-cluster port-forward "pod/$WORKER_POD" \
   8081:8081 --address=127.0.0.1
 ```
 
-Open **http://127.0.0.1:8081** after native viewer startup. Keep the forward running;
+Open **http://127.0.0.1:8081** after native viewer startup. The Newton controls
+can appear before the cart and pole. Keep the browser connected as training starts.
+Keep the forward running;
 the server remains loopback-only inside the worker. If kubectl runs on a remote
 development host, privately forward that host's port to your browser machine too.
 No public ingress or `0.0.0.0` bind is needed. The viewer closes when the job ends;
