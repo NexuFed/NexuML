@@ -136,16 +136,20 @@ aggregation, transport and orchestration. No NexuFL dependency, REST server,
 
 ## Optional integrations and the primary environment
 
-Named `isaac`, `lerobot` and `mujoco` extras compose under the preserved `robots`
-umbrella. Neither package's `all` extra implicitly requests these native stacks.
+The `robots` extra selects `isaac` and `mujoco`. LeRobot has separate
+`lerobot` and `lerobot-lance` selections. Neither package's `all` extra
+implicitly requests these native stacks.
 ROS/Gazebo and matching CARLA client/server/system prerequisites remain explicit;
 Python extras cannot install a ROS distribution, compatible drivers or servers.
 
 The NexuML workspace uses the `physical-ai` dependency group and generated
 `uv.lock` for its combined Isaac/LeRobot/TorchRL environment. Each consuming
 project owns its Python/backend/index selection and lock. Published
-compatibility minimums are not workspace pins. Truly incompatible native
-components need an explicit process boundary.
+compatibility minimums are not workspace pins. The workspace-only
+`native-sources` group selects the CUDA wheel indexes and the MuJoCo USD
+converter from PyPI. Wheel and editable consumers choose their own
+sources. Truly incompatible native components need an explicit process
+boundary. See the [workspace install and compatibility notes](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
 
 Isaac's canonical Lab/Sim profile and historical EA Docker profile are distinct.
 Their source, asset, physics, interpreter and renderer evidence is not

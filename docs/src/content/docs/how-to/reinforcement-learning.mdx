@@ -84,40 +84,10 @@ for Ray submission and `--extra spectator` for live Viser. The full Kit editor
 uses the `isaac-image` group on the NVIDIA base; MuJoCo does not need it, and
 none of the three tasks needs LeRobot.
 
-The `nexuml[robots]` extra selects Isaac Lab/Sim and MuJoCo. The source checkout's
-[Physical AI group](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
-adds Arena, LeRobot/Lance and SmolVLA to the Isaac runtime for episodic learning.
-Both selections are outside `all`. Model weights require a separate download.
-
-Published requirements declare compatibility minimums, not our development
-Python/CUDA/Torch pins. The consuming uv project's root selects native sources,
-wheel indexes, approved overrides and a reproducible lock. This repository's
-`tool.uv` configuration is its standalone Python-3.12/cu130 validation selection;
-it is not inherited by downstream packages. The workspace uses [NVIDIA's
-published Isaac Lab 3.0.0 package](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
-Other consumers must select a compatible native stack themselves.
-
-See the [workspace install notes](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
-for the scoped metadata overrides and the workflow checks required to remove
-them. The published core Requests minimum excludes the known `.netrc`
-credential leak (CVE-2024-47081).
-The root-only default `native-sources` group binds Sim's MuJoCo USD converter
-to PyPI rather than NVIDIA's older mirror and selects CUDA wheel indexes only
-for standalone development. Editable consumers do not inherit that group's
-backend selection; both wheel and editable installs keep consumer authority.
-
-For this repository, with an isolated environment selected explicitly:
-
-```bash
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" VIRTUAL_ENV="$PWD/.venv" \
-  uv sync --extra dev --extra all --extra robots
-```
-
-The broader NexuVibe consumer additionally selects its backend and development
-dependencies. Never run a setup command against an active shared environment
-just to test robotics integration. Native prerequisites and asset/license checks
-remain separate; large foundation-model experiments are deferred in the current
-Isaac-first campaign.
+For a combined Isaac and episodic-learning environment, use the
+[locked Physical AI workspace setup](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
+See [Physical AI architecture](/explanation/physical-ai-architecture/#optional-integrations-and-the-primary-environment)
+for how workspace and consumer dependency selections differ.
 
 ## Initial, periodic and final evaluation
 
