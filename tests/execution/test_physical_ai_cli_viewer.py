@@ -6,6 +6,7 @@ import importlib.abc
 import json
 from pathlib import Path
 import runpy
+import shutil
 import signal
 import subprocess
 import sys
@@ -39,6 +40,7 @@ def hermetic(monkeypatch):
     monkeypatch.setattr(_isaaclab_runtime, "_create_environment", forbidden)
     monkeypatch.setattr(torch.cuda, "_lazy_init", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=8 * 2**30))
     finalizers = []
     monkeypatch.setattr(hooks.atexit, "register", lambda callback: finalizers.append(callback))
     guard = NoNativeImports()

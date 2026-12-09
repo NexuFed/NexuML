@@ -1283,7 +1283,10 @@ finally:
         launch.assert_not_called()
 
     def test_dedicated_supervisor_refuses_preexisting_children(self):
-        with mock.patch.object(guard.os, "waitid", return_value=None):
+        with (
+            mock.patch.object(guard.signal, "getsignal", return_value=signal.SIG_DFL),
+            mock.patch.object(guard.os, "waitid", return_value=None),
+        ):
             with self.assertRaisesRegex(RuntimeError, "no pre-existing children"):
                 guard._enable_descendant_supervision()
 
