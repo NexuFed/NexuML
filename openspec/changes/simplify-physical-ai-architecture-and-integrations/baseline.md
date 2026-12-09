@@ -233,3 +233,20 @@ the partial reset before observing a usable transition. CPU wrapper/runtime
 tests passed (254), and native keyed state/RGB and grouped IPPO recovery passed
 through the current bridge. Keep the bridge until the public wrapper preserves
 both final and reset observations and honors independent reset masks.
+
+## Viser spectator replacement
+
+The locked Newton constructor does not forward the bind host. Isaac Lab
+forwards loopback by temporarily replacing Viser's global constructor.
+The stock loopback server chose a different port when the requested port
+was occupied; ordinary `stop()` released the unused fallback port. That
+check does not establish interrupted startup or actor-safe cleanup. The
+stock Isaac sidebar also registers simulation pause controls.
+
+The current spectator passed private first-bind, exact port, occupied-port
+and injected startup-failure checks. A real Chromium session exercised
+training and separately opted-in replay, camera movement, reconnect,
+read-only controls and cancellation with listener reuse. Headless and
+viewed trajectories and training state matched. Keep the instance-local
+adapter and its source qualification until the public path provides
+exact private binding and the same mutation and lifecycle guarantees.
