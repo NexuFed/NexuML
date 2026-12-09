@@ -187,6 +187,15 @@ actions for recording. Neither method executes asynchronous goals, and this
 headless entry point does not enable a viewer, physical robot control, or a
 continuous player.
 
+Use the NexuML Isaac bridge for TorchRL collection. On the locked stack,
+the public `IsaacLabWrapper` on both Kit PhysX and Newton does not preserve
+all reset semantics. The default manager wrapper with a final-observation
+reader preserves timeout targets but rejects an explicit reset mask that
+differs from the done mask. Native autoreset accepts that mask but returns
+the reset observation in place of the terminal observation needed for
+bootstrap. Use the same `IsaacLabEnvironment` contract and bindings for
+manager, direct, keyed RGB and grouped tasks.
+
 ## Run PhysX rollouts on a Ray GPU worker
 
 On a prepared Ray Core cluster, a single CPU learner can collect state-only

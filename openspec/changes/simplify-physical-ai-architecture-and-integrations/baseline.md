@@ -220,3 +220,16 @@ path rendered only slot zero; `render_frame` accepted single-slot evaluation
 and rejected the three-slot training batch. No listener was needed for this
 render-path check. Retain the slot loop until the replacement passes the
 no-op mask, construction rollback and selected-slot rendering comparisons.
+
+## Public TorchRL Isaac wrapper
+
+The locked wrapper ran 16 fresh native manager/direct CartPole probes (Kit PhysX
+and Newton, each with default and native autoreset, with and without a final
+reader). No variant met the complete contract. Default manager mode with the
+reader kept the terminal state and numerical timeout target but rejected a
+requested reset outside the done mask. Native autoreset could reset that slot
+but used the already-reset state for bootstrap. Default direct mode rejected
+the partial reset before observing a usable transition. CPU wrapper/runtime
+tests passed (254), and native keyed state/RGB and grouped IPPO recovery passed
+through the current bridge. Keep the bridge until the public wrapper preserves
+both final and reset observations and honors independent reset masks.

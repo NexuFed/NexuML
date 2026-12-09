@@ -16,8 +16,8 @@ from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference
 
 def main():
     """Probe genuine native class wiring and the documented public info reader."""
-    task, mode = sys.argv[1:]
-    definition = reference_environment(task, physics="newton_mjwarp")
+    task, physics, mode = sys.argv[1:]
+    definition = reference_environment(task, physics=physics)
     runtime = definition.build(
         EnvironmentBuildContext(purpose="train", device="cuda:0", num_envs=4, seed=17)
     )
@@ -43,7 +43,7 @@ def main():
         return result
 
     native.reset, native.step = reset, step
-    result = {"task": task, "mode": mode, "native_ready": True}
+    result = {"task": task, "physics": physics, "mode": mode, "native_ready": True}
     env = None
     try:
         env = IsaacLabWrapper(

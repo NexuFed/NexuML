@@ -676,13 +676,19 @@ def test_native_spectator_partial_startup_releases_context_listener_and_threads(
 
 
 @pytest.mark.parametrize("task", ["Isaac-Cartpole", "Isaac-Cartpole-Direct"])
+@pytest.mark.parametrize("physics", ["newton_mjwarp", "isaacsim_physx"])
 @pytest.mark.parametrize("mode", ["default", "default-reader", "native", "native-reader"])
-def test_native_public_wrapper_does_not_meet_the_complete_reset_contract(tmp_path, task, mode):
+def test_native_public_wrapper_does_not_meet_the_complete_reset_contract(
+    tmp_path, task, physics, mode
+):
     log = _run(
-        [ROOT / "tests/fixtures/isaaclab_wrapper_probe.py", task, mode], tmp_path, "wrapper-probe"
+        [ROOT / "tests/fixtures/isaaclab_wrapper_probe.py", task, physics, mode],
+        tmp_path,
+        "wrapper-probe",
     )
     line = next(line for line in log.splitlines() if line.startswith("WRAPPER_ORACLE_RESULT "))
     result = json.loads(line.partition(" ")[2])
+    assert result["physics"] == physics
     assert result["native_ready"] is True
     assert result["conformant"] is False
     if task == "Isaac-Cartpole" and mode == "default-reader":
