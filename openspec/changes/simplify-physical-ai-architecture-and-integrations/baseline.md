@@ -488,6 +488,14 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   before the browser disconnected. A plain TCP bind immediately after
   cancellation returned `EADDRINUSE`; actual rebinding after closed
   connections expire is a separate check.
+  The occupied-port probe passed in `nex212-policy-play-j9czl`, and
+  Chromium again decoded policy motion. That run also exposed an
+  intermittent hang: Kit's Python update callback caught the SIGTERM
+  handler's `SystemExit`, leaving playback running. The CLI's playback
+  loop now defers SIGTERM during WebRTC native calls and raises exit
+  143 as soon as control returns to Python. The callback regression
+  failed against the earlier wheel and passed against the new wheel;
+  223 focused playback and Isaac lifecycle tests passed.
   Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
 - **Stock Ray worker:** The public four-batch Cartpole command submitted
   `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile.

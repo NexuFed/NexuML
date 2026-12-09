@@ -2,6 +2,7 @@
 
 from threading import Event
 import json
+import signal
 import subprocess
 import sys
 import textwrap
@@ -108,6 +109,33 @@ def test_native_viewer_close_stops_without_another_action_or_reset(playback):
     actual = play_policy(policy, definition, num_envs=3, seed=23)
     assert actual == PlaybackResult(1, 3, 1, "stop_requested")
     assert runtime.closed and not runtime.masks
+
+
+def test_webrtc_cancellation_unwinds_after_native_callback(playback, monkeypatch):
+    policy, definition, runtime, _ = playback
+    monkeypatch.setattr(type(definition), "validate_playback", lambda self, viewer: None)
+    step = runtime.step
+
+    def kit_step(action):
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        except SystemExit:
+            pass  # Kit logs exceptions raised inside an update callback and continues.
+        return step(action)
+
+    def previous_handler(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    monkeypatch.setattr(runtime, "step", kit_step)
+    original = signal.signal(signal.SIGTERM, previous_handler)
+    try:
+        with pytest.raises(SystemExit) as cancelled:
+            play_policy(policy, definition, num_envs=3, steps=1, seed=23, viewer="webrtc")
+        assert cancelled.value.code == 143
+        assert signal.getsignal(signal.SIGTERM) is previous_handler
+    finally:
+        signal.signal(signal.SIGTERM, original)
+    assert runtime.closed and runtime.calls == 1
 
 
 def test_playback_package_history_tracks_only_live_and_reset_rows(playback, monkeypatch):

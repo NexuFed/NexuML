@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass, field
 from collections.abc import Callable
-from threading import Event
+from contextlib import ExitStack
+import signal
+from threading import Event, current_thread, main_thread
 from time import monotonic, monotonic_ns
 import math
 from typing import Literal, TYPE_CHECKING, cast
@@ -100,6 +102,15 @@ def play_policy(
     source_size = None
     fps = None
     recording_finished = False
+    sigterm_pending = False
+
+    def defer_sigterm(_signum, _frame):
+        nonlocal sigterm_pending
+        sigterm_pending = True
+
+    def check_sigterm():
+        if sigterm_pending:
+            raise SystemExit(128 + signal.SIGTERM)
 
     def publish_recording(reason: str) -> None:
         nonlocal recording_finished, frames
@@ -124,9 +135,13 @@ def play_policy(
         )
 
     reason: Literal["step_limit", "episode_limit", "stop_requested"]
-    with _evaluation_state(policy, seed):
+    with _evaluation_state(policy, seed), ExitStack() as signals:
         runtime = definition.build(context)
         try:
+            if viewer == "webrtc" and current_thread() is main_thread():
+                # Kit can swallow an exception raised inside its update callback.
+                previous = signal.signal(signal.SIGTERM, defer_sigterm)
+                signals.callback(signal.signal, signal.SIGTERM, previous)
             _validate_evaluation_contract(policy.contract, runtime.contract, num_envs=num_envs)
             if runtime.contract.physical != declared.physical:
                 raise ValueError("Playback runtime provenance differs from its definition")
@@ -149,6 +164,7 @@ def play_policy(
             state = None
             stateful = getattr(policy, "stateful", getattr(policy, "processor", None) is not None)
             while True:
+                check_sigterm()
                 if stop.is_set() or (viewer_is_running is not None and not viewer_is_running()):
                     reason = "stop_requested"
                     break
@@ -208,6 +224,7 @@ def play_policy(
                 else:
                     action = policy(observation, deterministic=deterministic)
                 transition = runtime.step(action)
+                check_sigterm()
                 flags = (transition.terminated, transition.truncated)
                 if (
                     tuple(transition.observation.batch_size) != expected
@@ -260,4 +277,5 @@ def play_policy(
             raise
         finally:
             runtime.close()
+        check_sigterm()
     return PlaybackResult(ticks, ticks * num_envs, completed, reason, interventions)
