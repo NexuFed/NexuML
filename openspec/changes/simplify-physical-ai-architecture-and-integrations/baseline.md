@@ -1,0 +1,89 @@
+# Pre-change compatibility cases
+
+The reader checks below ran at `29deadec` in the project interpreter before
+implementation. Use these artifacts for the comparisons in tasks 4.4, 7.1 and
+8.1. The files are retained locally; the checks identify existing behavior,
+including reader failures.
+
+## Supervised MNIST
+
+Produced at `29deadec` with the maintained `mnist-resnet` scenario
+(`nexuml_library.scenarios.vision.mnist_resnet:mnist_resnet`). Used the existing
+local MNIST copy, 40 rows per source, batch size 4, seed 42 and CPU.
+`nexuml.training.NexuSession` fit to optimizer step 2 and resumed to step 4
+after updating the restored session's step and epoch limits. This proves
+restoration and continuation; the loader does not promise exact mid-epoch
+sample continuation.
+
+- Artifacts: `/tmp/opencode/nex212-simplify-baseline/mnist/two-steps.ckpt`
+  and `model/` in the same directory.
+- Exposed inputs: `features` (`float32[1,28,28]`) and `sample_index`;
+  target `digit`; output `class_logits` (`float32[10]`);
+  `classification_loss`, `accuracy`, `f1`.
+- Checkpoint SHA-256:
+  `7b517df420bafef12ccff642218b360bff917901f7cee6aa1104cc29032dd155`.
+- `nexuml.core.export.load_package` and `load_inference_package` each
+  restored 122 state tensors (numeric digest
+  `59c893e48c7da11de9d002ed6aacfda03d439e7a3e0f24e2efcf357bd65c5dc6`)
+  and reproduced the live model's logits exactly on a unit-valued image.
+
+## SO-101 dataset local fit
+
+Produced at `29deadec` with the public
+[`so101_public_bc.py`](../../../configs/lerobot/so101_public_bc.py) recipe and
+local ArmnetBench block-stack snapshot at
+`5eb6bde28a86e6bd713587bf006b4754c128b027`. For the bounded local fit, use
+training episodes 0 and 1, validation episode 40 and test episode 45, with
+the recipe's CLI callbacks and exports removed. Use CPU, seed 42, batch
+size 32 and a two-step budget.
+
+- `nexuml.training.local_fit_manifest` returned the v1 pipeline-only
+  receipt. `local_fit` completed two optimizer steps on 64 of 473 eligible
+  training windows. The keys are `observation.state`, `action` and
+  `predicted_action` (each `float32[6]`).
+- The state contains `stages.Actor.00_LatentRegressionHead.head.0.weight`
+  (`float32[6,6]`) and its `bias` (`float32[6]`). Base and result numeric
+  digests:
+  `fec1e48ae2d54463fae4d95dcf32c6d9da3ed0771ff05243249b177f677a5a4f` →
+  `eab48967afa7b03cd783a1af5d201b35be7b2238cbbd92a59122435792f6d36a`.
+- `/tmp/opencode/nex212-simplify-baseline/` contains `so101-v1.json`,
+  `so101-base.safetensors` and `so101-updated.safetensors`. The updated
+  Safetensors file loaded strictly into the freshly compiled pipeline.
+
+## CPU CartPole PPO checkpoint and actor
+
+Produced at `c68071931036f942beffc605d1a802d5817b6527` by
+`tests/core/test_reinforcement.py::test_cli_discovery_config_train_and_export_checkpoint[cartpole-ppo]`.
+Artifacts are in
+`/tmp/opencode/nexuml-pr15-c6807193-pytest-tmp/test_cli_discovery_config_trai1/`:
+the `cartpole-ppo` checkpoint under `.experiments` and `cli-policy/`
+and `checkpoint-policy/`.
+
+- `load_scenario_from_trainer_checkpoint` restored `cartpole-ppo` and
+  `policy_evaluation.episodes=2`. The checkpoint reports 32 frames, two
+  rollout batches, global step eight and 38 named state tensors. Numeric
+  digest: `65509eed09e58f568237ba07ccede44061256d480a1a9c7bf2391ce337054c44`.
+  Checkpoint SHA-256:
+  `3f31b79d56f3fae7a9f73485e689b0cad04bce6a0f8aac1ee6194f61d3f283de`.
+- `load_package` (checkpoint export), `load_inference_package` (fit export)
+  and `create_runtime_artifacts_from_trainer_checkpoint(require_policy=True)`
+  returned the same actor numerically. Its six tensors are the weights and
+  biases of `pipeline.stages.policy.00_PolicyHead.model.{0,2,4}`; digest
+  `1cc2cc5f16c1ef273734107e2f91313c569af50601c885c49be213a2ed3ab62d`.
+  Input `observation` is `float32[4]`; output `action` is categorical.
+  All three readers decoded action `0` from the zero observation.
+
+## Earlier artifacts that already fail to restore
+
+- The October 1 tutorial FashionMNIST artifact used an editable NexuML 0.2.1
+  checkout whose exact source revision could not be established. Its checkpoint
+  exposes optimizer step 1,594 and contains 32 tensors, but the current
+  checkpoint and package readers report the missing `ResNetEncoder@1`
+  component. The current MNIST example above uses `ResNet@1`.
+- The [older native CartPole run](../archive/2026-12-03-decouple-simulation-learning-and-evaluation/baseline.md#direct-correctness-and-performance)
+  at `c745927b505b1ca2402186217949c7d454e8ee45` saved `IsaacLabEnvironment@2`
+  with null `contract` and `bindings`. At `29deadec`, both package readers
+  and the checkpoint scenario reader reject those values. The saved actor
+  metadata retains the historical `[4]` observation, one continuous action,
+  and 256 completed frames. This does not authorize inferring a physical
+  binding from tensor shapes or treating inference as exact continuation.

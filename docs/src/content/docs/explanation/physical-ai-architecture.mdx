@@ -28,6 +28,35 @@ artifact. Common reset/step/close contracts stay small. Isaac physics selection,
 ROS clocks/controllers, CARLA synchronization and native rendering remain with
 their integrations rather than being generalized into core.
 
+## Two scenarios through the same pipeline
+
+- **Dataset: `mnist-resnet`.** The scenario registry resolves the maintained
+  recipe to a `ScenarioSpec` with an `MNISTDataset`, a named pipeline and a
+  classification objective. The source and loader give `NexuSession` batches
+  with `features` (`[1,28,28]` per sample) and `digit` targets. The compiler
+  resolves `LayerSpec` definitions in stage order. Each layer reads and writes
+  the names in `keys_in` and `keys_out`, from image features to embeddings to
+  `class_logits` and the classification loss. The dataset Lightning module owns
+  optimization and metrics. `export_package` writes the pipeline; the exported
+  artifact can be used without running the data loader.
+- **Interaction: `cartpole-ppo`.** Registry discovery resolves the same
+  `ScenarioSpec` type with an environment, actor graph, categorical action
+  adapter and PPO training. The compiler uses the environment's observation
+  contract for `observation` (`[4]` per sample); the actor graph produces
+  `action_logits`. `NexuSession` starts the RL Lightning module, and the
+  collector supplies named observations and transitions. PPO samples actions
+  and owns the critic, targets and optimizer steps. `export_package` writes
+  the actor and action adapter with their I/O contract. Scoring uses a fresh
+  environment; decoding an already-supplied observation needs no simulator.
+
+The maintained `nexuml_library` supplies reusable layers, sources, adapters,
+algorithms and reference scenarios. Application recipes in NexuLibrary or a
+consumer project compose these definitions in their own `ScenarioSpec`. A
+component author can register a definition in a normal Python package and reuse
+it in multiple recipes through [library discovery](/how-to/custom-library/).
+The author's existing project environment supplies dependencies; an individual
+recipe needs neither a private library nor its own lock.
+
 ## Policy batch layout
 
 The default `PolicySpec.batch_mode="independent"` retains legacy scalar and
