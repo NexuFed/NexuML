@@ -278,3 +278,21 @@ checks until public selection can reject those cases before native startup.
 Public actor options validate a class at decoration/configuration time; the
 current check rejects invalid options before TorchRL acquires its runtime
 lease. Drop it when public preflight is available at that boundary.
+
+## Ray synchronous publication and shutdown
+
+Stock TorchRL and NexuML both delivered two complete eight-frame Pendulum
+batches with the named time axis, actions 0 then 1, and worker versions 1
+then 2. Stock exhaustion killed both workers without running the traced
+environment close. The current collector closed both before actor exit;
+the real learner tests also exercised failure and cancellation on borrowed
+and collector-owned runtimes. Native recovery batches carried finite PPO
+behavior log probabilities. Injecting a mixed version into a real two-worker
+batch caused zero optimizer steps or accepted frames in Lightning.
+
+Keep the acknowledged publication and version check: the stock iterator
+stacks replies without admitting a complete single-version batch, and the
+default weight protocol creates a separate rendezvous actor. Keep bounded
+worker construction, admission and graceful close until the stock path
+passes actionable remote failure, whole-topology timeout, worker close
+before termination and actor/lease cleanup independently.

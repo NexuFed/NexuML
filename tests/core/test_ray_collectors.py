@@ -375,7 +375,9 @@ def test_ray_collector_placement_on_borrowed_cluster(local_ray, monkeypatch):
     "local_ray", [True, False], indirect=True, ids=["caller-owned", "collector-owned"]
 )
 @pytest.mark.parametrize(
-    "failure", [None, RuntimeError, KeyboardInterrupt], ids=["fit", "failure", "cancellation"]
+    "failure",
+    [None, RuntimeError, KeyboardInterrupt, "mixed-version"],
+    ids=["fit", "failure", "cancellation", "mixed-version"],
 )
 def test_ray_lightning_fit_and_failure_close_workers(
     local_ray,
@@ -409,7 +411,22 @@ def test_ray_lightning_fit_and_failure_close_workers(
         synchronized.append(int(session.lightning_module.get_buffer("batches")))
 
     monkeypatch.setattr("nexuml.training.reinforcement.synchronize_policy", checked_sync)
-    if failure is not None:
+    if failure == "mixed-version":
+        from torchrl.collectors.distributed.ray import RayCollector
+
+        original_iterator = RayCollector.iterator
+
+        def mixed_iterator(collector):
+            for rollout in original_iterator(collector):
+                rollout["next", "policy_version"][0].sub_(1)
+                yield rollout
+
+        monkeypatch.setattr(RayCollector, "iterator", mixed_iterator)
+        with pytest.raises(RuntimeError, match="missing or stale policy version"):
+            session.fit()
+        assert session.trainer.global_step == 0
+        assert int(session.lightning_module.frames) == 0
+    elif failure is not None:
 
         def fail(*args, **kwargs):
             raise failure("Ray learner update failure")
