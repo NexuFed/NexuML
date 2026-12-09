@@ -296,3 +296,14 @@ default weight protocol creates a separate rendezvous actor. Keep bounded
 worker construction, admission and graceful close until the stock path
 passes actionable remote failure, whole-topology timeout, worker close
 before termination and actor/lease cleanup independently.
+
+## Scheduled evaluation cache
+
+The cache now compares an owned CPU copy of the evaluated parameters and
+buffers with the current values, including same-frame writes through shared
+storage. The request keeps its source state even when its process or Ray
+result arrives after later training. Checkpoint restore clears prior requests
+and cached results. The 127-test evaluation matrix covered parameter and
+buffer changes, evaluator and seed changes, disabled evaluation, resumed
+budgets, skipped requests, late results and one final event for an unchanged
+policy on inline, process and Ray paths.

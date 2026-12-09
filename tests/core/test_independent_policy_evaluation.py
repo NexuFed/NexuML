@@ -16,6 +16,7 @@ from torch import nn
 
 from nexuml.core.compiler import compile
 from nexuml.core.config import ResolvedConfig
+from nexuml.core.discovery import environment
 from nexuml.core.export import export_package, load_inference_package, load_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model, restore_model_data
@@ -417,6 +418,8 @@ def test_rl_current_evaluation_cache_and_hooks_follow_authoritative_block(fake, 
     schedule_before = schedule.model_dump()
     # Only evaluator hooks/cache are under test, not a fake PPO training proof.
     monkeypatch.setattr(PPO, "build", lambda self, context: nn.Identity())
+    policy.register_buffer("test_calibration", torch.ones(1), persistent=False)
+    policy.register_buffer("test_missing", torch.tensor(float("nan")), persistent=False)
     module = NexuRLLightningModule(scenario, policy=policy)
     monkeypatch.setattr(
         module, "_trainer", SimpleNamespace(loggers=[], world_size=1, is_global_zero=True)
@@ -439,14 +442,29 @@ def test_rl_current_evaluation_cache_and_hooks_follow_authoritative_block(fake, 
     assert FakeEnvironment.instances[0].resets == [0, 1]
     assert module.evaluate_current_policy() == first
     assert len(FakeEnvironment.instances) == 1
+    inputs = (next(policy.parameters()), policy.get_buffer("test_calibration"))
+    for expected_calls, tensor in enumerate(inputs, start=2):
+        # A writer sharing CPU storage need not go through a Torch in-place operation.
+        tensor.detach().numpy()[...] += 1
+        module.evaluate_current_policy()
+        module.evaluate_current_policy()
+        assert len(FakeEnvironment.instances) == len(media) == expected_calls
     scenario.training.seed = 99
     module.evaluate_current_policy()
-    assert len(FakeEnvironment.instances) == len(media) == 2
+    assert len(FakeEnvironment.instances) == len(media) == 4
     assert FakeEnvironment.instances[-1].resets == [99, 100]
     assert media[-1][1] == scenario.policy_evaluation.video
+
+    @environment("test.evaluation.cache-alternate")
+    class AlternateEvaluator(FakeEnvironment):
+        pass
+
+    scenario.interaction.evaluation_environment = AlternateEvaluator()
+    module.evaluate_current_policy()
+    assert len(FakeEnvironment.instances) == len(media) == 5
     scenario.policy_evaluation = RLEvaluationSpec(episodes=0)
     assert module.evaluate_current_policy() == {}
-    assert len(FakeEnvironment.instances) == 2
+    assert len(FakeEnvironment.instances) == 5
     assert scenario.training.evaluation is schedule and schedule.model_dump() == schedule_before
 
 

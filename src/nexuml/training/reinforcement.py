@@ -178,6 +178,8 @@ class NexuRLLightningModule(L.LightningModule):
         self._resume_world_size, self._resume_frame_budget = validate_rl_continuation(
             checkpoint, self.scenario, contract=self.policy.contract
         )
+        self._close_snapshot()
+        self._evaluation_cache = None
 
     def _fit_training(self, **updates):
         spec = self.training_spec
@@ -480,23 +482,40 @@ class NexuRLLightningModule(L.LightningModule):
             return {}
         self._finish_snapshot(wait=not allow_skip)
         definition, spec, seed = resolve_policy_evaluation(self.scenario)
+        if not spec.episodes:
+            return {}
+        step = int(self.frames)
         key = (
             id(self.policy),
-            int(self.frames),
+            step,
+            int(self.batches),
             spec.model_dump_json(),
             seed,
-            repr(definition),
-            tuple(tensor._version for tensor in self.policy.parameters()),
-            tuple(tensor._version for tensor in self.policy.buffers()),
+            type(definition),
+            lower_model(definition),
         )
-        if self._evaluation_cache is not None and self._evaluation_cache[0] == key:
-            return dict(self._evaluation_cache[1])
-        step = int(self.frames)
+        state = dict(self.policy.named_parameters()) | dict(self.policy.named_buffers())
+        if self._evaluation_cache is not None:
+            (cached_key, cached_state), metrics = self._evaluation_cache
+            if key == cached_key:
+                try:
+                    torch.testing.assert_close(
+                        {name: value.detach().cpu() for name, value in state.items()},
+                        cached_state,
+                        rtol=0,
+                        atol=0,
+                        equal_nan=True,
+                    )
+                except AssertionError:
+                    pass
+                else:
+                    return dict(metrics)
 
         def publish(frames, metadata):
             log_evaluation_media(self.trainer.loggers, frames, metadata, spec.video, step=step)
 
-        if (spec.process is not None or spec.ray is not None) and spec.episodes:
+        independent = spec.process is not None or spec.ray is not None
+        if independent:
             self._check_snapshot_cancelled()
             if self._pending_evaluation is not None:
                 _, pending = self._pending_evaluation
@@ -508,6 +527,13 @@ class NexuRLLightningModule(L.LightningModule):
                         pending.frame,
                     )
                 return {}
+
+        # A late result belongs to the values evaluated at request time.
+        request = (
+            key,
+            {name: value.detach().to("cpu", copy=True) for name, value in state.items()},
+        )
+        if independent:
             if spec.ray is not None:
                 from nexuml.evaluation._ray import RayEvaluation
 
@@ -523,15 +549,15 @@ class NexuRLLightningModule(L.LightningModule):
                     timeout_s=spec.process.timeout_s,
                     device=spec.process.device,
                 )
-            self._pending_evaluation = (key, pending)
+            self._pending_evaluation = (request, pending)
             if allow_skip:
                 return {}
             self._finish_snapshot(wait=True)
-            assert self._evaluation_cache is not None and self._evaluation_cache[0] == key
+            assert self._evaluation_cache is not None and self._evaluation_cache[0] is request
             return dict(self._evaluation_cache[1])
         metrics = evaluate_policy(self.policy, self.scenario, media_sink=publish, frame_step=step)
         self._publish_evaluation_metrics(metrics, step)
-        self._evaluation_cache = (key, dict(metrics))
+        self._evaluation_cache = (request, dict(metrics))
         return metrics
 
     def teardown(self, stage):
