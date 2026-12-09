@@ -2,7 +2,7 @@
 
 ### Requirement: Tutorial replay uses its declared state policy and renderer
 
-Vial replay SHALL use the qualified Newton backend in a fresh process in the primary workspace, from canonical home starts under nominal tutorial settings with the exported state policy. Recording SHALL use a verified headless Newton camera without adding actor inputs or starting Isaac Sim. Unavailable rendering SHALL fail the requested recording without switching backends.
+The NexuLibrary vial application SHALL use the shared evaluator with the qualified Newton backend in a fresh process in the primary workspace, from canonical home starts under nominal tutorial settings with the exported state policy. Recording SHALL use a verified headless Newton camera without adding actor inputs or starting Isaac Sim. Unavailable rendering SHALL fail the requested recording without switching backends. The Isaac backend change owns this application's replay qualification.
 
 #### Scenario: A vial policy is evaluated with both media formats
 - **WHEN** the documented Newton renderer and bounded recording are selected

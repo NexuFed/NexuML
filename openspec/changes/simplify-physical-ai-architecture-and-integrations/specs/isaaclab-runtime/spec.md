@@ -18,7 +18,7 @@ Portable Isaac definitions SHALL identify task, native config/bindings, physics,
 
 #### Scenario: Discovery runs in a normal CPU environment
 - **WHEN** Isaac imports are blocked during discovery and configuration restoration
-- **THEN** the three original reference definitions and vial-placement definition and their static contracts remain available without simulator allocation.
+- **THEN** installed reference definitions and their static contracts remain available without simulator allocation. SO-101 application recipes are discovered from NexuLibrary when it is installed.
 
 #### Scenario: Runtime and declared contract disagree
 - **WHEN** shape, dtype, units, action meaning, joint order or control period differs
@@ -52,6 +52,10 @@ The existing NVIDIA DevContainer SHALL run the primary locked workspace, editabl
 
 Runtime checks SHALL distinguish task/backend compatibility, asset/reset-data integrity and exact continuation identity from installed dependency provenance. Incompatible selections SHALL fail before interaction, without upgrading dependencies, switching physics or reinterpreting earlier checkpoints. Pinned asset content SHALL be verified before trusted-format loading; missing Git LFS content SHALL be diagnosed explicitly.
 
-#### Scenario: A vial-placement task is selected in the EA environment
+#### Scenario: An installed task is selected with a missing prerequisite
 - **WHEN** the required task/backend, dependencies or verified asset content are unavailable
 - **THEN** the job identifies the mismatch and does not change the installation, fetch a substitute robot or execute policy actions.
+
+#### Scenario: A vial-placement task is selected in the EA environment
+- **WHEN** the installed NexuLibrary vial application requires the qualified Newton backend
+- **THEN** the runtime rejects an incompatible backend or unverified asset/reset data. The owning Isaac backend change verifies the application case once available.

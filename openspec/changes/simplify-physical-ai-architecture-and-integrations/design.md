@@ -22,6 +22,12 @@ Compared PR #15 at `4811beb8771081afd9180cfa19a507c15f58ec42` with the reviewed 
 
 Keep the same public path: `ScenarioSpec` → registered components → compiler and `CompiledPipeline` → `NexuSession` and Lightning → evaluation, checkpoints and portable export. Core owns the lifecycle and data interfaces; `nexuml_library` owns reusable algorithms, model components and adapters; NexuLibrary owns application recipes. Keep public examples runnable without private components. Do not introduce a second engine, protocol for federation, capability registry, new algorithm, physical deployment or replacement model architecture.
 
+SO-101 application work belongs in NexuLibrary for now. At application time
+the primary workspace discovered no vial scenario. The owning Isaac backend
+change still tracks its asset/reset-data validation and native training/replay
+in tasks 5.4 and 5.6. Verify shared behavior using available references;
+keep vial-specific acceptance there until the application is available.
+
 ## Decisions
 
 ### 1. Route structured observations once
@@ -92,7 +98,7 @@ Use `explanation/physical-ai-architecture.mdx` as the architecture entry point. 
 | Active change | Boundary for applying these deltas |
 |---|---|
 | `add-episodic-physical-ai-learning-workflows` | Use its primary environment, data/window, native policy and cross-repo contracts. It owns new ACT/VLA/WAM/benchmark delivery; no new model or dataset download here. |
-| `add-isaac-physical-ai-backend` | Coordinate its `physical-ai-dependency-composition` and `local-learning-handoff` text before either is archived: primary lock belongs to this workspace; consumer image/platform choices are separate. A historically approved incompatible benchmark lane is not the normal Isaac/LeRobot setup. Preserve local authorization, exact asset/base identity and independently verified outcomes. |
+| `add-isaac-physical-ai-backend` | Coordinate its `physical-ai-dependency-composition` and `local-learning-handoff` text before either is archived: primary lock belongs to this workspace; consumer image/platform choices are separate. A historically approved incompatible benchmark lane is not the normal Isaac/LeRobot setup. Preserve local authorization, exact asset/base identity and independently verified outcomes. Qualify SO-101 vial assets, resets and replay with the NexuLibrary application. |
 | `add-mujoco-reference-workflows` | Reuse the same CPU MuJoCo environment and acceptance entry points; do not require Isaac, move private examples into core or count a wrapper comparison as learned success. Reconcile its shared dependency-composition delta with the Isaac change once. |
 | `integrate-robotics-stack-and-teleoperation` | Keep robot data, calibration, action limits, control timing and fake/live boundaries intact. It owns hardware/teleop and middleware qualification; simulated equivalence does not authorize hardware access. |
 

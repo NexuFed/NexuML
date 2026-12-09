@@ -34,3 +34,5 @@ None. This change uses existing extension points.
 ## Impact
 
 Targets the core compiler/policy, training, data and execution modules; maintained library algorithms and environments; packaging, docs and tests. Known application recipes and tutorial examples need compatibility checks. The [design](design.md) separates verified findings from proposed replacements and explains how this intersects the four active changes. No new algorithm, simulator, storage engine or federation service is proposed.
+
+SO-101 application recipes, assets and reset data belong to NexuLibrary. This change verifies the shared interfaces with available cases; porting and qualifying the vial-placement application remains in `add-isaac-physical-ai-backend`.
