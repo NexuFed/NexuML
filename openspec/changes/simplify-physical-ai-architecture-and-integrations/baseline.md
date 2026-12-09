@@ -711,3 +711,24 @@ revisions. These checks cover documented workflows, not private SO-101 tasks.
   built on Node 22.23.4, eight browser tests passed, and the rendered link,
   fragment and asset check passed (`public-final-browser.log`,
   `public-final-built-links.log`).
+
+### Final placement, scheduling and access checks
+
+On `0e1b32e8`, using the same installed physical profile and evidence directory:
+
+| Documented configuration | Observed result | Receipt |
+| --- | --- | --- |
+| Kit launcher, default `isaac-cartpole-ppo` | 50,176 frames / 3,920 optimizer steps on `cuda:0`; native simulation context cleared. | `documented-default-physx.log` |
+| Ray Core, one PhysX GPU collector and a CPU learner | Two environments, GPU inference, CPU rollout storage; 32 frames / eight steps. Worker reported Kit PhysX; the caller retained its cluster. | `documented-physx-collector.log` |
+| Ray Core, CPU rollout with a worker label and resource | `address: auto`, `role: cpu-rollout` and `rollout: 1` completed 32 frames / eight steps on CPU. The CUDA-learner test separately verified that both CPU workers received the learner's weights after each update. | `documented-labelled-collector.log`, `documented-cuda-learner.log` |
+| Fresh process evaluators | Blocking CPU scored frames 0, 16, 32; `skip_if_busy` scored 0 and 32. The CPU Pendulum learner with CUDA evaluation scored all three snapshots in separate `cuda:0` processes. FFprobe decoded nine frames from each MP4. | `documented-process-{blocking,skip_if_busy,cuda}.log`, `guide-process-reports.json` |
+
+The KubeRay commands now take the operator's namespace and worker group.
+`portable-ray-pods.log` records worker discovery; the live forwarding and
+motion evidence remains the full-budget Viser run above. A separate local
+OpenSSH forward served the actual Viser UI during a 256-frame fit
+(`classic-viewer-forward-retry.log`): both endpoints were loopback and the
+client used a distinct local port. This checks SSH transport, not remote
+policy quality. The final guide sources matched the built copy. Both preview
+targets, all eight browser cases and the link/fragment/asset check passed
+(`public-portable-browser.log`, `public-portable-built-links.log`).

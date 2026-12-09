@@ -141,13 +141,13 @@ Use **8081** because KubeRay uses **8080** for Ray metrics. An
 occupied viewer port fails startup; it does not silently select another port or
 fall back to headless training.
 
-Find the worker hosting **your job**, not the head/dashboard service. List pool
-pods and match the job's Ray driver node to its worker when several are present:
+Set `RAY_NAMESPACE` and `RAY_WORKER_GROUP` for your cluster. Match the job's
+Ray driver node to its worker pod before forwarding:
 
 ```bash
-kubectl -n ray-cluster get pods -l ray.io/group=gpu-workers -o wide
+kubectl -n "$RAY_NAMESPACE" get pods -l "ray.io/group=$RAY_WORKER_GROUP" -o wide
 export WORKER_POD=REPLACE_WITH_YOUR_JOB_WORKER_POD
-kubectl -n ray-cluster port-forward "pod/$WORKER_POD" \
+kubectl -n "$RAY_NAMESPACE" port-forward "pod/$WORKER_POD" \
   8081:8081 --address=127.0.0.1
 ```
 

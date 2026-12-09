@@ -103,11 +103,12 @@ generic 8080 example above is not the KubeRay profile. Keep TensorBoard (6007) a
 MLflow (5000) separate when those UIs are started. These are requested ports, not
 reservations: an occupied port must fail rather than select another endpoint.
 
-While the viewer job is running, use the actual worker pod from its receipt and
-the existing authorized Kubernetes connection:
+While the viewer job is running, set `RAY_NAMESPACE` to its namespace and
+`WORKER_POD` to the pod hosting the job. Forward through your authorized
+Kubernetes connection:
 
 ```bash
-kubectl -n ray-cluster port-forward "pod/$WORKER_POD" 8081:8081 --address 127.0.0.1
+kubectl -n "$RAY_NAMESPACE" port-forward "pod/$WORKER_POD" 8081:8081 --address 127.0.0.1
 ```
 
 Open `http://127.0.0.1:8081` locally. Stop the forwarding process when finished;
