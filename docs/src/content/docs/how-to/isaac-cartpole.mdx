@@ -51,17 +51,16 @@ worker-local venv, then runs training; no custom image or submitter-venv change
 is needed. The [shared profile](/how-to/training-backends/ray/#reuse-a-project-execution-profile)
 selects installation inputs. Set the Isaac extra, site pool and durable per-run
 paths at launch. See the [SDK lifecycle recipe](/how-to/training-backends/ray/#submission-and-paths)
-for resume, export, evaluation and playback. Training with `--watch 8081` was
-also verified on a stock IKA GPU worker: a browser connected through a private
-port-forward and displayed the moving cart and pole.
+for resume, export, evaluation and playback.
 
-From the repository root, with the local Ray CLI and `nexuml[ray]` installed:
+From the repository root, with the local Ray CLI and `nexuml[ray]` installed,
+export your cluster's HTTPS `RAY_API_SERVER_ADDRESS`, local `RAY_CA_BUNDLE`
+path and durable worker directory `RAY_RUNS_ROOT`. The example assumes the
+cluster advertises the resource `pool_gpu_workers`; use your pool's name.
 
 ```bash
-export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
-export RAY_CA_BUNDLE=/workspaces/ika-k8s-cluster/platform/apps/cert-manager/rub-certificate/acme/cacerts.pem
 RUN_ID="cartpole-$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
-RUN_ROOT="/mnt/data/nexuml-runs/$RUN_ID"
+RUN_ROOT="${RAY_RUNS_ROOT:?Set the absolute worker output directory}/$RUN_ID"
 
 nexuml train isaac-cartpole-learning-ppo \
   --execution-profile configs/execution/ray.yaml \
@@ -79,17 +78,10 @@ once instead of repeating the setup override. You can also configure
 `RayJobsSDKExecution` from `nexuml.execution.definitions` directly in a scenario;
 YAML is not required.
 
-Adapt the Jobs address, local CA path, pool and mounted storage for another
-cluster. Workers need uv, Git, compatible drivers/system libraries and physical
-free disk; this lock selects Python 3.12 and Ray 2.57.0. Pool selection does not
-prove GPU readiness. The accepted campaign uses only `pool_gpu_workers`, one whole
-GPU per job and at most four in-flight jobs (including pending/setup), further
-limited by qualified capacity. No DGX, separate CPU pool or local fallback is used.
-The one-GPU reservation is not a CPU/RAM hard limit. Jobs uses HTTPS port 443 here,
-not Ray Client port 10001; keep TLS verification enabled. `RAY_JOBS_ADDRESS` is
-unnecessary. Source uploads must fit this ingress's `64m` body limit.
-Monitor actual physical free disk on the worker throughout setup/native execution;
-stop owned work at the **4 GiB** floor without deleting another run's data.
+Workers need uv, Git, compatible GPU drivers/system libraries and enough
+local disk for the locked environment. The profile requests one GPU; pool
+selection alone does not prove GPU readiness. Use the Ray Jobs HTTPS endpoint
+with TLS verification, rather than a Ray Client address.
 
 For a four-batch startup/training/export smoke rather than the full learning
 budget, append `-O training.total_frames=32768` and
@@ -134,12 +126,8 @@ resource waiting or runtime-environment setup, so an empty log is not a failure.
 optimizer updates. Use Ray's final status and actual training metrics to assess
 the job.
 
-`WebSocket connection closed unexpectedly with close code 1006` after submission
-does not by itself stop the job. The IKA ingress's 60-second read/send timeouts can
-disconnect an idle log stream while provisioning or installing dependencies.
-The snapshots above avoid that stream. Persistent streaming requires the
-infrastructure owner to adjust ingress read/send timeouts through GitOps;
-submission options do not change them or report eventual training success.
+A disconnected log stream does not stop the job. Check its status and take
+a log snapshot while the worker is still available.
 
 The CLI enables Lightning progress, but Ray Jobs captures non-interactive output;
 Rich generally does not redraw a live progress bar there. TensorBoard receives
@@ -178,10 +166,11 @@ and it does not keep physics running or start replay automatically.
 
 ## Evaluate the exported policy
 
-In a fresh process, replace the placeholder with the path printed by training:
+In a fresh process with access to the exported policy, set `RUN_ROOT` to
+the run directory used for training:
 
 ```bash
-nexuml evaluate rl-runs/cartpole-<id>/policy --device cuda:0 \
+nexuml evaluate "$RUN_ROOT/policy" --device cuda:0 \
   -O policy_evaluation.episodes=32 \
   -O policy_evaluation.seed=10000
 ```
@@ -204,8 +193,7 @@ nexuml play "$RUN_ROOT/policy" --device cuda:0 --steps 120 --seed 20000
 ```
 
 See [private Viser ownership](/how-to/isaac-read-only-viser/) and
-[native configuration](/how-to/isaac-native-configuration/) for customization. Keep the
-operator's monitored **4 GiB free-disk stop** during native jobs.
+[native configuration](/how-to/isaac-native-configuration/) for customization.
 
 This reference must be assessed against an untrained policy on identical held-out
 seeds. A single training seed does not establish robustness across seeds, backend

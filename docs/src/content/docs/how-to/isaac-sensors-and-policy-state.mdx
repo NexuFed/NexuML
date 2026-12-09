@@ -239,13 +239,14 @@ for the distinct limits on native grouped sensors and history.
 ## Remote processing-owner acceptance
 
 The fixed acceptance driver can select the existing camera recipe's processing
-owner explicitly, without editing the scenario or changing its backend:
+owner explicitly, without editing the scenario or changing its backend. Set
+`RAY_API_SERVER_ADDRESS` and `RAY_CA_BUNDLE` for the approved Jobs endpoint:
 
 ```bash
 CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
   --case recipe --recipe isaac-mixed-cartpole-ppo --processing-owner external \
   --frames 1024 --batch 128 --envs 2 \
-  --profile "$QUALIFIED_ISAAC_PROFILE" --ca "$RAY_CA_BUNDLE" \
+  --profile "$QUALIFIED_ISAAC_PROFILE" --address "$RAY_API_SERVER_ADDRESS" --ca "$RAY_CA_BUNDLE" \
   --output "$FRESH_OUTPUT" --wall-seconds 3600 --queue-seconds 900 \
   --concurrency 1 --submit
 ```

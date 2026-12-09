@@ -11,8 +11,7 @@ TorchRL numerics are verified. Bounded Pendulum and Handover jobs have exercised
 both algorithms on the pinned **Newton MJWarp** backend, with real actor/critic
 updates, current resume, clean actor export and fresh replay. Qualification uses
 two environments, 64 physical frames and an explicitly saved 0.1-second test
-horizon; it is not a convergence or universal-backend claim. Owned jobs monitor
-the maintainer-revised **4 GiB stop threshold**.
+horizon; it is not a convergence or universal-backend claim.
 
 ## Registered remote CLI qualification
 
@@ -34,15 +33,15 @@ params:
     pool_gpu_workers: 1
 ```
 
-Save it as `QUALIFIED_PROFILE.yaml`. With the approved Jobs endpoint, CA and durable
-worker mount already available, the campaign shape is:
+Save it as `QUALIFIED_PROFILE.yaml`. Set `RAY_API_SERVER_ADDRESS` to the approved
+Jobs endpoint, `RAY_CA_BUNDLE` to its local CA file and `EVIDENCE_ROOT` to a new
+submitter directory. With the durable worker mount available, run:
 
 ```bash
-export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
 for recipe in isaac-pendulum-ippo isaac-pendulum-mappo isaac-handover-ippo isaac-handover-mappo; do
   CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
     --case recipe --recipe "$recipe" --frames 128 --batch 32 --envs 2 \
-    --profile QUALIFIED_PROFILE.yaml --ca "$RAY_CA_BUNDLE" \
+    --profile QUALIFIED_PROFILE.yaml --address "$RAY_API_SERVER_ADDRESS" --ca "$RAY_CA_BUNDLE" \
     --output "$EVIDENCE_ROOT/$recipe" --wall-seconds 1800 \
     --queue-seconds 900 --concurrency 1 --submit || break
 done

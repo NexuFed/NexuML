@@ -649,3 +649,65 @@ All nine action, state, depth and decoded image pairs matched between formats
 (image tolerance 2/255). Receipts: `recording-lerobot.log`,
 `recording-lerobot_lance.log`, and `recording-compare.log` under the same
 public-example evidence directory.
+
+### Public guide verification on `9c5dfa3e`
+
+Paths below are relative to `/tmp/opencode/nex212-public-examples.WpCgdB/`.
+Local runs used the installed `physical` prefix; Ray Jobs used the project
+lock on stock GPU workers. The grouped receipts identify their own submitter
+revisions. These checks cover documented workflows, not private SO-101 tasks.
+
+- **Handover:** On RTX 4070, MAPPO `95b1c38e973740d3b944ba29a71cc068`
+  (dirty `a838110a`) and IPPO `14287e3aced74d8d93679484fde5b3b9`
+  (clean `9c5dfa3e`) used implementation digest `bd12300d…` above.
+  Both resumed to 128 frames, changed the shared `hand_actor` and every
+  owned critic, and scored 2/2 episodes. MAPPO reached 16 optimizer steps
+  with one central critic; IPPO reached 24 with two critics. All six stage
+  logs per job matched their SHA-256 receipts and all stages reported
+  cleanup (`isaac-handover-{mappo,ippo}-separate/`). Initial IPPO job
+  `5058d14442d24e16806557a0b3111fa8` failed reading an empty intermediate
+  checkpoint; the successful independent attempt did not reuse that file.
+  The read-only receipt Job was removed after retrieval (`receipt-reader-cleanup.log`).
+- **Offline SO-101 pipeline handoff:** 10,528 eligible training windows in
+  40 episodes; the CPU fit consumed 1,600 windows in 50 optimizer steps.
+  Base `fec1e48ae2d54463fae4d95dcf32c6d9da3ed0771ff05243249b177f677a5a4f`;
+  both finite named tensors reloaded from Safetensors with the returned digest
+  `e06ea1651a37b9fa5839f3fef9703e47a0464125803f69fb34f8dabdd1a9d672`
+  (`handoff-50.log`, `handoff-reload.log`). This is separate from the
+  1,024-frame actor-scope fit and from closed-loop evaluation.
+- **ACT and declarations:** With its recording available, the restored
+  native ACT session exported the complete policy. With the recording
+  unavailable again, the guide's loaded policy produced the native reference
+  first action `[12.0, 20.987564086914062]` (`act-handoff-restored.log`).
+  `declarations.log` covers execution of the physical-contract, grouped
+  authoring and scenario-reference declarations, including five named joints,
+  sequence-shaped input and the 64-frame Pendulum MAPPO configuration.
+- **Ray playback:** CLI `raysubmit_uXieXTkXDEysC5uJ` and SDK
+  `raysubmit_N1PPk3whuEnmMFAz` each reported `SUCCEEDED`. Each matching
+  worker log shows `Playback complete: 8 steps, 8 transitions, 0 episodes
+  (step_limit).` The input was the durable Newton policy from the remote
+  Cartpole smoke. See `ray-play-follow/{cli,sdk}.{status.json,worker.log}`.
+  The CLI status/log snapshots also worked while the CLI worker was alive.
+  A later SDK log request timed out after worker removal; its earlier
+  retained output, rather than terminal status alone, proves playback.
+- **Evaluation and tracking:** Direct CPU SDK replay scored 3/3 episodes
+  with mean return 9.0 (`offline-sdk.log`). The Ray SDK scheduled separate
+  CPU evaluators at frames 0 and 32 with `evaluation_cpu: 1`; the caller's
+  Ray runtime stayed initialized (`ray-snapshot-sdk-retry.log`). The local
+  TensorBoard endpoint served `eval/rl/return_mean` from the saved runs
+  (`tensorboard-serve.log`, `tensorboard-view.json`).
+- **Viser:** The portable relative-path CLI example trained 256 frames /
+  80 optimizer steps and replayed its export for 10/10 episodes. Direct SDK
+  replay completed 10/10 four-step episodes and stopped the server
+  (`relative-viewer-{fit,eval}.log`, `viser-sdk.log`). The documented local
+  browser lifecycle test passed in 226.11 s (`browser-guide.log`); this was
+  not the similarly named fixed remote CLI fixture. The constructor-safety
+  suite passed all 19 cases (`constructor-guide.log`).
+- **Portable commands and built guides:** The fresh temporary-directory
+  CPU command completed both Pendulum and CartPole fits, exports, evaluations
+  and exhausted resumes (32 frames / eight steps each; `portable-cpu.log`).
+  The documented Cartpole submission-profile test passed
+  (`portable-cartpole-submit.log`). The versioned and changelog previews
+  built on Node 22.23.4, eight browser tests passed, and the rendered link,
+  fragment and asset check passed (`public-final-browser.log`,
+  `public-final-built-links.log`).

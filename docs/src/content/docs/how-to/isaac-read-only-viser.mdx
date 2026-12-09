@@ -28,7 +28,7 @@ def scenario() -> ScenarioSpec:
     spec.interaction.environment = spec.interaction.environment.model_copy(
         update={"viewer": ViserSpec(port=8080, max_visible_envs=2, lookat=(0.0, 0.0, 2.0))}
     )
-    spec.exports = [ExportSpec(output=f"/tmp/opencode/cartpole-{time_ns()}/policy")]
+    spec.exports = [ExportSpec(output=f"rl-runs/cartpole-{time_ns()}/policy")]
     return spec
 ```
 
@@ -117,12 +117,13 @@ evaluation instead of restarting or delaying training.
 
 ### Fixed remote CLI qualification
 
-The acceptance runner has a fixed public-CLI spectator suite:
+The acceptance runner has a fixed public-CLI spectator suite. Set
+`RAY_API_SERVER_ADDRESS` and `RAY_CA_BUNDLE` for the approved Jobs endpoint:
 
 ```bash
 CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
   --case regression --suite native-viewer \
-  --profile "$QUALIFIED_NATIVE_BROWSER_PROFILE" --ca "$RAY_CA_BUNDLE" \
+  --profile "$QUALIFIED_NATIVE_BROWSER_PROFILE" --address "$RAY_API_SERVER_ADDRESS" --ca "$RAY_CA_BUNDLE" \
   --output "$FRESH_OUTPUT" --wall-seconds 3600 --queue-seconds 900 \
   --concurrency 1 --submit
 ```

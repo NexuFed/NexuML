@@ -39,9 +39,8 @@ source .venv/bin/activate
 uv pip install -e ".[reinforcement]" -e "./library[reinforcement]"
 export CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-export NEXUML_RL_DEMO=/tmp/opencode/nexuml-rl-demo
+export NEXUML_RL_DEMO="$(mktemp -d)"
 export NEXUML_LOGS_ROOT="$NEXUML_RL_DEMO/logs"
-mkdir -p "$NEXUML_RL_DEMO"
 nexuml registry list scenarios
 
 for SCENARIO in pendulum-ppo cartpole-ppo; do
@@ -251,9 +250,8 @@ must move scoring fields from `training.evaluation` to `policy_evaluation`
 before loading. Replay packages with the old scoring shape using the producing
 version, or recreate them with the updated recipe.
 
-This support does not establish ACT, VLA or stateful policy integration. Those
-model, preprocessing, training and closed-loop gates remain independent.
-Dataset-trained complete-policy assembly remains a separate implementation slice.
+For a dataset-trained ACT policy, see [LeRobot data](/how-to/lerobot-data/).
+Successful offline inference does not establish closed-loop task performance.
 
 ## Record GIF, MP4 or both
 
@@ -313,12 +311,6 @@ Media JSON includes metrics, seed/horizon/mode, environment/config/contract prov
 FPS, capture limits and encoder/dimension information. Native relative paths are prefixed
 by `NEXUML_LOGS_ROOT` (including the default `.experiments/tensorboard` path):
 
-In **Images**, choose the exact run and `eval/rl/episode` card. Focus its step
-slider: **Home** selects the first retained event and **Right Arrow** advances to
-the next event, not the next physical frame. Check the displayed **Step** label;
-for a retained 0/32/64 sequence the slider positions are 0/1/2. Reopen the retained
-log directory after training exits; reopening does not retrain the policy.
-
 ```bash
 tensorboard --logdir "$NEXUML_LOGS_ROOT/.experiments/tensorboard" --host 127.0.0.1 --port 6007
 find "$NEXUML_LOGS_ROOT" -path '*/evaluation/*' -type f -print
@@ -328,67 +320,16 @@ For remote jobs, run the UI on the prepared worker and use the existing approved
 private access route; `127.0.0.1` above is the worker, not the client. Do not expose
 the service through a wildcard listener.
 
-In **Scalars**, expand the ordinary `train` or `eval` category and use its native
-pagination if the metric is not on the first page. TensorBoard tag search can add
-a **Tags matching…** category without removing the ordinary cards, so duplicate
-metric names do not necessarily mean duplicate logging. Under **Show data download
-links**, choose the exact native run in the card's **run to download** menu, then
-select **CSV**. This chooses the downloaded history, not the plotted run selection;
-check the chart separately rather than treating a correct CSV as a rendered plot.
-For a raw two-point smoke history, first set **Smoothing** to 0, then turn off
-**Ignore outliers in chart scaling** so bounds reset using the raw values.
-Use the card's **Fit domain to data** control if its old smoothed bounds remain.
-The native percentile filter can otherwise exclude both
-distinct points and leave an empty default axis. These are viewing controls only;
-the underlying events and downloaded CSV are unchanged.
-
-Keep the axes distinct: `train/rl/frames` values count physical training frames,
-but their horizontal coordinates are native logger steps. For example, values
-32/64 may occur at steps 0/1. Evaluation previews and returns use known source
-physical-frame steps such as 0/32/64. Do not rewrite either history to align them;
-old packages with unavailable frame provenance retain the distinction below.
-The **Images** preview is an animated GIF, not an inline MP4 player. Retrieve the
-separate MP4 and its JSON from the run's `artifacts/evaluation` directory through
-the deployment's approved artifact route; retain both identities when comparing.
+In **Scalars**, `train/rl/frames` counts physical training frames, but its
+horizontal axis is the logger step. Evaluation returns and previews use the
+source policy's physical frame count when available. Choose the run and step
+before comparing an evaluation video with its metrics.
 
 ### Native TensorBoard, MLflow-only, both, or disabled
 
-The exercised browser case defaults to separate TB-only and MLflow-only stores.
-`--browser-mode both` selects the existing both-backend stores instead; it does
-not enable a missing writer or fall back to a separate run. In native MLflow
-**Overview**, inspect **Status** and the full run ID, then scroll to the metrics
-and parameter tables. Compare the selected training-frame count, evaluation
-return, configured frame budget, environment name and experiment name with the
-effective configuration and source events. Selected-row checks are not validation
-of every parameter. Keep the native logger-step/physical-frame distinction
-described above when opening metric history.
-
-In **Artifacts**, expand `evaluation` and select the exact frame-64 GIF, MP4 and
-JSON files. The exercised native title includes the full
-`evaluation/frame_000000000064` path, not just the basename. Downloaded hashes
-were compared with the producer and the unchanged native player blob; an
-unrelated correct download is not proof of what a browser played. The pinned
-MLflow UI played its native MP4 through the end; this does not promise inline
-MP4 support for every UI version or TensorBoard's Images tab.
-
-Retain `ui/mlflow-overview` row/viewport images alongside native media proof.
-Treat forced-parent-death cleanup, Overview interaction and media playback as
-separate checks: a failed cleanup must not become a pass merely because another
-attempt opens the UI successfully.
-
-Checkpoint provenance can include Lightning callback sentinels such as an unset
-`kth_value`. Nonfinite metadata values are encoded as explicit `"inf"`, `"-inf"`
-or `"nan"` strings so strict JSON media receipts remain readable. They are not
-finite metric measurements; actor weights, resume state and metric checks are
-unchanged.
-
-`scenario.logging` remains authoritative; no media logger or extra tracking run is needed.
-MLflow's service banner and successful logger-creation message omit URI userinfo,
-query and fragment values. The URI passed to the backend is unchanged. When a
-local-store URI contains credentials/options, the banner does not print a broken
-sanitized launch command: use your trusted configuration instead of copying the
-displayed URI. This is display redaction, not sanitization of exported configs or
-arbitrary third-party exception messages.
+`scenario.logging` selects the destination for metrics and media. In MLflow,
+select the run under the configured experiment. **Overview** shows its metrics;
+**Artifacts → evaluation** contains the requested media and its JSON receipt.
 
 For training, use this block in resolved YAML for MLflow-only (install `nexuml[tracking]`):
 
@@ -560,8 +501,8 @@ Small dense heads intentionally establish the I/O path, not a vision benchmark.
 for the public [ArmnetBench block-stacking dataset](https://huggingface.co/datasets/villekuosmanen/armnetbench_block_stack).
 It uses the existing LeRobot v3 data source, regression head/loss and normal CLI;
 there is no separate trainer or fabricated simulator task. Its explicit episode
-partitions are40 train/5 validation/5 test, with six state/action channels and a
-bounded64-step GPU fit. Do not use random frame-level splits.
+partitions are 40 train/5 validation/5 test, with six state/action channels and a
+bounded 64-step GPU fit. Do not use random frame-level splits.
 
 On the prepared worker, first stage the pinned snapshot into owned disk scratch.
 Set absolute roots, keeping outputs outside the original dataset:
