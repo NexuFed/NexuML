@@ -107,8 +107,9 @@ def test_shared_actor_manifest_matches_complete_policy_state(monkeypatch):
     monkeypatch.setattr(IsaacLabEnvironment, "build", no_runtime)
     scenario, state = _interactive_example()
     manifest = local_fit_manifest(scenario, state, global_version="round-1")
-    assert manifest["schema_version"] == 2
+    assert manifest["schema_version"] == 3
     assert manifest["update_kind"] == "full"
+    assert manifest["scope"] == "actor"
     assert set(manifest["base"]) == {"global_version", "tensor_sha256"}
     assert set(manifest["manifest"]) == {"architecture_sha256", "actor_semantics", "tensors"}
     tensors = manifest["manifest"]["tensors"]
@@ -302,10 +303,7 @@ def test_two_external_initial_states_are_used_repeatably_and_inputs_remain_priva
     assert a.train_windows == b.train_windows == 8 and a.episodes == b.episodes == 2
     assert a.metrics["optimizer_steps"] == b.metrics["optimizer_steps"] == 3
     assert a.metrics["consumed_windows"] == 12
-    assert (
-        a.provenance["model_manifest"]["base_version"]
-        != b.provenance["model_manifest"]["base_version"]
-    )
+    assert a.provenance["model_manifest"]["base"] != b.provenance["model_manifest"]["base"]
     for name in original:
         assert torch.equal(first["initial_tensors"][name], original[name])
         assert torch.equal(a.updated_tensors[name], a_again.updated_tensors[name])
@@ -355,7 +353,7 @@ def test_reject_invalid_tensor_state_before_dataset_build(tmp_path, monkeypatch,
 def test_reject_contract_source_or_state_requests_before_build(tmp_path, monkeypatch, change):
     args = request(tmp_path, robot=True)
     if change == "manifest":
-        args["model_manifest"]["physical_schema_hash"] = "wrong-joint-order"
+        args["model_manifest"]["manifest"]["actor_semantics"]["control_period_s"] = 0.1
     elif change == "data":
         args["local_data"] = recipe(tmp_path / "unauthorized").data
     elif change == "optimizer":
@@ -391,7 +389,7 @@ def test_reject_invalid_episode_or_physical_data_before_fit(tmp_path, monkeypatc
 def test_same_shapes_wrong_control_period_rejected(tmp_path):
     args = request(tmp_path, robot=True)
     other = json.loads(json.dumps(args["model_manifest"]))
-    other["physical_schema_hash"] = "same-shapes-but-different-clock"
+    other["manifest"]["actor_semantics"]["control_period_s"] = 0.1
     with pytest.raises(ValueError, match="physical"):
         local_fit(**{**args, "model_manifest": other})
 
@@ -422,9 +420,11 @@ def test_manifest_preserves_executable_stage_order(tmp_path):
     original = local_fit_manifest(scenario, state)
     scenario.pipeline.stages = dict(reversed(list(scenario.pipeline.stages.items())))
     reordered = local_fit_manifest(scenario, state)
-    assert original["tensors"] == reordered["tensors"]
-    assert original["base_version"] == reordered["base_version"]
-    assert original["recipe_hash"] != reordered["recipe_hash"]
+    assert original["manifest"]["tensors"] == reordered["manifest"]["tensors"]
+    assert original["base"] == reordered["base"]
+    assert (
+        original["manifest"]["architecture_sha256"] != reordered["manifest"]["architecture_sha256"]
+    )
     with pytest.raises(ValueError, match="manifest"):
         local_fit(
             trusted_recipe=scenario,
@@ -435,6 +435,52 @@ def test_manifest_preserves_executable_stage_order(tmp_path):
             seed=0,
         )
 
+    scenario.pipeline.stages["relu"][0].component = nn_module(torch.nn.Sigmoid)
+    changed_layer = local_fit_manifest(scenario, state)
+    assert changed_layer["manifest"]["tensors"] == reordered["manifest"]["tensors"]
+    assert (
+        changed_layer["manifest"]["architecture_sha256"]
+        != reordered["manifest"]["architecture_sha256"]
+    )
+
+
+def test_manifest_distinguishes_ordered_inputs_from_local_recipe_metadata(tmp_path, monkeypatch):
+    import inspect
+
+    from nexuml_library.layers.utility.identity import MergeLayer
+
+    scenario = recipe(tmp_path)
+    scenario.data.input_shapes = {"left": [1], "right": [1]}
+    merge = LayerSpec(
+        component=MergeLayer(dim=-1),
+        keys_in={"first": "left", "second": "right"},
+        keys_out=["observation"],
+    )
+    scenario.pipeline.stages["actor"].insert(0, merge)
+    pipeline = compile(scenario)
+    state = pipeline.state_dict()
+    initial = local_fit_manifest(scenario, state)
+    observation = TensorDict({"left": torch.tensor([[2.0]]), "right": torch.tensor([[7.0]])}, [1])
+    assert pipeline(observation.clone())[0]["observation"].tolist() == [[2.0, 7.0]]
+
+    scenario.data.input_shapes = {"right": [1], "left": [1]}
+    scenario.data.datasets[0].source = UnitEpisodes(root=str(tmp_path / "another-source"))
+    scenario.training.batch_size = 8
+    monkeypatch.setattr(
+        inspect, "getsource", lambda *_: pytest.fail("hashed installed source text")
+    )
+    assert local_fit_manifest(scenario, state) == initial
+
+    merge.keys_in = {"second": "right", "first": "left"}
+    assert compile(scenario)(observation.clone())[0]["observation"].tolist() == [[7.0, 2.0]]
+    reversed_route = local_fit_manifest(scenario, state)
+    assert reversed_route["base"] == initial["base"]
+    assert reversed_route["manifest"]["tensors"] == initial["manifest"]["tensors"]
+    assert (
+        reversed_route["manifest"]["architecture_sha256"]
+        != initial["manifest"]["architecture_sha256"]
+    )
+
 
 def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_path, monkeypatch):
     args = request(tmp_path)
@@ -442,7 +488,7 @@ def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_pat
     scope = tuple(name for name in initial if name.endswith(".bias"))
     assert scope
     manifest = local_fit_manifest(args["trusted_recipe"], initial, trainable_names=scope)
-    assert manifest["recipe_hash"] != args["model_manifest"]["recipe_hash"]
+    assert manifest != args["model_manifest"]
     original_optimizer = CompiledPipeline.create_optimizer
     optimizer_scopes = []
 
@@ -463,21 +509,20 @@ def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_pat
     assert result.provenance["model_manifest"] == manifest
     assert set(result.updated_tensors) == set(initial)
     for name, value in result.updated_tensors.items():
-        assert manifest["tensors"][name]["role"] == ("trainable" if name in scope else "frozen")
+        role = manifest["manifest"]["tensors"][name]["role"]
+        assert role == ("trainable_parameter" if name in scope else "frozen_parameter")
         assert torch.equal(value, repeated.updated_tensors[name])
         assert torch.equal(value, initial[name]) == (name not in scope)
         assert value.device.type == "cpu" and not value.requires_grad
 
 
-def test_manifest_distinguishes_explicit_scope_without_changing_default(tmp_path):
+def test_manifest_matches_equivalent_trainable_scopes(tmp_path):
     args = request(tmp_path)
     scenario, state = args["trusted_recipe"], args["initial_tensors"]
     assert local_fit_manifest(scenario, state, trainable_names=None) == args["model_manifest"]
     scope = tuple(state)
     explicit = local_fit_manifest(scenario, state, trainable_names=scope)
-    assert explicit["tensors"] == args["model_manifest"]["tensors"]
-    assert explicit["base_version"] == args["model_manifest"]["base_version"]
-    assert explicit["recipe_hash"] != args["model_manifest"]["recipe_hash"]
+    assert explicit == args["model_manifest"]
     assert explicit == local_fit_manifest(scenario, state, trainable_names=tuple(reversed(scope)))
 
 

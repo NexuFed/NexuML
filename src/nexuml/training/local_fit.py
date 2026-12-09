@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import hashlib
-import inspect
 import json
 import math
 from pathlib import Path
@@ -17,12 +16,13 @@ import lightning as L
 import torch
 
 from nexuml.core.compiler import compile
-from nexuml.core import compiler
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
+
+_SCHEMA_VERSION = 3
 
 
 def _hash(value: Any) -> str:
@@ -131,64 +131,19 @@ def local_fit_manifest(
         trusted_recipe.training, ReinforcementLearningSpec
     ):
         _check_interactive_recipe(trusted_recipe)
-        with torch.random.fork_rng(devices=[]):
-            torch.random.default_generator.manual_seed(0)
-            policy = CompiledPolicy.from_pipeline(compile(trusted_recipe))
-        return _shared_actor_manifest(policy, initial_tensors, trainable_names, global_version)
-    _check_recipe(trusted_recipe)
-    if global_version is not None:
-        raise ValueError("global_version is only supported by the interactive manifest")
-    # Compilation needs explicit input shapes, not access to private episodes.
+        if global_version is None:
+            raise ValueError("Interactive local fit requires an explicit global_version")
+    else:
+        _check_recipe(trusted_recipe)
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(0)
         pipeline = compile(trusted_recipe)
-    state = pipeline.state_dict()
-    _validate_tensors(initial_tensors, state)
-    trainable = _apply_trainable_scope(pipeline, trainable_names)
-    code_types: set[type] = {type(module) for module in pipeline.modules()}
-    code_types.update(
-        type(layer.component)
-        for layers in trusted_recipe.pipeline.stages.values()
-        for layer in layers
-    )
-    if trusted_recipe.policy is not None:
-        code_types.add(type(trusted_recipe.policy.action_adapter))
-    code = sorted(hashlib.sha256(inspect.getsource(cls).encode()).hexdigest() for cls in code_types)
-    contract = (
-        lower_model(trusted_recipe.interaction.environment.describe())
-        if trusted_recipe.interaction is not None
-        else None
-    )
-    pipeline_schema = lower_model(trusted_recipe.pipeline)
-    # Stages execute in insertion order; sorted JSON object keys must not erase that order.
-    pipeline_schema["stages"] = list(pipeline_schema["stages"].items())
-    semantics = {
-        "pipeline": pipeline_schema,
-        "inputs": lower_model(trusted_recipe.data)["input_contracts"],
-        "input_shapes": trusted_recipe.data.input_shapes,
-        "policy": lower_model(trusted_recipe.policy) if trusted_recipe.policy else None,
-        "interaction_contract": contract,
-        "code_sha256": code,
-        "training": lower_model(trusted_recipe.training),
-        "loader": lower_model(trusted_recipe.data.loader),
-    }
-    if trainable_names is not None:
-        semantics["trainable_names"] = sorted(trainable)
-    return {
-        "schema_version": 1,
-        "update_kind": "full",
-        "recipe_hash": _hash(semantics),
-        "physical_schema_hash": _hash(contract),
-        "base_version": _state_hash(initial_tensors),
-        "tensors": {
-            name: {
-                "shape": list(value.shape),
-                "dtype": str(value.dtype).removeprefix("torch."),
-                "role": "trainable" if name in trainable else "frozen",
-            }
-            for name, value in state.items()
-        },
-    }
+        model = (
+            CompiledPolicy.from_pipeline(pipeline)
+            if isinstance(trusted_recipe.training, ReinforcementLearningSpec)
+            else pipeline
+        )
+    return _model_manifest(model, initial_tensors, trainable_names, global_version)
 
 
 @dataclass(frozen=True)
@@ -262,72 +217,64 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
         raise ValueError("Interactive local fit requires typed single-actor physical semantics")
 
 
-def _shared_actor_manifest(policy, initial_tensors, trainable_names, global_version):
-    if not isinstance(global_version, str) or not re.fullmatch(
-        r"[A-Za-z0-9._:-]{1,128}", global_version
+def _model_manifest(model, initial_tensors, trainable_names, global_version):
+    if global_version is not None and (
+        not isinstance(global_version, str)
+        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", global_version)
     ):
-        raise ValueError("Interactive local fit requires an explicit global_version")
-    state = policy.state_dict()
+        raise ValueError("Local fit requires a valid global_version")
+    actor = isinstance(model, CompiledPolicy)
+    pipeline = model.pipeline if actor else model
+    config = pipeline.resolved_config
+    state = model.state_dict()
     _validate_tensors(initial_tensors, state)
-    parameters = dict(policy.named_parameters())
-    buffers = dict(policy.named_buffers())
+    parameters = dict(model.named_parameters())
+    buffers = dict(model.named_buffers())
     if set(state) - (parameters.keys() | buffers.keys()):
-        raise ValueError("Shared actor state must contain only named parameters and buffers")
+        raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
     if _state_hash({name: initial_tensors[name] for name in persistent_buffers}) != _state_hash(
         {name: state[name] for name in persistent_buffers}
     ):
-        raise ValueError("Shared actor buffers must match the installed immutable policy buffers")
-    trainable = _apply_trainable_scope(policy, trainable_names)
-    if not trainable <= set(state) or any(not name.startswith("pipeline.") for name in trainable):
-        raise ValueError("Interactive local fit only updates parameters of the actor pipeline")
-    config = policy.pipeline.resolved_config
-    graph = lower_model(config.pipeline)
-    graph["stages"] = list(graph["stages"].items())
-    for _, layers in graph["stages"]:
+        raise ValueError("Shared buffers must match the installed immutable model buffers")
+    trainable = _apply_trainable_scope(model, trainable_names)
+    if not trainable <= set(state) or (
+        actor and any(not name.startswith("pipeline.") for name in trainable)
+    ):
+        raise ValueError("Local fit only updates parameters of the shared pipeline")
+    graph = [
+        (name, [lower_model(layer) for layer in config.pipeline.stages[name]])
+        for name in pipeline.stages
+    ]
+    for _, layers in graph:
         for layer in layers:
             if isinstance(layer["keys_in"], dict):
                 layer["keys_in"] = list(layer["keys_in"].items())
-    definitions = {
-        type(layer.component) for layers in config.pipeline.stages.values() for layer in layers
-    }
-    definitions.update(type(module) for module in policy.modules())
-    definitions.update(
-        type(component)
-        for component in (config.policy.action_adapter, config.policy.processor)
-        if component is not None
-    )
-    sources = {inspect.getmodule(cls) for cls in definitions} | {compiler}
-    if None in sources:
-        raise ValueError("Shared actor implementation must have inspectable installed modules")
-    try:
-        code = sorted(
-            (source.__name__, hashlib.sha256(inspect.getsource(source).encode()).hexdigest())
-            for source in sources
-            if source is not None
-        )
-    except (OSError, TypeError) as error:
-        raise ValueError(
-            "Shared actor implementation must have inspectable installed source"
-        ) from error
+    contract = config.interaction.environment.describe() if config.interaction is not None else None
+    semantics = lower_model(contract) if contract is not None else None
+    if semantics is not None:
+        for key in ("num_envs", "critic_observations", "team_reward"):
+            semantics.pop(key, None)
+        if semantics.get("physical") is not None:
+            for key in ("asset_source", "asset_id"):
+                semantics["physical"].pop(key)
+        for role in ("observations", "actions"):
+            for field in semantics[role].values():
+                field.pop("description", None)
+    data = lower_model(config.data)
     architecture = _hash(
         {
             "pipeline": graph,
-            "policy": lower_model(config.policy),
-            "code": code,
+            "policy": lower_model(config.policy) if config.policy is not None else None,
+            "inputs": None if actor else data["input_contracts"],
+            "input_shapes": None if actor else data["input_shapes"],
+            "num_classes": None if actor else data["num_classes"],
         }
     )
-    semantics = lower_model(policy.contract)
-    for key in ("num_envs", "critic_observations", "team_reward"):
-        semantics.pop(key, None)
-    for key in ("asset_source", "asset_id"):
-        semantics["physical"].pop(key)
-    for role in ("observations", "actions"):
-        for field in semantics[role].values():
-            field.pop("description", None)
     return {
-        "schema_version": 2,
+        "schema_version": _SCHEMA_VERSION,
         "update_kind": "full",
+        "scope": "actor" if actor else "pipeline",
         "base": {"global_version": global_version, "tensor_sha256": _state_hash(initial_tensors)},
         "manifest": {
             "architecture_sha256": architecture,
@@ -370,6 +317,8 @@ def _fit_interactive(
     from nexuml.execution.semantics import preflight_rl_training
 
     _check_interactive_recipe(recipe)
+    if global_version is None:
+        raise ValueError("Interactive local fit requires an explicit global_version")
     training = recipe.training
     frames = budget.get("frames") if isinstance(budget, Mapping) else None
     if (
@@ -406,7 +355,7 @@ def _fit_interactive(
         )
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
-        expected = _shared_actor_manifest(module.policy, initial_tensors, scope, global_version)
+        expected = _model_manifest(module.policy, initial_tensors, scope, global_version)
         if not isinstance(model_manifest, Mapping) or dict(model_manifest) != expected:
             raise ValueError("Shared actor manifest or approved base differs")
         state = {name: value.detach().cpu().clone() for name, value in initial_tensors.items()}
@@ -442,7 +391,7 @@ def _fit_interactive(
         0,
         receipt.episodes,
         {
-            "schema_version": 2,
+            "schema_version": _SCHEMA_VERSION,
             "update_kind": "full",
             "model_manifest": expected,
             "recipe_sha256": recipe_hash,
@@ -545,8 +494,6 @@ def local_fit(
     )
     if not interactive:
         _check_recipe(trusted_recipe)
-        if global_version is not None:
-            raise ValueError("global_version is only supported by interactive local fit")
     if optimizer_mode != "reset":
         raise ValueError("Only optimizer_mode='reset' is supported")
     devices: int | str = 1
@@ -599,10 +546,17 @@ def local_fit(
         raise ValueError(
             "Local fit requires complete approved on-disk episodes with preserved splits"
         )
-    expected = local_fit_manifest(trusted_recipe, initial_tensors, trainable_names=trainable_names)
-    if dict(model_manifest) != expected:
+    expected = local_fit_manifest(
+        trusted_recipe,
+        initial_tensors,
+        trainable_names=trainable_names,
+        global_version=global_version,
+    )
+    if not isinstance(model_manifest, Mapping) or dict(model_manifest) != expected:
         raise ValueError("Model manifest/base/physical semantics differ from the installed recipe")
     state = {name: value.detach().cpu().clone() for name, value in initial_tensors.items()}
+    if _state_hash(state) != expected["base"]["tensor_sha256"]:
+        raise ValueError("Model base changed during validation")
     training = trusted_recipe.training.model_copy(
         update={
             "max_epochs": amount if "epochs" in budget else -1,
@@ -653,8 +607,8 @@ def local_fit(
     _validate_tensors(updated, state)
     if any(
         not torch.equal(updated[name], state[name])
-        for name, schema in expected["tensors"].items()
-        if schema["role"] == "frozen"
+        for name, schema in expected["manifest"]["tensors"].items()
+        if schema["role"] != "trainable_parameter"
     ):
         raise ValueError("Local fit changed a tensor outside the shared trainable scope")
     if not all(math.isfinite(value) for value in metrics.values()):
@@ -665,7 +619,7 @@ def local_fit(
         windows,
         episodes,
         {
-            "schema_version": 1,
+            "schema_version": _SCHEMA_VERSION,
             "update_kind": "full",
             "optimizer_mode": "reset",
             "seed": seed,
