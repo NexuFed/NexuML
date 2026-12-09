@@ -441,6 +441,13 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   Handover also passed interrupted resume, exhausted resume, policy
   export and fresh replay. Their test logs are under
   `/tmp/opencode/nex212-final-native-grouped-retry/`.
+  The installed CPU CartPole CLI saved an intermediate checkpoint at 40
+  optimizer steps, stopped on SIGTERM, then resumed to 640 steps and
+  8,192 physical frames with changed actor weights. A second resume
+  collected no batches and left the completed checkpoint unchanged.
+  Fresh public CLI evaluation completed both held-out episodes from
+  the resumed export. The exact commands and logs are in
+  `/tmp/opencode/nex212-public-ray-cli.ovReLa/cli-cpu-recovery/`.
 - **Learning:** The installed-wheel `isaac-cartpole-learning-ppo` CLI
   run on RTX 4080 SUPER with Newton MJWarp completed 2,097,152 frames
   and 10,240 optimizer steps. Fresh evaluations used 32 matched seeds
@@ -485,6 +492,14 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   HTTP 500 after the worker scaled down; dependency setup snapshots
   and the durable artifact receipt were recovered separately. The public
   `nexuml evaluate --config … --device cuda:0` command submitted
-  `raysubmit_Lbe52FsFMd5VXA79` for a fresh-process, 32-episode evaluation
-  of that worker-owned policy. Receipts and resolved evaluation settings
+  `raysubmit_Lbe52FsFMd5VXA79`, which succeeded on a replacement stock
+  worker pod with Newton MJWarp at `cuda:0`. The recovered checkpoint
+  records 32 optimizer steps and TensorBoard records four batches from
+  8,192 to 32,768 frames. The fresh evaluation log and TensorBoard event
+  confirm 32/32 episodes from source frame 32,768, mean return −3.365,
+  mean length 97.56, and 32 early terminations. The four-batch smoke
+  proves the remote CLI and artifact path; the separate full-budget
+  comparison above supplies the learning evidence. Both Ray submissions
+  used the identical source bundle and workspace lock as the local
+  candidate. Receipts, resolved settings, and retrieved logs/events
   are in `/tmp/opencode/nex212-public-ray-cli.ovReLa/`.
