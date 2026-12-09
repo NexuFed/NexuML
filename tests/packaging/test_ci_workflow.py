@@ -75,7 +75,8 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     assert "--extra lerobot-lance --extra hdf5 --python 3.12" in locked
     assert "uv sync" not in portable
     assert 'uv venv --python "${{ matrix.python-version }}"' in portable
-    assert '-e ".[dev,all,dali]"' in portable and '-e "./library[all]"' in portable
+    assert '-e ".[dev,all]"' in portable and '-e "./library[all]"' in portable
+    assert '"torchrl==$torchrl_version"' in portable and "uv.lock" in portable
 
 
 def test_docker_metadata_keeps_only_exact_releases_latest_and_main():

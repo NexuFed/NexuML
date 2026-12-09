@@ -195,11 +195,11 @@ def test_distribution_artifacts() -> None:
     core_extras = tomllib.loads(Path("pyproject.toml").read_text())["project"][
         "optional-dependencies"
     ]
+    all_extras = Requirement(core_extras["all"][0]).extras
     expected_all = [
         Requirement(requirement)
-        for extra, requirements in core_extras.items()
-        if extra not in {"dev", "all", "robots", "isaac", "lerobot", "mujoco"}
-        for requirement in requirements
+        for extra in all_extras
+        for requirement in core_extras[extra]
         if Requirement(requirement).name != "nexuml"
     ]
     # Hatch expands self-referencing extras into their concrete published requirements.
@@ -225,9 +225,9 @@ def test_distribution_artifacts() -> None:
         and req.marker.evaluate({"extra": "robots"})
         for req in map(Requirement, core_requires)
     )
-    for name in ("isaaclab", "lerobot"):
+    for name, extra in (("isaaclab", "robots"), ("lerobot", "lerobot")):
         assert any(
-            req.name == name and req.marker is not None and req.marker.evaluate({"extra": "robots"})
+            req.name == name and req.marker is not None and req.marker.evaluate({"extra": extra})
             for req in map(Requirement, library_requires)
         )
     assert "ray[default,train]<2.59,>=2.57; extra == 'ray'" in core_requires

@@ -16,6 +16,10 @@ def test_all_includes_general_extras_but_not_native_robotics():
     assert aggregate.extras == set(extras) - {
         "dev",
         "all",
+        "hdf5",
+        "lance",
+        "lerobot-lance",
+        "mcap",
         "robots",
         "isaac",
         "lerobot",

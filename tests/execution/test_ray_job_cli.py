@@ -507,7 +507,11 @@ def test_remote_lifecycle_selects_execution_before_worker_inputs(
 
 @pytest.mark.parametrize("inputs", [[], ["/worker/policy", "--trainer-checkpoint", "/worker/ckpt"]])
 def test_evaluate_rejects_missing_or_competing_weights_before_dispatch(inputs, submit_only):
-    result = runner.invoke(main.app, ["evaluate", *inputs, "--config", "/nonexistent/job.yaml"])
+    result = runner.invoke(
+        main.app,
+        ["evaluate", *inputs, "--config", "/nonexistent/job.yaml"],
+        terminal_width=120,
+    )
     assert result.exit_code == 2
     assert "exactly one MODEL_PACKAGE or --trainer-checkpoint" in " ".join(result.output.split())
     assert not submit_only

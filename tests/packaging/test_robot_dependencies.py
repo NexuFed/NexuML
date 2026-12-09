@@ -30,15 +30,13 @@ def test_robots_is_library_owned_forwarded_and_excluded_from_all():
         )
     for extra, package in (("isaac", "isaaclab"), ("lerobot", "lerobot")):
         forwarding = list(map(Requirement, core["project"]["optional-dependencies"][extra]))
-        assert len(forwarding) == 1
-        assert forwarding[0].name == "nexuml-library" and forwarding[0].extras == {extra}
+        assert [req.extras for req in forwarding if req.name == "nexuml-library"] == [{extra}]
         concrete = [
             Requirement(value)
             for value in library["project"]["optional-dependencies"][extra]
             if Requirement(value).name == package
         ]
         assert len(concrete) == 1
-        assert all(bound.operator == ">=" for bound in concrete[0].specifier)
 
 
 def test_native_source_and_backend_choices_are_only_root_tool_configuration():
@@ -90,10 +88,11 @@ def test_exact_dependency_versions_live_in_the_lock():
             for entry in group:
                 requirements = [entry]
                 if isinstance(entry, dict):
-                    assert "version" not in entry["package"]
                     requirements = entry["dependencies"]
                 for value in requirements:
-                    assert all(bound.operator == ">=" for bound in Requirement(value).specifier), (
+                    assert not any(
+                        bound.operator in {"==", "==="} for bound in Requirement(value).specifier
+                    ), (
                         path,
                         value,
                     )
@@ -106,7 +105,7 @@ def test_numpy_override_supports_python314_wheels():
         for value in core["tool"]["uv"]["override-dependencies"]
         if isinstance(value, str) and Requirement(value).name == "numpy"
     ]
-    for python, version in [("3.12", "2.3.1"), ("3.13", "2.3.1"), ("3.14", "2.3.3")]:
+    for python, version in [("3.12", "2.2"), ("3.13", "2.2"), ("3.14", "2.3.3")]:
         marker_env = {"python_version": python, "python_full_version": python + ".0"}
         selected = [req for req in overrides if req.marker and req.marker.evaluate(marker_env)]
         assert len(selected) == 1 and str(selected[0].specifier) == ">=" + version

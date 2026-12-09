@@ -128,7 +128,15 @@ def _ray_job_argv(
     if operation != "play":
         extra = _kwargs.keys() - {"review", "on_trained", "on_completed"}
         if operation == "train":
-            extra -= {"scenario_file", "stage_files"}
+            # API controls apply to local execution, not the submitted worker command.
+            extra -= {
+                "scenario_file",
+                "stage_files",
+                "authorized_root",
+                "enable_progress_bar",
+                "observer",
+                "frozen_plan",
+            }
         elif operation == "evaluate":
             extra -= {"evaluation_inputs", "evaluation_scenario_file"}
         if extra:

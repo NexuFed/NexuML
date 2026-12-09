@@ -57,6 +57,8 @@ def test_scenario_compiles(
     discovered_scenario: Callable[..., ScenarioSpec],
 ) -> None:
     """Every scenario spec must pass compiler key-contract validation."""
+    if scenario_key == "mujoco-cartpole-ppo":
+        pytest.importorskip("mujoco")
     try:
         scenario = discovered_scenario()
     except TypeError as exc:

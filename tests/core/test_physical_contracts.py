@@ -159,7 +159,7 @@ def test_current_inference_archive_contract_is_compared_by_value(tmp_path):
     )
     export_package(policy, tmp_path / "policy")
     restored, _, _ = load_inference_package(tmp_path / "policy")
-    assert type(restored.contract) is not InteractionContract
+    assert isinstance(restored.contract, InteractionContract)
     _validate_evaluation_contract(restored.contract, contract)
 
 

@@ -70,10 +70,10 @@ lance = [
     "lancedb>=0.42.1",
 ]
 hdf5 = [
-    "nexuml-library[hdf5]>=0.2",
+    "nexuml-library[hdf5]>=0.2,<0.3",
 ]
 mcap = [
-    "nexuml-library[mcap]>=0.2",
+    "nexuml-library[mcap]>=0.2,<0.3",
 ]
 tracking = [
     "mlflow>=2.0",
@@ -90,7 +90,7 @@ export = [
     "soundfile>=0.12",
 ]
 ray = [
-    "ray[default,train]>=2.57",
+    "ray[default,train]>=2.57,<2.59",
 ]
 reinforcement = [
     "torchrl>=0.14",
@@ -100,7 +100,7 @@ rendering = [
     "Pillow>=10",
 ]
 spectator = [
-    "nexuml-library[spectator]>=0.2",
+    "nexuml-library[spectator]>=0.2,<0.3",
 ]
 video = [
     "nexuml[rendering]",
@@ -114,24 +114,24 @@ s3 = [
     "boto3>=1.34",
 ]
 library = [
-    "nexuml-library>=0.2",
+    "nexuml-library>=0.2,<0.3",
 ]
 robots = [
-    "nexuml-library[robots]>=0.2",
+    "nexuml-library[robots]>=0.2,<0.3",
 ]
 isaac = [
-    "nexuml-library[isaac]>=0.2",
+    "nexuml-library[isaac]>=0.2,<0.3",
     "hydra-core>=1.4.0rc3",
 ]
 lerobot = [
-    "nexuml-library[lerobot]>=0.2",
+    "nexuml-library[lerobot]>=0.2,<0.3",
 ]
 lerobot-lance = [
     "nexuml[lance,lerobot]",
     "lerobot-lancedb>=0.3.1",
 ]
 mujoco = [
-    "nexuml-library[mujoco]>=0.2",
+    "nexuml-library[mujoco]>=0.2,<0.3",
 ]
 all = [
     "nexuml[api,library,audio,data,tracking,tuning,dali,export,ray,kubernetes,s3,reinforcement,rendering,video]",
@@ -230,6 +230,7 @@ override-dependencies = [
     { package = { name = "isaaclab", version = "3.0.0" }, dependencies = ["transformers>=5.22,<5.23"] },
     { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["numpy>=2.2,<2.3", "click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
     # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
+    "numpy>=2.2; python_version < '3.14'",
     "numpy>=2.3.3; python_version >= '3.14'",
     "urllib3>=2.8.0",
     "usd-exchange>=3.0.1",
