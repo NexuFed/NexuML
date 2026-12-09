@@ -387,7 +387,7 @@ def test_direct_task_validates_its_public_control_mapping_without_a_manager(make
     native.cfg.cart_dof_name = "slider_to_cart"
     native.cfg.pole_dof_name = "cart_to_pole"
     native.cfg.action_scale = scale
-    native.action_scale = scale
+    setattr(native, "action_scale", scale)
     setattr(native, "cartpole", SimpleNamespace(find_joints=lambda name: ([0], ["slider_to_cart"])))
     original_reset = native.reset
     setattr(

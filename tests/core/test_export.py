@@ -166,6 +166,7 @@ def test_export_data_module_lance_roundtrip(tmp_path):
 
     export_data_module(data_module, out, backend="lance", splits=["train"], transform=transform)
     native = lancedb.connect(out).open_table("samples")
+    assert data_module._train_ds is not None
     assert native.count_rows() == len(data_module._train_ds)
     restored = ExportedDataset(out)
     x, y = restored.get_split("train").take([2, 0])[1]
@@ -485,7 +486,7 @@ def test_export_bundles_a_config_only_environment(tmp_path, monkeypatch):
         "    bindings: IsaacBindings = IsaacBindings(observations={'observation': ('policy',)})\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
-    from external_arm import Arm  # ty: ignore[unresolved-import]
+    from external_arm import Arm  # ty: ignore[import-not-found]
 
     scenario = isaac_cartpole_ppo()
     environment = scenario.interaction.environment

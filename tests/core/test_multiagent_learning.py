@@ -2,7 +2,7 @@
 
 import copy
 import json
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -146,16 +146,20 @@ def test_grouped_worker_batches_preserve_independent_gae(factory):
     second["next", "cart", "done"][:, 1] = True
     second["next", "cart", "truncated"][:, 1] = True
 
-    workers = torch.stack((first, second))
+    workers = cast(TensorDict, torch.stack((first, second)))
     assert workers.batch_size == (2, 2, 5) and workers.names[-1] == "time"
     combined = algorithm.prepare(workers)
     assert combined.batch_size == (4, 5)
-    expected = torch.cat((algorithm.prepare(first), algorithm.prepare(second)))
+    expected = cast(TensorDict, torch.cat((algorithm.prepare(first), algorithm.prepare(second))))
     for group in policy.contract.groups:
         for key in ("valid", "action_log_prob", "advantage", "value_target"):
             torch.testing.assert_close(combined[group, key], expected[group, key])
         for key in ("terminated", "truncated"):
-            assert torch.equal(combined["next", group, key], expected["next", group, key])
+            actual_value = combined["next", group, key]
+            expected_value = expected["next", group, key]
+            assert isinstance(actual_value, torch.Tensor)
+            assert isinstance(expected_value, torch.Tensor)
+            assert torch.equal(actual_value, expected_value)
 
 
 @pytest.mark.parametrize("factory", [isaac_pendulum_ippo, isaac_pendulum_mappo])

@@ -202,8 +202,9 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
         from isaaclab.cloner import grid_transforms
 
         origin = grid_transforms(num_envs, spacing=cfg.scene.env_spacing)[0][spec.camera_env_index]
-        eye = tuple(float(value + offset) for value, offset in zip(eye, origin, strict=True))
-        lookat = tuple(float(value + offset) for value, offset in zip(lookat, origin, strict=True))
+        dx, dy, dz = origin
+        eye = (float(eye[0] + dx), float(eye[1] + dy), float(eye[2] + dz))
+        lookat = (float(lookat[0] + dx), float(lookat[1] + dy), float(lookat[2] + dz))
     # Explicit spectator settings must not be overwritten by shared native viewer defaults.
     cfg.sim.default_visualizer_cfg = None
     cfg.sim.visualizer_cfgs = [

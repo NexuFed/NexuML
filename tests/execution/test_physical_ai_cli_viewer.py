@@ -123,6 +123,7 @@ def test_prepare_public_cli_config_and_fixed_budgets(tmp_path, monkeypatch, mode
         assert config.callbacks == config.exports == []
         assert "nonlearning" in prepared["comparison"]
     else:
+        assert config.policy_evaluation is not None
         assert config.policy_evaluation.episodes == 0
         assert config.callbacks[0].factory == "isaaclab_viser_cli_hooks:observer_callback"
         assert config.callbacks[0].resolve() is hooks.observer_callback

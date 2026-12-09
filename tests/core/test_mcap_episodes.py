@@ -122,7 +122,9 @@ def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase):
     assert restored.meta is not None
     assert restored.meta["episode"].tolist() == [digest] * 3
     assert restored.meta.iloc[0]["provenance"]["timebase"] == timebase
-    torch.testing.assert_close(restored[1][1]["action"], y["action"])
+    restored_y = restored[1][1]
+    assert restored_y is not None
+    torch.testing.assert_close(restored_y["action"], y["action"])
 
 
 def test_mcap_rejects_stale_frames_and_copies_in_different_splits(tmp_path):

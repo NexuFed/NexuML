@@ -73,7 +73,9 @@ def main():
             rollout = torch.stack([first, second], dim=1)
             assert isinstance(rollout, TensorDict) and rollout.batch_size == (4, 2)
             value = torch.stack([root["observation"][:, :1], next_values[:, :1]], dim=1) + 100
-            next_value = rollout["next", "observation"][..., :1] + 100
+            next_observation = rollout["next", "observation"]
+            assert isinstance(next_observation, torch.Tensor)
+            next_value = next_observation[..., :1] + 100
             reward = rollout["next", "reward"]
             done, term = rollout["next", "done"], rollout["next", "terminated"]
             assert isinstance(next_value, torch.Tensor) and isinstance(reward, torch.Tensor)

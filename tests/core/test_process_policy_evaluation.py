@@ -23,6 +23,7 @@ from nexuml.core.types import (
 )
 from nexuml.evaluation import _process
 from nexuml.training.lightning import NexuSession
+from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_ppo
 
 
@@ -116,6 +117,7 @@ def test_fit_evaluates_start_periodic_and_required_final_snapshots(tmp_path, mon
     reports = []
     session = NexuSession(scenario, log_dir=tmp_path, enable_progress_bar=False)
     module = session.lightning_module
+    assert isinstance(module, NexuRLLightningModule)
     publish = module._publish_snapshot
     base = _process.ProcessEvaluation
 
@@ -191,7 +193,7 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
             assert_gpu_step(tmp_path, gated_evaluation[0])
             assert pl_module.device.type == "cpu"
 
-        def on_train_batch_end(self, trainer, pl_module, *args):
+        def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
             (worker,) = gated_evaluation
             assert worker.poll() is None
             progress.append(int(pl_module.frames))
@@ -201,9 +203,10 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
             gated_evaluation[0].stdin.flush()
 
     session = NexuSession(scenario, log_dir=tmp_path, enable_progress_bar=False)
-    session.trainer.callbacks.append(ReleaseAfterTraining())
+    getattr(session.trainer, "callbacks").append(ReleaseAfterTraining())
     skipped = []
     module = session.lightning_module
+    assert isinstance(module, NexuRLLightningModule)
     initial = {key: value.detach().clone() for key, value in module.policy.state_dict().items()}
     publish = module._publish_evaluation_metrics
 
@@ -240,8 +243,10 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
             baseline, log_dir=tmp_path, enable_progress_bar=False, enable_loggers=False
         )
         reference.run()
+        reference_module = reference.lightning_module
+        assert isinstance(reference_module, NexuRLLightningModule)
         torch.testing.assert_close(
-            reference.lightning_module.policy.state_dict(),
+            reference_module.policy.state_dict(),
             module.policy.state_dict(),
             rtol=0,
             atol=0,
@@ -263,9 +268,12 @@ def test_slow_evaluator_overlaps_ppo_and_does_not_drop_final(
                 == receipt["episode_report"]["source_policy_files_sha256"]
             )
             with imageio.get_reader(metadata_file.with_suffix(".mp4")) as reader:
-                assert reader.count_frames() == 2
+                assert getattr(reader, "count_frames")() == 2
             with Image.open(metadata_file.with_suffix(".gif")) as gif:
-                assert gif.n_frames in (1, 2)  # GIF may coalesce visually identical frames.
+                assert getattr(gif, "n_frames") in (
+                    1,
+                    2,
+                )  # GIF may coalesce visually identical frames.
 
 
 @pytest.mark.parametrize(
@@ -308,7 +316,7 @@ def test_async_evaluator_reaped_on_cancel_or_worker_failure(
                 gated_evaluation[0].stdin.flush()
 
     session = NexuSession(scenario, log_dir=tmp_path, enable_progress_bar=False)
-    session.trainer.callbacks.append(EndFit())
+    getattr(session.trainer, "callbacks").append(EndFit())
     if failure == "cancel":
         with pytest.raises(SIGTERMException) as caught:
             session.run()

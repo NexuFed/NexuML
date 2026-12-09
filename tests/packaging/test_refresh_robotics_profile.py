@@ -2,7 +2,9 @@ from pathlib import Path
 import runpy
 import subprocess
 
-script = runpy.run_path(Path(__file__).resolve().parents[2] / "scripts/refresh_robotics_profile.py")
+script = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "scripts/refresh_robotics_profile.py")
+)
 select_candidate = script["select_candidate"]
 wheel_families = script["wheel_families"]
 

@@ -246,6 +246,7 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
         DataSpec(datasets=[DatasetSpec(source=source, split_type="keep")])
     )
     native = module.dataset.get_split("test")
+    assert native.meta is not None
     assert native.meta["source_dataset"].tolist() == [str(restored_path)] * 4
     assert (
         native.meta["recording_group"].map(json.loads).tolist()

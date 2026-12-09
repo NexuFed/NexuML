@@ -397,6 +397,7 @@ def test_configuration_round_trip_and_ordinary_overrides(format):
     assert isinstance(restored.training, ReinforcementLearningSpec)
     assert restored.training.evaluation.every_n_frames == 20
     assert restored.training.evaluation.at_start
+    assert restored.policy_evaluation is not None
     assert restored.policy_evaluation.video.format == format
     assert restored.policy_evaluation.video.enabled
     assert RLEvaluationSpec().video == RLVideoSpec()

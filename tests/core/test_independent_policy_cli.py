@@ -157,6 +157,7 @@ def test_whole_block_replaces_scoring_settings(
     source_yaml = (package / "resolved_config.yaml").read_bytes()
     source = ResolvedConfig.load(package / "resolved_config.yaml")
     if name == "rl":
+        assert source.policy_evaluation is not None
         assert source.policy_evaluation.episodes == 0
     else:
         assert source.policy_evaluation is None
@@ -203,7 +204,9 @@ def test_rl_package_scoring_overrides_preserve_training_seed(
     assert runtime_builds[0][1].seed == 91
     assert native_logging.loggers[0].metrics[0][0]["eval/rl/length_mean"] == 2
     artifacts = {name: text for _, text, name in native_logging.artifacts}
-    assert ResolvedConfig.from_yaml(artifacts["config.yaml"]).policy_evaluation.episodes == 1
+    resolved = ResolvedConfig.from_yaml(artifacts["config.yaml"])
+    assert resolved.policy_evaluation is not None
+    assert resolved.policy_evaluation.episodes == 1
 
 
 @pytest.mark.parametrize(

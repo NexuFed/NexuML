@@ -194,6 +194,7 @@ def test_sdk_job_starts_the_selected_ray_train_once(jobs_client, monkeypatch):
         ),
     )
     restored = ResolvedConfig.from_yaml(ResolvedConfig.from_scenario(scenario).to_yaml())
+    assert isinstance(restored.execution, RayJobsSDKExecution)
     assert restored.execution.inner == inner
     assert submit_ray_job(restored.to_scenario()) == "raysubmit_test"
     assert jobs_client.count == 1
@@ -220,6 +221,7 @@ def test_sdk_job_starts_the_selected_ray_train_once(jobs_client, monkeypatch):
         exec(compile(bootstrap, "<ray-job-bootstrap>", "exec"), {})
     assert result.value.code == 0
     assert len(commands) == 1 and commands[0][4:8] == ["-m", "nexuml.cli.main", "train", "--config"]
+    assert isinstance(scenario.execution, RayJobsSDKExecution)
     assert jobs_client.count == 1 and scenario.execution.inner is inner
 
 
@@ -346,6 +348,7 @@ def test_job_stages_only_selected_inputs_and_keeps_resume_remote(
     assert "_nexuml_scenario/weights.safetensors" in bootstrap
     assert "/worker/run/checkpoint.ckpt" in bootstrap
     assert not Path(supplied["runtime_env"]["working_dir"]).exists()
+    assert scenario.checkpoint is not None
     assert scenario.checkpoint.source == "weights.safetensors"
 
 

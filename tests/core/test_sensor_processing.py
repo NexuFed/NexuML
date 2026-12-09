@@ -220,7 +220,9 @@ def test_selected_reset_interleaved_streams_and_oldest_first(initialization):
     processed, state = runtime.step(first, state)
     padding = [1.0, 2.0, 1.0, 2.0] if initialization == "repeat_first" else [0.0, 0.0, 0.0, 0.0]
     assert processed["state"][0].tolist() == padding + [1.0, 2.0]
-    _, other = runtime.step(TensorDict({"state": first["state"] + 100}, [2]), other)
+    first_state = first["state"]
+    assert isinstance(first_state, torch.Tensor)
+    _, other = runtime.step(TensorDict({"state": first_state + 100}, [2]), other)
     original = state.clone()
     reset = runtime.reset_state(state, torch.tensor([True, False]))
     _equal(original, state)
@@ -619,12 +621,13 @@ def test_ordinary_policy_contract_omits_optional_sensor_metadata():
 def test_ordinary_ppo_keeps_shared_observations_and_native_defaults():
     from nexuml.core.components import RLAlgorithmBuildContext
     from nexuml.core.compiler import compile
-    from nexuml_library.reinforcement.algorithms.ppo import PPO
+    from nexuml_library.reinforcement.algorithms.ppo import PPO, _PPORuntime
     from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
 
     policy = CompiledPolicy.from_pipeline(compile(isaac_cartpole_ppo())).eval()
     definition = PPO()
     runtime = definition.build(RLAlgorithmBuildContext(policy, policy.contract))
+    assert isinstance(runtime, _PPORuntime)
     assert runtime.critic.in_keys == ["observation"]
     assert runtime.rollout_policy.in_keys == ["observation"]
     assert (definition.gamma, definition.gae_lambda, definition.clip_epsilon) == (0.99, 0.95, 0.2)

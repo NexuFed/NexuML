@@ -81,6 +81,7 @@ def test_temporal_contracts_follow_rows_of_mixed_sources():
     )
     combined = NexuDataCreator().build_dataset(spec)
     view = combined.get_split("val").take([2, 0, 1])
+    assert view.meta is not None
     assert [view.temporal_spec(index) for index in range(len(view))] == [stream, episodes, None]
     assert view.meta["instruction"].tolist() == ["two"] * 3
     assert "instruction" not in view[0][0]

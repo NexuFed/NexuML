@@ -1,6 +1,6 @@
 """CartPole's native sensor geometry, labels and observation bindings."""
 
-from typing import Any
+from typing import Any, TypedDict
 
 from nexuml_library.environments._isaaclab_sensors import (
     _geometry_digest,
@@ -8,7 +8,17 @@ from nexuml_library.environments._isaaclab_sensors import (
     camera_frame,
 )
 
-_GEOMETRY = {
+
+class _CameraGeometry(TypedDict):
+    position: tuple[float, ...]
+    rotation_xyzw: tuple[float, ...]
+    convention: str
+    focal_length: float
+    horizontal_aperture: float
+    clipping_range: tuple[float, ...]
+
+
+_GEOMETRY: _CameraGeometry = {
     "position": (-5.0, 0.0, 2.0),
     "rotation_xyzw": (0.0, 0.0, 0.0, 1.0),
     "convention": "world",

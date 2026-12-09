@@ -4,7 +4,7 @@ import importlib.abc
 import json
 from pathlib import Path
 import sys
-from typing import Any
+from typing import Any, cast
 
 
 def _equal(left, right):
@@ -495,6 +495,7 @@ def _placement(config):
     learner = torch.device(f"cuda:{training.devices.rstrip(',')}")
     transfer = NexuRLLightningModule.transfer_batch_to_device
     check_terminal = scenario.name == "isaac-cartpole-ppo"
+    assert scenario.interaction is not None
     check_rgb = "rgb" in scenario.interaction.environment.describe().observations
     privilege = tuple(scenario.interaction.environment.describe().critic_observations)
     native_step = _IsaacLabRuntime.step
@@ -800,7 +801,7 @@ def _record_episodes(output):
         episodes=2, seed=10000, max_steps_per_episode=8
     )
     policy = policy.to(torch.device("cuda:0"))
-    metrics = evaluate_policy(policy, scenario)
+    metrics = evaluate_policy(cast(CompiledPolicy, policy), scenario)
     assert metrics["eval/policy/episodes"] == 2
 
 

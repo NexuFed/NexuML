@@ -180,6 +180,7 @@ def _train_rl_worker(
     from nexuml.training.reinforcement import NexuRLLightningModule
 
     assert scenario.interaction is not None
+    assert isinstance(scenario.training, ReinforcementLearningSpec)
     environment = scenario.interaction.environment
     environment.validate_ray_train(collector_backend=scenario.training.collector.backend)
     with ExitStack() as resources:

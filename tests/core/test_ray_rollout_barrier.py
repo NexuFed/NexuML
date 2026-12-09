@@ -1,5 +1,7 @@
 """Reject stale or incomplete synchronous Ray rollouts before PPO sees them."""
 
+from typing import Any, cast
+
 import pytest
 import torch
 from tensordict import TensorDict
@@ -16,9 +18,9 @@ def test_synchronous_ray_batch_validates_worker_versions_and_geometry(corruption
     previous_observation = current.clone()
     previous_observation[..., 0] -= 1
     batch = TensorDict(
-        {"policy_version": previous_observation, "next": {"policy_version": current}},
+        cast(Any, {"policy_version": previous_observation, "next": {"policy_version": current}}),
         batch_size=shape,
-        names=[None, None, "time"],
+        names=cast(Any, [None, None, "time"]),
     )
     if corruption == "stale":
         batch["next", "policy_version"][1, 0, 0] = 2

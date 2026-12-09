@@ -9,6 +9,7 @@ import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import torch
@@ -63,9 +64,12 @@ def test_online_distillation_uses_visited_states_and_keeps_teacher_frozen(tmp_pa
     from lightning.pytorch.callbacks import Callback
 
     from nexuml_library.environments.gymnasium import _GymnasiumRuntime
-    from nexuml_library.reinforcement.algorithms.distillation import OnlineDistillation
+    from nexuml_library.reinforcement.algorithms.distillation import (
+        OnlineDistillation,
+        _DistillationRuntime,
+    )
 
-    options = dict(
+    options: dict[str, Any] = dict(
         accelerator="cpu",
         log_dir=tmp_path / "logs",
         enable_loggers=False,
@@ -74,6 +78,7 @@ def test_online_distillation_uses_visited_states_and_keeps_teacher_frozen(tmp_pa
     teacher_scenario = smoke_scenario(pendulum_ppo)
     teacher = NexuSession.from_scenario(teacher_scenario, **options).fit()
     teacher_path = tmp_path / "teacher"
+    assert teacher.runtime.policy is not None
     export_package(teacher.runtime.policy, teacher_path)
 
     student_scenario = smoke_scenario(pendulum_ppo)
@@ -111,24 +116,26 @@ def test_online_distillation_uses_visited_states_and_keeps_teacher_frozen(tmp_pa
             raise RuntimeError("interrupt after one update")
 
     student = NexuSession.from_scenario(student_scenario, **options)
-    algorithm = student.lightning_module.algorithm
+    algorithm = cast(_DistillationRuntime, student.lightning_module.algorithm)
     assert algorithm.rollout_policy.in_keys == ["observation"]
     frozen = {key: value.clone() for key, value in algorithm.teacher.state_dict().items()}
+    assert student.runtime.policy is not None
     before = (
         torch.nn.utils.parameters_to_vector(student.runtime.policy.parameters()).detach().clone()
     )
-    student.trainer.callbacks.append(SaveAfterFirstBatch())
+    getattr(student.trainer, "callbacks").append(SaveAfterFirstBatch())
     with pytest.raises(RuntimeError, match="interrupt after one update"):
         student.fit()
     assert len(visits) == 1 and visits[0].shape == (16, 3)
 
     resumed = NexuSession.from_trainer_checkpoint(checkpoint, **options).fit()
-    assert int(resumed.lightning_module.frames) == 32
+    assert int(cast(torch.Tensor, resumed.lightning_module.frames)) == 32
     assert resumed.trainer.global_step == 2
     policy = resumed.runtime.policy
     assert policy is not None
     assert not torch.equal(before, torch.nn.utils.parameters_to_vector(policy.parameters()))
-    for key, value in resumed.lightning_module.algorithm.teacher.state_dict().items():
+    resumed_algorithm = cast(_DistillationRuntime, resumed.lightning_module.algorithm)
+    for key, value in resumed_algorithm.teacher.state_dict().items():
         torch.testing.assert_close(value, frozen[key], rtol=0, atol=0)
     assert all(not parameter.requires_grad for parameter in algorithm.teacher.parameters())
 
@@ -237,7 +244,7 @@ def test_policy_reload_rejects_modified_weights(tmp_path, filename):
 def test_resume_rejects_another_learner_world_size_before_collection():
     module = NexuRLLightningModule(pendulum_ppo(total_frames=32, frames_per_batch=16))
     module.on_load_checkpoint({"hyper_parameters": dict(module.hparams), "rl_world_size": 2})
-    module.trainer = SimpleNamespace(world_size=1)
+    setattr(module, "trainer", SimpleNamespace(world_size=1))
     with pytest.raises(ValueError, match="saved learner world size"):
         module.on_fit_start()
     assert module._collector is None
@@ -579,6 +586,7 @@ def test_partial_checkpoint_resumes_remaining_frames_and_optimizer_state(
     assert isinstance(resumed.lightning_module, NexuRLLightningModule)
     assert int(resumed.lightning_module.frames) == 16
     assert isinstance(resumed.scenario.training, ReinforcementLearningSpec)
+    assert resumed.scenario.policy_evaluation is not None
     assert not resumed.scenario.policy_evaluation.video.enabled
     assert not resumed.scenario.training.evaluation.at_start
     assert resumed.scenario.training.evaluation.every_n_frames is None

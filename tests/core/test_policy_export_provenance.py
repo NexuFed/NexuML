@@ -3,7 +3,7 @@
 import hashlib
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -104,8 +104,11 @@ def test_materialized_policy_loads_without_archived_component_in_registry(
 
     monkeypatch.setattr(registry, "get_entry", without_environment)
     loaded, config, _ = load_inference_package(destination)
-    assert loaded.contract.model_dump(mode="json") == policy.contract.model_dump(mode="json")
+    assert cast(CompiledPolicy, loaded).contract.model_dump(
+        mode="json"
+    ) == policy.contract.model_dump(mode="json")
     assert config.name == "pendulum-ppo"
+    assert config.interaction is not None
     assert config.interaction.environment is not None
     with pytest.raises(UnknownComponentError, match="archived environment is unavailable"):
         load_package(destination)

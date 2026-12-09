@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 from time import monotonic
+from typing import Any, cast
 
 
 _ARM = "/World/Arm"
@@ -36,7 +37,10 @@ def _trajectory_target(names, points):
 
 
 def _arm(stage, path=_ARM):
-    from pxr import Gf, UsdGeom, UsdPhysics
+    from pxr import Gf, UsdGeom as _UsdGeom, UsdPhysics as _UsdPhysics
+
+    UsdGeom = cast(Any, _UsdGeom)
+    UsdPhysics = cast(Any, _UsdPhysics)
 
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1)
@@ -71,8 +75,8 @@ def _arm(stage, path=_ARM):
 
 
 def _bridge_graph():
-    from omni.graph.core import Controller
-    from usdrt import Sdf
+    from omni.graph.core import Controller  # ty: ignore[import-not-found]
+    from usdrt import Sdf  # ty: ignore[import-not-found]
 
     keys = Controller.Keys
     path = "/World/ROSBridge"
@@ -134,13 +138,13 @@ def _bridge_graph():
 
 async def _simulate(output):
     # Keep all stage operations on Kit's native event loop.
-    import omni.kit.app
-    import omni.timeline
-    import omni.usd
-    from omni.kit.viewport.utility import get_active_viewport
-    import rclpy
-    from omni.graph.core import Controller
-    from std_srvs.srv import Empty
+    import omni.kit.app  # ty: ignore[import-not-found]
+    import omni.timeline  # ty: ignore[import-not-found]
+    import omni.usd  # ty: ignore[import-not-found]
+    from omni.kit.viewport.utility import get_active_viewport  # ty: ignore[import-not-found]
+    import rclpy  # ty: ignore[import-not-found]
+    from omni.graph.core import Controller  # ty: ignore[import-not-found]
+    from std_srvs.srv import Empty  # ty: ignore[import-not-found]
 
     app = omni.kit.app.get_app()
     timeline = omni.timeline.get_timeline_interface()
@@ -224,8 +228,8 @@ async def _simulate(output):
 
 
 def _record(output, episodes):
-    from rclpy.qos import qos_profile_sensor_data
-    from rosgraph_msgs.msg import Clock
+    from rclpy.qos import qos_profile_sensor_data  # ty: ignore[import-not-found]
+    from rosgraph_msgs.msg import Clock  # ty: ignore[import-not-found]
     from tensordict import TensorDict
 
     from nexuml.core.components import EnvironmentBuildContext
@@ -345,9 +349,10 @@ def _record(output, episodes):
         )
     except BaseException as error:
         if isinstance(error, TimeoutError):
+            completed = sum(bool(row["terminated"] or row["truncated"]) for row in rows)
             print(
                 "SIL_FEEDBACK_DEADLINE",
-                f"complete_episodes={sum(row['terminated'] or row['truncated'] for row in rows)}",
+                f"complete_episodes={completed}",
                 f"clock_ns={transport.node.get_clock().now().nanoseconds}",
                 f"sample_ns={transport._state_stamp}",
                 f"required_ns={transport._ready_stamp}",
@@ -380,7 +385,7 @@ def main():
         _record(args.output, args.episodes)
         return
 
-    import omni.kit.app
+    import omni.kit.app  # ty: ignore[import-not-found]
 
     async def run():
         import traceback

@@ -80,7 +80,7 @@ class _Runtime:
             self.rng.seed()
         else:
             self.rng.manual_seed(context.seed)
-        native = mujoco.MjModel.from_xml_path(definition.xml_file)  # ty: ignore[unresolved-attribute]
+        native = mujoco.MjModel.from_xml_path(definition.xml_file)  # ty: ignore[missing-attribute]
         wp.init()
         self.stream = torch.cuda.current_stream(device)
         with wp.ScopedStream(wp.stream_from_torch(self.stream)):
@@ -168,7 +168,7 @@ def _probe(definition):
     from paired_cartpole import HORIZON, PERIOD
 
     device = torch.device("cuda:0")
-    cpu_model = mujoco.MjModel.from_xml_path(definition.xml_file)  # ty: ignore[unresolved-attribute]
+    cpu_model = mujoco.MjModel.from_xml_path(definition.xml_file)  # ty: ignore[missing-attribute]
     assert cpu_model.opt.timestep * SUBSTEPS == PERIOD
     stream = torch.cuda.Stream(device)
     with torch.cuda.stream(stream):
@@ -196,9 +196,9 @@ def _probe(definition):
                 assert alias.is_cuda and alias.data_ptr() == native.ptr
             cpu = []
             for control in (0.5, -0.5, 0.0):
-                data = mujoco.MjData(cpu_model)  # ty: ignore[unresolved-attribute]
+                data = mujoco.MjData(cpu_model)  # ty: ignore[missing-attribute]
                 data.ctrl[0] = control
-                mujoco.mj_step(cpu_model, data, nstep=SUBSTEPS)  # ty: ignore[unresolved-attribute]
+                mujoco.mj_step(cpu_model, data, nstep=SUBSTEPS)  # ty: ignore[missing-attribute]
                 cpu.append(np.concatenate((data.qpos, data.qvel)))
             cpu = np.array(cpu)
             np.testing.assert_allclose(state.cpu(), cpu, rtol=1e-4, atol=1e-6)

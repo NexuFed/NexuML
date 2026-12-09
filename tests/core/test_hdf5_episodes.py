@@ -121,11 +121,14 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     export = export_data_module(module, tmp_path / "dataset", backend=backend)
     restored = ExportedDataset(export)
     train = restored.get_split("train").take([2, 0])
+    assert train.meta is not None
     assert train.meta["episode"].tolist() == ["demo_1", "demo_1"]
     assert train.meta["timestamp"].tolist() == pytest.approx([3.1, 3.0])
     assert train.meta["success"].tolist() == [False, False]
     assert train.meta["seed"].tolist() == [11, 11]
-    assert restored.get_split("test").meta["benchmark"].tolist() == [True] * 3
+    test = restored.get_split("test")
+    assert test.meta is not None
+    assert test.meta["benchmark"].tolist() == [True] * 3
     provenance = train.meta.iloc[0]["provenance"]
     assert json.loads(provenance["environment_json"]) == {
         "env_name": "Example-Sim",
@@ -133,6 +136,7 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
         "env_kwargs": {},
     }
     x, y = train[0]
+    assert y is not None
     torch.testing.assert_close(x["observation.state"], torch.tensor([5.0, 6.0]))
     torch.testing.assert_close(y["action"], torch.tensor([1.125, 1.125]))
     native = LeRobotDataSource(
@@ -148,8 +152,11 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
     assert native.meta["dynamics_eligible"].tolist() == [True, True, False]
     assert native.meta["reward_eligible"].tolist() == [True] * 3
     x, y = native[1]
-    torch.testing.assert_close(x["proposed"], y["action"] + 1)
-    torch.testing.assert_close(x["executed"], y["action"] + 2)
+    assert y is not None
+    action = y["action"]
+    assert isinstance(action, torch.Tensor)
+    torch.testing.assert_close(x["proposed"], action + 1)
+    torch.testing.assert_close(x["executed"], action + 2)
     curated = LeRobotDataSource(
         root=str(export),
         repo_id="local/hdf5",
@@ -214,6 +221,7 @@ def test_persistent_rgb_variants_keep_train_lineage_and_supervision(recording, t
         )
         .get_split("train")
     )
+    assert merged.meta is not None
     assert len(merged) == 6 and merged.meta["recording_group"].nunique() == 1
     with h5.File(variant, "r") as file, h5.File(root, "r") as original:
         assert list(file["data"]) == ["demo_1"]

@@ -1026,6 +1026,7 @@ def _prepare_recipe(config_path, root, options):
     config.save(root / "case.yaml")
     evaluation = config.model_copy(deep=True)
     existing = config.policy_evaluation
+    assert existing is not None
     evaluation.policy_evaluation = PolicyEvaluationSpec.model_validate(
         {
             **existing.model_dump(),

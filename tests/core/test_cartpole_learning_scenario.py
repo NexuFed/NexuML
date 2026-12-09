@@ -47,5 +47,6 @@ def test_learning_configuration_does_not_change_existing_recipes():
 def test_named_learning_recipe_is_headless_and_leaves_export_path_to_the_launch():
     spec = get_scenario_registry().get("isaac-cartpole-learning-ppo")()
     assert spec == isaac_cartpole_learning_ppo()
-    assert spec.interaction.environment.viewer is None
+    assert spec.interaction is not None
+    assert getattr(spec.interaction.environment, "viewer") is None
     assert not spec.exports

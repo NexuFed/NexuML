@@ -481,5 +481,6 @@ def test_scheduled_and_standalone_rl_scoring_use_the_same_settings(tmp_path, mon
     ).run()
     assert calls == [0, 16, 32]
     assert result.interaction_results["eval/rl/length_mean"] == 2
+    assert result.policy is not None
     assert original(result.policy, scenario) == result.interaction_results
     assert scenario.training.evaluation is schedule

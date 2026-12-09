@@ -314,7 +314,7 @@ def test_ray_factories_copied_policy_sync_and_iterator_exhaustion(
 @pytest.mark.requires_optional("gymnasium")
 def test_ray_collector_placement_on_borrowed_cluster(local_ray, monkeypatch):
     from ray._private.state import state
-    from ray.core.generated.gcs_pb2 import ActorTableData  # ty: ignore[unresolved-import]
+    from ray.core.generated.gcs_pb2 import ActorTableData  # ty: ignore[import-not-found]
     from tensordict.nn import TensorDictModule
 
     existing = local_ray.get_runtime_context().gcs_address

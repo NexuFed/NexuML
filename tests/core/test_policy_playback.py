@@ -318,7 +318,7 @@ def test_task_reset_option_is_checked_and_applied_before_the_next_action(playbac
     monkeypatch.setattr(type(definition), "describe", lambda self: declared)
     policy.contract = declared
     runtime.contract = declared.model_copy(update={"num_envs": 3})
-    options = {"Goal": ("Left", "Right")}
+    options: dict[str, tuple[str, ...]] = {"Goal": ("Left", "Right")}
     controls = PlaybackControls(3, selected_reset=True, task_options=options)
     options["Goal"] += ("Forged",)
     runtime.playback_controls = controls

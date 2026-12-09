@@ -155,6 +155,7 @@ def test_reference_logging_defaults_round_trip(factory):
     assert isinstance(scenario.training, ReinforcementLearningSpec)
     assert scenario.logging.tensorboard is not None
     assert scenario.logging.mlflow is None
+    assert scenario.policy_evaluation is not None
     assert not scenario.policy_evaluation.video.enabled
     assert not scenario.training.evaluation.at_start
     assert scenario.training.evaluation.every_n_frames is None

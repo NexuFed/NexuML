@@ -8,11 +8,13 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
 from pydantic import ValidationError
+from tensordict import TensorDict
 
 from nexuml.core.serialization import lower_component, restore_component
 from nexuml.core.types import (
@@ -262,7 +264,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         ),
         training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"act_loss": 1}),
     )
-    settings = dict(
+    settings: dict[str, Any] = dict(
         accelerator=os.environ.get("NEXUML_TEST_ACT_ACCELERATOR", "cpu"),
         devices=1,
         log_dir=tmp_path / "logs",
@@ -275,7 +277,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         def on_train_epoch_end(self, trainer, pl_module):
             trainer.should_stop = True
 
-    session.trainer.callbacks.append(StopAfterFirstEpoch())
+    getattr(session.trainer, "callbacks").append(StopAfterFirstEpoch())
     weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
     initial = session.pipeline.state_dict()[weight_name].clone()
     session.fit()
@@ -301,7 +303,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
         policy = resumed.runtime.policy
         assert policy is not None
-        batch = torch.stack([observation, observation])
+        batch = cast(TensorDict, torch.stack([observation, observation]))
         first, state = policy.step(batch, policy.initialize_state((2,)))
         torch.testing.assert_close(first["action"], expected[0, 0].expand(2, 2))
         keep = state.clone()
@@ -942,6 +944,7 @@ class TestLocalLeRobot:
                 torch.testing.assert_close(x["observation.state"], ref_x["observation.state"])
                 torch.testing.assert_close(x[key], ref_x[key], atol=5 / 255, rtol=0)
                 torch.testing.assert_close(x[depth], ref_x[depth], atol=0, rtol=0)
+                assert y is not None and ref_y is not None
                 torch.testing.assert_close(y["action"], ref_y["action"])
 
         wrong_rate = temporal.model_copy(update={"rate_hz": 20})

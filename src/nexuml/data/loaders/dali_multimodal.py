@@ -129,7 +129,7 @@ class KeyedDaliIterator(DALIGenericIterator):
         }
         if self.metadata_labels is not None:
             indices = out[INDEX_OUTPUT].reshape(-1).long().cpu()
-            label_batch = self.metadata_labels[indices]
+            label_batch = cast(TensorDict, self.metadata_labels[indices])
             for key, value in label_batch.items():
                 y_dict[str(key)] = cast(torch.Tensor, value)
 
