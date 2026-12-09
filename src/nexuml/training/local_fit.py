@@ -9,8 +9,9 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Literal
 
 import lightning as L
 import torch
@@ -23,6 +24,7 @@ from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 _SCHEMA_VERSION = 3
+_StateScope = Literal["pipeline", "actor"]
 
 
 def _hash(value: Any) -> str:
@@ -105,20 +107,32 @@ def _apply_trainable_scope(
     return trainable
 
 
+def _resolve_state_scope(interactive: bool, state_scope: _StateScope | None) -> _StateScope:
+    if state_scope is None:
+        return "actor" if interactive else "pipeline"
+    if state_scope not in ("pipeline", "actor"):
+        raise ValueError("state_scope must be 'pipeline' or 'actor'")
+    if interactive and state_scope != "actor":
+        raise ValueError("Interactive local fit requires complete actor state")
+    return state_scope
+
+
 def local_fit_manifest(
     trusted_recipe: ScenarioSpec,
     initial_tensors: Mapping[str, torch.Tensor],
     *,
     trainable_names: tuple[str, ...] | None = None,
     global_version: str | None = None,
+    state_scope: _StateScope | None = None,
 ) -> dict[str, Any]:
     """Describe exact numeric state and locally installed model/physical semantics.
 
     The caller, not a remote request, owns ``trusted_recipe``. Build the expected
     manifest locally; never resolve an import, recipe or dataset from this manifest.
     ``trainable_names`` may select only originally trainable parameters by exact name.
-    Interactive recipes require a caller-approved ``global_version`` and use
-    complete named actor state rather than the dataset mode's pipeline state.
+    Dataset recipes default to ``state_scope="pipeline"`` and may opt into ``"actor"``.
+    Interactive recipes require complete named actor state and a caller-approved
+    ``global_version``.
     Unsupported recipes, initial states or scopes raise ``ValueError``.
 
     Returns:
@@ -127,9 +141,11 @@ def local_fit_manifest(
     Raises:
         ValueError: If the recipe, state, version or trainable scope is not supported.
     """
-    if isinstance(trusted_recipe, ScenarioSpec) and isinstance(
+    interactive = isinstance(trusted_recipe, ScenarioSpec) and isinstance(
         trusted_recipe.training, ReinforcementLearningSpec
-    ):
+    )
+    scope = _resolve_state_scope(interactive, state_scope)
+    if interactive:
         _check_interactive_recipe(trusted_recipe)
         if global_version is None:
             raise ValueError("Interactive local fit requires an explicit global_version")
@@ -138,12 +154,38 @@ def local_fit_manifest(
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(0)
         pipeline = compile(trusted_recipe)
-        model = (
-            CompiledPolicy.from_pipeline(pipeline)
-            if isinstance(trusted_recipe.training, ReinforcementLearningSpec)
-            else pipeline
-        )
+        if scope == "actor" and isinstance(trusted_recipe.training, TrainingSpec):
+            _remove_dataset_objective(pipeline, trusted_recipe.training)
+        model = CompiledPolicy.from_pipeline(pipeline) if scope == "actor" else pipeline
     return _model_manifest(model, initial_tensors, trainable_names, global_version)
+
+
+def _remove_dataset_objective(pipeline, training):
+    """Keep the actor prefix of a trusted recipe with a stateless supervised objective suffix.
+
+    Raises:
+        ValueError: If objective state or interleaved losses prevent an exact actor binding.
+    """
+    for name in reversed(tuple(pipeline.stages)):
+        stage = pipeline.resolved_config.pipeline.stages[name]
+        if not stage or not all(
+            layer.label_key is not None
+            and not layer.label_in_x
+            and layer.keys_out
+            and set(layer.keys_out) <= training.loss_keys.keys()
+            for layer in stage
+        ):
+            break
+        if pipeline.stages[name].state_dict():
+            raise ValueError("A local dataset objective outside the actor must be stateless")
+        del pipeline.stages[name]
+    if not pipeline.stages or any(
+        key in training.loss_keys
+        for name in pipeline.stages
+        for layer in pipeline.resolved_config.pipeline.stages[name]
+        for key in layer.keys_out
+    ):
+        raise ValueError("Actor local fit requires a separate terminal dataset objective")
 
 
 @dataclass(frozen=True)
@@ -233,8 +275,9 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version):
     if set(state) - (parameters.keys() | buffers.keys()):
         raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
-    if _state_hash({name: initial_tensors[name] for name in persistent_buffers}) != _state_hash(
-        {name: state[name] for name in persistent_buffers}
+    if actor and (
+        _state_hash({name: initial_tensors[name] for name in persistent_buffers})
+        != _state_hash({name: state[name] for name in persistent_buffers})
     ):
         raise ValueError("Shared buffers must match the installed immutable model buffers")
     trainable = _apply_trainable_scope(model, trainable_names)
@@ -250,7 +293,11 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version):
         for layer in layers:
             if isinstance(layer["keys_in"], dict):
                 layer["keys_in"] = list(layer["keys_in"].items())
-    contract = config.interaction.environment.describe() if config.interaction is not None else None
+    contract = (
+        model.contract
+        if actor
+        else (config.interaction.environment.describe() if config.interaction is not None else None)
+    )
     semantics = lower_model(contract) if contract is not None else None
     if semantics is not None:
         for key in ("num_envs", "critic_observations", "team_reward"):
@@ -295,6 +342,44 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version):
             },
         },
     }
+
+
+def _approved_base(model_manifest, expected, initial_tensors):
+    try:
+        matches = _hash(dict(model_manifest)) == _hash(expected)
+    except (TypeError, ValueError):
+        matches = False
+    if not matches:
+        raise ValueError(
+            "Model manifest or approved base differs from installed physical semantics"
+        )
+    state = {name: value.detach().cpu().clone() for name, value in initial_tensors.items()}
+    if _state_hash(state) != expected["base"]["tensor_sha256"]:
+        raise ValueError("Model base changed during validation")
+    return state
+
+
+def _validate_update(updated, base, expected):
+    _validate_tensors(updated, base)
+    frozen = [
+        name
+        for name, field in expected["manifest"]["tensors"].items()
+        if field["role"] != "trainable_parameter"
+    ]
+    if _state_hash({name: updated[name] for name in frozen}) != _state_hash(
+        {name: base[name] for name in frozen}
+    ):
+        raise ValueError("Local fit changed a tensor outside the shared trainable scope")
+
+
+def _implementation_hash(model):
+    sources = {}
+    for module_name in {type(module).__module__ for module in model.modules()}:
+        filename = getattr(sys.modules.get(module_name), "__file__", None)
+        if filename is not None and Path(filename).is_file():
+            with Path(filename).open("rb") as stream:
+                sources[module_name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return _hash(sources)
 
 
 class _RolloutReceipt(L.Callback):
@@ -356,14 +441,11 @@ def _fit_interactive(
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
         expected = _model_manifest(module.policy, initial_tensors, scope, global_version)
-        if not isinstance(model_manifest, Mapping) or dict(model_manifest) != expected:
-            raise ValueError("Shared actor manifest or approved base differs")
-        state = {name: value.detach().cpu().clone() for name, value in initial_tensors.items()}
-        if _state_hash(state) != expected["base"]["tensor_sha256"]:
-            raise ValueError("Shared actor base changed during validation")
+        state = _approved_base(model_manifest, expected, initial_tensors)
         module.policy.load_state_dict(state, strict=True)
         receipt = _RolloutReceipt()
         trainer = session.trainer
+        implementation = _implementation_hash(module)
         getattr(trainer, "callbacks").append(receipt)
         session.fit()
         updated = {
@@ -375,16 +457,7 @@ def _fit_interactive(
             raise ValueError("Interactive local fit did not meet the approved learning budget")
         if not all(torch.isfinite(tensor).all() for tensor in module.state_dict().values()):
             raise ValueError("Interactive local fit produced nonfinite learning state")
-    _validate_tensors(updated, state)
-    frozen = [
-        name
-        for name, field in expected["manifest"]["tensors"].items()
-        if field["role"] != "trainable_parameter"
-    ]
-    if _state_hash({name: updated[name] for name in frozen}) != _state_hash(
-        {name: state[name] for name in frozen}
-    ):
-        raise ValueError("Interactive local fit changed a frozen actor tensor")
+    _validate_update(updated, state, expected)
     return LocalFitResult(
         updated,
         {"optimizer_steps": float(steps)},
@@ -393,12 +466,15 @@ def _fit_interactive(
         {
             "schema_version": _SCHEMA_VERSION,
             "update_kind": "full",
+            "scope": expected["scope"],
             "model_manifest": expected,
             "recipe_sha256": recipe_hash,
+            "implementation_sha256": implementation,
             "objective": lower_component(training.algorithm)["type"],
             "critic_mode": "fresh",
             "optimizer_mode": "reset",
             "frames": frames,
+            "rollout_batches": int(module.batches),
             "completed_episodes": receipt.episodes,
             "minibatch_updates": updates,
             "optimizer_steps": steps,
@@ -469,6 +545,7 @@ def local_fit(
     trainable_names: tuple[str, ...] | None = None,
     device: str = "cpu",
     global_version: str | None = None,
+    state_scope: _StateScope | None = None,
 ) -> LocalFitResult:
     """Fit approved private episodes with NexuSession and a fresh optimizer each call.
 
@@ -477,7 +554,9 @@ def local_fit(
     one eligible window in this first, non-chunked contract; counts are not steps.
     Calls are sequential single-process fits on CPU or one explicitly selected
     available ``cuda:N`` device, independent of any simulator. ``trainable_names``
-    must match the operator-selected scope used to build the manifest.
+    and ``state_scope`` must match the operator-approved manifest. An actor-scope
+    dataset fit uses a stateless terminal loss stage outside the actor and
+    carries the immutable adapter and processor state through unchanged.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved ``global_version`` and manifest. The caller owns the
@@ -492,8 +571,18 @@ def local_fit(
     interactive = isinstance(trusted_recipe, ScenarioSpec) and isinstance(
         trusted_recipe.training, ReinforcementLearningSpec
     )
+    scope = _resolve_state_scope(interactive, state_scope)
     if not interactive:
         _check_recipe(trusted_recipe)
+    if (
+        not isinstance(model_manifest, Mapping)
+        or type(model_manifest.get("schema_version")) is not int
+        or model_manifest["schema_version"] != _SCHEMA_VERSION
+    ):
+        raise ValueError(
+            "Local fit requires manifest schema 3; regenerate from the trusted ordered recipe "
+            "and verified base tensors"
+        )
     if optimizer_mode != "reset":
         raise ValueError("Only optimizer_mode='reset' is supported")
     devices: int | str = 1
@@ -551,12 +640,9 @@ def local_fit(
         initial_tensors,
         trainable_names=trainable_names,
         global_version=global_version,
+        state_scope=scope,
     )
-    if not isinstance(model_manifest, Mapping) or dict(model_manifest) != expected:
-        raise ValueError("Model manifest/base/physical semantics differ from the installed recipe")
-    state = {name: value.detach().cpu().clone() for name, value in initial_tensors.items()}
-    if _state_hash(state) != expected["base"]["tensor_sha256"]:
-        raise ValueError("Model base changed during validation")
+    state = _approved_base(model_manifest, expected, initial_tensors)
     training = trusted_recipe.training.model_copy(
         update={
             "max_epochs": amount if "epochs" in budget else -1,
@@ -570,6 +656,22 @@ def local_fit(
         }
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
+    prefix = "pipeline." if scope == "actor" else ""
+    if scope == "actor":
+        # The dataset trainer owns the neural pipeline. Adapter/processor state stays in the base.
+        scenario = scenario.model_copy(
+            update={"interaction": None, "policy": None, "policy_evaluation": None}
+        )
+    pipeline_state = {
+        name.removeprefix(prefix): tensor
+        for name, tensor in state.items()
+        if name.startswith(prefix)
+    }
+    trainable = tuple(
+        name.removeprefix(prefix)
+        for name, field in expected["manifest"]["tensors"].items()
+        if field["role"] == "trainable_parameter"
+    )
     with TemporaryDirectory(prefix="nexuml-local-fit-") as private_run:
         session = NexuSession(
             scenario,
@@ -579,9 +681,10 @@ def local_fit(
             enable_loggers=False,
             enable_progress_bar=False,
         )
-        session.pipeline.load_state_dict(state, strict=True)
-        _apply_trainable_scope(session.pipeline, trainable_names)
-        windows, episodes, data_hash = _episode_receipt(session.data_module.dataset, scenario)
+        session.pipeline.load_state_dict(pipeline_state, strict=True)
+        _apply_trainable_scope(session.pipeline, trainable)
+        windows, episodes, data_hash = _episode_receipt(session.data_module.dataset, trusted_recipe)
+        implementation = _implementation_hash(session.pipeline)
         consumption = _Consumption()
         getattr(session.trainer, "callbacks").append(consumption)
         session.fit()
@@ -600,17 +703,14 @@ def local_fit(
             for key, value in session.validate()[0].items():
                 if key == "val/loss":
                     metrics[key] = float(value)
-        updated = {
-            name: value.detach().cpu().contiguous().clone()
-            for name, value in session.pipeline.state_dict().items()
-        }
-    _validate_tensors(updated, state)
-    if any(
-        not torch.equal(updated[name], state[name])
-        for name, schema in expected["manifest"]["tensors"].items()
-        if schema["role"] != "trainable_parameter"
-    ):
-        raise ValueError("Local fit changed a tensor outside the shared trainable scope")
+        updated = dict(state)
+        updated.update(
+            {
+                prefix + name: value.detach().cpu().contiguous().clone()
+                for name, value in session.pipeline.state_dict().items()
+            }
+        )
+    _validate_update(updated, state, expected)
     if not all(math.isfinite(value) for value in metrics.values()):
         raise ValueError("Local fit produced a nonfinite approved metric")
     return LocalFitResult(
@@ -621,12 +721,15 @@ def local_fit(
         {
             "schema_version": _SCHEMA_VERSION,
             "update_kind": "full",
+            "scope": scope,
+            "objective": "dataset_loss",
             "optimizer_mode": "reset",
             "seed": seed,
             "budget": dict(budget),
             "model_manifest": expected,
-            "updated_version": _state_hash(updated),
+            "updated_tensor_sha256": _state_hash(updated),
             "data_hash": data_hash,
             "fit_config_hash": _hash(lower_model(training)),
+            "implementation_sha256": implementation,
         },
     )

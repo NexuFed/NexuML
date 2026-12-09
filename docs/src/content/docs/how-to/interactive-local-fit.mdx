@@ -12,7 +12,7 @@ The SO-101 joint-reach reference is in the internal
 `configs/robotics/so101_joint_reach/README.md`. Its headless, direct
 Isaac Lab / Kit PhysX profile does not qualify other tasks, Ray
 collectors, grouped policies, native RSL-RL checkpoint import, or physical
-ROS 2 online learning. For the existing dataset-only schema, see
+ROS 2 online learning. For the same contract with a dataset recipe, see
 [SO-101 local fit](/how-to/so101-local-fit/).
 
 ## Fit from an approved base
@@ -27,7 +27,8 @@ from nexuml.training import local_fit, local_fit_manifest
 from safetensors.torch import save_file
 
 expected = local_fit_manifest(
-    recipe, approved_state, trainable_names=trainable_names, global_version=version
+    recipe, approved_state, trainable_names=trainable_names, global_version=version,
+    state_scope="actor",
 )
 if expected != approved_manifest:
     raise ValueError("Local actor or supplied base does not match the approved round")
@@ -39,6 +40,7 @@ with recipe.interaction.environment.job_scope():
         initial_tensors=approved_state,
         model_manifest=approved_manifest,
         global_version=version,
+        state_scope="actor",
         budget={"frames": 1024},
         seed=0,
         trainable_names=trainable_names,
@@ -54,12 +56,12 @@ process alive.
 
 ## Read the receipt
 
-Schema 2 keeps the shared graph, actor semantics and tensor roles separate
+Schema 3 keeps the shared graph, actor semantics and tensor roles separate
 from the supplied global version and exact base tensor digest. The receipt
-contains an opaque local recipe fingerprint, the objective and ownership
+contains opaque local recipe and implementation fingerprints, the objective and ownership
 of optimizer and critic state. Both start fresh for every fit.
 
-The JSON manifest has `schema_version: 2`, `update_kind: "full"`,
+The JSON manifest has `schema_version: 3`, `scope: "actor"`, `update_kind: "full"`,
 `base: {global_version, tensor_sha256}` and
 `manifest: {architecture_sha256, actor_semantics, tensors}`. Tensor entries
 are keyed by exact state name and declare `shape`, `dtype` and `role`
@@ -67,7 +69,7 @@ are keyed by exact state name and declare `shape`, `dtype` and `role`
 Treat the approved base digest and version as separate from that shared
 schema. Do not generate an approval from the received tensors themselves.
 
-`result.provenance` gives physical `frames`, `completed_episodes`, PPO
+`result.provenance` gives physical `frames`, `rollout_batches`, `completed_episodes`, PPO
 `minibatch_updates` and actual `optimizer_steps` separately. `train_windows`
 is zero for live interaction; a simulator frame is not a dataset window.
 The receipt also includes `schema_version`, `update_kind`, `model_manifest`,

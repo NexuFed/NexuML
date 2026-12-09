@@ -183,3 +183,26 @@ on the learner GPU. This measures preparation, not whole-job memory or throughpu
 The numerical actor test kept in-place layer writes away from caller observations;
 the native buffer-reuse and Newton/PPO oracles also passed. Actor/critic input
 clones and copies of reused simulator output are still needed.
+
+## Shared local-fit contract
+
+Schema 3 distinguished `[2,7]` from `[7,2]` under reversed mapping inputs,
+reordered stages, same-shape changed layers and different physical calibration.
+Unordered input declarations, batch size, dataset location and unrelated
+source text did not affect compatibility. The 72 focused tests covered state
+roles, changed bases, nonfinite tensors and scope/version rejections.
+
+With the same approved CartPole actor, a synthetic episodic dataset fit used
+8 of 16 eligible windows in two optimizer steps; a CPU MuJoCo PPO fit used
+128 fresh transitions in one rollout and four optimizer steps. Both changed
+only the approved parameter. The offline result reloaded and became the
+exact base of a second 128-transition live fit with a reset optimizer.
+The native Isaac test and independent Isaac/MuJoCo round tests also passed.
+
+Regenerating from the §1 SO-101 ordered recipe and exact Safetensors base
+reproduced the v1 run's 2 steps, 64 of 473 windows, metrics, data hash and
+result tensors bit-for-bit. The strict pipeline reader produced identical
+predictions. A submitted v1 receipt was rejected before opening the dataset.
+The NexuLibrary fit script builds manifests at runtime; its static fixture
+test still reads the old top-level `tensors` path and needs the schema 3
+path (`manifest.tensors`) and role names in that repository.

@@ -145,7 +145,19 @@ def test_shared_actor_manifest_excludes_local_provenance_but_not_calibration():
 
 @pytest.mark.parametrize(
     "reason",
-    ["version", "base", "semantics", "buffer", "nan", "budget", "dataset", "provider", "scope"],
+    [
+        "version",
+        "base",
+        "semantics",
+        "buffer",
+        "nan",
+        "budget",
+        "dataset",
+        "provider",
+        "scope",
+        "state_scope",
+        "role",
+    ],
 )
 def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, monkeypatch):
     import copy
@@ -177,6 +189,10 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
         args["local_data"] = DataSpec()
     elif reason == "provider":
         scenario.interaction.environment = Ros2JointReachEnvironment()
+    elif reason == "state_scope":
+        args["state_scope"] = "pipeline"
+    elif reason == "role":
+        manifest["manifest"]["tensors"][weight]["role"] = "frozen_buffer"
     else:
         args["trainable_names"] = ("action_adapter.high",)
 
@@ -193,6 +209,7 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
         "dataset": "dataset",
         "provider": "does not support",
         "scope": "trainable parameter",
+        "state_scope": "complete actor state",
     }.get(reason, "manifest or approved base")
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match=match):
@@ -392,6 +409,53 @@ def test_same_shapes_wrong_control_period_rejected(tmp_path):
     other["manifest"]["actor_semantics"]["control_period_s"] = 0.1
     with pytest.raises(ValueError, match="physical"):
         local_fit(**{**args, "model_manifest": other})
+
+
+def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_path):
+    interactive, base = _interactive_example()
+    offline = recipe(tmp_path, robot=True)
+    offline.policy = interactive.policy
+    loss = offline.pipeline.stages["loss"][0]
+    loss.keys_in = ["action_loc"]
+    offline.pipeline.stages = {**interactive.pipeline.stages, "loss": [loss]}
+    scope = tuple(name for name in base if name.endswith("model.4.bias"))
+    assert scope
+    common = {"trainable_names": scope, "global_version": "round-1", "state_scope": "actor"}
+    manifest = local_fit_manifest(offline, base, **common)
+    assert manifest == local_fit_manifest(interactive, base, **common)
+    result = local_fit(
+        trusted_recipe=offline,
+        initial_tensors=base,
+        model_manifest=manifest,
+        local_data=offline.data,
+        budget={"steps": 2},
+        seed=7,
+        **common,
+    )
+    assert (result.train_windows, result.episodes) == (8, 2)
+    assert result.metrics["optimizer_steps"] == 2 and result.metrics["consumed_windows"] == 8
+    assert "frames" not in result.provenance
+    assert result.provenance["updated_tensor_sha256"] == _state_hash(result.updated_tensors)
+    assert set(result.updated_tensors) == set(base)
+    for name in base:
+        assert torch.equal(result.updated_tensors[name], base[name]) == (name not in scope)
+    actor = CompiledPolicy.from_pipeline(compile(interactive))
+    actor.load_state_dict(result.updated_tensors, strict=True)
+    assert torch.isfinite(actor(TensorDict({"observation": torch.zeros(15)}, []))["action"]).all()
+    successor = local_fit_manifest(
+        interactive, actor.state_dict(), trainable_names=scope, global_version="round-2"
+    )
+    assert successor["manifest"] == manifest["manifest"]
+    assert successor["base"]["tensor_sha256"] == result.provenance["updated_tensor_sha256"]
+
+
+@pytest.mark.parametrize("old_version", [1, 2])
+def test_hash_only_manifest_cannot_authorize_fit(tmp_path, monkeypatch, old_version):
+    args = request(tmp_path)
+    args["model_manifest"] = {"schema_version": old_version, "recipe_hash": "0" * 64}
+    monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
+    with pytest.raises(ValueError, match="trusted ordered recipe and verified base tensors"):
+        local_fit(**args)
 
 
 def test_manifest_preserves_executable_stage_order(tmp_path):

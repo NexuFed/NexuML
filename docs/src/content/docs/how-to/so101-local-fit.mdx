@@ -21,14 +21,15 @@ never let a remote request select executable code or deserialize a remote pickle
 from nexuml.training import local_fit, local_fit_manifest
 
 recipe = installed_recipe(approved_private_dataset)
-manifest = local_fit_manifest(recipe, approved_initial_tensors)
+manifest = local_fit_manifest(recipe, approved_initial_tensors, state_scope="pipeline")
 if manifest != approved_manifest:
     raise ValueError("Local model does not match the approved base")
 result = local_fit(
     trusted_recipe=recipe,
     initial_tensors=approved_initial_tensors,
-    model_manifest=manifest,
+    model_manifest=approved_manifest,
     local_data=recipe.data,
+    state_scope="pipeline",
     budget={"steps": 50},
     seed=42,
     optimizer_mode="reset",
@@ -43,3 +44,23 @@ GPU. Pass the same exact `trainable_names` to both functions to restrict updates
 Returned tensors are detached CPU tensors; `update_kind="full"` is not a delta.
 Use Safetensors for numeric transport and keep datasets, receipts, checkpoints
 and weights outside Git. NexuML does not aggregate or deploy the update.
+
+## Reuse the model state
+
+Schema 3 uses the same manifest for both scopes. `scope="pipeline"` covers the
+named pipeline tensors only. With `state_scope="actor"`, pass the complete
+`CompiledPolicy.state_dict()` and the same approved actor contract as an
+[interactive fit](/how-to/interactive-local-fit/). Keep a stateless supervised
+objective in a separate terminal stage with outputs declared in `training.loss_keys`.
+The shared actor manifest excludes that objective and preserves the actor's
+immutable adapter and processor state.
+
+`result.train_windows` and `result.episodes` count eligible training data.
+`result.metrics["consumed_windows"]` counts windows actually used, including
+repeats. `result.provenance["updated_tensor_sha256"]` identifies the returned
+state. These counts do not represent simulator frames.
+
+To replace a schema 1 or 2 manifest, recover the original ordered recipe,
+approved scope and exact verified base tensors, then call `local_fit_manifest`
+again. The old hash alone does not establish ordered input bindings or authorize
+a new fit.
