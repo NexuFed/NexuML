@@ -356,3 +356,13 @@ IPPO checkpoint using the old disabled defaults restored and passed
 continuation validation with its original task configuration. Equivalent
 defaults are dropped when reading; changed values name the fixed option.
 The grouped numerical and checkpoint matrix passed 104 tests.
+
+## Campaign assertions
+
+The acceptance inventory uses installed scenario discovery. Each discovered
+RL recipe must have an explicit campaign or native-only lane; an unknown
+recipe names itself in the failure. No historical archive or decorator
+spelling determines present coverage. The 98-case campaign matrix exercised
+the behavioral checks for changed optimizer state, checkpoint/export parity,
+finite held-out scores and decoded, nonuniform recorded frames. Existing
+archive paths and receipts were retained.

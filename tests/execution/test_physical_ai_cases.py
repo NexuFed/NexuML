@@ -1,8 +1,7 @@
-"""Mocked worker-fixture contracts: no training, inference, Ray, CUDA or native imports."""
+"""Worker-fixture contracts and installed scenario discovery."""
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import copy
 import hashlib
@@ -116,31 +115,18 @@ class PhysicalAICasesTest(unittest.TestCase):
             )
         )
 
-    def test_inventory_matches_matrix_and_qualified_registered_decorators(self):
-        matrix = (
-            SCRIPT.parents[2]
-            / "openspec/changes/archive"
-            / "2026-12-03-qualify-physical-ai-workflows-via-ray-jobs/verification-matrix.md"
-        )
-        names = set()
-        for path in (SCRIPT.parents[2] / "library/src/nexuml_library/scenarios/reinforcement").glob(
-            "*.py"
-        ):
-            for node in ast.walk(ast.parse(path.read_text())):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                    if (
-                        node.func.id == "scenario"
-                        and node.args
-                        and isinstance(node.args[0], ast.Constant)
-                    ):
-                        names.add(node.args[0].value)
-        self.assertEqual(len(self.g["RECIPES"]), 20)
-        self.assertEqual(
-            names - self.g["RECIPES"],
-            {"isaac-custom-direct-cartpole-ppo"},
-        )
-        self.assertLessEqual(self.g["RECIPES"], names)
-        self.assertTrue(all(f"`{name}`" in matrix.read_text() for name in self.g["RECIPES"]))
+    def test_all_discovered_rl_scenarios_have_an_acceptance_lane(self):
+        from nexuml.core.discovery import Scanner
+
+        scanner = Scanner()
+        scanner.scan_package("nexuml_library.scenarios.reinforcement")
+        self.assertFalse(scanner.errors, [error.short() for error in scanner.errors])
+        discovered = {item.key for item in scanner.by_kind("scenario")}
+        campaign = self.g["RECIPES"]
+        # This direct-task example has its own native integration test.
+        native_only = {"isaac-custom-direct-cartpole-ppo"}
+        self.assertFalse(discovered - campaign - native_only, "Unclassified RL scenarios")
+        self.assertFalse((campaign | native_only) - discovered, "Missing registered RL scenarios")
 
     def test_source_identity_covers_owned_trees_and_metadata_not_unrelated_files(self):
         # Obtain the real helper, not setUp's receipt-only stub.
