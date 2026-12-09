@@ -32,6 +32,11 @@ def main() -> None:
 
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(args.environment.resolve())}
     env.pop("VIRTUAL_ENV", None)
+    # Arena declares its public submodules with SSH URLs. Use HTTPS for this sync only.
+    index = int(env.get("GIT_CONFIG_COUNT", "0"))
+    env["GIT_CONFIG_COUNT"] = str(index + 1)
+    env[f"GIT_CONFIG_KEY_{index}"] = "url.https://github.com/.insteadOf"
+    env[f"GIT_CONFIG_VALUE_{index}"] = "git@github.com:"
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 

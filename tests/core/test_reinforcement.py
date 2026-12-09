@@ -134,10 +134,12 @@ from tensordict import TensorDict
 from nexuml.core.export import load_inference_package
 policy, _, _ = load_inference_package(sys.argv[1])
 observation, expected = torch.load(sys.argv[2], weights_only=True)
+torch.set_float32_matmul_precision(sys.argv[3])
 torch.testing.assert_close(policy(TensorDict(observation, [4]))['action'], expected, rtol=0, atol=0)
 """,
             str(package),
             str(inputs),
+            torch.get_float32_matmul_precision(),
         ],
         check=True,
     )
