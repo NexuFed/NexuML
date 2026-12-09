@@ -181,9 +181,19 @@ jobs:
           assert torch.ones(1, device="cuda").item() == 1
           PY
 
-      - name: Verify the LeRobot Lance video decoder
+      - name: Prepare and verify the LeRobot Lance video decoder
         if: matrix.python-version == '3.12'
-        run: python -c "from torchcodec.decoders import VideoDecoder"
+        run: |
+          # Use a retained monthly FFmpeg shared build; daily builds expire after two weeks.
+          ffmpeg_dir="$(mktemp -d "$RUNNER_TEMP/nexuml-ffmpeg.XXXXXX")"
+          archive="$ffmpeg_dir/ffmpeg.tar.xz"
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" \
+            'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-shared-8.1.tar.xz'
+          printf '%s  %s\n' '179ac9ed630bb93420b17fd21a4c790cf32e10e6a171ea40decff096d103f727' "$archive" | sha256sum --check
+          tar -xJf "$archive" --strip-components=1 -C "$ffmpeg_dir"
+          export LD_LIBRARY_PATH="$ffmpeg_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          python -c "from torchcodec.decoders import VideoDecoder"
 
       - name: Run pytest suite with coverage
         run: pytest --cov=nexuml --cov=nexuml_library --cov-report=term-missing --cov-report=xml:reports/coverage.xml
