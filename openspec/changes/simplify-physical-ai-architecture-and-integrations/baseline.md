@@ -465,9 +465,16 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   with a 30-frame capture limit; FFprobe decoded exactly 30 H.264 frames.
   It also wrote the GIF and playback manifest and cleared the native
   context. The receipt is in `/tmp/opencode/nex212-cli-play-record.XTsqEu/`.
-- **Viser:** The local public CLI browser test stopped before opening
-  the viewer: `/tmp/ray` is overlay rather than the required worker-local
-  ext4. The independently tested private browser lifecycle remains qualified.
+- **Viser:** The fixed remote CLI fixture stopped before launching the CLI
+  when run locally: its readiness files require worker-local ext4 at
+  `/tmp/ray`, which is overlay in the dev container. The ordinary installed
+  CLI on `0a3ad5e0` ran `train cartpole-ppo --watch 8081 -O training.total_frames=32768`
+  in that same container. Firefox displayed the moving Gymnasium cart and
+  pole on loopback; all seven consecutive frame pairs differed in the scene
+  crop with a stationary camera. Training completed 32,768 frames and 2,560
+  optimizer steps and closed the listener. Logs, images and pixel counts:
+  `/tmp/opencode/nex212-viser-watch.LF8U2B/local-gym/`. The private native
+  browser lifecycle checks above are separate.
 - **WebRTC:** A private Harbor Kit job on RTX 4090 (`nex212-policy-play-xtbvm`)
   loaded the current application wheels. The headless run stepped four
   times and released both ports. The decoder received a stream during

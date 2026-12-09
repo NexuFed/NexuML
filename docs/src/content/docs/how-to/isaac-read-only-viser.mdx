@@ -136,9 +136,10 @@ comparisons, failure/cancellation checks and fixed loopback port 8081. The bound
 32-episode/four-step replay is a browser lifecycle comparison, not a learning test.
 Eight exact native tests, including real WebSocket mutation-denial checks, must
 execute without skips; a suite receipt alone does not establish reviewed visual
-quality or successful access through the private route. The fixed CLI fixture uses
-an exclusive `/tmp/ray` disk directory for transient browser readiness/progress IPC,
-not distributed artifact storage or shared memory. Final snapshots, complete
+quality or successful access through the private route. Only this test fixture checks
+that `/tmp/ray` is on worker-local ext4. It uses that directory for temporary
+readiness and progress files. Watching a run with `--watch 8081` does not use
+those files or require that filesystem. Final snapshots, complete
 trajectories and cleanup receipts remain in the durable attempt; the fixture removes
 only its own IPC directory after the native child has terminated. This separation
 does not establish the cause of a historical distributed-filesystem lookup failure.
