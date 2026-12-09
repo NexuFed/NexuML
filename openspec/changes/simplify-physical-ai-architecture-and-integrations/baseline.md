@@ -479,8 +479,15 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   The longer RTX 4090 retry (`nex212-policy-play-6n8d4`) again completed
   headless playback and reached native WebRTC signaling, but the browser
   did not stay connected through policy-scene readiness. The Job exited
-  unsuccessfully and was deleted. Attached-client cancellation and port
-  reuse remain unverified.
+  unsuccessfully and was deleted without checking cancellation or port reuse.
+  The next RTX 4090 attempt (`nex212-policy-play-fvhkr`) waited for
+  the native scene before connecting. Chromium decoded moving 1920×1080
+  policy video from frames 4 through 41. Headless playback had neither
+  listener while running; the attached WebRTC run exited 143 on
+  SIGTERM, cleared the simulation context, and closed both listeners
+  before the browser disconnected. A plain TCP bind immediately after
+  cancellation returned `EADDRINUSE`; actual rebinding after closed
+  connections expire is a separate check.
   Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
 - **Stock Ray worker:** The public four-batch Cartpole command submitted
   `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile.
