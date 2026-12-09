@@ -15,14 +15,18 @@ NexuML SHALL expose a documented Python API around its existing compiled model/s
 - **THEN** training, validation and portable export SHALL continue to work.
 
 ### Requirement: A real SO-101 imitation policy is evaluated closed-loop
-The first reference SHALL collect validated actual SO-101 simulated reaching demonstrations, train a genuine state-observation behavior-cloning actor in NexuML, clean-export/reload its complete policy, and measure success on fresh seeded simulator episodes; teacher-only privileged inputs SHALL NOT enter deployed student observations.
+The NexuLibrary application reference SHALL collect validated actual SO-101 simulated reaching demonstrations, train a state-observation behavior-cloning actor through the NexuML APIs, clean-export/reload its complete policy, and measure success on fresh seeded simulator episodes; teacher-only privileged inputs SHALL NOT enter deployed student observations.
 
 #### Scenario: Expert succeeded but BC did not
 - **WHEN** successful expert trajectories or lower offline loss exist without measured successful closed-loop trained-policy episodes
 - **THEN** the early proof is incomplete and its result SHALL not be presented as learned-policy success.
 
 ### Requirement: Shareable model state is numeric and physically compatible
-A local fit SHALL validate architecture, named tensor roles/shapes/dtypes/finiteness, base version and trainable scope; the exact SO-101 ordered joint/action units/limits/control period and observation/processor identity; and local dataset/split and counted-window provenance. Executable packages stay explicitly operator-approved locally; shareable model outputs SHALL be numeric-only, with raw episode and optimizer data local.
+A local fit SHALL validate pipeline or actor scope, ordered architecture and observation bindings, named tensor roles/shapes/dtypes/finiteness, exact numeric base digest, base version and trainable scope. Executable packages stay operator-approved locally; shared outputs SHALL be numeric-only, with raw episodes and optimizer data local.
+
+#### Scenario: A local recipe updates a complete actor
+- **THEN** it preserves ordered joint/action units, limits, control period and observation/processor identity.
+- **AND** dataset/split and counted-window provenance remain distinct from model identity.
 
 #### Scenario: Equal-shaped but physically incompatible weights
 - **WHEN** the model identity matches tensor widths but action order/scale/period or observation processors differ

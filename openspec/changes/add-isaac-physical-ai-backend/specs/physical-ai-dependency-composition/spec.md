@@ -24,7 +24,12 @@ The private Isaac editor/headless image SHALL use the project-owned profile and 
 
 ### Requirement: Compatibility is a tested selection matrix, not an impossible universal extra
 
-The implementation SHALL maintain one versioned matrix for CPython, Torch/CUDA, TorchRL/TensorDict, Isaac Lab/Sim/Newton, MuJoCo, Meta-World, MuJoCo Playground/MJX/MJWarp, JAX and LeRobot. The initial target is the existing consumer-managed Python 3.12/CUDA-13 Isaac-compatible primary environment, subject to native verification. The matrix SHALL label every combination tested, blocked, optional or not attempted, with exact upstream source and lock identities.
+The implementation SHALL maintain one versioned matrix for Python, Torch/CUDA, TorchRL/TensorDict, Isaac Lab/Sim/Newton, MuJoCo, Meta-World, MuJoCo Playground/MJX/MJWarp, JAX and LeRobot. Each combination SHALL be labeled tested, blocked, optional or not attempted, with exact upstream source and lock identities.
+
+#### Scenario: Repository, consumer or image acceptance is reported
+- **THEN** NexuML workspace acceptance uses its `physical-ai` group and generated `uv.lock`.
+- **AND** consumer acceptance uses its own Python 3.12/CUDA-13 environment and lock.
+- **AND** private image acceptance identifies the separate deployment profile.
 
 #### Scenario: Meta-World pins MuJoCo 3.3.0 while Newton requires another release family
 - **WHEN** complete dependency resolution detects the known incompatible native requirements

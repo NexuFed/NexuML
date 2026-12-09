@@ -366,3 +366,18 @@ spelling determines present coverage. The 98-case campaign matrix exercised
 the behavioral checks for changed optimizer state, checkpoint/export parity,
 finite held-out scores and decoded, nonuniform recorded frames. Existing
 archive paths and receipts were retained.
+
+## Reconciliation with `dev` and active changes
+
+The remote `dev` tip `484c461e3d84309527692c64ae567c7de3524802` is an
+ancestor of the candidate. The generated workspace lock is still
+`ae6e53693dac4fe359311474025a7a28111bc3d4335cc86ba31d5b743d6aa7f1`.
+The Isaac backend delta now distinguishes the repository's `physical-ai`
+group, consumer-owned combined lock and private image profile. Its local
+fit delta uses the same ordered scope and exact numeric base contract;
+SO-101 application acceptance remains in NexuLibrary. The MuJoCo change
+still owns its consumer/backend compatibility and benchmark comparisons.
+The episodic change retains ACT/VLA/WAM and held-out task obligations, and
+the robotics integration retains hardware and middleware qualification.
+All four specifications validate; no acceptance checkbox in those changes
+was closed.
