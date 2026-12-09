@@ -135,6 +135,7 @@ def test_align_mcap_episode_on_action_clock_and_export(tmp_path, timebase, backe
         split_episodes={"train": (0,)},
         delta_timestamps={"action": (0.0, 0.05)},
     ).build()
+    assert native.meta is not None
     assert native.meta["task"].tolist() == ["Move the object"] * 3
     assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.05, 0.1])
     (_, final), (_, previous) = native[2], native[1]

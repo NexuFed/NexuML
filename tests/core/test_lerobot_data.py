@@ -218,7 +218,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-    from nexuml_library.layers.model.lerobot_act import LeRobotACT
+    from nexuml_library.layers.model.lerobot_act import LeRobotACT, _LeRobotACTRuntime
 
     inputs = ("observation.state", "observation.images.wrist")
     source = _source(
@@ -302,6 +302,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     x, y = observation.unsqueeze(0), targets.unsqueeze(0)
     with torch.no_grad():
         ((_, _, act),) = resumed.pipeline.iter_layers()
+        assert isinstance(act, _LeRobotACTRuntime)
         processed = act.normalizer(
             {
                 TransitionKey.OBSERVATION: {key: x[key] for key in inputs},

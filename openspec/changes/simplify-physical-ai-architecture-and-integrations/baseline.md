@@ -366,6 +366,10 @@ spelling determines present coverage. The 98-case campaign matrix exercised
 the behavioral checks for changed optimizer state, checkpoint/export parity,
 finite held-out scores and decoded, nonuniform recorded frames. Existing
 archive paths and receipts were retained.
+The spectator tests now rely on prepared CLI arguments, native lifecycle
+receipts and browser assertions for the runtime behavior. The separate
+Chromium sandbox guard remains. The focused campaign and spectator
+checks passed 180 tests and 64 subtests.
 
 ## Reconciliation with `dev` and active changes
 
@@ -388,18 +392,54 @@ was closed.
   description. The task guides keep the training, scoring, recording and
   playback entry points. Documentation source checks, both rendered mounts,
   built links/assets and the invalid-content checks passed on Node 22.23.4.
-  The full public-example matrix has not rerun on this revision.
+  The docs browser suite passed eight cases. The installed-wheel CPU
+  guide ran Pendulum and CartPole through resolve, train, export, fresh
+  evaluation and exhausted-checkpoint resume. Each restored 32 frames
+  and eight optimizer steps without collecting another batch. The full
+  public-example matrix has not rerun on this revision.
 - The candidate built both wheels and source archives. Installed-wheel
-  discovery and native storage registration passed without editable roots.
+  discovery and native storage registration passed without editable roots,
+  including with native imports blocked. The wheels rebuilt from the
+  source archives had identical SHA-256 digests to the original wheels.
+  The isolated core-only smoke and the installed library first run passed.
   Installed MNIST trained to step 2, resumed to 4, kept the baseline state
   and metric names, and reloaded the new exported logits exactly. A
   separately initialized run was not bit-identical to the historical
   two-step weights; no deterministic mid-epoch continuation is claimed.
-- Ruff and changed-file typing checks passed. The full type check on the
-  physical profile still reports missing unrelated optional dependencies
-  and the existing Arena policy protocol diagnostic.
+  The installed schema 3 SO-101 dataset fit used the §1 base, 473 eligible
+  windows, 64 consumed windows and two steps. The new tensors matched the
+  baseline Safetensors exactly without importing Isaac.
+- All 21 Studio browser cases passed against the packed npm distribution
+  and wheel-installed API. The suite also checked installed runtime
+  selection, offline fonts, and launcher shutdown. The standalone
+  wheel API startup and the 194-case CLI/SDK matrix passed.
+- Ruff lint/format and changed-file typing passed. The broader type
+  comparison on the same interpreter and search paths produced the same
+  19 diagnostics as the source branch before this change: unavailable
+  Kubernetes imports, the Arena policy interface, and campaign runner
+  narrowing. This is not a green full static gate.
 - The CPU DDP suite passed seven cases, including recovery and fresh
-  rank-zero export. The current public CLI Viser browser case could not
-  start its IPC transport because this runner mounts `/tmp/ray` on overlay
-  rather than worker-local ext4. The separately tested private browser
-  lifecycle remains qualified.
+  rank-zero export. The opt-in local Ray Train round trip passed. The
+  WebDataset round trip passed with a separate DALI 2.2 `wds2idx`; the
+  locked profile selects DALI 2.1.1 and did not exercise that executable.
+
+### Public native CLI qualification
+
+The local candidate code at `e77928a2` used workspace lock
+`ae6e53693dac4fe359311474025a7a28111bc3d4335cc86ba31d5b743d6aa7f1`.
+Native receipts are under `/tmp/opencode/nex212-integrated-native-recovery/`
+and `/tmp/opencode/nex212-integrated-native-media-locked/`.
+
+- **Recovery and evaluation:** The native Cartpole checkpoint test
+  interrupted training, resumed the remaining budget with restored
+  actor, critic and optimizer state, and resumed the exhausted budget
+  without constructing a simulator. Fresh CPU package inference matched
+  exactly. Fresh `nexuml evaluate` completed two native episodes from the
+  256-frame export. This short run measures lifecycle, not learning quality.
+- **Media:** `nexuml evaluate` decoded the Kit PhysX Cartpole GIF and
+  H.264 MP4 through the TensorBoard/MLflow path. A separate interrupted
+  evaluation exited 143, cleared the simulation context and left an
+  MLflow `FAILED` run without publishing a GIF.
+- **Viser:** The local public CLI browser test stopped before opening
+  the viewer: `/tmp/ray` is overlay rather than the required worker-local
+  ext4. The independently tested private browser lifecycle remains qualified.

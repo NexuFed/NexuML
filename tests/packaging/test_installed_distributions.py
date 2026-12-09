@@ -93,6 +93,10 @@ import nexuml, nexuml_library
 assert Path(nexuml.__file__).resolve().is_relative_to(root)
 assert Path(nexuml_library.__file__).resolve().is_relative_to(root)
 from nexuml.core.scenario_registry import get_scenario_registry
+from nexuml.data.export import LeRobotBackend, get_export_backend
+assert get_export_backend("lerobot") is LeRobotBackend
+assert get_export_backend("lerobot_lance") is not get_export_backend("lance")
+assert LeRobotBackend.__module__.startswith("nexuml_library.")
 registry = get_scenario_registry()
 assert registry.get('isaac-cartpole-ppo')().interaction is not None
 mujoco = registry.get('mujoco-cartpole-ppo')().interaction.environment

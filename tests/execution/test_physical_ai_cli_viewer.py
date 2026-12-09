@@ -1,6 +1,5 @@
 """Hermetic private fixture contracts: no CLI execution, native app, renderer or CUDA."""
 
-import ast
 import copy
 import importlib.abc
 import json
@@ -769,55 +768,10 @@ def test_failed_logger_finalizer_cannot_qualify_expected_injected_failure(
     assert not (tmp_path / "native-cleanup.json").exists()
 
 
-def test_sources_no_direct_session_or_manual_native_loop_and_lazy_hooks():
-    source = (FIXTURES / "isaaclab_viser_cli_hooks.py").read_text()
-    tree = ast.parse(source)
-    for statement in tree.body:
-        if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            modules = (
-                [alias.name for alias in statement.names]
-                if isinstance(statement, ast.Import)
-                else [statement.module]
-            )
-            assert all(
-                isinstance(module, str) and module.split(".")[0] in sys.stdlib_module_names
-                for module in modules
-            )
-    for name in ("isaaclab_viser_cli.py", "isaaclab_viser_cli_hooks.py"):
-        text = (FIXTURES / name).read_text()
-        assert "NexuSession" not in text and "export_package" not in text
-        assert ".reset(" not in text and "for _ in range(" not in text
-        assert "_active_runtime =" not in text
-
-
-def test_browser_uses_required_interpreter_sandbox_and_preserves_controls():
-    import nexuml
-
+def test_browser_requires_chromium_sandbox():
     browser = (FIXTURES / "isaaclab_viser_cli_browser.cjs").read_text()
-    original = (
-        Path(nexuml.__file__).parents[2] / "tests/fixtures/isaaclab_viser_browser.cjs"
-    ).read_text()
-    assert "process.env.NEXUML_SPECTATOR_PYTHON" in browser
-    assert '"prepare", mode, output, portText' in browser
-    assert "spawn(launch.argv[0], launch.argv.slice(1)" in browser
     assert "chromiumSandbox: true" in browser
     assert "--no-sandbox" not in browser and "--disable-setuid-sandbox" not in browser
-    assert ".venv" not in browser and "isaaclab_viser_job.py" not in browser
-    assert "const executablePath = process.env.NEXUML_CHROMIUM_EXECUTABLE;" in browser
-    # Exact copied controls, canvas/console/errors, status, listener and native cleanup checks.
-    control_start = "    async function connectPage() {"
-    control_end = "    await browser.close(); browser = null;"
-    original_progress = (
-        'const progress = () => JSON.parse(fs.readFileSync(path.join(output, "progress.json"), '
-        '"utf8"));'
-    )
-    assert "const progress = () => readProgress(ipc.path);" in browser
-    assert (
-        browser[browser.index(control_start) : browser.index(control_end)].replace(
-            "const progress = () => readProgress(ipc.path);", original_progress
-        )
-        == original[original.index(control_start) : original.index(control_end)]
-    )
 
 
 def test_native_cli_caller_passes_literal_argv_and_child_only_environment(tmp_path, monkeypatch):
@@ -857,23 +811,3 @@ def test_native_cli_caller_passes_literal_argv_and_child_only_environment(tmp_pa
     assert kwargs["env"]["PYTHONPATH"] == str(FIXTURES)
     assert "NEXUML_SPECTATOR_PROBE_MODE" not in functions["os"].environ
     assert not kwargs.get("shell", False)
-
-
-def test_native_cli_caller_uses_separate_modes_and_kuberay_safe_port():
-    root = Path(__file__).resolve().parents[2]
-    tree = ast.parse((root / "tests/core/test_isaaclab_integration.py").read_text())
-    (function,) = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and node.name == "test_native_spectator_public_cli_browser_train_replay_and_lifecycle"
-    ]
-    text = ast.unparse(function)
-    assert "isaaclab_viser_cli.py" in text and "isaaclab_viser_cli_browser.cjs" in text
-    assert "isaaclab_viser_job.py" not in text and "NexuSession" not in text
-    assert "port = 8081" in text and "NEXUML_SPECTATOR_PYTHON" in text
-    assert "sys.executable" in text and "headless('train')" in text and "headless('replay')" in text
-    assert all(
-        mode in text
-        for mode in ("train-viewer", "replay-viewer", "failure-viewer", "cancel-viewer")
-    )

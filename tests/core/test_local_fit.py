@@ -420,9 +420,12 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
     offline.pipeline.stages = {**interactive.pipeline.stages, "loss": [loss]}
     scope = tuple(name for name in base if name.endswith("model.4.bias"))
     assert scope
-    common = {"trainable_names": scope, "global_version": "round-1", "state_scope": "actor"}
-    manifest = local_fit_manifest(offline, base, **common)
-    assert manifest == local_fit_manifest(interactive, base, **common)
+    manifest = local_fit_manifest(
+        offline, base, trainable_names=scope, global_version="round-1", state_scope="actor"
+    )
+    assert manifest == local_fit_manifest(
+        interactive, base, trainable_names=scope, global_version="round-1", state_scope="actor"
+    )
     result = local_fit(
         trusted_recipe=offline,
         initial_tensors=base,
@@ -430,7 +433,9 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
         local_data=offline.data,
         budget={"steps": 2},
         seed=7,
-        **common,
+        trainable_names=scope,
+        global_version="round-1",
+        state_scope="actor",
     )
     assert (result.train_windows, result.episodes) == (8, 2)
     assert result.metrics["optimizer_steps"] == 2 and result.metrics["consumed_windows"] == 8

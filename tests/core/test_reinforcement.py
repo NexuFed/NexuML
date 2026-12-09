@@ -564,7 +564,9 @@ def test_lightning_collects_only_after_the_previous_learner_update(
         sample_ids[-1].extend(samples["transition_id"].tolist())
 
     monkeypatch.setattr(RolloutDataset, "__iter__", traced_iteration)
-    session.lightning_module.algorithm.loss.register_forward_pre_hook(trace_minibatch)
+    module = session.lightning_module
+    assert isinstance(module, NexuRLLightningModule)
+    module.algorithm.loss.register_forward_pre_hook(trace_minibatch)
     session.fit()
     assert collected_after_batches == [0, 1]
     assert [sorted(ids) for ids in sample_ids] == [list(range(size)) for size in rollout_sizes]
