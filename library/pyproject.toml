@@ -99,5 +99,8 @@ all = [
 [project.entry-points."nexuml.libraries"]
 base = "nexuml_library"
 
+[project.entry-points."nexuml.export_backends"]
+lerobot = "nexuml_library.data.lerobot_export"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexuml_library"]

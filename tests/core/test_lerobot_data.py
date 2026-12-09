@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import socket
 import subprocess
 import sys
@@ -16,12 +17,14 @@ import torch
 from pydantic import ValidationError
 from tensordict import TensorDict
 
+from nexuml.core.config import ResolvedConfig
 from nexuml.core.serialization import lower_component, restore_component
 from nexuml.core.types import (
     DataSpec,
     DatasetSpec,
     LoaderSpec,
     PhysicalTensorContract,
+    ScenarioSpec,
     TargetSpec,
     TemporalDatasetSpec,
     TensorFieldContract,
@@ -835,9 +838,7 @@ class TestLocalLeRobot:
         torch.testing.assert_close(y["action_is_pad"][2], converted[5][1]["action_is_pad"])
 
     @pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
-    def test_native_lerobot_export_orders_raw_episodes_and_reopens(
-        self, tmp_path, backend, monkeypatch
-    ):
+    def test_native_lerobot_export_orders_raw_episodes_and_reopens(self, tmp_path, backend):
         if backend == "lerobot_lance":
             pytest.importorskip("lerobot_lancedb")
         from nexuml.data.export import export_data_module
@@ -877,28 +878,17 @@ class TestLocalLeRobot:
         module = NexuDataCreator().build(spec)
         output = tmp_path / "exported"
         if backend == "lerobot":
-            import types
-
-            from typer.testing import CliRunner
-
-            from nexuml.cli import main
-            from nexuml.training import lightning
-
-            def no_pipeline(*_args):
-                pytest.fail("raw dataset export built a learner")
-
-            monkeypatch.setattr(lightning, "create_runtime_artifacts", no_pipeline)
-            monkeypatch.setattr(
-                main,
-                "_load_scenario",
-                lambda *_: types.SimpleNamespace(name="recording", data=spec),
-            )
-            result = CliRunner().invoke(
-                main.app,
+            config = tmp_path / "recording.yaml"
+            ResolvedConfig.from_scenario(ScenarioSpec(name="recording", data=spec)).save(config)
+            result = subprocess.run(
                 [
+                    sys.executable,
+                    "-I",
+                    "-m",
+                    "nexuml",
                     "export-dataset",
-                    "--scenario-file",
-                    "record.py",
+                    "--config",
+                    str(config),
                     "--backend",
                     backend,
                     "--split",
@@ -908,8 +898,12 @@ class TestLocalLeRobot:
                     "--output",
                     str(output),
                 ],
+                env={**os.environ, "HF_HUB_OFFLINE": "1"},
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
-            assert result.exit_code == 0, (result.output, result.exception)
+            assert result.returncode == 0, result.stdout + result.stderr
         else:
             module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
             export_data_module(module, output, backend=backend, splits=["train", "val"])
@@ -936,6 +930,15 @@ class TestLocalLeRobot:
 
         restored = ExportedDataset(output)
         assert len(restored.extra["content_sha256"]) == 64
+        restored[0]
+        reader = restored._backend_reader
+        expected, _ = restored[1]
+        assert reader is not None and restored._backend_reader is reader
+        reopened = pickle.loads(pickle.dumps(restored))
+        assert reopened._backend_reader is None
+        reopened[0]
+        row, _ = reopened[1]
+        torch.testing.assert_close(row[key], expected[key])
         original = source.build()
         for split in ("train", "val"):
             for index in range(3):

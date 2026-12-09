@@ -6,6 +6,7 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -94,12 +95,24 @@ class ExportBackend(ABC):
     def load_sample(export_dir: Path, index: int) -> dict[str, torch.Tensor]:
         """Load one sample's feature tensors from an exported directory."""
 
+    @classmethod
+    def open_reader(cls, export_dir: Path) -> Callable[[int], dict[str, torch.Tensor]]:
+        """Return a reader reusable for all rows in a single loader process."""
+        return partial(cls.load_sample, export_dir)
+
 
 # ---------------------------------------------------------------------------
 # Backend registry
 # ---------------------------------------------------------------------------
 
 _BACKEND_REGISTRY: dict[str, type[ExportBackend]] = {}
+
+
+@cache
+def _discover_export_backends() -> None:
+    from nexuml.core.discovery import discover_entry_point_packages
+
+    discover_entry_point_packages("nexuml.export_backends")
 
 
 def register_export_backend(
@@ -130,8 +143,13 @@ def get_export_backend(name: str) -> type[ExportBackend]:
         KeyError: If no backend is registered under that name.
     """
     if name not in _BACKEND_REGISTRY:
+        _discover_export_backends()
+    if name not in _BACKEND_REGISTRY:
         available = ", ".join(sorted(_BACKEND_REGISTRY.keys())) or "(none)"
-        raise KeyError(f"Unknown export backend '{name}'. Available: {available}")
+        raise KeyError(
+            f"Unknown export backend '{name}'. Available: {available}. "
+            "Install the library that provides the requested backend."
+        )
     return _BACKEND_REGISTRY[name]
 
 
@@ -154,4 +172,5 @@ def get_export_backend_name(backend_type: type[ExportBackend]) -> str:
 
 def list_export_backends() -> list[str]:
     """Return names of all registered export backends."""
+    _discover_export_backends()
     return sorted(_BACKEND_REGISTRY.keys())

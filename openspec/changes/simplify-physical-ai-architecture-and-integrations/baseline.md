@@ -307,3 +307,17 @@ and cached results. The 127-test evaluation matrix covered parameter and
 buffer changes, evaluator and seed changes, disabled evaluation, resumed
 budgets, skipped requests, late results and one final event for an unchanged
 policy on inline, process and Ray paths.
+
+## Installed LeRobot storage
+
+The maintained library now registers both native recording backends through
+installed entry-point discovery. The core asks the backend for one reusable
+reader per loader process. Native LeRobot was written by the public CLI in
+a fresh interpreter, LeRobot Lance by the SDK, and both reopened multiple
+rows with preserved task text, timestamps, split membership and typed keys.
+Pickle round trips reopened the reader on demand; failed staged writes
+left no published dataset. The base interpreter discovered general Lance
+and both optional formats without loading LeRobot or Isaac. The former
+`LeRobotBackend` imports still resolve the registered class for callers
+and writer paths saved in older configs. Remove those aliases only once
+the public imports and serialized factory paths can be retired.

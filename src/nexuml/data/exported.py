@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import os
 import tarfile
 import tempfile
 from pathlib import Path
@@ -129,7 +130,8 @@ class ExportedDataset(NexuDataset):
         )
         self._cached_export_idx: int | None = None
         self._cached_payload: dict[str, torch.Tensor] | None = None
-        self._lerobot_reader = None
+        self._backend_reader = None
+        self._backend_reader_pid = None
 
         super().__init__(
             meta=metadata,
@@ -345,25 +347,25 @@ class ExportedDataset(NexuDataset):
             payload = self._torch_payload(export_idx)
         elif self.backend == "webdataset":
             payload = self._webdataset_payload(export_idx)
-        elif self.backend in {"lerobot", "lerobot_lance"}:
-            from nexuml.data.export.lerobot import open_lerobot_export
-
-            if self._lerobot_reader is None:
-                self._lerobot_reader = open_lerobot_export(self._local_root())
-            payload = self._lerobot_reader(export_idx)
         else:
-            try:
-                backend_cls = get_export_backend(self.backend)
-            except KeyError as exc:
-                raise ValueError(f"Unsupported exported dataset backend: {self.backend}") from exc
-            payload = backend_cls.load_sample(self._local_root(), export_idx)
+            pid = os.getpid()
+            if self._backend_reader is None or self._backend_reader_pid != pid:
+                try:
+                    backend_cls = get_export_backend(self.backend)
+                except KeyError as exc:
+                    raise ValueError(
+                        f"Unsupported exported dataset backend: {self.backend}"
+                    ) from exc
+                self._backend_reader = backend_cls.open_reader(self._local_root())
+                self._backend_reader_pid = pid
+            payload = self._backend_reader(export_idx)
 
         self._cached_export_idx = export_idx
         self._cached_payload = payload
         return payload
 
     def __getstate__(self) -> dict[str, Any]:
-        return {**self.__dict__, "_lerobot_reader": None}
+        return {**self.__dict__, "_backend_reader": None, "_backend_reader_pid": None}
 
     def clone_with_meta(
         self,
