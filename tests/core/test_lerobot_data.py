@@ -198,6 +198,7 @@ def local_video_dataset(tmp_path):
 
 
 def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network):
+    from lerobot.processor import TransitionKey
     from lightning.pytorch import Callback
 
     from nexuml.core.export import export_package
@@ -300,7 +301,22 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     assert targets is not None and targets["action_is_pad"].tolist() == [False, True]
     x, y = observation.unsqueeze(0), targets.unsqueeze(0)
     with torch.no_grad():
+        ((_, _, act),) = resumed.pipeline.iter_layers()
+        processed = act.normalizer(
+            {
+                TransitionKey.OBSERVATION: {key: x[key] for key in inputs},
+                TransitionKey.ACTION: y["action"],
+            }
+        )
+        native_loss, _ = act.policy(
+            {
+                **processed[TransitionKey.OBSERVATION],
+                "action": processed[TransitionKey.ACTION],
+                "action_is_pad": y["action_is_pad"],
+            }
+        )
         expected_loss = resumed.pipeline(x.clone(), y)[0]["act_loss"]
+        torch.testing.assert_close(expected_loss, native_loss.expand_as(expected_loss))
         y["action"][0, 1] = -999.0
         torch.testing.assert_close(resumed.pipeline(x.clone(), y)[0]["act_loss"], expected_loss)
         expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
@@ -333,7 +349,7 @@ import importlib.abc
 import sys
 import torch
 from tensordict import TensorDict
-from torch.package import PackageImporter
+from nexuml.core.export import load_inference_package
 
 class InferenceOnly(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -342,8 +358,7 @@ class InferenceOnly(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, InferenceOnly())
 inputs, expected = torch.load(sys.argv[1], weights_only=True)
-package = PackageImporter(sys.argv[2])
-policy = package.load_pickle('nexuml_export', 'policy.pkl')
+policy, _, _ = load_inference_package(sys.argv[2])
 observation = TensorDict(inputs, [1])[0]
 state = policy.initialize_state()
 with torch.inference_mode():

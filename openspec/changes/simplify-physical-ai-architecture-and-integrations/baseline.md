@@ -330,3 +330,11 @@ normalization, imitation masks, episode partitions and original timestamps.
 Missing metadata, frame shards and video fail locally with network entry
 points blocked. The converted reader now rejects missing Lance video
 tables before native open, including when reopening an SDK export.
+
+A small, local v3 RGB recording exercised native ACT on CPU with outbound
+network calls denied. The native processor and policy loss matched the
+compiled pipeline, including masking the padded action. Training and
+resume changed the action head. An isolated process loaded the public
+policy package and reproduced chunk actions and selected episode resets
+after the recording was moved and LeRobot/Isaac imports were blocked.
+The LeRobot how-to shows this dataset-independent export/reuse path.

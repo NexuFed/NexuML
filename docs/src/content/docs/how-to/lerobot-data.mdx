@@ -92,6 +92,27 @@ matches the action window; the stride is how many actions to use before
 replanning. Evaluation and playback reset pending actions with each
 environment episode.
 
+Export the complete policy from the fitted `NexuSession`. In the consumer,
+load the package and pass one unbatched TensorDict with the same observation
+keys, dtypes and physical units:
+
+```python
+from pathlib import Path
+
+import torch
+from nexuml.core.export import export_package, load_inference_package
+
+package = export_package(session.runtime.policy, Path("./policy"))
+policy, _, _ = load_inference_package(package)
+policy.eval()
+with torch.inference_mode():
+    output, state = policy.step(observation, policy.initialize_state())
+action = output["action"]
+```
+
+Keep `state` between steps of one episode and reset it at the next episode.
+The package supplies the fitted ACT inference graph without the dataset.
+
 ## Observation and action windows
 
 Set `delta_timestamps` on the same source to select offsets in seconds. For a
