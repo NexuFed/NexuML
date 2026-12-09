@@ -476,7 +476,15 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   reuse remain unverified.
   Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
 - **Stock Ray worker:** The public four-batch Cartpole command submitted
-  `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile. The
-  worker was provisioned and began installing from the workspace lock
-  in its own `/tmp/ray` environment. Submission and setup are not
-  learning evidence. Snapshots are in `/tmp/opencode/nex212-public-ray-cli.ovReLa/`.
+  `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile.
+  The stock GPU worker on `cip-gpu-1` installed the workspace lock
+  into its own `/tmp/ray` environment and the job reached `SUCCEEDED`.
+  A read-only check on the durable volume verified the 32,768-frame
+  policy metadata, complete inference package, trainer checkpoint and
+  TensorBoard event file by SHA-256. The Jobs log endpoint returned
+  HTTP 500 after the worker scaled down; dependency setup snapshots
+  and the durable artifact receipt were recovered separately. The public
+  `nexuml evaluate --config … --device cuda:0` command submitted
+  `raysubmit_Lbe52FsFMd5VXA79` for a fresh-process, 32-episode evaluation
+  of that worker-owned policy. Receipts and resolved evaluation settings
+  are in `/tmp/opencode/nex212-public-ray-cli.ovReLa/`.
