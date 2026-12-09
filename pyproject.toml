@@ -236,12 +236,11 @@ override-dependencies = [
     # Match the upstream releases with conflicting metadata without pinning their selection.
     { package = { name = "isaacsim-core", version = "6.2.0.0" }, dependencies = ["filelock>=4.2.1,<5"] },
     { package = { name = "isaaclab", version = "3.0.0" }, dependencies = ["transformers>=5.22,<5.23"] },
-    { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["numpy>=2.2,<2.3", "click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
+    { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
     # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
     "numpy>=2.2; python_version < '3.14'",
     "numpy>=2.3.3; python_version >= '3.14'",
     "urllib3>=2.8.0",
-    "usd-exchange>=3.0.1",
     # Sim's 2.32.3 pin predates the CVE-2024-47081 netrc credential-leak fix.
     "requests>=2.32.4",
     # Sim and LeRobot must share one cv2 provider, not overwrite each other's files.

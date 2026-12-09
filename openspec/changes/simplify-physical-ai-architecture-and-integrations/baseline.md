@@ -105,3 +105,35 @@ the supervised/industrial base catalog and executed CPU tensors with no
 Isaac, LeRobot or TorchRL installed. Both published distributions built
 as wheels and source archives; the artifact, optional-dependency and
 workflow checks passed (45 passed, two network-backed tests not selected).
+
+## Dependency removal comparisons
+
+The scratch comparisons changed one constraint at a time and ran `uv lock`
+against the workspace's official sources. The offline resolver only reused
+the untouched lock; its modified cases failed on missing DALI index metadata.
+An online control resolved the untouched graph, then the online variants
+isolated the restrictions below. Raw solver logs are in
+`/tmp/opencode/nex212-resolver-comparisons/`.
+
+| Restriction | Observed result and removal check |
+| --- | --- |
+| Sim Kernel's NumPy override and the global `usd-exchange` override | Removed. The regenerated lock differs only in the two override entries; installed versions, sources and dependency edges are identical. The workspace's NumPy floor still applies, and the locked Isaac Lab version declares its own USD dependency. |
+| Global NumPy marker for Python below 3.14 | Retained. After removing the redundant Kernel entry, removing the global marker also dropped NumPy from the Python 3.12 lock. A replacement must retain a real NumPy runtime selection and pass OpenCV/NumPy encoding plus the native transition tests. |
+| Filelock, Transformers | Removing either fails: Sim Core requires Filelock 3.25.2 while LeRobot requires 4.2.1 or later; Lab requires Transformers 5.10.4 while SmolVLA requires 5.22.x. Retry with overlapping upstream requirements and run cross-process Filelock exclusion/release and the native model processor checks. |
+| Click, WebSockets | Removing either fails: Kernel's Click 8.3.3 conflicts with the LeRobot Hub client's 8.4.2 floor; Kernel's WebSockets `<15` conflicts with Arena's 16.1.1. Require a clean resolve plus CLI startup, worker communication and the native viewer checks before retiring them. |
+| Requests, urllib3 | Removing either fails: Kernel's Requests 2.32.3 conflicts with NexuML's security floor ([CVE-2024-47081](https://advisories.gitlab.com/pkg/pypi/requests/CVE-2024-47081/)); Kernel's urllib3 2.7.0 conflicts with Lab's 2.8.0 minimum. Retry with upstream-compatible security floors and verify HTTP/storage clients and native asset loading. |
+| Packaging | Removing the override fails because OvPhysX requires `<24` and supported Ray requires `>=24.2`. Retry when the upstream ranges overlap; check the locked native runtime and Ray worker setup. |
+| OpenCV substitution and exclusion | Removing the exclusion resolves two distributions that provide `cv2`. Removing just the substitution leaves the full list of versions unchanged but drops the dependency edge for LeRobot-only installs. Require one provider in both installation selections and verify real PNG and local video decoding before retiring the pair. |
+| Ray upper bound and private viewer/collector guards | A lock-preserving Ray solve after removing the upper bound does not test a different release. Keep the compatibility bounds until tasks 5.3, 5.5 and 5.6 pass on their intended replacements, including publication and teardown. |
+
+With the resolved packages, all six headless PhysX and Newton transition
+probes passed against native assets; the state/RGB routing probe also passed.
+OpenCV encoded and decoded a NumPy RGB frame with one `cv2` distribution.
+Filelock passed reentry, cross-process exclusion and release. The LeRobot
+checks passed native ACT processor, video-read, fit/resume and package reload;
+SmolVLA's config and processor factory imported without downloading weights.
+The storage tests passed with the DALI-only test omitted because this profile
+does not install DALI. The upstream metadata audit still reports the expected
+override differences; its non-zero result is not a native startup failure.
+The regenerated lock SHA-256 is
+`ae6e53693dac4fe359311474025a7a28111bc3d4335cc86ba31d5b743d6aa7f1`.

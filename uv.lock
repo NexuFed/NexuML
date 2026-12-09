@@ -16,14 +16,13 @@ members = [
 overrides = [
     { package = { name = "isaaclab", version = "3.0.0" }, dependencies = [{ name = "transformers", specifier = ">=5.22,<5.23" }] },
     { package = { name = "isaacsim-core", version = "6.2.0.0" }, dependencies = [{ name = "filelock", specifier = ">=4.2.1,<5" }] },
-    { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = [{ name = "numpy", specifier = ">=2.2,<2.3" }, { name = "click", specifier = ">=8.4.2,<9" }, { name = "websockets", specifier = ">=16.1.1,<17" }] },
+    { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = [{ name = "click", specifier = ">=8.4.2,<9" }, { name = "websockets", specifier = ">=16.1.1,<17" }] },
     { package = { name = "lerobot" }, dependencies = [{ name = "opencv-python-headless-noffmpeg", specifier = ">=4.14.0.94rc3" }] },
     { name = "numpy", marker = "python_full_version < '3.14'", specifier = ">=2.2" },
     { name = "numpy", marker = "python_full_version >= '3.14'", specifier = ">=2.3.3" },
     { name = "packaging", specifier = ">=25.0" },
     { name = "requests", specifier = ">=2.32.4" },
     { name = "urllib3", specifier = ">=2.8.0" },
-    { name = "usd-exchange", specifier = ">=3.0.1" },
 ]
 excludes = [{ package = { name = "lerobot" }, dependencies = ["opencv-python-headless"] }]
 
