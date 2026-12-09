@@ -141,12 +141,11 @@ umbrella. Neither package's `all` extra implicitly requests these native stacks.
 ROS/Gazebo and matching CARLA client/server/system prerequisites remain explicit;
 Python extras cannot install a ROS distribution, compatible drivers or servers.
 
-The consumer owns the reproducible Python/backend/index/source lock and reviewed
-dependency exceptions. Published compatibility minimums are not development pins.
-Keep one primary compatible Isaac/LeRobot/TorchRL environment; genuinely
-incompatible native components require a separately justified process boundary,
-not an environment manager or an environment per algorithm. No override is
-validated solely by successful resolution.
+The NexuML workspace uses the `physical-ai` dependency group and generated
+`uv.lock` for its combined Isaac/LeRobot/TorchRL environment. Each consuming
+project owns its Python/backend/index selection and lock. Published
+compatibility minimums are not workspace pins. Truly incompatible native
+components need an explicit process boundary.
 
 Isaac's canonical Lab/Sim profile and historical EA Docker profile are distinct.
 Their source, asset, physics, interpreter and renderer evidence is not
@@ -170,6 +169,8 @@ simulators as lazy library providers with explicit native contracts and resource
 ownership; do not force unique backend features through artificial symmetry.
 Extend the existing data source/loader seams for sequence sampling, masks,
 train-only normalization and related-episode splits before model-specific work.
+The maintained library registers LeRobot and LeRobot Lance writers and
+readers; the core export and loader interfaces also serve general Lance.
 
 The three-goal SO-101 state imitation/SDK reference remains the deterministic
 integration baseline, not evidence of arbitrary-goal generalization, vial

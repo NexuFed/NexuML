@@ -83,71 +83,14 @@ decoding and native Kit/Arena execution before updating the working install.
 Remove each override when the corresponding upstream declarations accept the
 shared dependency and the same checks pass.
 
-## Recorded remote qualification profile
+## Train, score and play
 
-For Ubuntu 22.04 amd64 workers, the private setup helper supplies missing
-GL/Xt/XRandR client libraries from thirteen pinned Ubuntu archives, including the
-GLVND EGL dispatcher required for `libEGL.so.1`. It verifies every hash before
-extraction and runs no package maintainer scripts, installs no Mesa or driver
-packages and changes no global package database. Its client-library `ldd` checks
-must pass before application execution. This is a source-checkout dependency
-profile, not a general system installer or proof of renderer/display support.
-This recorded source-checkout installation is not binary-only. A binary-only
-stock Ray worker needs a complete compatible wheel set before submission.
-The standalone Isaac image uses a different dependency profile: Isaac Sim
-comes from its pinned NVIDIA base, not from the stock worker's Python lock.
-
-An equivalent trusted profile is:
-
-```yaml
-type: ray-jobs-sdk
-version: "1"
-params:
-  setup_command:
-    - sh
-    - -c
-    - 'uv sync --locked --python 3.12 --all-packages --extra all --extra isaac --extra spectator && "$UV_PROJECT_ENVIRONMENT/bin/python" tests/fixtures/physical_ai_native_setup.py'
-  py_executable: >-
-    sh -c 'export LD_LIBRARY_PATH="$UV_PROJECT_ENVIRONMENT/native-runtime/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; exec "$UV_PROJECT_ENVIRONMENT/bin/python" -u -X faulthandler "$@"' nexuml-private-python
-  entrypoint_resources:
-    pool_gpu_workers: 1
-  runtime_env:
-    env_vars:
-      OMNI_CRASHREPORTER_ENABLED: "0"
-      OMNI_CRASHREPORTER_SKIPOLDDUMPUPLOAD: "1"
-```
-
-Before selecting Kit, the operator must separately review and accept NVIDIA's
-licence; only then add `OMNI_KIT_ACCEPT_EULA: "YES"` to that job's environment.
-The recorded campaign had explicit approval. The profile deliberately does not
-grant licence acceptance to another user. Save the approved profile as
-`QUALIFIED_PROFILE.yaml`, then use fresh submitter evidence directories:
-
-```bash
-export RAY_API_SERVER_ADDRESS=https://ray.ika.rub.de
-for recipe in isaac-cartpole-ppo isaac-custom-cartpole-ppo isaac-franka-reach-ppo; do
-  CUDA_VISIBLE_DEVICES='' python tests/execution/physical_ai_acceptance.py \
-    --case recipe --recipe "$recipe" --frames 2048 --batch 256 --envs 4 \
-    --profile QUALIFIED_PROFILE.yaml --ca "$RAY_CA_BUNDLE" \
-    --output "$EVIDENCE_ROOT/$recipe" --wall-seconds 1800 \
-    --queue-seconds 900 --concurrency 1 --submit || break
-done
-```
-
-These wiring smokes require changed finite actors, the requested physical-frame
-budget, real interrupted continuation, checkpoint export and fresh replay on the
-declared PhysX backend. Native task horizons stay unchanged; these checks are not
-convergence or SO-101 behavior-cloning proof. The separate declared
-Newton learning recipe and its frozen protocol are documented in
-[Train state-only Isaac Cartpole](/how-to/isaac-cartpole/#frozen-remote-learning-qualification).
-
-Record the source/profile hashes and retrieve case/guard/setup receipts, configs
-and stage logs before worker cleanup. Guards retain visible-cgroup peak/current/
-limit/events, including Ray, setup and cache—not application-only RAM peaks. The
-campaign must measure application-only RAM separately and cannot infer parallel
-capacity from a nominal envelope or a visible-cgroup peak. Do not silently increase
-RAM/plasma allocations. Keep the 4 GiB disk stop and independent viewer/renderer/
-resource gates. Store run-specific receipts and measurements outside source commits.
+Use the [Cartpole quickstart](/how-to/isaac-cartpole/) to train and export
+locally or through Ray Jobs. Train with `nexuml train`, score with
+`nexuml evaluate`, and inspect fixed weights with `nexuml play`. They own
+separate runtime lifetimes. Add `-O policy_evaluation.video.enabled=true`
+to evaluation only on a supported renderer. A viewer is a separate,
+explicit playback choice.
 
 ## Step an Isaac task without a policy
 

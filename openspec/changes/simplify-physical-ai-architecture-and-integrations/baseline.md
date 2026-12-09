@@ -381,3 +381,25 @@ The episodic change retains ACT/VLA/WAM and held-out task obligations, and
 the robotics integration retains hardware and middleware qualification.
 All four specifications validate; no acceptance checkbox in those changes
 was closed.
+
+## Integrated candidate checks
+
+- The architecture guide now owns the shared lifecycle and dependency
+  description. The task guides keep the training, scoring, recording and
+  playback entry points. Documentation source checks, both rendered mounts,
+  built links/assets and the invalid-content checks passed on Node 22.23.4.
+  The full public-example matrix has not rerun on this revision.
+- The candidate built both wheels and source archives. Installed-wheel
+  discovery and native storage registration passed without editable roots.
+  Installed MNIST trained to step 2, resumed to 4, kept the baseline state
+  and metric names, and reloaded the new exported logits exactly. A
+  separately initialized run was not bit-identical to the historical
+  two-step weights; no deterministic mid-epoch continuation is claimed.
+- Ruff and changed-file typing checks passed. The full type check on the
+  physical profile still reports missing unrelated optional dependencies
+  and the existing Arena policy protocol diagnostic.
+- The CPU DDP suite passed seven cases, including recovery and fresh
+  rank-zero export. The current public CLI Viser browser case could not
+  start its IPC transport because this runner mounts `/tmp/ray` on overlay
+  rather than worker-local ext4. The separately tested private browser
+  lifecycle remains qualified.
