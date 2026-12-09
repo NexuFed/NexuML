@@ -320,6 +320,11 @@ jobs:
           version: "latest"
       - uses: ./.github/actions/prepare-release
         if: startsWith(github.ref, 'refs/tags/')
+      - name: Install imgui build tools and headless Isaac runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ python3.12-dev libegl1 libgl1 libxrandr2 libxt6t64
       - name: Install the locked Physical AI workspace
         run: uv run --no-project --python 3.12 scripts/sync_physical_ai.py "$UV_PROJECT_ENVIRONMENT" --dev
       - name: Step and reset Isaac Lab CartPole on GPU without a visualizer
