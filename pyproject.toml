@@ -142,7 +142,14 @@ physical-ai = ["nexuml[isaac,lerobot-lance,ray,hdf5]", "isaaclab-arena", "lerobo
 # Newton/MJWarp headless workers use Lab without the Isaac Sim/Kit extra.
 isaac-kitless = ["nexuml[library,reinforcement]", "isaaclab>=3.0,<3.1", "hydra-core>=1.4.0rc3"]
 # Root-only backend/source selection is not inherited by editable consumers.
-native-sources = ["mujoco-usd-converter>=0.6.1", "torch", "torchvision", "torchaudio", "torchcodec"]
+native-sources = [
+    "mujoco-usd-converter>=0.6.1",
+    "torch",
+    "torchvision",
+    "torchaudio",
+    "torchcodec",
+    "cuda-toolkit[npp]",  # TorchCodec's CUDA wheel links NPP even for CPU decoding.
+]
 # The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
 isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]>=3.0", "hydra-core>=1.4.0rc3"]
 

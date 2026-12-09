@@ -5,6 +5,7 @@ import shlex
 from pathlib import Path
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from nexuml.cli import main
@@ -510,10 +511,10 @@ def test_evaluate_rejects_missing_or_competing_weights_before_dispatch(inputs, s
     result = runner.invoke(
         main.app,
         ["evaluate", *inputs, "--config", "/nonexistent/job.yaml"],
-        terminal_width=120,
+        standalone_mode=False,
     )
-    assert result.exit_code == 2
-    assert "exactly one MODEL_PACKAGE or --trainer-checkpoint" in " ".join(result.output.split())
+    assert isinstance(result.exception, typer.BadParameter)
+    assert "exactly one MODEL_PACKAGE or --trainer-checkpoint" in str(result.exception)
     assert not submit_only
 
 

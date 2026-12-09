@@ -62,6 +62,7 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     for step in (static, test):
         assert step["env"]["UV_PROJECT_ENVIRONMENT"] == "${{ github.workspace }}/.venv"
     assert "--all-extras --no-extra lerobot --no-extra lerobot-lance" in static["run"]
+    assert "--no-extra isaac --no-extra robots --group isaac-kitless" in static["run"]
     assert 'UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot"' in static["run"]
     assert "uv pip install" not in static["run"]
     assert WORKFLOW["jobs"]["test"]["strategy"]["matrix"]["python-version"] == [
@@ -273,8 +274,8 @@ def test_studio_ci_builds_once_and_tests_both_trusted_linux_installations(tmp_pa
     assert "UV_TOOL_DIR=$RUNNER_TEMP/" in tool_paths
     assert "UV_TOOL_BIN_DIR=$RUNNER_TEMP/" in tool_paths
     assert WORKFLOW["jobs"]["test"]["runs-on"] == "ika-runner-gpu"
-    assert WORKFLOW["jobs"]["test"]["env"]["UV_HTTP_TIMEOUT"] == "600"
-    assert WORKFLOW["jobs"]["test"]["env"]["UV_CONCURRENT_DOWNLOADS"] == "4"
+    assert WORKFLOW["env"]["UV_HTTP_TIMEOUT"] == "600"
+    assert WORKFLOW["env"]["UV_CONCURRENT_DOWNLOADS"] == "4"
     assert any(
         "assert torch.cuda.is_available()" in step.get("run", "")
         for step in WORKFLOW["jobs"]["test"]["steps"]

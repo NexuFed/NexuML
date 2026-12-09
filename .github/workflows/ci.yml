@@ -23,6 +23,8 @@ permissions:
 
 env:
   UV_NO_CACHE: ${{ startsWith(github.ref, 'refs/tags/') && '1' || '0' }}
+  UV_HTTP_TIMEOUT: "600"
+  UV_CONCURRENT_DOWNLOADS: "4"
   ARTIFACT_SUFFIX: ${{ startsWith(github.ref, 'refs/tags/') && format('-{0}', github.run_attempt) || '' }}
 
 concurrency:
@@ -72,8 +74,9 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
-          # Keep Isaac and LeRobot dependencies out of each other's runtime.
-          uv sync --locked --all-packages --all-extras --no-extra lerobot --no-extra lerobot-lance --python 3.12
+          # Type checking needs Isaac Lab's Python modules, without the Isaac Sim runtime.
+          uv sync --locked --all-packages --all-extras --no-extra lerobot --no-extra lerobot-lance \
+            --no-extra isaac --no-extra robots --group isaac-kitless --python 3.12
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot" \
             uv sync --locked --extra lerobot-lance --python 3.12 --no-build --no-install-workspace
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
@@ -118,8 +121,6 @@ jobs:
       NEXUML_RUN_SIMULATOR_TESTS: "0"
       NEXUML_RUN_SYSTEM_TESTS: "0"
       NEXUML_RUN_HARDWARE_TESTS: "0"
-      UV_HTTP_TIMEOUT: "600"
-      UV_CONCURRENT_DOWNLOADS: "4"
     strategy:
       fail-fast: false
       matrix:
@@ -147,6 +148,8 @@ jobs:
           # The native workspace lock only covers Python 3.12.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
             uv sync --locked --all-packages --extra all --extra dev --extra lerobot-lance --extra hdf5 --python 3.12
+            npp_lib="$UV_PROJECT_ENVIRONMENT/lib/python3.12/site-packages/nvidia/cu13/lib"
+            echo "LD_LIBRARY_PATH=$npp_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           else
             uv venv --python "${{ matrix.python-version }}" "$UV_PROJECT_ENVIRONMENT"
             # Keep the qualified Ray collector version across Python wheels.
@@ -177,6 +180,10 @@ jobs:
           print(f"PyTorch: {torch.__version__}; architectures: {torch.cuda.get_arch_list()}")
           assert torch.ones(1, device="cuda").item() == 1
           PY
+
+      - name: Verify the LeRobot Lance video decoder
+        if: matrix.python-version == '3.12'
+        run: python -c "from torchcodec.decoders import VideoDecoder"
 
       - name: Run pytest suite with coverage
         run: pytest --cov=nexuml --cov=nexuml_library --cov-report=term-missing --cov-report=xml:reports/coverage.xml

@@ -862,6 +862,9 @@ cusolver = [
 cusparse = [
     { name = "nvidia-cusparse" },
 ]
+npp = [
+    { name = "nvidia-npp" },
+]
 nvfatbin = [
     { name = "nvidia-nvfatbin" },
 ]
@@ -3548,6 +3551,7 @@ isaac-kitless = [
     { name = "nexuml", extra = ["library", "reinforcement"] },
 ]
 native-sources = [
+    { name = "cuda-toolkit", extra = ["npp"] },
     { name = "mujoco-usd-converter" },
     { name = "torch" },
     { name = "torchaudio" },
@@ -3631,6 +3635,7 @@ isaac-kitless = [
     { name = "nexuml", extras = ["library", "reinforcement"], editable = "." },
 ]
 native-sources = [
+    { name = "cuda-toolkit", extras = ["npp"] },
     { name = "mujoco-usd-converter", specifier = ">=0.6.1", index = "https://pypi.org/simple" },
     { name = "torch", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "nexuml", group = "native-sources" } },
     { name = "torchaudio", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "nexuml", group = "native-sources" } },
@@ -4032,6 +4037,14 @@ version = "2.28.9"
 source = { registry = "https://pypi.nvidia.com/" }
 wheels = [
     { url = "https://pypi.nvidia.com/nvidia-nccl-cu13/nvidia_nccl_cu13-2.28.9-py3-none-manylinux_2_18_x86_64.whl", hash = "sha256:e4553a30f34195f3fa1da02a6da3d6337d28f2003943aa0a3d247bbc25fefc42" },
+]
+
+[[package]]
+name = "nvidia-npp"
+version = "13.0.1.2"
+source = { registry = "https://pypi.nvidia.com/" }
+wheels = [
+    { url = "https://pypi.nvidia.com/nvidia-npp/nvidia_npp-13.0.1.2-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:70a53f1eb78a4c4c6a9ad08b50d28fbd1c190e03a4b45a0e0ffbdd794cc919a3" },
 ]
 
 [[package]]
