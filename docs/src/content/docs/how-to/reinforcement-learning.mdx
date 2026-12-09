@@ -612,7 +612,9 @@ Prepare a dedicated ROS 2 simulation (Jazzy/Harmonic or a compatible installatio
    `/joint_trajectory_controller/joint_trajectory`.
 4. A `/reset_simulation` service of type `std_srvs/Empty` that completes the simulation
    reset before returning. Modern Gazebo's world-control service is **not** this service;
-   the testbench must provide the reset bridge/hook.
+   the testbench must provide the reset bridge/hook. If the hook resets by commanding
+   the joints, advertise the service after both controllers are active, the hook has
+   received joint state, and its command publisher has a controller subscriber.
 5. `/clock` publication; the reference node uses `use_sim_time=True`. Keep all controllers
    and reset hooks in an isolated simulation-only ROS domain.
 

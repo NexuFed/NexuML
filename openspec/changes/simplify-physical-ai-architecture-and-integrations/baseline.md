@@ -614,3 +614,38 @@ reported cleanup.
 | `isaac-pendulum-mappo` | `5d2231770ef142c9ba615303f6bf753b`, dirty `a838110a` | 128 / 24, two actors and the central critic changed after resume; fresh evaluation 2/2; six hashes matched. |
 | `remote-external` | `9cc729216ea6474782b9bb8f4b51703a`, clean `a838110a` | Mixed Cartpole with external processing: 1,024 / 160, changed actor, fresh evaluation 2/2 four-step episodes; six hashes matched. |
 | `remote-viewer` | `6783d815ff5c4f709ff1dec401dfbfca`, clean `d0662e34` | Fixed native viewer suite: **8 passed in 356.87 s**, no skips (`stages/native-viewer.log`); both the driver and suite log hashes matched. |
+
+### Gazebo production transport
+
+The documented `-m requires_system` command ran
+`test_headless_gazebo_production_transport_controls_robot`: **1 passed,
+12 deselected in 9.11 s**. It reset the two simulated joints, observed movement
+to the `[0.5, -0.5]` target, checked the simulator was still running, and ran
+the 16-frame PPO scenario with a positive optimizer step count and a policy
+evaluation result. The first run exposed the fixture's reset service before
+the controllers were ready and timed out. The passing run delayed service
+registration; it used the same transport, test and assertions.
+
+Receipts under `/tmp/opencode/nex212-public-examples.WpCgdB/gazebo/`:
+`pod-wheels.log` records both installed wheel hashes and the first failure;
+`pod-{test-ready,ready-simulation}.log` records the successful retry and
+controller activation. The task-owned `nex212-gazebo-test-7j79l` Job ran the
+`d0662e34` source bundle, project lock `ae6e5369…`, and the two-joint
+RoboStack lock `405d567e3fddf5ff2b6a1006ab2cb4db1f11c38fa87dc61e3dbdbe724840c136`.
+The non-editable wheels and `rclpy` shared the locked Python 3.12 ABI;
+the isolated ROS domain used loopback discovery and no hardware.
+The Job was removed after retrieval. The revised guide built on Node 22.23.4;
+`gazebo-docs-build-final.log` and `gazebo-docs-links.log` in the parent
+evidence directory cover both preview targets and their links, fragments and assets.
+
+### Offline recording guide on the installed physical profile
+
+The CPU reader suite completed **72 tests without skips** in 53.34 s
+(`public-reader-suite.log`). The documented `nexuml export-dataset
+--scenario-file recording.py` command wrote separate native LeRobot and
+LeRobot Lance outputs from the suite's raw nine-frame recording. Reopening
+both preserved all three split memberships and source episode order 2, 0, 1.
+All nine action, state, depth and decoded image pairs matched between formats
+(image tolerance 2/255). Receipts: `recording-lerobot.log`,
+`recording-lerobot_lance.log`, and `recording-compare.log` under the same
+public-example evidence directory.
