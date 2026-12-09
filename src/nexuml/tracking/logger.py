@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 if TYPE_CHECKING:
     import numpy as np
 
-    from nexuml.core.types import LoggingSpec, RLVideoSpec
+    from nexuml.core.types import LoggingSpec, PolicyVideoSpec
 
 from nexuml.core.log_paths import resolve_logs_file_uri, resolve_logs_root, resolve_logs_root_str
 
@@ -744,7 +744,7 @@ def _evaluation_mp4_info() -> dict[str, Any]:
     }
 
 
-def preflight_evaluation_media(logger_obj: Any, video: RLVideoSpec) -> None:
+def preflight_evaluation_media(logger_obj: Any, video: PolicyVideoSpec) -> None:
     """Check requested recording targets and installed encoders before evaluation or fit.
 
     Disabled recording imports no encoders and requires no logger.
@@ -826,7 +826,7 @@ def log_evaluation_media(
     logger_obj: Any,
     frames: list[np.ndarray],
     metadata: dict[str, Any],
-    video: RLVideoSpec,
+    video: PolicyVideoSpec,
     *,
     step: int,
 ) -> None:

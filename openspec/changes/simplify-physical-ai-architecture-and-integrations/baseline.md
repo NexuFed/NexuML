@@ -338,3 +338,15 @@ resume changed the action head. An isolated process loaded the public
 policy package and reproduced chunk actions and selected episode resets
 after the recording was moved and LeRobot/Isaac imports were blocked.
 The LeRobot how-to shows this dataset-independent export/reuse path.
+
+## Public evaluation configuration
+
+The canonical episode/media definitions are `PolicyEvaluationSpec` and
+`PolicyVideoSpec`. The older Python imports remain aliases for sibling
+NexuLibrary recipes and existing packages. The sibling tutorial already
+uses the canonical import. The retained CartPole YAML, 32-frame checkpoint
+and both policy package readers restored two evaluation episodes and
+decoded the original zero-observation action. Misplaced legacy episode
+fields identify `policy_evaluation` as the owner even when both blocks
+were supplied. The CLI, recording bounds, zero-episode and separate
+playback tests passed in the 229-case matrix.

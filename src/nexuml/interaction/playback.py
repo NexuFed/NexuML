@@ -16,7 +16,7 @@ from nexuml.core.components import (
     PlaybackViewer,
 )
 from nexuml.core.policy import CompiledPolicy
-from nexuml.core.types import RLVideoSpec
+from nexuml.core.types import PolicyVideoSpec
 from nexuml.evaluation.policy import _evaluation_state, _validate_evaluation_contract
 from nexuml.interaction.media import capture_rgb
 from nexuml.interaction.playback_controls import PlaybackControls
@@ -49,7 +49,7 @@ def play_policy(
     deterministic: bool = True,
     real_time: bool = False,
     stop: Event | None = None,
-    video: RLVideoSpec | None = None,
+    video: PolicyVideoSpec | None = None,
     media_sink: Callable[[list["np.ndarray"], dict], None] | None = None,
 ) -> PlaybackResult:
     """Play in the caller's ``definition.job_scope()``, like standalone evaluation.

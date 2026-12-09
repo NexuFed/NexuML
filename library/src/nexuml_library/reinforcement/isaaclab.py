@@ -7,7 +7,7 @@ from nexuml.core.types import (
     LoggingSpec,
     PipelineSpec,
     PolicySpec,
-    RLEvaluationSpec,
+    PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
     TensorBoardSpec,
@@ -37,7 +37,7 @@ def isaac_ppo(
         pipeline=pipeline,
         interaction=InteractionSpec(environment=definition),
         policy=policy,
-        policy_evaluation=RLEvaluationSpec(episodes=0),
+        policy_evaluation=PolicyEvaluationSpec(episodes=0),
         logging=LoggingSpec(tensorboard=TensorBoardSpec()),
         training=ReinforcementLearningSpec(
             algorithm=algorithm,

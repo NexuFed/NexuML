@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from nexuml.core.types import RLVideoSpec
+from nexuml.core.types import PolicyVideoSpec
 from nexuml.interaction.runtime import RGBEnvironmentRuntime
 
 
@@ -45,7 +45,7 @@ def capture_rgb(
 
 
 def write_playback_media(
-    output: Path, frames: list[np.ndarray], metadata: dict, video: RLVideoSpec
+    output: Path, frames: list[np.ndarray], metadata: dict, video: PolicyVideoSpec
 ) -> None:
     """Encode before publishing media and a final manifest in a new directory."""
     from nexuml.tracking.logger import _encode_evaluation_gif, _encode_evaluation_mp4

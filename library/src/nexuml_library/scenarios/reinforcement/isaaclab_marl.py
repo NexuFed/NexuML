@@ -11,7 +11,7 @@ from nexuml.core.types import (
     LoggingSpec,
     PipelineSpec,
     PolicySpec,
-    RLEvaluationSpec,
+    PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
     TensorFieldContract,
@@ -144,7 +144,7 @@ def _native_marl(name, family, centralized, total_frames, frames_per_batch, num_
         pipeline=PipelineSpec(stages={}),
         interaction=InteractionSpec(environment=definition),
         policy=PolicySpec(groups=policies),
-        policy_evaluation=RLEvaluationSpec(episodes=0),
+        policy_evaluation=PolicyEvaluationSpec(episodes=0),
         logging=LoggingSpec(tensorboard=None),
         training=ReinforcementLearningSpec(
             algorithm=(MAPPO if centralized else IPPO)(update_epochs=2, minibatch_size=64),

@@ -18,38 +18,10 @@ For simulated SO-101 joint reach and pick and place, see
 `configs/robotics/so101_pick_place/README.md` in
 [NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
 
-## Ownership and mental model
+## Scenario settings
 
-```mermaid
-flowchart LR
-    I["interaction: EnvironmentDefinition"] -->|describe| C[InteractionContract]
-    P["pipeline: neural TensorDict graph"] --> CP[CompiledPipeline]
-    C --> CP
-    CP --> Policy[CompiledPolicy]
-    A["policy: action adapter"] --> Policy
-    S[NexuSession] --> L[Lightning Trainer]
-    L --> M[NexuRLLightningModule]
-    M --> Alg["algorithm runtime: PPO + critic + optimizers"]
-    I -->|worker-local build| E[EnvironmentRuntime]
-    E --> Col[TorchRL Collector]
-    Policy --> Col
-    Col -->|rollout batches| M
-    M -->|updated policy weights| Col
-    Policy --> Export[Portable policy export]
-```
-
-- **`pipeline`** is the trainable neural graph. Its existing `forward(x, y)` contract is unchanged.
-- **`policy`** turns neural outputs into valid actions. `CompiledPolicy` combines the graph,
-  adapter and portable I/O contract. Gaussian inference uses a bounded transform;
-  categorical inference chooses a mode or samples. Both use base PyTorch for deployment.
-- **`interaction`** describes observations/actions and owns environment definitions, not live handles.
-  Field shapes exclude batch dimensions; dtype, modality, bounds and control rates are explicit.
-  `describe()` never connects to ROS/CARLA. Gymnasium may briefly probe spaces and immediately close.
-- **`training`** selects learning semantics. PPO owns its critic, losses and optimizer configuration;
-  Lightning owns precision, optimization execution and checkpoints.
-- **Live environments/collectors** are built at execution sites, consumed through an iterable with
-  `batch_size=None, num_workers=0`, and shut down on completion or failure. Remote collectors
-  receive definitions/factories, not live simulator handles.
+See [Physical AI architecture](/explanation/physical-ai-architecture/) for
+the pipeline, policy, environment, collector and checkpoint boundaries.
 
 `total_frames` is the finite budget; `frames_per_batch` is the rollout batch size.
 PPO `update_epochs` repeats updates within a batch, not dataset epochs. Batch boundaries
@@ -258,7 +230,7 @@ training or benchmark compatibility without that reference's separate acceptance
 
 ### Episode evaluation without RL training
 
-`ScenarioSpec.policy_evaluation` optionally reuses `RLEvaluationSpec` for any
+`ScenarioSpec.policy_evaluation` accepts `PolicyEvaluationSpec` for any
 complete policy, including one trained with the ordinary dataset `TrainingSpec`.
 It is separate from the existing dataset `evaluation` block. Keep the original
 training mode; do not add a PPO algorithm merely to evaluate an offline model.
@@ -266,10 +238,10 @@ training mode; do not add a PPO algorithm merely to evaluate an offline model.
 For an already assembled `policy` and its matching `scenario`:
 
 ```python
-from nexuml.core.types import RLEvaluationSpec
-from nexuml.training.reinforcement import evaluate_policy
+from nexuml.core.types import PolicyEvaluationSpec
+from nexuml.evaluation.policy import evaluate_policy
 
-scenario.policy_evaluation = RLEvaluationSpec(
+scenario.policy_evaluation = PolicyEvaluationSpec(
     episodes=3, seed=0, max_steps_per_episode=120,
 )
 metrics = evaluate_policy(policy, scenario)

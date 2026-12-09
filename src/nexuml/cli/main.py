@@ -597,7 +597,7 @@ def play_cmd(
                 from hashlib import file_digest
 
                 from nexuml.core.serialization import lower_component
-                from nexuml.core.types import RLVideoSpec
+                from nexuml.core.types import PolicyVideoSpec
                 from nexuml.interaction.media import write_playback_media
                 from nexuml.tracking.logger import _evaluation_mp4_info, _evaluation_pillow
 
@@ -608,7 +608,9 @@ def play_cmd(
                 _evaluation_pillow()
                 if record_format != "gif":
                     _evaluation_mp4_info()
-                video = RLVideoSpec(enabled=True, max_frames=record_frames, format=record_format)
+                video = PolicyVideoSpec(
+                    enabled=True, max_frames=record_frames, format=record_format
+                )
                 source = (
                     model_package / PACKAGE_FILENAME if model_package.is_dir() else model_package
                 )

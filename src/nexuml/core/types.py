@@ -734,7 +734,7 @@ class CollectorSpec(SpecModel):
             )
 
 
-class RLVideoSpec(SpecModel):
+class PolicyVideoSpec(SpecModel):
     """Bounded first-episode recording; formats select downloadable artifacts."""
 
     enabled: bool = False
@@ -787,14 +787,14 @@ class RayEvaluationSpec(_SnapshotEvaluationSpec):
         return value
 
 
-class RLEvaluationSpec(SpecModel):
+class PolicyEvaluationSpec(SpecModel):
     """Fresh episodic policy evaluation, not dataset evaluation phases."""
 
     episodes: int = Field(default=5, ge=0)
     deterministic: bool = True
     seed: int | None = None
     max_steps_per_episode: int | None = Field(default=None, gt=0)
-    video: RLVideoSpec = Field(default_factory=RLVideoSpec)
+    video: PolicyVideoSpec = Field(default_factory=PolicyVideoSpec)
     process: ProcessEvaluationSpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -803,7 +803,7 @@ class RLEvaluationSpec(SpecModel):
     @model_validator(mode="after")
     def validate_recording(self) -> Self:
         if self.video.enabled and self.episodes == 0:
-            raise ValueError("evaluation.video requires evaluation.episodes > 0")
+            raise ValueError("policy_evaluation.video requires policy_evaluation.episodes > 0")
         if self.ray is not None:
             if self.process is not None:
                 raise ValueError("Select either CPU-process or Ray fit evaluation, not both")
@@ -812,9 +812,9 @@ class RLEvaluationSpec(SpecModel):
         return self
 
 
-# Keep class identities and archived config names compatible; these options are not RL-specific.
-PolicyEvaluationSpec = RLEvaluationSpec
-PolicyVideoSpec = RLVideoSpec
+# Older authored recipes and policy packages still import these names.
+RLEvaluationSpec = PolicyEvaluationSpec
+RLVideoSpec = PolicyVideoSpec
 
 
 class RLEvaluationSchedule(SpecModel):
@@ -822,6 +822,17 @@ class RLEvaluationSchedule(SpecModel):
 
     every_n_frames: int | None = Field(default=None, gt=0, strict=True)
     at_start: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_episode_settings(cls, value: Any) -> Any:
+        if isinstance(value, Mapping) and (
+            fields := value.keys() & PolicyEvaluationSpec.model_fields
+        ):
+            raise ValueError(
+                f"Move {', '.join(sorted(fields))} from training.evaluation to policy_evaluation"
+            )
+        return value
 
 
 class ReinforcementLearningSpec(SpecModel):

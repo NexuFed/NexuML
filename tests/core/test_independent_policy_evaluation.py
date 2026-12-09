@@ -23,6 +23,8 @@ from nexuml.core.serialization import lower_component, lower_model, restore_mode
 from nexuml.core.types import (
     DataSpec,
     InteractionSpec,
+    PolicyEvaluationSpec,
+    PolicyVideoSpec,
     PolicySpec,
     RLEvaluationSchedule,
     RLEvaluationSpec,
@@ -133,6 +135,18 @@ def test_top_level_block_reuses_episode_media_and_schedule_validation(options):
     values["policy_evaluation"] = options
     with pytest.raises(ValidationError, match="policy_evaluation"):
         ScenarioSpec.model_validate(values)
+
+
+def test_policy_evaluation_public_names_and_legacy_schedule_diagnostic():
+    assert RLEvaluationSpec is PolicyEvaluationSpec and RLVideoSpec is PolicyVideoSpec
+    scenario = cartpole_ppo()
+    values = lower_model(scenario)
+    values["policy_evaluation"]["episodes"] = 2
+    values["training"]["evaluation"]["episodes"] = 5
+    with pytest.raises(
+        ValidationError, match="Move episodes from training.evaluation to policy_evaluation"
+    ):
+        ScenarioSpec.model_validate(restore_model_data(values, ScenarioSpec))
 
 
 @pytest.mark.parametrize(
