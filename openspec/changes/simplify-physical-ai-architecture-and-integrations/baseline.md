@@ -250,3 +250,31 @@ read-only controls and cancellation with listener reuse. Headless and
 viewed trajectories and training state matched. Keep the instance-local
 adapter and its source qualification until the public path provides
 exact private binding and the same mutation and lifecycle guarantees.
+
+## Kit playback and Newton rendering
+
+The locked worker passed native headless/scripted stepping, Kit cancellation,
+and headless Newton camera observations including the ending scene. Single-slot
+Kit evaluation emitted a decoded TensorBoard GIF through the normal CLI path.
+The isolated Docker replay did not provide a decoded policy receipt. Earlier
+NetBird policy playback and standalone editor decoding are separate evidence.
+Keep task 5.4 open for a current private Kit playback run that verifies both
+decoded policy motion and socket reuse.
+
+## Ray collector placement
+
+On the workspace lock, public actor options placed a fractional CPU worker
+with its declared label and custom resource. The real borrowed-cluster tests
+passed for implicit, explicit and automatic selection, selector forwarding,
+and bounded partial admission. Three native GPU worker lanes passed through
+checkpoint recovery and fresh export (Kit PhysX with CPU and CUDA learners,
+and Newton with a CUDA learner). Local CPU collection retained its owned
+runtime behavior.
+
+Calling public `ray.init` again with `ignore_reinit_error=True` returned the
+existing connection despite a conflicting explicit address. `address="auto"`
+also admits `RAY_ADDRESS=local` in stock discovery. Keep the existing address
+checks until public selection can reject those cases before native startup.
+Public actor options validate a class at decoration/configuration time; the
+current check rejects invalid options before TorchRL acquires its runtime
+lease. Drop it when public preflight is available at that boundary.
