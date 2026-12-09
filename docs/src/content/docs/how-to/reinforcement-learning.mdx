@@ -1,0 +1,673 @@
+---
+title: Reinforcement learning and Physical AI
+description: Run finite rollouts, complete policy export, native replay, media and tracking workflows.
+---
+
+RL uses the ordinary `NexuSession` and Lightning trainer. TorchRL supplies collection,
+GAE and clipped PPO losses; NexuML does not add another trainer.
+
+For a state-only native GPU learning example rather than a wiring smoke test, use
+[Train state-only Isaac Cartpole](/how-to/isaac-cartpole/): a named scenario,
+optional live Viser, automatic policy export and fresh-process evaluation.
+
+Start with the [local and Ray CartPole tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/main/tutorials/09_cartpole_local_and_ray.md)
+for the same workflow with Gymnasium, MuJoCo, or Isaac Lab.
+
+For simulated SO-101 joint reach and pick and place, see
+`configs/robotics/so101_joint_reach/README.md` and
+`configs/robotics/so101_pick_place/README.md` in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
+
+## Scenario settings
+
+See [Physical AI architecture](/explanation/physical-ai-architecture/) for
+the pipeline, policy, environment, collector and checkpoint boundaries.
+
+`total_frames` is the finite budget; `frames_per_batch` is the rollout batch size.
+PPO `update_epochs` repeats updates within a batch, not dataset epochs. Batch boundaries
+can round the final frame count. Evaluation builds a fresh environment and reports episode
+return mean/std, mean length, termination and truncation counts. Set
+`interaction.evaluation_environment` to override the evaluation definition.
+
+## Fast CPU round trip
+
+From the repository root, with Python 3.12 or newer:
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install -e ".[reinforcement]" -e "./library[reinforcement]"
+export CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export NEXUML_RL_DEMO="$(mktemp -d)"
+export NEXUML_LOGS_ROOT="$NEXUML_RL_DEMO/logs"
+nexuml registry list scenarios
+
+for SCENARIO in pendulum-ppo cartpole-ppo; do
+  nexuml resolve "$SCENARIO" --output "$NEXUML_RL_DEMO/$SCENARIO.yaml"
+  nexuml train --config "$NEXUML_RL_DEMO/$SCENARIO.yaml" \
+    -O training.total_frames=32 -O training.frames_per_batch=16 \
+    -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
+    -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8
+
+  # Discover the actual newest checkpoint; do not assume a version_0 path.
+  CHECKPOINT=$(python -c 'import os; from pathlib import Path; print(max(Path(os.environ["NEXUML_LOGS_ROOT"]).rglob("*.ckpt"), key=lambda p: p.stat().st_mtime))')
+  printf 'Checkpoint: %s\n' "$CHECKPOINT"
+  nexuml export "$SCENARIO" --checkpoint "$CHECKPOINT" \
+    --output "$NEXUML_RL_DEMO/$SCENARIO-policy"
+  nexuml evaluate "$NEXUML_RL_DEMO/$SCENARIO-policy" \
+    -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8
+  nexuml train --trainer-checkpoint "$CHECKPOINT"
+done
+```
+
+Both references enable the native TensorBoard logger; MLflow, initial/periodic evaluation
+and recording are off by default. The commands produce training events/checkpoints,
+complete policy packages, scalar replay results and replay provenance in a separate native
+evaluation run. The last command demonstrates checkpoint restoration: this completed
+32-frame checkpoint has no remaining learning budget. For interruption recovery, pass an
+intermediate checkpoint instead; see [Checkpoints](/how-to/checkpoints/) for batch-level saving.
+These tiny runs test updates and artifact wiring, not task convergence or policy quality.
+
+Use [resolved YAML](/how-to/run-scenarios/) and ordinary repeatable `-O` overrides, not user
+source edits. For Python exports, deploy `export_package(result.policy, path)`, not
+`result.pipeline`: raw Gaussian parameters are not environment actions. The existing
+dataset-oriented `smoke` command is not an RL acceptance path.
+
+## Optional robotics dependencies
+
+For the public CartPole recipes, select just the provider you run from the
+workspace lock: `--extra library --extra reinforcement` for Gymnasium, `--extra library --extra mujoco`
+for `InvertedPendulum-v5`, or `--extra isaac` for Isaac Lab. Add `--extra ray`
+for Ray submission and `--extra spectator` for live Viser. The full Kit editor
+uses the `isaac-image` group on the NVIDIA base; MuJoCo does not need it, and
+none of the three tasks needs LeRobot.
+
+For a combined Isaac and episodic-learning environment, use the
+[locked Physical AI workspace setup](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
+See [Physical AI architecture](/explanation/physical-ai-architecture/#optional-integrations-and-the-primary-environment)
+for how workspace and consumer dependency selections differ.
+
+## Initial, periodic and final evaluation
+
+```bash
+nexuml train cartpole-ppo \
+  -O training.total_frames=32 -O training.frames_per_batch=16 \
+  -O training.algorithm.update_epochs=1 -O training.algorithm.minibatch_size=8 \
+  -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=8 \
+  -O training.evaluation.at_start=true -O training.evaluation.every_n_frames=16
+```
+
+`at_start` defaults to `false`; `every_n_frames` defaults to `null`. With these and video
+disabled, plain `fit()` and final-only `run()` behavior stay unchanged. Opted-in runs log
+initial/progress/final metrics while the existing native loggers are active. Final evaluation
+is reused rather than repeating the same episodes/media when `run()` collects its result.
+
+Cadence counts **collected training frames**, not PPO optimizer/global steps. A batch that
+crosses an interval triggers once at its actual frame count, even if it crosses several
+intervals; there is no historical catch-up. Resume derives the next future interval from
+restored frames and does not repeat frame-zero evaluation. Final evaluation also runs for
+an off-interval end or a checkpoint with no remaining batches. Evaluation is synchronous:
+more episodes, longer horizons and more frequent checks cost wall time/storage.
+
+Each evaluation owns a fresh single environment, never resets the training collector, and
+restores policy modes and random streams. `policy_evaluation.seed` falls back to
+`training.seed` for RL; episode seeds increment from that seed. The default deterministic action
+mode and a fixed seed make CPU comparisons useful, not a cross-platform determinism promise.
+`episodes=0` disables scalar episodes without allocating an environment; recording then
+fails validation. Evaluation-environment overrides must retain compatible observation/action
+fields and action semantics.
+
+### Evaluate snapshots in a fresh process
+
+For a CPU-capable task and one learner process, add
+`-O 'policy_evaluation.process={"timeout_s":120}'` to the training command.
+The existing start, periodic and final schedule then exports a complete
+inference-only policy at each selected update boundary and waits for one
+fresh CPU evaluator. Metrics and the episode report are attributed to that
+snapshot's frame and update, not the learner's later state. A worker error
+or timeout fails the fit; required final evaluation is not skipped.
+
+Blocking is the default. To let training continue during CPU evaluation, use
+`-O 'policy_evaluation.process={"timeout_s":120,"scheduling":"skip_if_busy"}'`.
+At most one worker runs at a time. If it is still busy at the next scheduled
+frame, the learner records `eval/rl/snapshot_skipped` at that frame and does
+not queue a backlog. Fit completion waits for any in-flight result and
+evaluates the final actor if that exact snapshot has not already completed.
+Cancellation stops the owned evaluator without reporting success.
+
+Set `device: cuda:0` (or another explicit visible index) to place the fresh
+process on a local GPU. The selected GPU must exist and must not be the
+learner's GPU. For a task with an RGB renderer, `video` records bounded GIF
+or MP4 to the normal evaluation artifact sink, verified against the source
+snapshot. Gymnasium Pendulum is qualified for GPU inference and CPU physics
+alongside a CPU learner. This does not enable automatic Isaac fit evaluation
+or qualify a two-GPU learner/evaluator pairing. Omit `process` to keep
+in-process evaluation.
+
+### Train on CUDA with CPU Ray rollout workers
+
+For a CPU environment such as Pendulum, use one CUDA learner with
+`training.accelerator: gpu` and `training.devices: 1`. Set the collector
+`backend: ray`, all three collector devices (`env_device`,
+`policy_device`, `storing_device`) to `cpu`, and set `collector.ray.address`
+to the prepared Ray Core address. Keep `sync: true` and synchronize after
+every batch. The learner publishes its weights to CPU policy copies after
+each update; the workers run their own physics and return full batches.
+This does not qualify CUDA learners paired with CUDA rollout workers.
+
+### Place CPU snapshot evaluation on an existing Ray runtime
+
+Use the Python SDK from a driver already connected to a trusted Ray cluster.
+Prepare the same NexuML packages and the evaluation task on the target
+workers. The evaluator does not start Ray, upload code, or shut down the
+caller's connection.
+
+```python
+from nexuml.core.types import RayEvaluationSpec
+from nexuml.training.lightning import NexuSession
+
+scenario.policy_evaluation.ray = RayEvaluationSpec(
+    scheduling="skip_if_busy",
+    resources={"evaluation_cpu": 1},
+)
+NexuSession(scenario).run()
+```
+
+`evaluation_cpu` is an example custom Ray resource that must be advertised
+by the intended workers. Omit `resources` for any worker with one CPU slot.
+Do not set both `process` and `ray`. Each task receives the inference package
+and resolved evaluation configuration, not the live learner or its optimizer.
+Reports identify the source frame, worker process, Ray node and assigned
+resources. Snapshot waits, skips and final evaluation use the same scheduling
+rules as the local process. CPU Ray evaluation does not qualify distributed
+collection, GPU evaluation, remote video or multi-node compatibility.
+
+Task outcomes are separate from return. A provider may report boolean `task_success`
+alone, or also a finite nonnegative floating `joint_error_rad`. Evaluation emits
+`eval/rl/task_success_rate` using any-step success once per episode; it emits
+`eval/rl/final_joint_error_rad_mean` only when measured joint error is supplied.
+No-outcome tasks keep their existing return/length/end metrics. The outcome signature
+(absent, success-only or paired) must stay consistent across steps and episodes.
+
+The Gymnasium provider normalizes native `info["success"]` scalar booleans or finite
+numeric zero/one to boolean tensors on the runtime device. Malformed flags, missing
+outcomes in some batch rows, and changing presence fail rather than inventing failure
+values. Other native `info` is not copied into observations or portable policy state.
+This supports success-only task reporting; it does not establish Meta-World native
+training or benchmark compatibility without that reference's separate acceptance.
+
+### Episode evaluation without RL training
+
+`ScenarioSpec.policy_evaluation` accepts `PolicyEvaluationSpec` for any
+complete policy, including one trained with the ordinary dataset `TrainingSpec`.
+It is separate from the existing dataset `evaluation` block. Keep the original
+training mode; do not add a PPO algorithm merely to evaluate an offline model.
+
+For an already assembled `policy` and its matching `scenario`:
+
+```python
+from nexuml.core.types import PolicyEvaluationSpec
+from nexuml.evaluation.policy import evaluate_policy
+
+scenario.policy_evaluation = PolicyEvaluationSpec(
+    episodes=3, seed=0, max_steps_per_episode=120,
+)
+metrics = evaluate_policy(policy, scenario)
+```
+
+The scenario must declare its `policy` and `interaction.environment`; an
+`interaction.evaluation_environment`, when present, takes precedence. Contracts
+are checked before constructing that fresh environment. The episode runner does
+not construct a session, learner, optimizer or collector. `policy_evaluation`
+owns the episode budget, seed, placement and recording for both standalone and
+fit evaluation. Only `at_start` and `every_n_frames` belong to
+`training.evaluation`. In RL, a missing evaluation seed uses the training seed;
+an explicit `seed=0` stays zero. Episode seeds increment only when seeded.
+
+The explicit block serializes with the original scenario and complete policy
+package. Its `episodes=0` allocates no runtime; missing offline evaluation inputs
+produce an error instead of inventing RL settings. Existing `eval/rl/*` metric
+names remain unchanged for logger compatibility. The same bounded recording
+options require a media sink and working renderer. During RL training, metric
+caching and provider preflight also use that block; Isaac's
+fresh-process-only restriction cannot be bypassed through it.
+
+The ordinary CLI also accepts complete offline policy packages with their
+original `TrainingSpec` and explicit episode block:
+
+```bash
+nexuml evaluate /approved/local/complete-policy \
+  -O policy_evaluation.episodes=3 -O policy_evaluation.seed=0 \
+  -O policy_evaluation.max_steps_per_episode=120
+```
+
+Use `policy_evaluation.video.*` for recording such a package. If an otherwise
+complete offline package has no episode block, supply a whole
+`-O 'policy_evaluation={"episodes":3,"seed":0,"max_steps_per_episode":120}'`
+override. Nested overrides cannot traverse an absent block. Older RL configs
+must move scoring fields from `training.evaluation` to `policy_evaluation`
+before loading. Replay packages with the old scoring shape using the producing
+version, or recreate them with the updated recipe.
+
+For a dataset-trained ACT policy, see [LeRobot data](/how-to/lerobot-data/).
+Successful offline inference does not establish closed-loop task performance.
+
+## Record GIF, MP4 or both
+
+GIF needs only the scoped rendering extra. Silent H.264 MP4 (or both formats) adds video:
+
+```bash
+uv pip install -e "./library[rendering]"  # GIF + classic-control rendering
+uv pip install -e "./library[video]"      # GIF + ImageIO/FFmpeg MP4
+export SDL_VIDEODRIVER=dummy
+
+for SCENARIO in pendulum-ppo cartpole-ppo; do
+  for FORMAT in gif mp4 both; do
+    nexuml evaluate "$NEXUML_RL_DEMO/$SCENARIO-policy" \
+      -O policy_evaluation.episodes=2 -O policy_evaluation.seed=7 \
+      -O policy_evaluation.max_steps_per_episode=16 \
+      -O policy_evaluation.video.enabled=true \
+      -O policy_evaluation.video.format="$FORMAT" \
+      -O policy_evaluation.video.max_frames=12 \
+      -O policy_evaluation.video.max_size=128
+  done
+done
+```
+
+The same `policy_evaluation.video.*` overrides work with `train`, including initial and
+16-frame periodic checks. Recording requests `rgb_array` at environment construction;
+**Pendulum and CartPole still feed vectors to the policy**, not images. Only the first
+episode is captured. Other episodes, and steps after capture stops, still contribute full
+metrics. This does not set `image_shape` or convert a state policy into a visual policy.
+
+Evaluation summaries identify the full episode denominator, measured successes
+(when the task supplies them), per-group/agent returns and source physical frames.
+`native_truncated` reports the environment's truncation flag, **not a proven timeout**;
+`evaluation_horizon_limits` counts episodes stopped only by the evaluator's horizon.
+The existing `truncated` metric retains its combined meaning. Action violations are
+not relabelled as rejected actions; absent rejection measurements remain unavailable.
+Recording is labelled first-episode-only, never aggregate evidence of success.
+
+| Setting under `policy_evaluation.video` | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Explicit capture/encoding opt-in |
+| `format` | `gif` | Downloadable `gif`, `mp4`, or `both` |
+| `max_frames` | `500` | Positive cap, including reset and terminal frame if within cap |
+| `max_size` | `256` | Positive maximum captured edge; aspect ratio preserved before buffering |
+| `fps` | `null` | Renderer FPS; otherwise supply a finite positive override |
+
+For example, `-O policy_evaluation.video.fps=25` explicitly sets playback timing. GIF
+timing is quantized to centiseconds. MP4 uses H.264/yuv420p, no audio, and at most one padded
+pixel per axis for even encoded dimensions, without stretching/cropping or implicit
+macroblock scaling. JSON records timing, bounds, captured count and any padding. One
+bounded rollout buffer feeds all selected formats/backends; MP4-only does not create a
+downloadable GIF. TensorBoard additionally gets a GIF preview even for MP4-only selection.
+
+Native artifacts use `evaluation/frame_<frame-step>.gif`, `.mp4` and `.json`; only selected
+downloadable media formats are written. TensorBoard's **Images** tab shows the animated
+`eval/rl/episode` preview at collected-frame steps; open MP4 artifacts in a standard player.
+Media JSON includes metrics, seed/horizon/mode, environment/config/contract provenance,
+FPS, capture limits and encoder/dimension information. Native relative paths are prefixed
+by `NEXUML_LOGS_ROOT` (including the default `.experiments/tensorboard` path):
+
+```bash
+tensorboard --logdir "$NEXUML_LOGS_ROOT/.experiments/tensorboard" --host 127.0.0.1 --port 6007
+find "$NEXUML_LOGS_ROOT" -path '*/evaluation/*' -type f -print
+```
+
+For remote jobs, run the UI on the prepared worker and use the existing approved
+private access route; `127.0.0.1` above is the worker, not the client. Do not expose
+the service through a wildcard listener.
+
+In **Scalars**, `train/rl/frames` counts physical training frames, but its
+horizontal axis is the logger step. Evaluation returns and previews use the
+source policy's physical frame count when available. Choose the run and step
+before comparing an evaluation video with its metrics.
+
+### Native TensorBoard, MLflow-only, both, or disabled
+
+`scenario.logging` selects the destination for metrics and media. In MLflow,
+select the run under the configured experiment. **Overview** shows its metrics;
+**Artifacts → evaluation** contains the requested media and its JSON receipt.
+
+For training, use this block in resolved YAML for MLflow-only (install `nexuml[tracking]`):
+
+```yaml
+logging:
+  experiment_name: RL-evaluation
+  tensorboard: null
+  mlflow:
+    tracking_uri: sqlite:///mlflow.db
+    artifact_location: mlflow-artifacts
+    auto_nested_runs: false
+```
+
+Use `tensorboard: {}` alongside `mlflow` for both; use `logging: null` to disable training
+logging. To select MLflow-only directly for replay, replacing the logging block is supported:
+
+```bash
+uv pip install -e ".[tracking]"
+nexuml evaluate "$NEXUML_RL_DEMO/pendulum-ppo-policy" \
+  -O 'logging={"experiment_name":"RL-evaluation","mlflow":{"tracking_uri":"sqlite:///mlflow.db","artifact_location":"mlflow-artifacts","auto_nested_runs":false}}' \
+  -O policy_evaluation.episodes=1 -O policy_evaluation.max_steps_per_episode=16 \
+  -O policy_evaluation.video.enabled=true -O policy_evaluation.video.format=both
+```
+
+Add `"tensorboard":{}` to that JSON for both backends. `-O 'logging={}'` disables replay
+backends for scalar-only use. Recording without a usable artifact target fails preflight,
+before episodes run. MLflow-only never needs a TensorBoard writer/preview; scalars and the
+selected media/JSON belong to its existing native run ID. Find them under that run's
+**Artifacts → evaluation** in MLflow. With both configured, each backend receives each
+selected artifact once. Delivery errors remain visible; already uploaded remote artifacts
+cannot be transactionally rolled back.
+
+### Replay, prerequisites and trust boundaries
+
+`nexuml evaluate` uses `load_inference_package`, embedded config restoration and the shared
+evaluator directly. It constructs no session, learner, optimizer or collector and does not
+execute configured exports. Episode overrides use `policy_evaluation.*` when its
+scoring block is selected. `training.evaluation` sets fit cadence only.
+Both paths also allow `logging.*` and compatible
+`interaction.evaluation_environment` overrides. It cannot replace loaded
+pipeline weights or action adapters. A whole environment definition uses its ordinary
+serialized `{type, version, params}` representation from resolved YAML.
+
+Replay writes `source_package.json` and effective `config.yaml` through native artifact
+logging, even for scalar-only evaluation. Event steps use an explicitly recorded nonnegative
+integer `training_frames` value only when available; otherwise standalone step **0** and
+unavailable source frames are recorded. Optimizer/global steps are never relabeled as
+frames; step zero does **not** mean an untrained baseline. Replay is separate from
+`train --trainer-checkpoint`, which restores learning state.
+
+Scalar replay needs the selected environment, but no rendering/encoding dependencies.
+Portable observation-to-action inference itself does not need Gymnasium, TorchRL, PPO or
+encoders. Only load trusted packages/checkpoints: packaged Python is executable code, not
+sandboxed passive data. Do not run untrusted artifacts.
+
+`SDL_VIDEODRIVER=dummy` supports headless classic-control on compatible SDL builds; it does
+not make every simulator render headlessly. MuJoCo/remote simulators have their own renderer
+prerequisites. The optional video extra provides an FFmpeg backend wheel on supported
+platforms; H.264/libx264 availability is checked before evaluation/long training. If no
+compatible executable is bundled, explicitly install/provide one via `IMAGEIO_FFMPEG_EXE`.
+No binary is downloaded or system package installed at runtime. GIF-only does not require
+FFmpeg, and no MoviePy dependency is added. A viewable recording is not a convergence or
+statistical evaluation claim.
+
+### Collection and placement
+
+For synchronous process collection, configure
+`training.collector.backend="process"`, `num_collectors`, `num_envs_per_collector`
+and `policy_sync_interval_batches` (default 1) for copied worker policies.
+Environment/device topology and learner placement are separate concerns.
+
+For direct Gymnasium Pendulum, the CPU simulator and learner can leave
+rollout inference and storage on `cuda:0`:
+
+```bash
+nexuml train pendulum-ppo \
+  -O training.accelerator=cpu -O training.collector.env_device=cpu \
+  -O training.collector.policy_device=cuda:0 -O training.collector.storing_device=cuda:0
+```
+
+This moves actions and observations between CPU and CUDA during collection,
+and each completed rollout back to the CPU learner. For small policies, those
+transfers can cost more than inference saves.
+
+For synchronous CPU Ray collection with a local CPU learner, install
+`nexuml[reinforcement,ray]` and select `training.collector.backend="ray"`. Environment,
+storage and policy devices must be CPU; `frames_per_batch` must be divisible by
+`num_collectors * num_envs_per_collector`. The finite loader disables Lightning's
+lookahead. Every learner update must synchronize all rollout workers
+(`policy_sync_interval_batches=1`). The collector rejects short batches
+and stale policy versions before PPO sees them.
+
+To check an installed CPU-only profile, run a short fit with two local
+rollout workers:
+
+```bash
+nexuml train pendulum-ppo \
+  -O training.accelerator=cpu \
+  -O training.collector.backend=ray -O training.collector.num_collectors=2 \
+  -O training.total_frames=32 -O training.frames_per_batch=16 \
+  -O training.algorithm.minibatch_size=8 -O training.algorithm.update_epochs=1 \
+  -O policy_evaluation.episodes=0
+```
+
+The receipt should show 32 physical training frames, 8 optimizer steps,
+and `cpu` as the observed fit device.
+
+For a prepared Ray Core cluster, configure the address and the resources
+advertised by the intended rollout workers:
+
+```yaml
+training:
+  collector:
+    backend: ray
+    ray:
+      address: auto
+      resources: {rollout: 1}
+      label_selector: {role: cpu-rollout}
+```
+
+Use `auto` for existing Ray discovery, a concrete Ray Core `host:port`, or
+omit the address to borrow a runtime already initialized by the caller.
+An explicit placement never starts a local cluster. Omitting `collector.ray`
+retains the existing local CPU default. Each worker consumes one CPU, no
+GPU, and any requested custom resources. The cluster operator supplies
+the resources and labels; these are not Ray Jobs or Ray Train settings.
+
+TorchRL 0.14 kills Ray actors without closing environments. A private, lazy teardown
+repair closes remote collectors before actor termination, including iterator exhaustion.
+It waits at most 30 seconds; failed/timed-out close still kills owned actors and releases
+the runtime lease, then reports the error. Repeated teardown is safe. Caller-owned Ray
+runtimes remain alive; collector-owned local runtimes stop after collection.
+
+For a prepared GPU worker and a CPU learner, see
+[state-only PhysX rollouts on Ray](/how-to/isaac-native-configuration/#run-physx-rollouts-on-a-ray-gpu-worker).
+The linked recipe uses a CPU learner and synchronous GPU collection.
+ROS/CARLA reference runs use a single direct collector.
+
+## Scenario and dependency matrix
+
+| Scenario | Observation/action coverage | Execution prerequisites |
+| --- | --- | --- |
+| `pendulum-ppo` | vector / bounded continuous | `reinforcement` extras |
+| `cartpole-ppo` | vector / categorical | `reinforcement` extras |
+| `visual-cartpole-ppo` | uint8 CHW image / categorical | library `rendering` extra; SDL rendering |
+| `mujoco-cartpole-ppo` | `InvertedPendulum-v5`: 4 state values / 1 continuous cart motor command | `nexuml[mujoco]` and `nexuml[reinforcement]` |
+| `mujoco-reacher-ppo` | 10 proprioceptive values / 2 joint controls | library `mujoco` extra |
+| `ros2-gazebo-joint-reach-ppo` | joint positions/velocities/target / bounded position targets | sourced ROS 2, Gazebo, `ros2_control`, reset hook |
+| `carla-lane-following-ppo` | uint8 camera + ego state / steer, throttle, brake | matching CARLA client/server; rendering-capable simulator |
+
+Optional scenario contracts compile and round-trip without starting simulators.
+Execution diagnoses missing prerequisites; ROS never silently substitutes a fake transport.
+MuJoCo is separate from base reinforcement. ROS, Gazebo, Isaac and CARLA are not base
+Python dependencies. References exercise integration, not convergence or production autonomy.
+
+```bash
+uv pip install -e "./library[rendering,mujoco]"
+NEXUML_RUN_SIMULATOR_TESTS=1 SDL_VIDEODRIVER=dummy \
+  python -m pytest tests/core/test_simulation_scenarios.py -q
+```
+
+Humanoid uses Gymnasium v5 with optional inertial/contact-force observations disabled;
+Reacher also uses v5. The visual reference consumes resized rendered pixels directly.
+Small dense heads intentionally establish the I/O path, not a vision benchmark.
+
+### Public SO-101 behavior-cloning workflow
+
+`configs/lerobot/so101_public_bc.py` declares an ordinary supervised state-to-command fit
+for the public [ArmnetBench block-stacking dataset](https://huggingface.co/datasets/villekuosmanen/armnetbench_block_stack).
+It uses the existing LeRobot v3 data source, regression head/loss and normal CLI;
+there is no separate trainer or fabricated simulator task. Its explicit episode
+partitions are 40 train/5 validation/5 test, with six state/action channels and a
+bounded 64-step GPU fit. Do not use random frame-level splits.
+
+On the prepared worker, first stage the pinned snapshot into owned disk scratch.
+Set absolute roots, keeping outputs outside the original dataset:
+
+```bash
+export NEXUML_SO101_DATA_ROOT=/absolute/path/to/staged-dataset
+export NEXUML_SO101_OUTPUT_ROOT=/absolute/path/to/new-fit
+nexuml train --scenario-file configs/lerobot/so101_public_bc.py
+nexuml export --scenario-file configs/lerobot/so101_public_bc.py \
+  --checkpoint "$NEXUML_SO101_OUTPUT_ROOT/checkpoints/last.ckpt" \
+  --output "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model"
+nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
+  --scenario-file configs/lerobot/so101_public_bc.py --device cuda:0
+```
+
+This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the
+dataset again for later evaluation if the original scratch is unavailable.
+The fit does not establish convergence, hardware calibration or block-stacking
+success. The separate simulated joint-reach recipe is in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
+
+## ROS: fake, Gazebo, hardware
+
+`Ros2JointReachEnvironment` contains reward and termination; `Ros2Transport` contains
+only state reception, command publication, simulation reset and owned shutdown.
+`RclpyTransport` uses a private context/executor/node and does not shut down another
+application's global ROS context.
+
+Normal tests inject `FakeRos2Transport` into the **same task runtime**. They cover
+state ordering, position limits, commands, reset, timeout, success/time-limit signals
+and shutdown. Production-transport tests reject stale samples by timestamp and
+control-period arrival time:
+
+```bash
+python -m pytest tests/core/test_ros2_environment.py -m "not requires_system" -q
+```
+
+### Headless Gazebo integration contract
+
+The opt-in fixture launches an **operator-provided simulation launch argv** and stops
+only its own process group. NexuML does not install Gazebo or bundle a robot description.
+Prepare a dedicated ROS 2 simulation (Jazzy/Harmonic or a compatible installation) with:
+
+1. A simulated two-joint robot named `joint1`, `joint2`, with position limits `[-1, 1]`.
+2. A running `ros2_control` joint-state broadcaster publishing `sensor_msgs/JointState`
+   on `/joint_states`, including positions, velocities and valid simulation timestamps.
+3. A joint trajectory controller subscribing to `trajectory_msgs/JointTrajectory` on
+   `/joint_trajectory_controller/joint_trajectory`.
+4. A `/reset_simulation` service of type `std_srvs/Empty` that completes the simulation
+   reset before returning. Modern Gazebo's world-control service is **not** this service;
+   the testbench must provide the reset bridge/hook. If the hook resets by commanding
+   the joints, advertise the service after both controllers are active, the hook has
+   received joint state, and its command publisher has a controller subscriber.
+5. `/clock` publication; the reference node uses `use_sim_time=True`. Keep all controllers
+   and reset hooks in an isolated simulation-only ROS domain.
+
+Source that ROS installation in a Python environment where both `rclpy` and NexuML
+are importable. ROS's system Python ABI can differ from your usual virtual environment;
+the reinforcement extra does not install or repair ROS middleware.
+
+```bash
+export NEXUML_ROS_GAZEBO_LAUNCH='["ros2","launch","YOUR_SIMULATION_PACKAGE","headless.launch.py"]'
+NEXUML_RUN_SYSTEM_TESTS=1 python -m pytest tests/core/test_ros2_environment.py \
+  -m requires_system -q
+```
+
+Replace the launch package/file with your testbench. The live test requires actual
+joint movement toward the published target, then collects PPO rollouts and evaluates
+using the production transport. Fake tests are not proof of ROS/Gazebo integration.
+
+On Ray, prepare a worker environment in which Torch and `rclpy` share a
+compatible Python ABI and C++ runtime. Only the simulator needs ROS; the
+exported actor can decode actions without it.
+
+To observe Gazebo remotely, run its GUI on the simulator's Gazebo partition
+and forward the worker's loopback VNC listener through your private route.
+The default Ray profile does not start a display. Camera navigation is
+read-only; pause, reset and applied forces change the trial.
+
+### Later hardware mapping
+
+This joint-reach runtime is simulation-only. It rejects `use_sim_time=False`
+and playback before connecting to ROS, and must be pointed at an isolated
+simulation graph. Do not map its simulation reset service onto hardware. A
+physical runtime needs a separately qualified controller and episode
+initialization procedure; the transport alone does not authorize control or learning.
+
+Edit goals, limits, and outcomes in `scenarios/reinforcement/ros2_joint_reach_task.py`.
+Production message transport stays in `environments/ros2/`.
+
+Robot drivers, real-time servo loops, physical limits, collision protection, safety
+interlocks and emergency stops remain below/outside NexuML. Configured action bounds
+and a transport timeout do not establish physical safety. No normal or automatic CI
+job targets hardware; validation is manual, isolated and operator-supervised.
+
+## CARLA integration
+
+Supply a dedicated, idle asynchronous CARLA server with rendering enabled and a matching
+Python client built for the interpreter running NexuML (Python 3.12 or newer). Older
+CARLA binary distributions may not offer that ABI; use a compatible client build rather
+than adding an incompatible wheel to the reinforcement extra. The adapter uses CARLA's
+0.9.x synchronous tick/camera/control API.
+
+`scenarios/reinforcement/carla_lane_task.py` owns the vehicle, lane rules, and reward.
+The shared CARLA connection owns ticks, matches camera and world frame numbers,
+and restores original settings during shutdown. It neither reloads the map nor
+destroys other actors.
+Do not run multiple collectors, an external tick client or Traffic Manager in this
+reference server. For lane following, use an empty map with valid vehicle spawn points.
+
+```bash
+NEXUML_RUN_SYSTEM_TESTS=1 NEXUML_CARLA_HOST=127.0.0.1 NEXUML_CARLA_PORT=2000 \
+  python -m pytest tests/core/test_carla_environment.py -m requires_system -q
+```
+
+The live smoke collects, updates, evaluates and exports a complete policy. Normal tests
+use a fake server to verify lifecycle/control/frame wiring and simulator-free export.
+Neither smoke test asserts that PPO solves driving. The local lane-center reward is a
+reference task, not a route planner, traffic policy, or road-safety system.
+
+Additional lidar/radar/GNSS/IMU inputs extend `InteractionContract.observations` with named
+tensor fields, dtype, shape, modality and rate. Align them to the same simulator frame;
+for variable-length point clouds, choose explicit padding/masks or an encoder contract.
+Add consuming pipeline stages; the collector, algorithm and Lightning ownership stay
+unchanged. These additional sensors are not implemented by this reference adapter.
+
+## Portable policy versus local training state
+
+`export_package(result.policy, path)` preserves pipeline weights, action-adapter state,
+portable interaction metadata and resolved provenance. `load_package(path)` returns
+`(policy, config, metadata)`; `load_inference_package(path)` loads packaged inference.
+Both support observation TensorDict inference without building an environment or PPO.
+The dependency manifest records referenced source imports, which can include lazy
+training helpers; it is not a minimal list of inference-only dependencies.
+Only load trusted packages: Python model packages are executable artifacts.
+
+Normal policy artifacts exclude critics, optimizers, replay/rollouts, simulator state,
+ROS/socket handles and collectors. The neural weights remain separately identifiable
+in `state_dict.pt`. A Lightning resume checkpoint separately restores policy, PPO critic,
+optimizers and frame/update counters; runtime resources are rebuilt. Collected experience
+and simulator state are not resumed as live objects.
+
+Future NexuFL should exchange **selected learned policy parameters** plus required
+adapter/contract metadata, keeping raw camera/lidar/force observations, trajectories,
+replay and runtime state local by default. Federated interactive training is not implemented.
+
+`data` and `interaction` remain independent and may coexist: later imitation learning
+could train on demonstrations and evaluate/fine-tune against the same environment;
+VLA policies could consume camera/language/proprioception and emit action chunks; world
+models could reuse observation/action contracts. This change implements none of those
+training modes and adds no speculative trainer hierarchy for them.
+
+## Test tiers
+
+- **Default CPU/configuration:** fast Pendulum/CartPole, fake ROS/CARLA, policy
+  export/resume and all static simulator contracts.
+- **Optional simulators:** `requires_simulator` and `NEXUML_RUN_SIMULATOR_TESTS=1`.
+  The CI workflow's `rl-simulators` manual input installs scoped `video,mujoco` extras and
+  runs visual/MuJoCo plus headless GIF/MP4 evaluation smokes, not ROS/CARLA.
+- **Special systems:** `requires_system` and `NEXUML_RUN_SYSTEM_TESTS=1`; Ray proofs start
+  an isolated local runtime; install/configure ROS/Gazebo or CARLA explicitly.
+  Pair with `requires_gpu` when a test needs a local GPU.
+- **Hardware:** `requires_hardware` and `NEXUML_RUN_HARDWARE_TESTS=1`, manual only.
+  No hardware test or automatic hardware job is provided by this change.
+
+ROS/Gazebo and live CARLA tests require an external testbench or server;
+normal CI does not download or boot those systems. See [Development setup](/development/install/)
+for the repository's lint, type, docs and package gates.

@@ -1,0 +1,66 @@
+---
+title: SO-101 local behavior cloning and Python handoff
+description: Find the SO-101 joint-reach recipe and safely hand off local model updates.
+---
+
+For SO-101 joint-reach capture, behavior cloning, evaluation and Arena recipes,
+see `configs/robotics/so101_joint_reach/README.md` in
+[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal). Pick-and-place
+examples are in `configs/robotics/so101_pick_place/README.md` there.
+These simulated tasks do not establish physical robot safety.
+
+For a separate public, hardware-free LeRobot block-stacking fit, see
+[Public SO-101 behavior-cloning workflow](/how-to/reinforcement-learning/#public-so-101-behavior-cloning-workflow).
+
+## Python SDK handoff
+
+The operator supplies the trusted recipe, local data and approved numeric state;
+never let a remote request select executable code or deserialize a remote pickle.
+
+```python
+from nexuml.training import local_fit, local_fit_manifest
+
+recipe = installed_recipe(approved_private_dataset)
+manifest = local_fit_manifest(recipe, approved_initial_tensors, state_scope="pipeline")
+if manifest != approved_manifest:
+    raise ValueError("Local model does not match the approved base")
+result = local_fit(
+    trusted_recipe=recipe,
+    initial_tensors=approved_initial_tensors,
+    model_manifest=approved_manifest,
+    local_data=recipe.data,
+    state_scope="pipeline",
+    budget={"steps": 50},
+    seed=42,
+    optimizer_mode="reset",
+    device="cpu",
+)
+```
+
+The approved manifest must come from an independent approval, not the incoming
+state. The data binding must match the trusted recipe.
+Each fit owns a fresh optimizer; `device="cuda:N"` selects an explicitly approved
+GPU. Pass the same exact `trainable_names` to both functions to restrict updates.
+Returned tensors are detached CPU tensors; `update_kind="full"` is not a delta.
+Use Safetensors for numeric transport and keep datasets, receipts, checkpoints
+and weights outside Git. NexuML does not aggregate or deploy the update.
+
+## Reuse the model state
+
+Schema 3 uses the same manifest for both scopes. `scope="pipeline"` covers the
+named pipeline tensors only. With `state_scope="actor"`, pass the complete
+`CompiledPolicy.state_dict()` and the same approved actor contract as an
+[interactive fit](/how-to/interactive-local-fit/). Keep a stateless supervised
+objective in a separate terminal stage with outputs declared in `training.loss_keys`.
+The shared actor manifest excludes that objective and preserves the actor's
+immutable adapter and processor state.
+
+`result.train_windows` and `result.episodes` count eligible training data.
+`result.metrics["consumed_windows"]` counts windows actually used, including
+repeats. `result.provenance["updated_tensor_sha256"]` identifies the returned
+state. These counts do not represent simulator frames.
+
+To replace a schema 1 or 2 manifest, recover the original ordered recipe,
+approved scope and exact verified base tensors, then call `local_fit_manifest`
+again. The old hash alone does not establish ordered input bindings or authorize
+a new fit.

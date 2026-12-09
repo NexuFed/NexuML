@@ -1,0 +1,92 @@
+# Render both image digests with verify-job.sh. Requires Kubernetes native sidecars.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: isaac-verify-
+  namespace: rglitza
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: JOB_DEADLINE
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: isaac-workstation # existing deny-ingress policy
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      activeDeadlineSeconds: 2400 # starts on the node, not in the scheduler queue
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: regcred}]
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        topology.kubernetes.io/zone: cip
+        nvidia.com/gpu.product: NVIDIA-RTX-4000-Ada-Generation
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: nvidia.com/cuda.driver.major, operator: Gt, values: ["594"]}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1234
+        runAsGroup: 1234
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: train
+          image: ISAAC_IMAGE
+          workingDir: /tmp
+          env: &kit
+            - {name: ACCEPT_EULA, value: "Y"}
+            - {name: OMNI_KIT_ACCEPT_EULA, value: "YES"}
+            - {name: ISAACSIM_HOST, value: "127.0.0.1"}
+            - {name: NEXUML_LOGS_ROOT, value: /tmp/runs}
+          args:
+            - bash
+            - -ec
+            - |
+              set -o pipefail
+              python -c "import json, torch; from importlib.metadata import version; from pathlib import Path; print('NEXUML_GPU', json.dumps(dict(gpu=torch.cuda.get_device_name(), cuda=torch.version.cuda, torch=torch.__version__, isaaclab=version('isaaclab'), isaacsim=Path('/isaac-sim/VERSION').read_text().strip())), flush=True)"
+              nexuml train isaac-cartpole-ppo -O training.total_frames=32 \
+                -O training.frames_per_batch=16 -O training.collector.num_envs_per_collector=2 \
+                -O training.algorithm.minibatch_size=8 -O training.algorithm.update_epochs=1 \
+                -O policy_evaluation.episodes=0 | tee /tmp/train.log
+              grep -E '^[[:space:]]*Physical training frames: 32$' /tmp/train.log
+              grep -E '^[[:space:]]*Optimizer steps: [1-9][0-9]*$' /tmp/train.log
+          resources: &gpu
+            requests: {cpu: "4", memory: 16Gi}
+            limits: {cpu: "8", memory: 32Gi, nvidia.com/gpu: "1"}
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: &shm
+            - {name: shm, mountPath: /dev/shm}
+        - name: editor
+          image: ISAAC_IMAGE
+          restartPolicy: Always
+          env: *kit
+          args: [/isaac-sim/runheadless.sh, --enable, isaacsim.ros2.bridge]
+          startupProbe:
+            exec:
+              command: [bash, -c, "exec 3<>/dev/tcp/127.0.0.1/49100"]
+            periodSeconds: 5
+            failureThreshold: 80
+          resources: *gpu
+          securityContext: *restricted
+          volumeMounts: *shm
+      containers:
+        - name: decode
+          image: DECODER_IMAGE
+          env:
+            - {name: HOME, value: /tmp}
+          resources:
+            requests: {cpu: "1", memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext: *restricted
+          volumeMounts: *shm
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}

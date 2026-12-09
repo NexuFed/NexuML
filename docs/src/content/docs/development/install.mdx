@@ -24,6 +24,9 @@ Expect CLI help and base-library scenarios. Documentation has its own isolated d
 environment; use [documentation setup](/development/documentation/) rather than installing
 the ML stack for an editorial-only change.
 
+Keep the top-level `scripts/` for repository maintenance, such as releases, lock
+updates, and CI setup. Put runnable scenarios in `configs/` and test fixtures in `tests/`.
+
 ## Tests and coverage
 
 The suite is registry-driven:
@@ -71,6 +74,37 @@ openspec validate <change> --strict
 
 `ruff format .` writes formatting; `--check` does not. Use the relevant source/test subset
 during iteration, then the required gate set before requesting review.
+
+## Simulator and system tests
+
+`requires_simulator` needs `NEXUML_RUN_SIMULATOR_TESTS=1`; `requires_system` needs
+`NEXUML_RUN_SYSTEM_TESTS=1` and configured middleware/server. Hardware tests remain
+manual and require `NEXUML_RUN_HARDWARE_TESTS=1` plus operator review.
+
+Push CI trains and evaluates small MuJoCo CartPole and Reacher policies on CPU.
+It also runs the native Isaac Lab CartPole transition test on a CUDA runner.
+The Isaac job uses the same [locked Physical AI workspace](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
+as a developer, with test tools selected by `--dev`. It starts Isaac Sim with
+PhysX and no visualizer, and resolves CartPole assets through Isaac's normal
+asset provider. The CPU checks use reduced selections from the same lock.
+
+The CI `rl-simulators` dispatch input adds the broader CPU visual/MuJoCo and
+headless GIF/MP4 checks. These need no tracking server, GPU renderer or
+stochastic reward threshold:
+
+```bash
+uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
+NEXUML_RUN_SIMULATOR_TESTS=1 SDL_VIDEODRIVER=dummy CUDA_VISIBLE_DEVICES='' \
+  OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python -m pytest \
+  tests/core/test_simulation_scenarios.py tests/core/test_rl_evaluation.py \
+  tests/tracking/test_evaluation_media.py \
+  'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' -q
+gh workflow run ci.yml --ref <branch> -f rl-simulators=true
+```
+
+Optional MLflow tests use temporary local stores and skip when absent; install
+`nexuml[tracking]` to run them. Ordinary CPU/config tests use fake RGB without
+graphics/codecs. See [system prerequisites](/how-to/reinforcement-learning/).
 
 ## Studio and skills
 

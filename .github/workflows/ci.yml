@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      rl-simulators:
+        description: Also run the extended visual, MuJoCo, and GIF/MP4 checks
+        type: boolean
+        default: false
   push:
     branches: ["**"]
     tags: ["v*"]
@@ -14,6 +19,8 @@ permissions:
 
 env:
   UV_NO_CACHE: ${{ startsWith(github.ref, 'refs/tags/') && '1' || '0' }}
+  UV_HTTP_TIMEOUT: "600"
+  UV_CONCURRENT_DOWNLOADS: "4"
   ARTIFACT_SUFFIX: ${{ startsWith(github.ref, 'refs/tags/') && format('-{0}', github.run_attempt) || '' }}
 
 concurrency:
@@ -63,9 +70,18 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
-          uv sync --locked --all-packages --all-extras --python 3.12
+          # Type checking needs Isaac Lab's Python modules, without the Isaac Sim runtime.
+          uv sync --locked --all-packages --all-extras --no-extra lerobot --no-extra lerobot-lance \
+            --no-extra isaac --no-extra robots --group isaac-kitless --python 3.12
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot" \
+            uv sync --locked --extra lerobot-lance --python 3.12 --no-build --no-install-workspace
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+
+      - name: Check Isaac image binaries in an empty environment
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/isaac-image-plan
+        run: uv sync --locked --python 3.12 --group isaac-image --no-build --no-install-workspace --dry-run
 
       - name: Verify independently installable agent skills
         run: |
@@ -88,7 +104,7 @@ jobs:
       - name: Type check
         id: type
         continue-on-error: true
-        run: ty check
+        run: ty check --extra-search-path "$RUNNER_TEMP/nexuml-lerobot/lib/python3.12/site-packages"
 
       - name: Verify static checks
         if: ${{ always() && (steps.lint.outcome != 'success' || steps.format.outcome != 'success' || steps.type.outcome != 'success') }}
@@ -97,6 +113,10 @@ jobs:
   test:
     needs: release-identity
     runs-on: ika-runner-gpu
+    env:
+      NEXUML_RUN_SIMULATOR_TESTS: "0"
+      NEXUML_RUN_SYSTEM_TESTS: "0"
+      NEXUML_RUN_HARDWARE_TESTS: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -121,21 +141,56 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
-          uv sync --locked --all-packages --all-extras --python "${{ matrix.python-version }}"
+          # The native workspace lock only covers Python 3.12.
+          if [ "${{ matrix.python-version }}" = "3.12" ]; then
+            uv sync --locked --all-packages --extra all --extra dev --extra lerobot-lance --extra hdf5 --python 3.12
+            npp_lib="$UV_PROJECT_ENVIRONMENT/lib/python3.12/site-packages/nvidia/cu13/lib"
+            echo "LD_LIBRARY_PATH=$npp_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          else
+            uv venv --python "${{ matrix.python-version }}" "$UV_PROJECT_ENVIRONMENT"
+            # Keep the qualified Ray collector version across Python wheels.
+            torchrl_version=$("$UV_PROJECT_ENVIRONMENT/bin/python" - <<'PY'
+          import tomllib
+
+          with open("uv.lock", "rb") as lockfile:
+              packages = tomllib.load(lockfile)["package"]
+          print(next(package["version"] for package in packages if package["name"] == "torchrl"))
+          PY
+            )
+            uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
+              -e ".[dev,all]" -e "./library[all]" "torchrl==$torchrl_version"
+          fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
 
       - name: Verify CUDA execution
         run: |
           python - <<'PY'
+          import numpy
           import torch
 
+          print(f"NumPy: {numpy.__version__}")
           assert torch.cuda.is_available(), "CUDA is unavailable on ika-runner-gpu"
           capability = torch.cuda.get_device_capability()
           print(f"GPU: {torch.cuda.get_device_name()} (CC {capability[0]}.{capability[1]})")
           print(f"PyTorch: {torch.__version__}; architectures: {torch.cuda.get_arch_list()}")
           assert torch.ones(1, device="cuda").item() == 1
           PY
+
+      - name: Prepare and verify the LeRobot Lance video decoder
+        if: matrix.python-version == '3.12'
+        run: |
+          # Use a retained monthly FFmpeg shared build; daily builds expire after two weeks.
+          ffmpeg_dir="$(mktemp -d "$RUNNER_TEMP/nexuml-ffmpeg.XXXXXX")"
+          ffmpeg_build="ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-shared-8.1"
+          archive="$ffmpeg_dir/$ffmpeg_build.tar.xz"
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" \
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/$ffmpeg_build.tar.xz"
+          printf '%s  %s\n' '179ac9ed630bb93420b17fd21a4c790cf32e10e6a171ea40decff096d103f727' "$archive" | sha256sum --check
+          python -m tarfile --filter data -e "$archive" "$ffmpeg_dir"
+          export LD_LIBRARY_PATH="$ffmpeg_dir/$ffmpeg_build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          python -c "from torchcodec.decoders import VideoDecoder"
 
       - name: Run pytest suite with coverage
         run: pytest --cov=nexuml --cov=nexuml_library --cov-report=term-missing --cov-report=xml:reports/coverage.xml
@@ -220,6 +275,69 @@ jobs:
             dist/nexuml-library/*.whl
             dist/nexuml-library/*.tar.gz
           if-no-files-found: error
+
+  rl-simulators:
+    needs: release-identity
+    runs-on: ika-runner
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+      NEXUML_RUN_SIMULATOR_TESTS: "1"
+      SDL_VIDEODRIVER: dummy
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.0.1
+        with:
+          version: "latest"
+      - uses: ./.github/actions/prepare-release
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Train and evaluate with MuJoCo on CPU
+        run: |
+          uv sync --locked --python 3.12 --extra dev --extra mujoco
+          .venv/bin/python -c "import mujoco, torchrl"
+          .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py::test_mujoco_policy_smoke
+      - name: Run extended CPU simulator and media checks
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
+        run: |
+          uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
+          .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py \
+            tests/core/test_rl_evaluation.py tests/tracking/test_evaluation_media.py \
+            'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' \
+            -k 'not test_mujoco_policy_smoke'
+
+  isaaclab:
+    needs: release-identity
+    runs-on: ika-runner-gpu
+    timeout-minutes: 40
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.0.1
+        with:
+          version: "latest"
+      - uses: ./.github/actions/prepare-release
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Install imgui build tools and headless Isaac runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ python3.12-dev libegl1 libgl1 libxrandr2 libxt6t64
+      - name: Install the locked Physical AI workspace
+        run: uv run --no-project --python 3.12 scripts/sync_physical_ai.py "$UV_PROJECT_ENVIRONMENT" --dev
+      - name: Step and reset Isaac Lab CartPole on GPU without a visualizer
+        env:
+          OMNI_KIT_ACCEPT_EULA: "YES"
+          NEXUML_RUN_SIMULATOR_TESTS: "1"
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY
+          .venv/bin/python -c 'import isaaclab, isaacsim, lerobot, torch, torchrl; assert torch.cuda.is_available(), "CUDA is unavailable"'
+          .venv/bin/python -m pytest -q \
+            'tests/core/test_isaaclab_integration.py::test_native_manager_and_direct_transition_oracle[isaacsim_physx-Isaac-Cartpole-Direct]'
 
   studio-static:
     name: Studio static
@@ -414,6 +532,8 @@ jobs:
       - studio-static
       - studio-build
       - studio-package
+      - rl-simulators
+      - isaaclab
     if: ${{ always() }}
     runs-on: ika-runner
 
@@ -428,6 +548,8 @@ jobs:
           STUDIO_STATIC_RESULT: ${{ needs.studio-static.result }}
           STUDIO_BUILD_RESULT: ${{ needs.studio-build.result }}
           STUDIO_PACKAGE_RESULT: ${{ needs.studio-package.result }}
+          RL_SIMULATORS_RESULT: ${{ needs.rl-simulators.result }}
+          ISAACLAB_RESULT: ${{ needs.isaaclab.result }}
         run: |
           echo "release-identity: $IDENTITY_RESULT"
           echo "docs: $DOCS_RESULT"
@@ -437,6 +559,8 @@ jobs:
           echo "studio-static: $STUDIO_STATIC_RESULT"
           echo "studio-build: $STUDIO_BUILD_RESULT"
           echo "studio-package: $STUDIO_PACKAGE_RESULT"
+          echo "rl-simulators: $RL_SIMULATORS_RESULT"
+          echo "isaaclab: $ISAACLAB_RESULT"
 
           {
             echo "## CI results"
@@ -450,6 +574,8 @@ jobs:
             echo "| Studio static | $STUDIO_STATIC_RESULT |"
             echo "| Studio build | $STUDIO_BUILD_RESULT |"
             echo "| Studio packages | $STUDIO_PACKAGE_RESULT |"
+            echo "| CPU MuJoCo | $RL_SIMULATORS_RESULT |"
+            echo "| Headless Isaac Lab | $ISAACLAB_RESULT |"
             echo ""
             echo "Linux project/tool verified here; macOS and Windows are disabled, not verified."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -461,10 +587,12 @@ jobs:
              [ "$PACKAGE_RESULT" != "success" ] || \
              [ "$STUDIO_STATIC_RESULT" != "success" ] || \
              [ "$STUDIO_BUILD_RESULT" != "success" ] || \
-             [ "$STUDIO_PACKAGE_RESULT" != "success" ]; then
-            echo "One or more required CI jobs failed."
-            exit 1
-          fi
+             [ "$STUDIO_PACKAGE_RESULT" != "success" ] || \
+             [ "$RL_SIMULATORS_RESULT" != "success" ] || \
+             [ "$ISAACLAB_RESULT" != "success" ]; then
+             echo "One or more required CI jobs failed."
+             exit 1
+           fi
 
       - uses: actions/checkout@v5
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')

@@ -1,0 +1,129 @@
+diff --git a/record_lab30.py b/record_lab30.py
+new file mode 100644
+--- /dev/null
++++ b/record_lab30.py
+@@ -0,0 +1,17 @@
++"""Run the pinned finite recorder with Lab 3.0's headless camera settings."""
++
++import runpy
++
++from e2e_robot_workflows.compat import warmup_pinocchio_bindings
++
++warmup_pinocchio_bindings()
++from isaaclab.app import AppLauncher
++
++add_launcher_args = AppLauncher.add_app_launcher_args
++
++def parse_launcher_args(parser):
++    add_launcher_args(parser)
++    parser.set_defaults(headless=True, enable_cameras=True)
++
++AppLauncher.add_app_launcher_args = staticmethod(parse_launcher_args)
++runpy.run_path("scripts/record_demos.py", run_name="__main__")
+--- a/scripts/record_demos.py
++++ b/scripts/record_demos.py
+@@ -1062,3 +1062,5 @@
+-    env_device = torch.device(env.device)
++    # TF32 corrupts the wrist rotation matrices passed to the quaternion validator.
++    torch.backends.cuda.matmul.fp32_precision = "ieee"
++    env_device = torch.device(env.device)
+     reset_episode(env)
+     previous_exports = exported_episode_count(env)
+@@ -1068,5 +1070,6 @@
+     if args_cli.sample_performance_result is not None:
+         warmup_steps = min(30, steps)
+-        with torch.inference_mode():
++        # Arena updates progress during stepping and resets it outside this context.
++        with torch.no_grad():
+             for _ in range(warmup_steps):
+                 env.step(hold_action)
+@@ -1086,5 +1089,5 @@
+     step_started = time.perf_counter()
+     episode_ended = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+-    with torch.inference_mode():
++    with torch.no_grad():
+         for step in range(steps):
+             action = hold_action.clone()
+--- a/src/e2e_robot_workflows/arena/composition.py
++++ b/src/e2e_robot_workflows/arena/composition.py
+@@ -97,6 +97,7 @@
+     # E2E owns these registrations; importing the module is the public Arena
+     # extension seam and leaves the managed checkout unchanged.
+-    import e2e_robot_workflows.arena.h2_embodiments  # noqa: F401
+-    import e2e_robot_workflows.arena.h2_retargeter  # noqa: F401
++    if embodiment.startswith("h2_"):
++        import e2e_robot_workflows.arena.h2_embodiments  # noqa: F401
++        import e2e_robot_workflows.arena.h2_retargeter  # noqa: F401
+-
++
+     # The adapter subclasses Arena's own base classes, so importing it is importing Arena.
+--- a/src/e2e_robot_workflows/arena/external_environment.py
++++ b/src/e2e_robot_workflows/arena/external_environment.py
+@@ -460,14 +460,5 @@
+                 task_description=definition.language_instruction,
+                 force_threshold=definition.success_force_threshold,
+                 velocity_threshold=definition.success_velocity_threshold,
+-                # Per-axis predicate, so pass the inscribed box half-width: a full-radius
+-                # box reaches r*sqrt(2) at its corners and re-admits diagonal side touches.
+-                # Inscribing instead clips the circular gate along the axes, which is
+-                # accepted here: the apple settles toward the plate's centre, so a placement
+-                # does not come to rest in that outer band.
+-                max_separation=(
+-                    definition.success_placement_box_half_width_m,
+-                    definition.success_placement_box_half_width_m,
+-                    definition.success_placement_z_m,
+-                ),
++                # The shared Arena version derives its placement gate from the geometry.
+                 mimic_env_cfg_factory=mimic_env_cfg_factory,
+--- a/src/e2e_robot_workflows/arena/g1_actions.py
++++ b/src/e2e_robot_workflows/arena/g1_actions.py
+@@ -104,5 +104,7 @@
+     ):
+         action[:, position_slice] = transforms.get_target_link_position_in_target_frame(env, target_link_name=link_name)
+         rotation_xyzw = transforms.get_target_link_quaternion_in_target_frame(env, target_link_name=link_name)
++        if not torch.isfinite(rotation_xyzw).all():
++            raise ValueError(f"{link_name}: nonfinite measured pelvis-relative rotation")
+         action[:, rotation_slice] = rotation_xyzw
+     action[:, -_BASE_HEIGHT_INDEX_FROM_END] = base_height_m
+--- a/src/e2e_robot_workflows/arena/recorders.py
++++ b/src/e2e_robot_workflows/arena/recorders.py
+@@ -27,5 +27,5 @@
+ from typing import Any
+-
+-from isaaclab_arena.utils.isaaclab_utils.recorders import ArenaEnvRecorderManagerCfg
++
++from isaaclab_arena.terms.recorders import ArenaEnvRecorderManagerCfg
+-
++
+ from e2e_robot_workflows.data.recorders import add_arena_datagen_info_recorder_term, add_workflow_recorder_terms
+--- a/src/e2e_robot_workflows/devices/recording_runtime.py
++++ b/src/e2e_robot_workflows/devices/recording_runtime.py
+@@ -541,2 +541,1 @@
+-    env.sim.render_context.reset_transform_cadence()
+     env.sim.render()
+--- a/src/e2e_robot_workflows/tasks/static_apple/agile_action.py
++++ b/src/e2e_robot_workflows/tasks/static_apple/agile_action.py
+@@ -20,5 +20,5 @@
+ import torch
+-from isaaclab_tasks.manager_based.locomanipulation.pick_place.mdp.actions import AgileBasedLowerBodyAction
++from isaaclab_tasks.contrib.locomanip_pick_place.mdp.actions import AgileBasedLowerBodyAction
+-
+-
++
++
+ class InferenceAgileBasedLowerBodyAction(AgileBasedLowerBodyAction):
+--- a/src/e2e_robot_workflows/tasks/static_apple/env_cfg.py
++++ b/src/e2e_robot_workflows/tasks/static_apple/env_cfg.py
+@@ -47,10 +47,10 @@
+ from isaaclab.sim.spawners.from_files.from_files_cfg import UsdFileCfg
+ from isaaclab.utils import configclass
+ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, ISAACLAB_NUCLEUS_DIR
+ from isaaclab_physx.sim.schemas import PhysxRigidBodyPropertiesCfg
+-from isaaclab_tasks.manager_based.locomanipulation.pick_place.fixed_base_upper_body_ik_g1_env_cfg import (
++from isaaclab_tasks.contrib.locomanip_pick_place.fixed_base_upper_body_ik_g1_env_cfg import (
+     _build_g1_upper_body_pipeline,
+ )
+-from isaaclab_tasks.manager_based.locomanipulation.pick_place.locomanipulation_g1_env_cfg import (
++from isaaclab_tasks.contrib.locomanip_pick_place.locomanipulation_g1_env_cfg import (
+     LocomanipulationG1EnvCfg,
+     LocomanipulationG1SceneCfg,

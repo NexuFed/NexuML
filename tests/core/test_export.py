@@ -125,6 +125,61 @@ def test_export_data_module_numpy(tmp_path):
     assert (export_dir / "config.yaml").exists()
 
 
+@pytest.mark.parametrize("backend", ["lance", "lerobot", "lerobot_lance"])
+def test_local_backends_reject_remote_destination_before_loading_data(backend, monkeypatch):
+    module = create_data_module_from_spec(_make_simple_scenario())
+
+    def forbidden(*_args):
+        pytest.fail("A local-only export cannot open the data module for an S3 destination")
+
+    monkeypatch.setattr(module, "setup", forbidden)
+    with pytest.raises(ValueError, match="S3 dataset export currently supports.*webdataset"):
+        export_data_module(module, "s3://unused/recording", backend=backend)
+
+
+def test_export_data_module_lance_roundtrip(tmp_path):
+    lancedb = pytest.importorskip("lancedb")
+    from nexuml.data.exported import ExportedDataset
+
+    data_module = create_data_module_from_spec(_make_simple_scenario())
+    expected_x, expected_y = _expected_first_train_sample(data_module)
+
+    def transform(x, y):
+        x["observation.state"] = x["features"].reshape(-1, 2, 8)
+        x["observation%2Estate"] = x["features"][:, 0] > 0
+        x["observation.valid"] = x["features"][:, :2] > 0
+        return x, y
+
+    out = tmp_path / "exported"
+    batches = iter((False, True))
+
+    def malformed(x, y):
+        x, y = transform(x, y)
+        if next(batches):
+            x["observation.state"] = x["observation.state"][:, :1]
+        return x, y
+
+    with pytest.raises(ValueError, match="shape changed"):
+        export_data_module(data_module, out, backend="lance", splits=["train"], transform=malformed)
+    assert not out.exists()
+    assert not list(tmp_path.iterdir())
+
+    export_data_module(data_module, out, backend="lance", splits=["train"], transform=transform)
+    native = lancedb.connect(out).open_table("samples")
+    assert data_module._train_ds is not None
+    assert native.count_rows() == len(data_module._train_ds)
+    restored = ExportedDataset(out)
+    x, y = restored.get_split("train").take([2, 0])[1]
+    torch.testing.assert_close(x["features"], expected_x["features"])
+    torch.testing.assert_close(x["observation.state"], expected_x["features"].reshape(2, 8))
+    torch.testing.assert_close(x["observation%2Estate"], expected_x["features"][0] > 0)
+    torch.testing.assert_close(x["observation.valid"], expected_x["features"][:2] > 0)
+    torch.testing.assert_close(y, expected_y)
+
+    with pytest.raises(FileExistsError, match="destination is not empty"):
+        export_data_module(data_module, out, backend="lance", splits=["train"])
+
+
 def _expected_first_train_sample(data_module):
     data_module.setup()
     return data_module._train_ds[0]
@@ -417,6 +472,37 @@ print("CUSTOM_OK")
         assert "CUSTOM_OK" in result.stdout
     finally:
         sys.path.remove(str(tmp_path))
+
+
+def test_export_bundles_a_config_only_environment(tmp_path, monkeypatch):
+    from nexuml.core.policy import CompiledPolicy
+    from nexuml_library.scenarios.reinforcement.isaaclab import isaac_cartpole_ppo
+
+    (tmp_path / "external_arm.py").write_text(
+        "from nexuml.core.discovery import environment\n"
+        "from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment\n\n"
+        "@environment('ExportTestArm')\n"
+        "class Arm(IsaacLabEnvironment):\n"
+        "    bindings: IsaacBindings = IsaacBindings(observations={'observation': ('policy',)})\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    from external_arm import Arm  # ty: ignore[import-not-found]
+
+    scenario = isaac_cartpole_ppo()
+    environment = scenario.interaction.environment
+    scenario.interaction.environment = Arm(task=environment.task, contract=environment.contract)
+    policy = CompiledPolicy.from_pipeline(compile(scenario))
+    output = tmp_path / "exported"
+    export_package(policy, output)
+    result = _run_in_clean_subprocess(
+        "from torch.package import PackageImporter\n"
+        "p = PackageImporter('pipeline.package').load_pickle('nexuml_export', 'policy.pkl')\n"
+        "env = p.pipeline.resolved_config.interaction.environment\n"
+        "assert type(env).__name__ == 'Arm'\n"
+        "assert env.bindings.observations == {'observation': ('policy',)}\n",
+        output,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_direct_custom_module_package_export_and_clean_load(tmp_path):

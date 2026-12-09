@@ -6,6 +6,10 @@ from nexuml.core.components import ComponentDefinition
 from nexuml.core.discovery import DiscoveryError
 
 
+class UnknownComponentError(KeyError):
+    """A serialized component identity is missing from the current registry."""
+
+
 @dataclass(frozen=True, slots=True)
 class ComponentEntry:
     """Registered stable identity and its concrete definition type."""
@@ -83,7 +87,7 @@ class ComponentRegistry:
             available = ", ".join(
                 f"{entry.name}@{entry.version}" for entry in self.entries(kind=kind)
             )
-            raise KeyError(
+            raise UnknownComponentError(
                 f"Unknown component {kind!r}/{name!r}/{version!r}. Available: [{available}]"
             ) from exc
 
@@ -124,6 +128,9 @@ class ComponentRegistry:
             "data_source",
             "eval_algorithm",
             "loader_backend",
+            "environment",
+            "action_adapter",
+            "rl_algorithm",
             "execution_backend",
         ):
             register_items(scanner.by_kind(kind), self.register, self._errors)

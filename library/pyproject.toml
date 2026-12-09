@@ -44,8 +44,7 @@ audio = [
 ]
 data = [
     "datasets>=2.18",
-    # TorchCodec 0.11-0.15 support the locked Torch 2.11 release line.
-    "torchcodec>=0.11,<0.16",
+    "torchcodec>=0.11",
     "tqdm>=4.66",
 ]
 pretrained = [
@@ -57,12 +56,51 @@ eval = [
     "scikit-learn>=1.4",
     "umap-learn>=0.5",
 ]
+reinforcement = [
+    "nexuml[reinforcement]>=0.2,<0.3",
+]
+rendering = [
+    "nexuml[rendering]>=0.2,<0.3",
+    "nexuml-library[reinforcement]",
+    "gymnasium[classic-control]>=1",
+]
+video = [
+    "nexuml-library[rendering]",
+    "nexuml[video]>=0.2,<0.3",
+]
+spectator = [
+    "nexuml-library[rendering]",
+    "viser>=1.1.1",
+]
+mujoco = [
+    "nexuml-library[reinforcement]",
+    "gymnasium[mujoco]>=1",
+]
+isaac = [
+    "nexuml-library[reinforcement,video]",
+    "isaaclab[isaacsim,ov,viser]>=3.0,<3.1",
+]
+lerobot = [
+    "lerobot[dataset,diffusion]>=0.7,<0.8",
+]
+hdf5 = [
+    "h5py>=3.16",
+]
+mcap = [
+    "mcap-ros2-support>=0.5.7",
+]
+robots = [
+    "nexuml-library[isaac,mujoco]",
+]
 all = [
-    "nexuml-library[audio,data,pretrained,eval]",
+    "nexuml-library[audio,data,pretrained,eval,reinforcement]",
 ]
 
 [project.entry-points."nexuml.libraries"]
 base = "nexuml_library"
+
+[project.entry-points."nexuml.export_backends"]
+lerobot = "nexuml_library.data.lerobot_export"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexuml_library"]

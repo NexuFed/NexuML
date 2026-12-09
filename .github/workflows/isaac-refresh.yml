@@ -1,0 +1,120 @@
+name: Refresh private Isaac image
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/isaac-refresh.yml
+      - .k8s/isaac/verify-job.*
+      - containers/isaac/**
+      - scripts/refresh_robotics_profile.py
+      - pyproject.toml
+      - uv.lock
+      - library/pyproject.toml
+      - library/src/**
+      - src/**
+
+concurrency:
+  group: isaac-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    # Site credentials are for reviewed default-branch code only.
+    if: >-
+      github.repository == 'NexuFed/NexuML' && github.ref_protected &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ika-runner
+    timeout-minutes: 180
+    environment: isaac-harbor
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate trusted revision
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$(git rev-parse 'HEAD^{commit}')" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.0.1
+        with:
+          version: "0.13.5"
+          enable-cache: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.32.3
+      - uses: docker/login-action@v4
+        with:
+          registry: harbor.ika.rub.de
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_TOKEN }}
+      - name: Build private decoder
+        id: decoder
+        run: |
+          scratch=$(mktemp -d "$RUNNER_TEMP/isaac-viewer.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          curl --fail --silent --show-error --proto '=https' \
+            https://raw.githubusercontent.com/isaac-sim/IsaacSim/74a9356b20250dd60337d90b4b4d913c9454d32b/tools/docker/web-viewer/Dockerfile \
+            -o "$scratch/Dockerfile"
+          (cd "$scratch" && echo '23e7ba945d463ac37310756df95dee7588f752a536496e8c2bb326e78f2684dc  Dockerfile' | sha256sum -c -)
+          # Only the built client assets are needed from NVIDIA's viewer.
+          printf '\nFROM scratch AS static\nCOPY --from=builder /app/web-viewer/dist /app/dist\n' >> "$scratch/Dockerfile"
+          docker buildx build --builder default --platform linux/amd64 --target static \
+            --load -t isaac-viewer:ci "$scratch"
+          repo=harbor.ika.rub.de/library/nexuml-isaac-verify
+          docker buildx build --builder default --platform linux/amd64 \
+            --build-arg VIEWER_IMAGE=isaac-viewer:ci -t "$repo:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --push --metadata-file "$scratch/meta.json" containers/isaac/verify
+          echo "ref=$repo@$(jq -er '.["containerimage.digest"]' "$scratch/meta.json")" >> "$GITHUB_OUTPUT"
+      - name: Build and verify newest compatible candidate on CIP RTX
+        env:
+          SITE_KUBECONFIG: ${{ secrets.ISAAC_KUBECONFIG }}
+          DECODER: ${{ steps.decoder.outputs.ref }}
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/isaac-kubeconfig"
+          umask 077
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s' "$SITE_KUBECONFIG" > "$KUBECONFIG"
+          unset SITE_KUBECONFIG
+          python scripts/refresh_robotics_profile.py --gpu 'NVIDIA RTX 4000 Ada Generation' \
+            --cluster-decoder "$DECODER" --output "$RUNNER_TEMP/isaac-candidate" \
+            > "$RUNNER_TEMP/isaac-refresh.json" || { cat "$RUNNER_TEMP/isaac-refresh.json"; exit 1; }
+      - name: Report verified workspace image
+        id: result
+        run: |
+          candidate="$RUNNER_TEMP/isaac-candidate"
+          ref=$(cat "$candidate/image-ref")
+          if ! cmp -s pyproject.toml "$candidate/pyproject.toml" || ! cmp -s uv.lock "$candidate/uv.lock"; then
+            echo 'A newer GPU profile passed. Review the proposed workspace update before promotion.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Verified private image: \`$ref\`." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish verified workspace image
+        if: github.event_name == 'push' && steps.result.outputs.ref != ''
+        env:
+          REF: ${{ steps.result.outputs.ref }}
+        run: |
+          repo=harbor.ika.rub.de/library/nexuml-isaac
+          tag="$repo:verified-$GITHUB_SHA"
+          docker buildx imagetools create --prefer-index=false --tag "$tag" "$REF"
+          docker buildx imagetools inspect --raw "$tag" > "$RUNNER_TEMP/verified-manifest.json"
+          echo "${REF##*:}  $RUNNER_TEMP/verified-manifest.json" | sha256sum -c -
+      - uses: actions/upload-artifact@v6
+        with:
+          name: isaac-workspace-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/isaac-candidate/pyproject.toml
+            ${{ runner.temp }}/isaac-candidate/uv.lock
+          retention-days: 7
