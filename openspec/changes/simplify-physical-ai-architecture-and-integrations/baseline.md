@@ -395,8 +395,10 @@ was closed.
   The docs browser suite passed eight cases. The installed-wheel CPU
   guide ran Pendulum and CartPole through resolve, train, export, fresh
   evaluation and exhausted-checkpoint resume. Each restored 32 frames
-  and eight optimizer steps without collecting another batch. The full
-  public-example matrix has not rerun on this revision.
+  and eight optimizer steps without collecting another batch. Both
+  exported policies also scored two episodes each with GIF, MP4 and
+  combined recording. The full public-example matrix has not rerun on
+  this revision.
 - The candidate built both wheels and source archives. Installed-wheel
   discovery and native storage registration passed without editable roots,
   including with native imports blocked. The wheels rebuilt from the
@@ -435,6 +437,10 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   without constructing a simulator. Fresh CPU package inference matched
   exactly. Fresh `nexuml evaluate` completed two native episodes from the
   256-frame export. This short run measures lifecycle, not learning quality.
+  All four bounded Newton MJWarp IPPO/MAPPO cases for Pendulum and
+  Handover also passed interrupted resume, exhausted resume, policy
+  export and fresh replay. Their test logs are under
+  `/tmp/opencode/nex212-final-native-grouped-retry/`.
 - **Learning:** The installed-wheel `isaac-cartpole-learning-ppo` CLI
   run on RTX 4080 SUPER with Newton MJWarp completed 2,097,152 frames
   and 10,240 optimizer steps. Fresh evaluations used 32 matched seeds
@@ -447,7 +453,25 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
 - **Media:** `nexuml evaluate` decoded the Kit PhysX Cartpole GIF and
   H.264 MP4 through the TensorBoard/MLflow path. A separate interrupted
   evaluation exited 143, cleared the simulation context and left an
-  MLflow `FAILED` run without publishing a GIF.
+  MLflow `FAILED` run without publishing a GIF. Installed-wheel headless
+  `nexuml play` then completed the documented 120-step Kit PhysX command
+  with a 30-frame capture limit; FFprobe decoded exactly 30 H.264 frames.
+  It also wrote the GIF and playback manifest and cleared the native
+  context. The receipt is in `/tmp/opencode/nex212-cli-play-record.XTsqEu/`.
 - **Viser:** The local public CLI browser test stopped before opening
   the viewer: `/tmp/ray` is overlay rather than the required worker-local
   ext4. The independently tested private browser lifecycle remains qualified.
+- **WebRTC:** A private Harbor Kit job on RTX 4090 (`nex212-policy-play-xtbvm`)
+  loaded the current application wheels. The headless run stepped four
+  times and released both ports. The decoder received a stream during
+  startup, but its scene-readiness window expired before native Cartpole
+  setup completed. TCP signaling and startup video do not prove moving
+  policy frames or cleanup with a client still attached. A separate RTX
+  4000 Ada attempt failed before launch because the container runtime
+  could not mount the NVIDIA persistence socket. No node settings changed.
+  Logs are in `/tmp/opencode/nex212-webrtc-isolated.IlJmdA/`.
+- **Stock Ray worker:** The public four-batch Cartpole command submitted
+  `raysubmit_UFwGiJ1CbpE34TUw` through the documented Jobs profile. The
+  worker was provisioned and began installing from the workspace lock
+  in its own `/tmp/ray` environment. Submission and setup are not
+  learning evidence. Snapshots are in `/tmp/opencode/nex212-public-ray-cli.ovReLa/`.
