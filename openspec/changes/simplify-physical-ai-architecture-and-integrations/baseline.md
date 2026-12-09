@@ -546,3 +546,34 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   used the identical source bundle and workspace lock as the local
   candidate. Receipts, resolved settings, and retrieved logs/events
   are in `/tmp/opencode/nex212-public-ray-cli.ovReLa/`.
+
+### Public example receipts on `d0662e34`
+
+The paths below are relative to `/tmp/opencode/nex212-public-examples.WpCgdB/`.
+The installed `physical` profile and editable `ci` profile are under
+`~/.local/share/opencode/nex212-validation.ySlrdT/`; the workspace lock is
+the one identified above. Counts are physical environment transitions and
+optimizer steps, respectively.
+
+| Guide example | Verified output | Receipt |
+| --- | --- | --- |
+| RL: initial, periodic and final CartPole evaluation | 32 frames / 8 updates on CPU; both TensorBoard return series contain exactly steps 0, 16 and 32. | `schedule.log`, `schedule/` |
+| RL: two CPU Ray Pendulum collectors | 32 / 8, observed CPU learner. Two additional snapshot-evaluator tests exercised worker placement and cancellation without shutting down the caller's Ray runtime. | `collector.log`, `ray-snapshots.log` |
+| RL: CPU Pendulum simulator and learner with CUDA policy and rollout storage | 50,176 / 3,920; the final complete rollout crossed the requested 50,000-frame budget. | `gpu-placement.log` |
+| RL: MLflow scalar and video evaluation | 1/1 Pendulum episode, 16 steps, source frame 32. FFmpeg decoded 17 distinct 256×256 frames in **each** of the GIF and MP4 artifacts. | `mlflow-eval.log`, `mlflow-logs/mlflow-artifacts/91c9a44105c743cba8d21066f2eca90d/artifacts/evaluation/` |
+| RL: complete offline policy evaluation | Fresh CLI process, 3/3 episodes, seed 0, mean return 9.0. | `offline-episodes.log` |
+| RL: simulator and external-system examples | Simulator and non-system ROS/CARLA selection: 70 passed, one skipped, two deselected. The skipped CUDA placement test passed separately with GPU 0 visible. Live CARLA collected, updated, evaluated and exported on a dedicated rendered server; the original actor inventory and settings matched after the test. The additional historical adapter probe used a removed import and did not pass. | `simulator-tests.log`, `gpu-simulation.log`, `carla/pytest-live.log`, `carla/{before,after-smoke}.json`, `carla.log` |
+| RL: public SO-101 dataset fit, checkpoint export and fresh evaluation | Verified the pinned manifest and all 15 files (624,607,954 bytes). The installed CLI completed 64 updates on CUDA. The exported checkpoint reproduced test loss 143.4710235595703 from the fit. This is offline block stacking. | `public-manifest.json`, `public-bc-{train,export,eval}.log`, `public-bc/checkpoint-model/` |
+| Isaac sensors and custom task: local resolve, train, export and evaluate | Both bounded jobs completed 32 / 8 and fresh replay completed 2/2 episodes from each package. The custom task and scripted step needed the complete asset source; the first override lacked the ground-plane USD. Packaged and external RGB processing produced correctly shaped actions with selective history reset. | `isaac-{rgb,custom}-cartpole-ppo*.log`, `sensor-step.log`, `custom-static.log`, `script-step-retry.log` |
+| Isaac native configuration: vectorized headless play | 60 steps × 8 environments = 480 transitions, stopped at the requested limit. | `play-eight-retry.log` |
+| Viser: trusted scenario-file training and separately opted-in evaluation | The mixed Cartpole example exported after 256 / 80; the fresh CLI replay completed 10/10 four-step episodes. The browser-motion and cleanup evidence above is separate. | `mixed-{train,eval}.log`, `/tmp/opencode/cartpole-1796845293461801480/policy/` |
+| LeRobot: state reader, split views and conversion | The public converter wrote nine frames from three local episodes. The reader example, with dimensions and split IDs from the fixture, returned the same requested frame order `[1, 0]` from native v3 and converted Lance. See §6 for native writer and ACT export/action checks. | `lance-convert.log`, `reader-{state,tiny-lance}.log`, `tiny-lance/` |
+
+The native interactive local-fit receipt in
+`/tmp/opencode/nex212-local-fit-v3-native-retry/test_native_interactive_local_0/1/fit.json`
+records schema 3 actor scope, 1,024 frames, eight batches and 32 optimizer
+steps. The distinct SO-101 **pipeline** fit is recorded in §1 and §3.
+The fixed remote Viser suite, the four 128-frame Ray grouped commands, the
+remote external-processing example, and the live Gazebo pytest require
+their own receipts. Earlier local grouped, headless Gazebo and viewport
+results are not substitutes.
