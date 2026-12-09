@@ -138,6 +138,7 @@ all = [
 ]
 
 [dependency-groups]
+# Primary Physical AI workspace; use scripts/sync_physical_ai.py for its source-build allowlist.
 physical-ai = ["nexuml[isaac,lerobot-lance,ray,hdf5]", "isaaclab-arena", "lerobot[smolvla]"]
 # Newton/MJWarp headless workers use Lab without the Isaac Sim/Kit extra.
 isaac-kitless = ["nexuml[library,reinforcement]", "isaaclab>=3.0,<3.1", "hydra-core>=1.4.0rc3"]

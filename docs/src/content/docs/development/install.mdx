@@ -83,9 +83,10 @@ manual and require `NEXUML_RUN_HARDWARE_TESTS=1` plus operator review.
 
 Push CI trains and evaluates small MuJoCo CartPole and Reacher policies on CPU.
 It also runs the native Isaac Lab CartPole transition test on a CUDA runner.
-The Isaac job installs the locked `isaac` extra, starts Isaac Sim with PhysX
-and no visualizer, and resolves CartPole assets through Isaac's normal asset
-provider. It needs no pre-cached image, display, or running simulator.
+The Isaac job uses the same [locked Physical AI workspace](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
+as a developer, with test tools selected by `--dev`. It starts Isaac Sim with
+PhysX and no visualizer, and resolves CartPole assets through Isaac's normal
+asset provider. The CPU checks use reduced selections from the same lock.
 
 The CI `rl-simulators` dispatch input adds the broader CPU visual/MuJoCo and
 headless GIF/MP4 checks. These need no tracking server, GPU renderer or

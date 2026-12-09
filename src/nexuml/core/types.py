@@ -704,13 +704,23 @@ class CollectorSpec(SpecModel):
 
     @model_validator(mode="after")
     def validate_topology(self) -> Self:
+        self.check_topology()
+        return self
+
+    def check_topology(self) -> None:
+        """Check topology after configuration or placement changes.
+
+        Raises:
+            ValueError: If the selected collectors cannot use the declared placement.
+        """
+        if self.num_collectors < 1 or self.num_envs_per_collector < 1:
+            raise ValueError("Collection requires positive collector and environment counts")
         if self.backend == "direct" and self.num_collectors != 1:
             raise ValueError("direct collection requires num_collectors=1")
         if self.ray is not None and self.backend != "ray":
             raise ValueError("collector.ray placement requires backend='ray'")
         if self.ray is not None and self.ray.num_gpus:
             self.validate_ray_gpu_devices()
-        return self
 
     def validate_ray_gpu_devices(self) -> None:
         if (self.env_device, self.policy_device, self.storing_device) != (

@@ -16,12 +16,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("environment", type=Path)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dev", action="store_true", help="Include the project's test tools.")
     args = parser.parse_args()
 
     with (ROOT / "uv.lock").open("rb") as file:
         lock = tomllib.load(file)
     registry = {entry["name"] for entry in lock["package"] if "registry" in entry["source"]}
     command = ["uv", "sync", "--locked", "--python", "3.12", "--group", "physical-ai"]
+    if args.dev:
+        command.extend(["--extra", "dev"])
     for package in sorted(registry - SOURCE_BUILDS):
         command.extend(["--no-build-package", package])
     if args.dry_run:

@@ -9,7 +9,7 @@ import lightning as L
 from nexuml.core.components import EnvironmentDefinition
 from nexuml.core.types import RLEvaluationSchedule, RLEvaluationSpec, ReinforcementLearningSpec
 from nexuml.execution.definitions import RayClusterExecution
-from nexuml.execution.semantics import ExecutionError
+from nexuml.execution.semantics import ExecutionError, preflight_rl_training
 from nexuml.reinforcement.collector import build_collector
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
@@ -251,6 +251,31 @@ def test_rollout_device_is_checked_before_build(tmp_path, monkeypatch):
         ValueError, match="collector.storing_device CUDA device 'cuda:4' is unavailable"
     ):
         build_collector(scenario.interaction.environment, training, None, "cpu")
+
+
+@pytest.mark.parametrize("backend,num_collectors", [("direct", 1), ("process", 2), ("ray", 2)])
+def test_generic_batch_geometry_does_not_depend_on_the_provider(backend, num_collectors):
+    from nexuml.core.types import CollectorSpec
+
+    class PortableEnvironment(EnvironmentDefinition):
+        describe = build = forbidden
+
+    definition = PortableEnvironment()
+    training = ReinforcementLearningSpec(
+        algorithm=PPO(),
+        collector=CollectorSpec(
+            backend=backend, num_collectors=num_collectors, num_envs_per_collector=2
+        ),
+        frames_per_batch=8,
+    )
+    preflight_rl_training(definition, training)
+    training.frames_per_batch = 0
+    with pytest.raises(ValueError, match="frames_per_batch and total_frames must be positive"):
+        build_collector(definition, training, None, "cpu")
+    with pytest.raises(ValueError, match="does not support simulated playback"):
+        definition.validate_playback("headless")
+    with pytest.raises(ValueError, match="does not support interactive local fit"):
+        definition.validate_local_fit()
 
 
 @pytest.mark.requires_optional("torchrl")

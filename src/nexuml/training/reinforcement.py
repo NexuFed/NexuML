@@ -19,7 +19,7 @@ from nexuml.evaluation.policy import (
     evaluate_policy,
     resolve_policy_evaluation,
 )
-from nexuml.execution.semantics import ensure_distributed_semantics
+from nexuml.execution.semantics import ensure_distributed_semantics, preflight_rl_training
 from nexuml.reinforcement.collector import (
     RolloutDataset,
     build_collector,
@@ -125,7 +125,9 @@ class NexuRLLightningModule(L.LightningModule):
             raise ValueError("NexuRLLightningModule requires reinforcement training")
         assert scenario.interaction is not None and scenario.policy is not None
         _, evaluation, _ = resolve_policy_evaluation(scenario)
-        scenario.interaction.environment.validate_training(scenario.training, evaluation=evaluation)
+        preflight_rl_training(
+            scenario.interaction.environment, scenario.training, evaluation=evaluation
+        )
         self.scenario = scenario
         self.fit_device: str | None = None
         self.training_spec = scenario.training
@@ -344,8 +346,11 @@ class NexuRLLightningModule(L.LightningModule):
         spec = self.evaluation_spec
         schedule = self.training_spec.evaluation
         with self._rank_guard("fit setup"):
-            self.scenario.interaction.environment.validate_training(
-                self._fit_training(), device=str(self.device), evaluation=spec
+            preflight_rl_training(
+                self.scenario.interaction.environment,
+                self._fit_training(),
+                device=str(self.device),
+                evaluation=spec,
             )
             if not self.trainer.is_global_zero:
                 return

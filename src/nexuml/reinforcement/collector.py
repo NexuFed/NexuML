@@ -11,6 +11,7 @@ from tensordict import TensorDict
 
 from nexuml.core.components import EnvironmentBuildContext, EnvironmentDefinition
 from nexuml.core.types import InteractionContract, RayCollectorSpec, ReinforcementLearningSpec
+from nexuml.execution.semantics import preflight_rl_training
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +97,7 @@ def build_collector(
         ImportError: If reinforcement collector prerequisites are missing.
         ValueError: If an unvalidated Ray collector topology is requested.
     """
-    definition.validate_training(training, device=str(device))
+    preflight_rl_training(definition, training, device=str(device))
     spec = training.collector
     worker_policy = policy
     policy_device = str(device) if spec.policy_device == "auto" else spec.policy_device
@@ -117,13 +118,9 @@ def build_collector(
             raise ValueError(f"collector.{name} CUDA device {value!r} is unavailable")
     if spec.backend == "ray":
         gpu_worker = spec.ray is not None and spec.ray.num_gpus == 1
-        if gpu_worker:
-            spec.validate_ray_gpu_devices()
         learner_device = torch.device(device).type
-        if not spec.sync or learner_device not in {"cpu", "cuda"}:
-            raise ValueError(
-                "Ray collection requires synchronous collectors and a CPU/CUDA learner"
-            )
+        if learner_device not in {"cpu", "cuda"}:
+            raise ValueError("Ray collection requires a CPU/CUDA learner")
         if learner_device == "cuda" and spec.ray is None:
             raise ValueError("A Ray CUDA learner requires explicit Ray placement")
         if not gpu_worker and any(
@@ -131,13 +128,6 @@ def build_collector(
             for value in (spec.env_device, spec.storing_device, policy_device)
         ):
             raise ValueError("Ray collection without a GPU reservation requires CPU collectors")
-        if spec.policy_sync_interval_batches != 1:
-            raise ValueError("Ray collection requires policy_sync_interval_batches=1")
-        width = spec.num_collectors * spec.num_envs_per_collector
-        if training.frames_per_batch % width:
-            raise ValueError(
-                "Ray frames_per_batch must be divisible by collectors times environments"
-            )
         if learner_device == "cuda":
             # Ray constructs workers before moving the policy to the worker's device.
             worker_policy = deepcopy(policy).cpu()

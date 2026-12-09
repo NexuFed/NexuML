@@ -409,9 +409,11 @@ def test_preflight_rejects_collector_topology_and_devices(training, changes, mat
     ],
 )
 def test_preflight_rejects_learner_topology_and_frame_geometry(training, changes, match):
+    from nexuml.execution.semantics import preflight_rl_training
+
     training = training.model_copy(update=changes)
     with pytest.raises(ValueError, match=match):
-        reference_environment().validate_training(training)
+        preflight_rl_training(reference_environment(), training)
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps", "auto", "cuda:1"])
@@ -492,6 +494,8 @@ def test_split_preflight_requires_current_policy_and_full_precision(training, in
 
 
 def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
+    from nexuml.execution.semantics import preflight_rl_training
+
     training.accelerator = "cpu"
     training.collector = CollectorSpec.model_validate(
         {
@@ -504,7 +508,7 @@ def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
         }
     )
     definition = reference_environment()
-    definition.validate_training(training, device="cpu")
+    preflight_rl_training(definition, training, device="cpu")
     with pytest.raises(ValueError, match="differs from its configured accelerator"):
         definition.validate_training(training, device="cuda:0")
     training.accelerator = "gpu"
@@ -513,8 +517,8 @@ def test_gpu_ray_preflight_keeps_learner_placement_separate(training):
     with pytest.raises(ValueError, match="single-agent state with PhysX or Newton/MJWarp"):
         definition.model_copy(update={"physics": "ovphysx"}).validate_training(training)
     training.collector.sync = False
-    with pytest.raises(ValueError, match="synchronous updates every batch"):
-        definition.validate_training(training)
+    with pytest.raises(ValueError, match="requires synchronous collectors"):
+        preflight_rl_training(definition, training)
 
 
 @pytest.mark.parametrize(

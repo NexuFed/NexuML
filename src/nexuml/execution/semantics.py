@@ -2,11 +2,42 @@
 
 from typing import Any
 
-from nexuml.core.types import InteractionContract, ReinforcementLearningSpec
+from nexuml.core.components import EnvironmentDefinition
+from nexuml.core.types import InteractionContract, PolicyEvaluationSpec, ReinforcementLearningSpec
 
 
 class ExecutionError(RuntimeError):
     """An execution request cannot preserve NexuML semantics or ownership."""
+
+
+def preflight_rl_training(
+    environment: EnvironmentDefinition,
+    training: ReinforcementLearningSpec,
+    *,
+    device: str | None = None,
+    evaluation: PolicyEvaluationSpec | None = None,
+) -> None:
+    """Check learner and batch geometry before asking the provider about native constraints.
+
+    Raises:
+        ValueError: If the requested placement or batch cannot be executed.
+    """
+    training.validate_learner_devices(training.devices, training.accelerator)
+    collector = training.collector
+    collector.check_topology()
+    if training.frames_per_batch < 1 or training.total_frames < 1:
+        raise ValueError("frames_per_batch and total_frames must be positive")
+    if collector.backend == "ray":
+        if not collector.sync:
+            raise ValueError("Ray collection requires synchronous collectors")
+        if collector.policy_sync_interval_batches != 1:
+            raise ValueError("Ray collection requires policy_sync_interval_batches=1")
+        width = collector.num_collectors * collector.num_envs_per_collector
+        if training.frames_per_batch % width:
+            raise ValueError(
+                "Ray frames_per_batch must be divisible by collectors times environments"
+            )
+    environment.validate_training(training, device=device, evaluation=evaluation)
 
 
 def ensure_distributed_semantics(

@@ -252,6 +252,17 @@ def test_constructor_owns_one_validated_native_batch(make_runtime):
     assert torch.equal(runtime.native.reset_calls[0][1], torch.arange(3))
 
 
+def test_observation_term_cannot_be_bound_inside_an_opaque_vector(make_runtime):
+    native = _FakeNative()
+    definition = reference_environment().model_copy(
+        update={"bindings": IsaacBindings(observations={"observation": ("policy", "joint_pos")})}
+    )
+    with pytest.raises(ValueError, match=r"no named source at \('policy', 'joint_pos'\)"):
+        make_runtime(native, definition=definition)
+    assert native.close_calls == 1
+    assert not native.reset_calls and not native.step_calls
+
+
 def test_privileged_observation_uses_terminal_state_only_in_training(make_runtime):
     base = _history_definition()
     field = reference_environment().contract.observations["observation"]

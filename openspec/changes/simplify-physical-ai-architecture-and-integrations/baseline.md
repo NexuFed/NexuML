@@ -87,3 +87,21 @@ and `checkpoint-policy/`.
   metadata retains the historical `[4]` observation, one continuous action,
   and 256 completed frames. This does not authorize inferring a physical
   binding from tensor shapes or treating inference as exact continuation.
+
+## Clean workspace and distribution checks
+
+Lock SHA-256: `9786f191615454dfe6280b71b6ca7edc51907b6d85d50e3ca583c723119e2250`.
+`uv lock --check` passed. A fresh explicit environment synced the
+`physical-ai` group with the existing source-build allowlist and an offline
+uv cache. A second fresh environment synced using the CI command with
+`--dev`. Each imported Isaac Lab 3.0.0, Sim 6.2.0.0, TorchRL 0.14.0 and
+LeRobot 0.7.0 in the same interpreter. The lock's registries were PyPI,
+NVIDIA PyPI and the PyTorch CUDA index, with Arena and cuRobo from their
+upstream GitHub repositories. These are installation checks; simulator
+acceptance is separate.
+
+A third clean sync with `--no-default-groups --extra library` discovered
+the supervised/industrial base catalog and executed CPU tensors with no
+Isaac, LeRobot or TorchRL installed. Both published distributions built
+as wheels and source archives; the artifact, optional-dependency and
+workflow checks passed (45 passed, two network-backed tests not selected).

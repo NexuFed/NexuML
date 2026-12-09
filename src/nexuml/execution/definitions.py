@@ -328,7 +328,7 @@ class RayClusterExecution(ExecutionBackendDefinition):
         return value
 
     def preflight(self, scenario: Any, **kwargs: Any) -> dict[str, Any]:
-        from nexuml.execution.semantics import ensure_distributed_semantics
+        from nexuml.execution.semantics import ensure_distributed_semantics, preflight_rl_training
         from nexuml.core.types import ReinforcementLearningSpec, StrategySpec
 
         training = scenario.training
@@ -357,7 +357,7 @@ class RayClusterExecution(ExecutionBackendDefinition):
             assert scenario.interaction is not None
             environment = scenario.interaction.environment
             environment.validate_ray_train(collector_backend=collector.backend)
-            environment.validate_training(training, evaluation=scenario.policy_evaluation)
+            preflight_rl_training(environment, training, evaluation=scenario.policy_evaluation)
             # Fit-owned export/resume is supported for frame-based RL, not standalone export.
             if kwargs.get("operation", "train") == "train":
                 return {}

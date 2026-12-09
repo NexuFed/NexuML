@@ -367,6 +367,8 @@ class _RolloutReceipt(L.Callback):
 def _fit_interactive(
     recipe, initial_tensors, model_manifest, budget, seed, scope, device, global_version
 ):
+    from nexuml.execution.semantics import preflight_rl_training
+
     _check_interactive_recipe(recipe)
     training = recipe.training
     frames = budget.get("frames") if isinstance(budget, Mapping) else None
@@ -383,7 +385,7 @@ def _fit_interactive(
         raise ValueError("Interactive local fit requires CPU or one visible CUDA device at cuda:0")
     env = recipe.interaction.environment
     effective = training.model_copy(update={"total_frames": frames, "seed": seed})
-    env.validate_training(effective, device=device)
+    preflight_rl_training(env, effective, device=device)
     recipe_hash = _hash(
         {
             "environment": env.checkpoint_identity(),

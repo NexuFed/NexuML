@@ -600,8 +600,13 @@ class _IsaacLabRuntime:
             )
         for key, path in self._observation_paths.items():
             space = env.single_observation_space
-            for part in path:
-                space = space[part]
+            try:
+                for part in path:
+                    space = space[part]
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(
+                    f"Native Isaac observation {key!r} has no named source at {path!r}"
+                ) from error
             if tuple(space.shape) != self._observation_fields[key].shape:
                 raise ValueError("Native Isaac observation dimensions/device contract mismatch")
         self._validate_sensors()

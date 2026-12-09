@@ -344,6 +344,13 @@ def test_native_ppo_placement(tmp_path, rgb, inference, learner, asymmetric):
     assert metadata["training_frames"] == 128
 
 
+def test_native_state_only_and_rgb_policies_use_the_same_source(tmp_path):
+    log = _run(
+        [ROOT / "tests/fixtures/isaaclab_sensors_probe.py", "routing"], tmp_path, "named-routing"
+    )
+    assert "NATIVE_KEYED_STATE_AND_SINGLE_RGB_FRAME_VERIFIED" in log
+
+
 @pytest.mark.parametrize("owner", ["package", "external"])
 def test_native_multimodal_values_terminal_scene_and_history(tmp_path, owner):
     import numpy as np

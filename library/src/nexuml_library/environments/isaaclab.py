@@ -196,11 +196,9 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                 "for rank-local collection"
             )
         learner_index = training.single_gpu_index(training.devices)
-        training.validate_learner_devices(training.devices, training.accelerator)
         if training.strategy not in ("auto", "ddp"):
             raise ValueError("Isaac Lab requires training.strategy='auto' or 'ddp'")
         if ray_gpu:
-            collector.validate_ray_gpu_devices()
             if training.accelerator not in ("cpu", "cuda", "gpu"):
                 raise ValueError("Isaac Lab Ray collection requires explicit CPU/CUDA learning")
             requested_device = "cpu" if training.accelerator == "cpu" else "cuda"
@@ -227,14 +225,12 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                 )
         else:
             self._validate_direct_devices(training, device, learner_index)
-        if ray_gpu and (not collector.sync or collector.policy_sync_interval_batches != 1):
-            raise ValueError("Isaac Lab Ray collection requires synchronous updates every batch")
-        if training.frames_per_batch % (
-            collector.num_envs_per_collector * collector.num_collectors
-        ):
-            raise ValueError(
-                "Isaac Lab frames_per_batch must be divisible by collector.num_envs_per_collector"
-            )
+            if training.frames_per_batch % (
+                collector.num_envs_per_collector * collector.num_collectors
+            ):
+                raise ValueError(
+                    "Isaac Lab frames_per_batch must be divisible by environments per collector"
+                )
         if (
             evaluation is not None
             and evaluation.episodes

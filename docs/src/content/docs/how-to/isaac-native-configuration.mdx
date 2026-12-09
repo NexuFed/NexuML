@@ -26,15 +26,18 @@ graphics libraries nor qualify a renderer or display.
 
 ## Install from the workspace lock
 
-On a GPU worker with Python 3.12, a compatible NVIDIA driver and the system
-libraries for the selected renderer, install from the NexuML checkout:
+In the existing NVIDIA DevContainer or on a prepared GPU worker with a
+compatible driver and the selected renderer's system libraries, run from
+the NexuML checkout:
 
 ```bash
-python3 scripts/sync_physical_ai.py "$PWD/.venv"
+uv run --no-project --python 3.12 scripts/sync_physical_ai.py "$PWD/.venv"
 ```
 
-Run the helper with Python 3.11 or newer. It issues one `uv sync --locked`
-for the `physical-ai` group using Python 3.12 and the selected environment.
+The helper syncs the `physical-ai` group from the generated `uv.lock` into
+the explicit project environment. CI uses the same command with `--dev`
+for test tools. A base installation or the standalone `isaac` and
+`lerobot` distribution extras are still optional selections.
 It allows upstream source builds for `idna-ssl`, `docopt`, MoviePy 1.x,
 `nflows` and `imgui`; other registry dependencies must have wheels. Arena and
 cuRobo use their upstream Git packaging. A clean host needs a C++ compiler

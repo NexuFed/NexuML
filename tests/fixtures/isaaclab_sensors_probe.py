@@ -2,6 +2,7 @@
 
 import shutil
 import sys
+from typing import cast
 
 import torch
 from tensordict import TensorDict
@@ -9,6 +10,8 @@ from tensordict import TensorDict
 from nexuml.core.compiler import compile
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.policy import CompiledPolicy
+from nexuml.reinforcement.torchrl_env import _TorchRLEnvironmentAdapter
+from nexuml_library.reinforcement.policies import continuous_policy_mlp
 from nexuml_library.scenarios.reinforcement.isaaclab_sensors import isaac_mixed_cartpole_ppo
 
 
@@ -168,5 +171,63 @@ def main(owner, output):
     assert shutil.disk_usage(".").free > 4 * 2**30
 
 
+def check_named_routing():
+    """Run two graphs against the same native state and single RGB frame."""
+    scenario = isaac_mixed_cartpole_ppo()
+    assert scenario.interaction is not None
+    definition = scenario.interaction.environment
+    fields = dict(definition.contract.observations)
+    rgb = fields["rgb"]
+    fields["rgb"] = rgb.model_copy(
+        update={"shape": (3, 32, 32), "sensor": rgb.sensor.model_copy(update={"history_length": 1})}
+    )
+    camera = definition.model_copy(
+        update={"contract": definition.contract.model_copy(update={"observations": fields})}
+    )
+    scenario.interaction.environment = camera
+    policies = []
+    for keys in (("state",), ("state", "rgb")):
+        scenario.pipeline = continuous_policy_mlp(keys, hidden_dims=(32,))
+        assert tuple(scenario.pipeline.stages["policy"][0].keys_in) == keys
+        pipeline = compile(scenario)
+        assert pipeline.input_sizes["rgb"] == (3, 32, 32)
+        policies.append(CompiledPolicy.from_pipeline(pipeline).to("cuda:0"))
+
+    with camera.job_scope():
+        runtime = camera.build(
+            EnvironmentBuildContext(purpose="train", device="cuda:0", num_envs=2, seed=0)
+        )
+        env = _TorchRLEnvironmentAdapter(runtime, device="cuda:0", seed=0)
+        try:
+            root = env.reset()
+            raw = runtime._state(runtime.native.observation_manager.compute(update_history=False))
+            assert tuple(raw["rgb"].shape) == (2, 32, 32, 3) and raw["rgb"].dtype == torch.uint8
+            assert tuple(root["state"].shape) == (2, 4) and root["state"].dtype == torch.float32
+            assert tuple(root["rgb"].shape) == (2, 3, 32, 32) and root["rgb"].dtype == torch.float32
+            torch.testing.assert_close(root["rgb"], raw["rgb"].movedim(-1, -3).float() / 255)
+            rgb_before = root["rgb"].clone()
+            for actor in policies:
+                observed = []
+                stage = cast(torch.nn.ModuleDict, actor.pipeline.stages["policy"])
+                layer = next(iter(stage.values()))
+                with layer.register_forward_pre_hook(
+                    lambda module, args: observed.append(args[0]["rgb"])
+                ):
+                    action = actor(root)["action"]
+                assert action.shape == (2, 1)
+                torch.testing.assert_close(observed[0], rgb_before, rtol=0, atol=0)
+            with torch.no_grad():
+                root["action"] = action
+                transition, _ = env.step_and_maybe_reset(root)
+            torch.testing.assert_close(transition["rgb"], rgb_before, rtol=0, atol=0)
+            assert transition["next", "rgb"].shape == (2, 3, 32, 32)
+            print("NATIVE_KEYED_STATE_AND_SINGLE_RGB_FRAME_VERIFIED", flush=True)
+        finally:
+            env.close()
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    if sys.argv[1] == "routing":
+        check_named_routing()
+    else:
+        main(sys.argv[1], sys.argv[2])
