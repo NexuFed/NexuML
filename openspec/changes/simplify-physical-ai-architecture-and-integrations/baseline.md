@@ -401,7 +401,8 @@ was closed.
   discovery and native storage registration passed without editable roots,
   including with native imports blocked. The wheels rebuilt from the
   source archives had identical SHA-256 digests to the original wheels.
-  The isolated core-only smoke and the installed library first run passed.
+  The isolated core-only smoke, installed library first run, and all three
+  distribution tests (including wheel and editable consumer resolution) passed.
   Installed MNIST trained to step 2, resumed to 4, kept the baseline state
   and metric names, and reloaded the new exported logits exactly. A
   separately initialized run was not bit-identical to the historical
@@ -413,15 +414,13 @@ was closed.
   and wheel-installed API. The suite also checked installed runtime
   selection, offline fonts, and launcher shutdown. The standalone
   wheel API startup and the 194-case CLI/SDK matrix passed.
-- Ruff lint/format and changed-file typing passed. The broader type
-  comparison on the same interpreter and search paths produced the same
-  19 diagnostics as the source branch before this change: unavailable
-  Kubernetes imports, the Arena policy interface, and campaign runner
-  narrowing. This is not a green full static gate.
+- Ruff lint/format and the full CI type check passed. The type check used
+  the locked all-extras Kit-less CI profile with separate LeRobot Lance
+  search paths. The combined physical profile also exposes the existing
+  Arena nominal policy diagnostic; the CI profile does not select Arena.
 - The CPU DDP suite passed seven cases, including recovery and fresh
   rank-zero export. The opt-in local Ray Train round trip passed. The
-  WebDataset round trip passed with a separate DALI 2.2 `wds2idx`; the
-  locked profile selects DALI 2.1.1 and did not exercise that executable.
+  WebDataset index round trip passed with the locked DALI 2.1.1 `wds2idx`.
 
 ### Public native CLI qualification
 
@@ -436,6 +435,15 @@ and `/tmp/opencode/nex212-integrated-native-media-locked/`.
   without constructing a simulator. Fresh CPU package inference matched
   exactly. Fresh `nexuml evaluate` completed two native episodes from the
   256-frame export. This short run measures lifecycle, not learning quality.
+- **Learning:** The installed-wheel `isaac-cartpole-learning-ppo` CLI
+  run on RTX 4080 SUPER with Newton MJWarp completed 2,097,152 frames
+  and 10,240 optimizer steps. Fresh evaluations used 32 matched seeds
+  starting at 10000 and the native horizon. The untrained policy averaged
+  −4.460 return and 114.66 steps with 32 early terminations. The trained
+  policy averaged 4.871 return and 300 steps with zero early terminations,
+  meeting the archived single-seed thresholds. `nexuml play` replayed
+  120 native steps headlessly. Command lines, lock, revision, packages
+  and worker provenance are in `/tmp/opencode/nex212-local-learning.1xx9im/`.
 - **Media:** `nexuml evaluate` decoded the Kit PhysX Cartpole GIF and
   H.264 MP4 through the TensorBoard/MLflow path. A separate interrupted
   evaluation exited 143, cleared the simulation context and left an

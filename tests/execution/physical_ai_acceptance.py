@@ -621,11 +621,13 @@ def main() -> None:
                     else {}
                 )
             )
-            if not isinstance(scenario.training, ReinforcementLearningSpec):
+            training = scenario.training
+            if not isinstance(training, ReinforcementLearningSpec):
                 parser.error("Recipe cases require a registered RL matrix scenario")
-            scenario.training.total_frames = args.frames
-            scenario.training.frames_per_batch = args.batch
-            scenario.training.collector.num_envs_per_collector = args.envs
+                return
+            training.total_frames = args.frames
+            training.frames_per_batch = args.batch
+            training.collector.num_envs_per_collector = args.envs
             scenario.execution = execution
         else:
             scenario = ScenarioSpec(name=f"acceptance-{case}", execution=execution)
