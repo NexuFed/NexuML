@@ -259,6 +259,13 @@ def test_bounded_proximal_objective_matches_independent_gradient(request_args):
         )
 
 
+@pytest.mark.parametrize("weight", [-0.01, float("nan"), float("inf"), True])
+def test_invalid_proximal_weights_fail_before_source_reads(request_args, weight):
+    with pytest.raises(ValueError, match="finite nonnegative proximal weight"):
+        local_fit(**request_args, proximal_weight=weight)
+    assert not RowDataset.reads
+
+
 def test_bounded_session_rechecks_base_and_closes(request_args):
     scenario = request_args.pop("trusted_recipe")
     request_args["view"] = request_args.pop("sample_view")

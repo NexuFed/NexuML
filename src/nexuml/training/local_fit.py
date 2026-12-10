@@ -968,8 +968,7 @@ def local_fit(
     samples = sample_view is not None or sample_scope is not None
     if (
         type(proximal_weight) not in (int, float)
-        or not math.isfinite(proximal_weight)
-        or proximal_weight < 0
+        or not 0 <= proximal_weight < math.inf
         or proximal_weight
         and (not samples or interactive)
     ):
@@ -1215,7 +1214,15 @@ def _fit_dataset(
             raise ValueError("Local fit executed no optimizer updates")
         metrics = {"optimizer_steps": float(steps)}
         for key, value in session.trainer.callback_metrics.items():
-            if key in {"train/loss", "train/loss/regularization", "train/loss/total"}:
+            if (
+                key == "train/loss"
+                or proximal_weight
+                and key
+                in {
+                    "train/loss/regularization",
+                    "train/loss/total",
+                }
+            ):
                 metrics[key] = float(value)
         fit_receipt = {}
         if sample_view is None:
