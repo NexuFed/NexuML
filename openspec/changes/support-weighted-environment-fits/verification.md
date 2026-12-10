@@ -36,3 +36,13 @@ two minibatch updates and four optimizer steps; the actor digest changed to
 Independent evaluation of that snapshot ran two 120-step episodes with seed 122.
 Both timed out; mean final goal distance was `0.091383 m`. This verifies a
 weighted invocation and evaluation, with no evidence of transfer.
+
+A repeat produced actor digest
+`31b666e9bbbce51928c789da6c7b726c0b3aca6d45aa65d591b736aa9476856a`
+with the same training counts. The trained and matched base actors each timed
+out in both evaluation episodes. Mean return was `0.144106` for the trained actor
+and `0.110875` for the base; mean final goal distance was `0.091383 m` in both.
+The proof containers exceeded the harness deadline after reporting fit and
+evaluation results. Their logs also contain native Hub startup retries. Both
+containers were stopped and removed. Device use returned to the `44 MiB` idle
+baseline; graceful native completion and interruption remain unqualified.
