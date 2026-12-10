@@ -53,7 +53,7 @@ selects installation inputs. Set the Isaac extra, site pool and durable per-run
 paths at launch. See the [SDK lifecycle recipe](/how-to/training-backends/ray/#submission-and-paths)
 for resume, export, evaluation and playback.
 
-From the repository root, with the local Ray CLI and `nexuml[ray]` installed,
+From the repository root, with the local Ray CLI and `nexuml[robotics]` installed,
 export your cluster's HTTPS `RAY_API_SERVER_ADDRESS`, local `RAY_CA_BUNDLE`
 path and durable worker directory `RAY_RUNS_ROOT`. The example assumes the
 cluster advertises the resource `pool_gpu_workers`; use your pool's name.
@@ -64,7 +64,7 @@ RUN_ROOT="${RAY_RUNS_ROOT:?Set the absolute worker output directory}/$RUN_ID"
 
 nexuml train isaac-cartpole-learning-ppo \
   --execution-profile configs/execution/ray.yaml \
-  -O 'execution.setup_command=["uv","sync","--locked","--python","3.12","--extra","isaac","--extra","ray"]' \
+  -O 'execution.setup_command=["uv","sync","--locked","--python","3.12","--extra","robotics"]' \
   -O "execution.verify=$RAY_CA_BUNDLE" \
   -O 'execution.entrypoint_resources={"pool_gpu_workers":1}' \
   -O "execution.runtime_env.env_vars.NEXUML_LOGS_ROOT=$RUN_ROOT" \

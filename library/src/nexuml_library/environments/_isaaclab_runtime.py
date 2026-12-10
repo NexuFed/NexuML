@@ -310,7 +310,7 @@ def _create_environment(owner, definition, context):
         resolve_presets = import_module("isaaclab_tasks.utils.hydra").resolve_presets
     except ImportError as error:
         raise ImportError(
-            "Isaac replay/training requires nexuml[robots] with the selected native sources"
+            "Isaac replay/training requires nexuml[robotics] with the selected native sources"
         ) from error
 
     source_file = isaaclab.__file__

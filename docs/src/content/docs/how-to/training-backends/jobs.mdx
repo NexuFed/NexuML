@@ -4,7 +4,7 @@ description: Review operator-owned templates, scoped capacity, handoff, and UID-
 ---
 
 **Goal:** review and explicitly launch one scenario on existing infrastructure.
-**Prerequisites:** `nexuml[kubernetes]` in the selected Python installation, authorized
+**Prerequisites:** `nexuml[classic]` or `nexuml[robotics]` in the selected Python installation, authorized
 context/namespace, reviewed image/code/data access, shared storage, and a healthy controller.
 Adapters use KubeRay `ray.io/v1` RayJob and Training Operator `kubeflow.org/v1` PyTorchJob.
 A served API does not prove controller health; **TrainJob is not PyTorchJob**.
@@ -43,7 +43,7 @@ execution:
 
 The client `shared/configs` and pod `/shared/configs` must be **the same shared storage**
 with suitable permissions. Files are uniquely named/exclusively created. Alternatively,
-`handoff: {destination: "s3://your-bucket/configs"}` needs `nexuml[s3]` in client/remote
+`handoff: {destination: "s3://your-bucket/configs"}` needs `boto3` (included in both bundles) in client/remote
 images and their own authorized credential chains. S3 stores must support conditional
 `If-None-Match: *` non-overwrite writes. No credential, kubeconfig, or certificate is uploaded.
 

@@ -87,7 +87,7 @@ def _read_ros2_messages(file, topics):
         no_decoder = import_module("mcap.exceptions").DecoderNotFoundError
         decoder = import_module("mcap_ros2.decoder").DecoderFactory()
     except ImportError as exc:
-        raise ImportError("ROS 2 MCAP data requires the 'nexuml[mcap]' extra") from exc
+        raise ImportError("ROS 2 MCAP data requires nexuml-library[robot-data]") from exc
     reader = make_reader(file, validate_crcs=True, decoder_factories=[decoder])
     try:
         yield from reader.iter_decoded_messages(topics=list(topics))

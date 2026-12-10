@@ -131,7 +131,7 @@ def test_settings_and_lazy_cli(tmp_path, monkeypatch):
     assert runner.invoke(cli, ["--help"]).exit_code == 0
     result = runner.invoke(cli, ["serve", "--directory", str(tmp_path)])
     assert result.exit_code == 1
-    assert "nexuml[api]" in result.output
+    assert "nexuml[studio]" in result.output
 
 
 def test_cli_uses_selected_directory_and_loopback(tmp_path, monkeypatch):

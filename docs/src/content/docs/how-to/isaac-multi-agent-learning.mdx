@@ -28,7 +28,7 @@ Use a trusted qualified worker profile with the existing private locked setup:
 type: ray-jobs-sdk
 version: "1"
 params:
-  setup_command: [uv, sync, --locked, --python, "3.12", --all-packages, --extra, all, --extra, isaac, --extra, spectator]
+  setup_command: [uv, sync, --locked, --python, "3.12", --extra, all]
   entrypoint_resources:
     pool_gpu_workers: 1
 ```

@@ -34,7 +34,7 @@ def _check_dali_available() -> None:
     if importlib.util.find_spec("nvidia.dali") is None:
         raise ImportError(
             "DALI backend requested but nvidia-dali is not installed. "
-            "Install it with: pip install nexuml[dali]"
+            "Install it with: pip install 'nexuml[classic]'"
         )
 
 

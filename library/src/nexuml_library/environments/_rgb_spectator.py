@@ -11,7 +11,9 @@ class RgbSpectator:
         try:
             import viser
         except ImportError as error:
-            raise ImportError("Training Viser requires nexuml[spectator]") from error
+            raise ImportError(
+                "Training Viser requires nexuml-library[mujoco] or nexuml[robotics]"
+            ) from error
 
         with socket.socket() as test:
             test.bind(("127.0.0.1", port))

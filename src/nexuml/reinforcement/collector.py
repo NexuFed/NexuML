@@ -137,7 +137,7 @@ def build_collector(
     try:
         from torchrl.collectors import Collector
     except ImportError as error:
-        raise ImportError("Reinforcement collection requires nexuml[reinforcement]") from error
+        raise ImportError("Reinforcement collection requires nexuml[robotics]") from error
     context = EnvironmentBuildContext(
         purpose="train",
         seed=training.seed,
@@ -175,7 +175,7 @@ def build_collector(
         try:
             from nexuml.reinforcement.ray_collector import _GracefulRayCollector
         except ImportError as error:
-            raise ImportError("Ray collection requires nexuml[reinforcement,ray]") from error
+            raise ImportError("Ray collection requires nexuml[robotics]") from error
         constructor = cast(Any, _GracefulRayCollector)
         remote_configs: dict[str, Any] = {"num_cpus": 1, "num_gpus": 0}
         ray_init_config: dict[str, Any] = {

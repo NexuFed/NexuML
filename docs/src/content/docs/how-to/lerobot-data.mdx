@@ -136,7 +136,7 @@ current and past observations to the actor.
 
 ## Read a converted Lance dataset
 
-Install `nexuml[lerobot-lance]`, then convert a finalized local LeRobot directory
+Install `nexuml-library[robot-data]`, then convert a finalized local LeRobot directory
 using the maintained companion converter:
 
 ```bash
@@ -168,7 +168,7 @@ are rejected with the affected feature and count.
 nexuml export-dataset --scenario-file recording.py --backend lerobot --output ./recording
 ```
 
-Use `--backend lerobot_lance` with `nexuml[lerobot-lance]` to export the same
+Use `--backend lerobot_lance` with `nexuml-library[robot-data]` to export the same
 raw episodes through the companion converter. Both exports are local and
 reject preprocessed data or windows. The native v3 clock starts at zero for
 each episode; the NexuML metadata sidecar retains the original timestamps,
@@ -190,7 +190,7 @@ padding mask, and windows with no eligible action are omitted.
 Leave this option unset for dynamics data that should retain valid
 transitions from failures.
 
-For an existing frame-aligned HDF5 recording, install `nexuml[hdf5]` and use
+For an existing frame-aligned HDF5 recording, install `nexuml-library[robot-data]` and use
 `HDF5EpisodeSource` from `nexuml_library.data.hdf5` as the scenario's dataset
 source. Map recorded fields with `tensor_paths`, select whole episode groups
 in `split_episodes`, and describe their shape, dtype and physical meaning in
@@ -252,7 +252,7 @@ It shares the parent episode's `recording_group` by default, while keeping
 its own source identity. For online augmentation, use `ConsistentRGBJitter`
 in the training pipeline on normalized RGB tensors instead.
 
-For ROS 2 MCAP, install `nexuml[mcap]` and use `ROS2MCAPEpisodeSource` from
+For ROS 2 MCAP, install `nexuml-library[robot-data]` and use `ROS2MCAPEpisodeSource` from
 `nexuml_library.data.mcap`. Put one episode per file and assign the files to
 splits with `split_files`. Each `MCAPField` maps a topic and, for numeric
 messages, a field (for example `MCAPField(topic="/joint_state", field="position")`).
@@ -275,7 +275,7 @@ simulated rollout: tracker files alone cannot recover the original reset
 state, robot action labels or camera frames.
 
 For ordinary numeric/boolean tensors and tabular metadata, install
-`nexuml[lance]` and use `nexuml export-dataset --backend lance` or
+`nexuml-library[robot-data]` and use `nexuml export-dataset --backend lance` or
 `export_data_module(..., backend="lance")`. Reopen that export through
 `ExportedDataset`, or open its native `samples` table with LanceDB. That table
 is a general NexuML export and does not have the converted LeRobot layout.

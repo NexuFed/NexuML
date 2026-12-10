@@ -9,7 +9,7 @@ try:
     from torchrl.data import Bounded, Categorical, Composite, Unbounded
     from torchrl.envs import EnvBase
 except ImportError as error:
-    raise ImportError("Reinforcement runtime requires nexuml[reinforcement]") from error
+    raise ImportError("Reinforcement runtime requires nexuml[robotics]") from error
 
 from nexuml.core.policy import CompiledPolicy
 

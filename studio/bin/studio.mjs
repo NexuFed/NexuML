@@ -51,7 +51,7 @@ export async function executable(name, env = process.env) {
     try { await access(path, process.platform === "win32" ? constants.F_OK : constants.X_OK); if ((await stat(path)).isFile()) return path; }
     catch { /* Try the next PATH entry, never install a missing executable. */ }
   }
-  throw new Error(`Executable not found: ${name}. Install the backend with uv tool install "nexuml[api,library]" and ensure nexuml is on PATH (uv tool update-shell), or select an existing project: nexuml-studio --python /path/to/project/.venv/bin/python .`);
+  throw new Error(`Executable not found: ${name}. Install the backend with uv tool install "nexuml[studio]" and ensure nexuml is on PATH (uv tool update-shell), or select an existing project: nexuml-studio --python /path/to/project/.venv/bin/python .`);
 }
 
 export async function freePort(value, host = "127.0.0.1") {
@@ -67,7 +67,7 @@ export async function freePort(value, host = "127.0.0.1") {
 async function ready(url, headers, child, token, service) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
-    if (child && (!child.pid || child.exitCode !== null || child.signalCode !== null)) throw new Error(`${service} exited during startup (${child.signalCode ?? child.exitCode ?? "could not spawn"}). Read the server diagnostic above. Ensure the selected environment contains nexuml[api,library]; for a tool installation use uv tool install --reinstall "nexuml[api,library]", or select your project with --python /path/to/project/.venv/bin/python.`);
+    if (child && (!child.pid || child.exitCode !== null || child.signalCode !== null)) throw new Error(`${service} exited during startup (${child.signalCode ?? child.exitCode ?? "could not spawn"}). Read the server diagnostic above. Ensure the selected environment contains nexuml[studio]; for a tool installation use uv tool install --reinstall "nexuml[studio]", or select your project with --python /path/to/project/.venv/bin/python.`);
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(1000) });
       if (response.ok) return response;

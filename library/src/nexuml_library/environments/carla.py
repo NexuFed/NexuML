@@ -17,7 +17,7 @@ class CarlaConnection:
         except ImportError as error:
             raise ImportError(
                 "CARLA requires a matching simulator server and CARLA Python client built for "
-                "your Python version; neither is installed by nexuml[reinforcement]"
+                "your Python version; install them separately"
             ) from error
         self.timeout_s = timeout_s
         self.actors = []

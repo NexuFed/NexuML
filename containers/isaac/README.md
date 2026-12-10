@@ -12,9 +12,9 @@ docker run --rm --network=none nexuml-isaac:workstation nexuml --help
 
 ## What uv installs
 
-The `isaac-image` group in `pyproject.toml` selects the Lab, Viser and learning
-libraries. Kit, its ROS 2 bridge, WebRTC and its bundled `idna-ssl==1.1.0`
-come from the pinned NVIDIA base. The public `isaac` extra selects the pip
+The `isaac-image` group in `pyproject.toml` selects Lab, MuJoCo, LeRobot,
+Viser and the learning libraries. Kit, its ROS 2 bridge, WebRTC and its bundled `idna-ssl==1.1.0`
+come from the pinned NVIDIA base. `nexuml[robotics]` selects the pip
 simulator instead, for hosts without that base. For source-checkout capture,
 offline LeRobot fitting and Arena scoring, use the workspace's `physical-ai`
 group on the same interpreter.
@@ -31,14 +31,13 @@ After changing dependency intent, regenerate `uv.lock` with `uv lock --python
 3.12`. To check the **image overlay** without installing it:
 
 ```bash
-UV_PROJECT_ENVIRONMENT="$(mktemp -d)/env" uv sync --locked --python 3.12 \
-  --group isaac-image --no-build --no-install-workspace --dry-run
+python scripts/sync_physical_ai.py "$(mktemp -d)/env" --group isaac-image --dry-run
 ```
 
-Only the two workspace application wheels are built from this checkout. The
-`--locked` sync checks distribution hashes. The workspace’s reviewed native
-metadata overrides still apply (for example OvPhysX’s `packaging<24` versus
-the selected `25.0`); the frozen install is not a clean upstream `pip check`.
+The `--locked` sync checks distribution hashes. The robotics install uses
+the existing source-build allowlist for packages without wheels, including
+SmolVLA’s `docopt` dependency. The workspace’s reviewed native metadata
+overrides still apply to this install.
 
 On the RTX build host, `python scripts/refresh_robotics_profile.py --output
 /path/to/new-candidate` tests the newest advertised CUDA 13 families first.

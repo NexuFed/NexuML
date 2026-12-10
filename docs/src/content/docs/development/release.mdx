@@ -173,7 +173,7 @@ gh run watch <run-id>
 It selects the original candidate's `python-distributions-<attempt>` by immutable ID,
 publishes core then library through their protected TestPyPI environments,
 downloads the wheels again, checks their hashes, and verifies core-only and
-`nexuml[library]` installs against the explicit tag version. Successful verification
+`nexuml[studio]` installs against the explicit tag version. Successful verification
 retains `testpypi-verification-<attempt>` evidence tied to the candidate manifest hash.
 Third-party dependencies resolve from production PyPI. Inspect workflow results/artifact
 identity rather than assuming dispatch means publication.

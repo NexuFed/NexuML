@@ -76,12 +76,11 @@ dataset-oriented `smoke` command is not an RL acceptance path.
 
 ## Optional robotics dependencies
 
-For the public CartPole recipes, select just the provider you run from the
-workspace lock: `--extra library --extra reinforcement` for Gymnasium, `--extra library --extra mujoco`
-for `InvertedPendulum-v5`, or `--extra isaac` for Isaac Lab. Add `--extra ray`
-for Ray submission and `--extra spectator` for live Viser. The full Kit editor
-uses the `isaac-image` group on the NVIDIA base; MuJoCo does not need it, and
-none of the three tasks needs LeRobot.
+From the workspace lock, select `--group rl-worker` for simulator-free
+Gymnasium learning, `--all-packages --extra mujoco` for MuJoCo and live Viser,
+or `--extra robotics` for Isaac Lab and the complete robotics stack. Add
+`--group rl-worker` to the standalone MuJoCo install for Ray submission.
+The full Kit editor uses the `isaac-image` group on the NVIDIA base.
 
 For a combined Isaac and episodic-learning environment, use the
 [locked Physical AI workspace setup](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
@@ -331,7 +330,7 @@ before comparing an evaluation video with its metrics.
 select the run under the configured experiment. **Overview** shows its metrics;
 **Artifacts → evaluation** contains the requested media and its JSON receipt.
 
-For training, use this block in resolved YAML for MLflow-only (install `nexuml[tracking]`):
+For training, use this block in resolved YAML for MLflow-only (install `nexuml[classic]`):
 
 ```yaml
 logging:
@@ -415,7 +414,8 @@ and each completed rollout back to the CPU learner. For small policies, those
 transfers can cost more than inference saves.
 
 For synchronous CPU Ray collection with a local CPU learner, install
-`nexuml[reinforcement,ray]` and select `training.collector.backend="ray"`. Environment,
+`nexuml[robotics]` or the workspace `rl-worker` group and select
+`training.collector.backend="ray"`. Environment,
 storage and policy devices must be CPU; `frames_per_batch` must be divisible by
 `num_collectors * num_envs_per_collector`. The finite loader disables Lightning's
 lookahead. Every learner update must synchronize all rollout workers
@@ -472,10 +472,10 @@ ROS/CARLA reference runs use a single direct collector.
 
 | Scenario | Observation/action coverage | Execution prerequisites |
 | --- | --- | --- |
-| `pendulum-ppo` | vector / bounded continuous | `reinforcement` extras |
-| `cartpole-ppo` | vector / categorical | `reinforcement` extras |
-| `visual-cartpole-ppo` | uint8 CHW image / categorical | library `rendering` extra; SDL rendering |
-| `mujoco-cartpole-ppo` | `InvertedPendulum-v5`: 4 state values / 1 continuous cart motor command | `nexuml[mujoco]` and `nexuml[reinforcement]` |
+| `pendulum-ppo` | vector / bounded continuous | workspace `rl-worker` group |
+| `cartpole-ppo` | vector / categorical | workspace `rl-worker` group |
+| `visual-cartpole-ppo` | uint8 CHW image / categorical | `nexuml-library[mujoco]`; SDL rendering |
+| `mujoco-cartpole-ppo` | `InvertedPendulum-v5`: 4 state values / 1 continuous cart motor command | `nexuml-library[mujoco]` |
 | `mujoco-reacher-ppo` | 10 proprioceptive values / 2 joint controls | library `mujoco` extra |
 | `ros2-gazebo-joint-reach-ppo` | joint positions/velocities/target / bounded position targets | sourced ROS 2, Gazebo, `ros2_control`, reset hook |
 | `carla-lane-following-ppo` | uint8 camera + ego state / steer, throttle, brake | matching CARLA client/server; rendering-capable simulator |

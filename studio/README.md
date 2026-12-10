@@ -8,7 +8,7 @@ run training in your selected Python environment, and inspect real results.
 Create or activate your project's Python environment, then run:
 
 ```sh
-pip install "nexuml[api,library]"
+pip install "nexuml[studio]"
 npm install -g @nexufed/nexuml-studio
 nexuml-studio .
 ```

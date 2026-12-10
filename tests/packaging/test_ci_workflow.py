@@ -61,9 +61,10 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     static, test = install("static"), install("test")
     for step in (static, test):
         assert step["env"]["UV_PROJECT_ENVIRONMENT"] == "${{ github.workspace }}/.venv"
-    assert "--all-extras --no-extra lerobot --no-extra lerobot-lance" in static["run"]
-    assert "--no-extra isaac --no-extra robots --group isaac-kitless" in static["run"]
-    assert 'UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot"' in static["run"]
+    assert "--all-packages --extra classic --extra dev --extra mujoco" in static["run"]
+    assert "--group isaac-kitless" in static["run"]
+    assert 'UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-robot-data"' in static["run"]
+    assert "--all-packages --extra robot-data" in static["run"]
     assert "uv pip install" not in static["run"]
     assert WORKFLOW["jobs"]["test"]["strategy"]["matrix"]["python-version"] == [
         "3.12",
@@ -72,11 +73,12 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     ]
     locked, portable = test["run"].split("else\n", 1)
     assert 'if [ "${{ matrix.python-version }}" = "3.12" ]; then' in locked
-    assert "uv sync --locked --all-packages --extra all --extra dev" in locked
-    assert "--extra lerobot-lance --extra hdf5 --python 3.12" in locked
+    assert "--all-packages --extra classic --extra dev --extra robot-data" in locked
+    assert "--group rl-worker --python 3.12" in locked
     assert "uv sync" not in portable
     assert 'uv venv --python "${{ matrix.python-version }}"' in portable
-    assert '-e ".[dev,all]"' in portable and '-e "./library[all]"' in portable
+    assert '-e ".[classic,dev]"' in portable and "-e ./library" in portable
+    assert '"gymnasium>=1"' in portable
     assert '"torchrl==$torchrl_version"' in portable and "uv.lock" in portable
 
 
@@ -87,7 +89,12 @@ def test_docker_metadata_keeps_only_exact_releases_latest_and_main():
         "workflow_dispatch": None,
         "push": {"branches": ["main"], "tags": ["v*.*.*"]},
     }
-    assert workflow["env"]["CUDA_VERSION"] == "12.8.1"
+    job = workflow["jobs"]["build"]
+    assert job["strategy"]["matrix"]["include"] == [
+        {"cuda": "12.8.1", "lock": "cuda128", "base": "devel"},
+        {"cuda": "13.2.1", "lock": "cuda132", "base": "base"},
+    ]
+    assert job["env"]["CUDA_VERSION"] == "${{ matrix.cuda }}"
     assert workflow["concurrency"] == {
         "group": "docker-image",
         "cancel-in-progress": False,
@@ -148,7 +155,8 @@ def test_docker_prepares_tag_versions_and_verifies_before_push_only_publication(
         ("main", [], False),
     ],
 )
-def test_docker_publication_never_promotes_an_older_release(tmp_path, ref, tags, promotes):
+@pytest.mark.parametrize("cuda", ["12.8.1", "13.2.1"])
+def test_docker_publication_never_promotes_an_older_release(tmp_path, ref, tags, promotes, cuda):
     root = Path(__file__).resolve().parents[2]
     workflow = YAML(typ="safe").load((root / ".github/workflows/docker.yml").read_text())
     source = next(
@@ -172,7 +180,6 @@ def test_docker_publication_never_promotes_an_older_release(tmp_path, ref, tags,
         )
         executable.chmod(0o755)
     image = workflow["env"]["IMAGE_NAME"]
-    cuda = workflow["env"]["CUDA_VERSION"]
     version = ref.removeprefix("v") if ref != "main" else "edge"
     exact = f"{image}:{version}-cuda{cuda}"
     latest = f"{image}:latest-cuda{cuda}"

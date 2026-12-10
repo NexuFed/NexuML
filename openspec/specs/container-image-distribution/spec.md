@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Defines a reproducible, versioned CUDA container that installs the complete NexuML workspace and is built and published safely from trusted repository revisions.
+Defines reproducible CUDA images built from the same NexuML workspace revision, with separate training and robotics profiles.
 
 ## Requirements
 
 ### Requirement: Complete locked workspace image
 
-The container image SHALL install the locked `nexuml` and `nexuml-library` workspace packages with their `all` extras and the core `dev` extra. Native robotics extras are outside this Python 3.13/CUDA 12.8 profile. The image SHALL identify its NexuML, Python, Ubuntu, and CUDA versions and SHALL target Linux AMD64.
+The Python 3.13 training images SHALL install the locked `nexuml` and `nexuml-library` workspace packages and the `classic`, `dev`, and `rl-worker` dependencies. They SHALL offer the existing CUDA 12.8 release and a current CUDA 13 release without native robotics packages. The images SHALL identify their NexuML, Python, Ubuntu, and CUDA versions and SHALL target Linux AMD64.
 
 #### Scenario: Complete environment is built
 
@@ -21,6 +21,16 @@ The container image SHALL install the locked `nexuml` and `nexuml-library` works
 
 - **WHEN** project metadata requires a dependency resolution that is not represented by the committed lockfile
 - **THEN** the image build fails rather than resolving an uncommitted environment.
+
+### Requirement: Robotics image and private inputs
+
+The CUDA 13.0 robotics image SHALL use the vendor Isaac Sim base and the locked `isaac-image` group. All images SHALL keep experiment data, private scenario libraries, and credentials outside their layers.
+
+#### Scenario: Robotics runtime is selected
+
+- **WHEN** the robotics image is built from the current revision
+- **THEN** it includes Isaac Lab, MuJoCo, and the robot-data stack
+- **AND** it reuses the simulator in the vendor base.
 
 ### Requirement: GPU-independent image construction
 
@@ -43,7 +53,7 @@ The repository SHALL provide a dedicated container workflow that runs on `ubuntu
 #### Scenario: Integrated change reaches main
 
 - **WHEN** a commit is pushed to `main`
-- **THEN** `ubuntu-latest` builds and verifies the container from that exact commit.
+- **THEN** `ubuntu-latest` builds and verifies both training profiles from that exact commit.
 
 #### Scenario: Maintainer validates a revision manually
 

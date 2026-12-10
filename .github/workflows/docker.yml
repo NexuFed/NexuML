@@ -18,7 +18,6 @@ permissions:
   packages: write
 
 env:
-  CUDA_VERSION: 12.8.1
   IMAGE_NAME: ghcr.io/nexufed/nexuml
   LOCAL_IMAGE: nexuml:ci
   PYTHON_VERSION: "3.13"
@@ -27,6 +26,18 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cuda: 12.8.1
+            lock: cuda128
+            base: devel
+          - cuda: 13.2.1
+            lock: cuda132
+            base: base
+    env:
+      CUDA_VERSION: ${{ matrix.cuda }}
 
     steps:
       - uses: actions/checkout@v7
@@ -69,7 +80,7 @@ jobs:
             org.opencontainers.image.description=Complete NexuML CUDA development and training environment
             org.opencontainers.image.vendor=NexuFed AI
             org.opencontainers.image.licenses=Apache-2.0
-            org.opencontainers.image.base.name=nvidia/cuda:${{ env.CUDA_VERSION }}-devel-ubuntu${{ env.UBUNTU_VERSION }}
+            org.opencontainers.image.base.name=nvidia/cuda:${{ env.CUDA_VERSION }}-${{ matrix.base }}-ubuntu${{ env.UBUNTU_VERSION }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -89,10 +100,12 @@ jobs:
         with:
           build-args: |
             CUDA_VERSION=${{ env.CUDA_VERSION }}
+            CUDA_LOCK=${{ matrix.lock }}
+            BASE_CONTAINER=nvidia/cuda:${{ env.CUDA_VERSION }}-${{ matrix.base }}-ubuntu${{ env.UBUNTU_VERSION }}
             PYTHON_VERSION=${{ env.PYTHON_VERSION }}
             UBUNTU_VERSION=${{ env.UBUNTU_VERSION }}
-          cache-from: type=gha,scope=nexuml-cuda
-          cache-to: type=gha,mode=min,scope=nexuml-cuda
+          cache-from: type=gha,scope=nexuml-${{ matrix.lock }}
+          cache-to: type=gha,mode=min,scope=nexuml-${{ matrix.lock }}
           context: .
           labels: ${{ steps.meta.outputs.labels }}
           load: true
@@ -121,6 +134,7 @@ jobs:
             "$LOCAL_IMAGE" -lc '
               python - <<"PY"
           import importlib.metadata
+          import importlib.util
           import os
           import sys
 
@@ -133,6 +147,7 @@ jobs:
           assert torch.version.cuda == ".".join(os.environ["EXPECTED_CUDA"].split(".")[:2])
           assert importlib.metadata.version("nexuml") == os.environ["EXPECTED_VERSION"]
           assert importlib.metadata.version("nexuml-library") == os.environ["EXPECTED_VERSION"]
+          assert not any(importlib.util.find_spec(name) for name in ("isaaclab", "isaacsim", "lerobot", "mujoco"))
           PY
               uv pip check
               nexuml --help >/dev/null

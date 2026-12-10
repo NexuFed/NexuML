@@ -1,4 +1,4 @@
-"""Generate or check the CUDA 12.8 / Python 3.13 / Linux AMD64 dependency lock."""
+"""Generate or check the Python 3.13 Linux AMD64 training image locks."""
 
 import argparse
 import hashlib
@@ -14,10 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 UV_VERSION = "0.13.5"
 INPUT = Path("containers/cuda128.in")
 LOCK = Path("containers/cuda128.txt")
+CUDA_VERSIONS = {"cu128": "12.8.1", "cu132": "13.2.1"}
 FINGERPRINT_PREFIX = "# dependency-input-sha256: "
 
 
-def fingerprint(root: Path) -> str:
+def fingerprint(root: Path, inputs: Path = INPUT) -> str:
     """Hash dependency metadata, not release versions or descriptive metadata.
 
     Returns:
@@ -27,37 +28,45 @@ def fingerprint(root: Path) -> str:
     for relative in ("pyproject.toml", "library/pyproject.toml"):
         manifest = tomllib.loads((root / relative).read_text())
         project = manifest["project"]
-        # Training spectators are opt-in and not selected by this legacy image.
-        project.get("optional-dependencies", {}).pop("spectator", None)
+        groups = manifest.get("dependency-groups", {})
         manifests.append(
             {
                 key: project.get(key)
                 for key in ("name", "requires-python", "dependencies", "optional-dependencies")
             }
-            | {"uv": manifest.get("tool", {}).get("uv", {})}
+            | {
+                "uv": manifest.get("tool", {}).get("uv", {}),
+                "rl-worker": groups.get("rl-worker"),
+            }
         )
-    inputs = {"manifests": manifests, "container": (root / INPUT).read_text()}
-    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    payload = {"manifests": manifests, "container": (root / inputs).read_text()}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def check(root: Path) -> None:
+def check(root: Path, backend: str = "cu128") -> None:
     """Reject missing or stale locks without invoking uv or accessing the network.
 
     Raises:
         ValueError: If the lock is missing or dependency inputs changed.
     """
-    expected = FINGERPRINT_PREFIX + fingerprint(root)
-    if not (root / LOCK).is_file() or expected not in (root / LOCK).read_text().splitlines():
-        raise ValueError("CUDA lock is stale; run python scripts/container_lock.py")
+    inputs = Path("containers") / f"cuda{backend[2:]}.in"
+    lock = inputs.with_suffix(".txt")
+    expected = FINGERPRINT_PREFIX + fingerprint(root, inputs)
+    if not (root / lock).is_file() or expected not in (root / lock).read_text().splitlines():
+        raise ValueError(
+            f"CUDA lock is stale; run python scripts/container_lock.py --backend {backend}"
+        )
 
 
-def generate(root: Path) -> None:
+def generate(root: Path, backend: str = "cu128") -> None:
     """Compile all external dependencies with the pinned uv, without installing packages.
 
     Raises:
         ValueError: If the installed uv version differs from the Docker generator version.
     """
-    input_fingerprint = fingerprint(root)
+    inputs = Path("containers") / f"cuda{backend[2:]}.in"
+    lock = inputs.with_suffix(".txt")
+    input_fingerprint = fingerprint(root, inputs)
     version = subprocess.check_output(["uv", "--version"], text=True).split()[1]
     if version != UV_VERSION:
         raise ValueError(f"CUDA lock generation requires uv {UV_VERSION}, found {version}")
@@ -69,10 +78,10 @@ def generate(root: Path) -> None:
     }
     scratch = Path("/tmp/opencode")
     scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="nexuml-cuda128-", dir=scratch) as temporary:
+    with tempfile.TemporaryDirectory(prefix=f"nexuml-{backend}-", dir=scratch) as temporary:
         output = Path(temporary) / "requirements.txt"
-        if (root / LOCK).exists():
-            output.write_text((root / LOCK).read_text())
+        if (root / lock).exists():
+            output.write_text((root / lock).read_text())
         env.update(TMPDIR=temporary, UV_CACHE_DIR=str(Path(temporary) / "cache"))
         subprocess.run(
             [
@@ -81,17 +90,21 @@ def generate(root: Path) -> None:
                 "compile",
                 "pyproject.toml",
                 "library/pyproject.toml",
-                str(INPUT),
+                str(inputs),
                 "--extra",
-                "all",
+                "classic",
                 "--extra",
                 "dev",
+                "--group",
+                "rl-worker",
                 "--no-emit-package",
                 "nexuml",
                 "--no-emit-package",
                 "nexuml-library",
+                # Resolve published requirements with the container's own backend.
+                "--no-sources",
                 "--torch-backend",
-                "cu128",
+                backend,
                 "--python-version",
                 "3.13",
                 "--python-platform",
@@ -111,23 +124,26 @@ def generate(root: Path) -> None:
             env=env,
             check=True,
         )
-        if fingerprint(root) != input_fingerprint:
+        if fingerprint(root, inputs) != input_fingerprint:
             raise ValueError("Dependency inputs changed during CUDA lock generation; retry")
         header = (
-            f"# Generated by uv {UV_VERSION}; regenerate: python scripts/container_lock.py\n"
-            "# CUDA 12.8.1 / Python 3.13 / Linux AMD64 (manylinux_2_39); all and dev extras.\n"
+            f"# Generated by uv {UV_VERSION}; regenerate: "
+            f"python scripts/container_lock.py --backend {backend}\n"
+            f"# CUDA {CUDA_VERSIONS[backend]} / Python 3.13 / Linux AMD64; "
+            "classic, dev and rl-worker.\n"
             f"{FINGERPRINT_PREFIX}{input_fingerprint}\n"
         )
-        (root / LOCK).write_text(header + output.read_text())
+        (root / lock).write_text(header + output.read_text())
 
 
 def main() -> None:
     """Regenerate by default, or check dependency inputs without resolving anything."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check the input fingerprint only")
+    parser.add_argument("--backend", choices=CUDA_VERSIONS, default="cu128")
     args = parser.parse_args()
     try:
-        (check if args.check else generate)(ROOT)
+        (check if args.check else generate)(ROOT, args.backend)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

@@ -553,7 +553,7 @@ def _open_lance(
         dataset_type = import_module("lerobot_lancedb").LanceDBDataset
         to_lance_column = import_module("lerobot_lancedb.reader").to_lance_column
     except ImportError as exc:
-        raise ImportError("LeRobot Lance data requires the 'nexuml[lerobot-lance]' extra") from exc
+        raise ImportError("LeRobot Lance data requires nexuml-library[robot-data]") from exc
 
     frames = lancedb.connect(root).open_table("frames")
     columns = set(frames.schema.names)

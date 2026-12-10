@@ -31,9 +31,10 @@ def checkout(tmp_path):
     return tmp_path
 
 
-def test_current_lock_passes_without_uv_or_network():
+@pytest.mark.parametrize("backend", ["cu128", "cu132"])
+def test_current_lock_passes_without_uv_or_network(backend):
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/container_lock.py"), "--check"],
+        [sys.executable, str(ROOT / "scripts/container_lock.py"), "--check", "--backend", backend],
         env={**os.environ, "PATH": "", "UV_OFFLINE": "1"},
         capture_output=True,
         text=True,
@@ -120,6 +121,13 @@ def test_backend_constraints_stale_lock(checkout):
         container_lock.check(checkout)
 
 
+def test_rl_worker_dependency_changes_stale_lock(checkout):
+    manifest = checkout / "pyproject.toml"
+    manifest.write_text(manifest.read_text().replace("rl-worker = [", 'rl-worker = ["example", '))
+    with pytest.raises(ValueError, match="stale"):
+        container_lock.check(checkout)
+
+
 def test_missing_lock_fails(checkout):
     (checkout / container_lock.LOCK).unlink()
     with pytest.raises(ValueError, match="stale"):
@@ -145,9 +153,9 @@ def test_generator_is_binary_only_scoped_and_sanitized(checkout, monkeypatch):
         assert env["UV_CACHE_DIR"].startswith(env["TMPDIR"])
         assert command[:3] == ["uv", "pip", "compile"]
         assert command[3:6] == ["pyproject.toml", "library/pyproject.toml", "containers/cuda128.in"]
-        assert command[6:10] == ["--extra", "all", "--extra", "dev"]
+        assert command[6:12] == ["--extra", "classic", "--extra", "dev", "--group", "rl-worker"]
         assert "--all-extras" not in command
-        for flag in ("--generate-hashes", "--only-binary=:all:", "--no-annotate"):
+        for flag in ("--generate-hashes", "--only-binary=:all:", "--no-annotate", "--no-sources"):
             assert flag in command
         assert "--emit-index-annotation" in command
         for flag, value in (
@@ -196,11 +204,11 @@ def test_inputs_changing_during_compile_do_not_replace_lock(checkout, monkeypatc
     assert (checkout / container_lock.LOCK).read_text() == original
 
 
-def test_external_lock_has_hashes_and_exact_cu128_pins():
-    lock = (ROOT / container_lock.LOCK).read_text()
+@pytest.mark.parametrize("profile", ["cuda128", "cuda132"])
+def test_external_lock_has_hashes_and_exact_pins(profile):
+    lock = (ROOT / "containers" / f"{profile}.txt").read_text()
     assert "pyproject.toml" not in lock
     assert "nexuml==" not in lock and "nexuml-library==" not in lock
-    assert not re.search(r"cu13\d*|cuda13|cuda-13", lock)
     assert "--only-binary :all:" in lock or "--only-binary=:all:" in lock
     requirements = [
         line
@@ -210,19 +218,17 @@ def test_external_lock_has_hashes_and_exact_cu128_pins():
     assert requirements
     for requirement in requirements:
         assert re.fullmatch(
-            r"[a-z0-9_.-]+==[^\s]+(?:\s+--hash=sha256:[a-f0-9]{64})+", requirement
+            r"[a-z0-9_.-]+(?:\[[a-z0-9_,]+\])?==\S+(?:\s+--hash=sha256:[a-f0-9]{64})+",
+            requirement,
         ), requirement
-    for name, version in {
-        "torch": "2.11.0+cu128",
-        "torchaudio": "2.11.0+cu128",
-        "torchvision": "0.26.0+cu128",
-        "torchcodec": "0.11.1+cu128",
-    }.items():
-        assert any(line.startswith(f"{name}=={version} ") for line in requirements)
+    for pin in (ROOT / "containers" / f"{profile}.in").read_text().splitlines():
+        if pin.startswith(("torch==", "torchaudio", "torchvision", "torchcodec")):
+            assert any(line.startswith(f"{pin} ") for line in requirements)
     assert any(line.startswith("nvidia-dali-cuda120==") for line in requirements)
     assert any(line.startswith("torchrl==") for line in requirements)
     assert not any(
-        line.startswith(("isaaclab==", "isaacsim==", "lerobot==")) for line in requirements
+        line.startswith(("isaaclab==", "isaacsim==", "lerobot==", "mujoco=="))
+        for line in requirements
     )
     assert re.search(
         r"nvidia-dali-cuda120==[^\n]+(?:\n    --hash=sha256:[^\n]+)+"
@@ -241,14 +247,14 @@ def test_docker_checks_before_hash_sync_and_only_installs_local_projects():
     for path in (
         "pyproject.toml",
         "library/pyproject.toml",
-        str(container_lock.INPUT),
-        str(container_lock.LOCK),
+        "containers/${CUDA_LOCK}.in",
+        "containers/${CUDA_LOCK}.txt",
         "scripts/container_lock.py",
     ):
         assert path in docker[:check]
     assert "uv.lock" not in docker and "uv sync" not in docker
     assert "--require-hashes --only-binary :all:" in docker[sync:source_copy]
-    assert "--torch-backend cu128" in docker[sync:source_copy]
+    assert '--torch-backend "$backend"' in docker[sync:source_copy]
     assert "--python /env/bin/python" in docker[sync:source_copy]
     assert (
         "uv pip install --python /env/bin/python --no-deps --editable . --editable ./library"

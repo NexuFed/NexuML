@@ -71,12 +71,8 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
                 "--locked",
                 "--python",
                 "3.12",
-                "--extra",
-                "library",
-                "--extra",
-                "ray",
-                "--extra",
-                "reinforcement",
+                "--group",
+                "rl-worker",
             ],
             "project_files": [
                 "README.md",
@@ -99,12 +95,8 @@ def test_project_profile_supplies_locked_setup_and_private_local_environments():
         "--locked",
         "--python",
         "3.12",
-        "--extra",
-        "library",
-        "--extra",
-        "ray",
-        "--extra",
-        "reinforcement",
+        "--group",
+        "rl-worker",
     ]
     assert first.entrypoint_num_gpus == 1
     assert first.entrypoint_resources == {}
@@ -283,7 +275,7 @@ def test_cli_profile_replaces_execution_then_applies_overrides(tmp_path, monkeyp
     monkeypatch.setattr(execution, "run", lambda spec, **_: submitted.append(spec) or "ray_profile")
     monkeypatch.setattr(compiler, "compile", lambda *_: pytest.fail("compiled locally"))
     monkeypatch.setattr(lightning, "NexuSession", lambda **_: pytest.fail("trained locally"))
-    setup = ["uv", "sync", "--locked", "--extra", "isaac", "--extra", "ray"]
+    setup = ["uv", "sync", "--locked", "--extra", "robotics"]
     result = runner.invoke(
         main.app,
         [
@@ -540,9 +532,7 @@ def test_documented_cartpole_submission_keeps_setup_and_outputs_explicit(monkeyp
         "--python",
         "3.12",
         "--extra",
-        "isaac",
-        "--extra",
-        "ray",
+        "robotics",
     ]
     assert scenario.execution.verify == "/certs/ca.pem"
     assert scenario.execution.entrypoint_num_gpus == 1

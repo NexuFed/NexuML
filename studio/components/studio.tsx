@@ -223,7 +223,7 @@ function Workbench() {
     <p>{boot.error?.message ?? incompatible ?? runtime.error?.message ?? catalog.error?.message ?? "Verifying the selected local NexuML installation and discovering its native I/O catalog…"}</p>
     {draft && <p>Your draft and unapplied buffers are retained. Editing is blocked until discovery succeeds.</p>}
     {runtime.data && <p>NexuML {runtime.data.nexuml_version} · Python {runtime.data.python_version} · <code>{runtime.data.python_executable}</code></p>}
-    <p>Check the launcher terminal for startup errors. For a tool installation: <code>uv tool install &quot;nexuml[api,library]&quot;</code>. For an existing project: <code>nexuml-studio --python /path/to/project/.venv/bin/python .</code>. Stop the old launcher with Ctrl-C before changing runtimes. Nothing is installed automatically.</p>
+    <p>Check the launcher terminal for startup errors. For a tool installation: <code>uv tool install &quot;nexuml[studio]&quot;</code>. For an existing project: <code>nexuml-studio --python /path/to/project/.venv/bin/python .</code>. Stop the old launcher with Ctrl-C before changing runtimes. Nothing is installed automatically.</p>
     <Button onClick={()=>{if(connection){void runtime.refetch();if(runtime.data && !incompatible)void catalog.refetch();}else void boot.refetch();}}>Retry connection</Button></main>;
   return <main className="workbench">
     <header className="topbar"><div className="brand"><Layers size={22}/>NexuML <span>STUDIO</span></div>
@@ -336,7 +336,7 @@ function Workbench() {
       <h1>Start with a scenario.</h1><p>Try a small CPU example, choose an installed recipe, or open NexuML YAML. Your configuration stays local. NexuML runs it.</p>
       <div className="toolbar"><Button className="primary" disabled={pending || !exampleAvailable || runtime.isError} onClick={tryExample}>Try an example</Button><Button disabled={pending} onClick={()=>setFileAction("recipe")}>Choose a recipe</Button><Button disabled={pending} onClick={()=>setFileAction("open")}>Open YAML</Button></div>
       <p className="muted">The example uses generated data, one CPU epoch and no downloads. Loading resolves trusted Python; training starts only after you confirm Run.</p>
-      {!exampleAvailable && <p className="field-error">The example is not available in this Python environment. Install the base library in the same environment, for example <code>uv tool install --reinstall &quot;nexuml[api,library]&quot;</code> for a tool installation, then restart Studio. Or choose another installed recipe / open YAML.</p>}
+      {!exampleAvailable && <p className="field-error">The example is not available in this Python environment. Install the base library in the same environment, for example <code>uv tool install --reinstall &quot;nexuml[studio]&quot;</code> for a tool installation, then restart Studio. Or choose another installed recipe / open YAML.</p>}
     </section>}
     <section className="diagnostics" aria-label="Problems and checks"><div className="diagnostic-heading"><Button aria-expanded={expandedProblems} onClick={()=>{setProblemsOpen(!expandedProblems);setDismissedBuild(build?.id ?? "");}}>Problems ({problemCount})<ChevronDown size={14}/></Button><span>Build: {buildStatus}</span><span className="muted">{runtime.isError ? "Runtime disconnected" : `Local runtime · NexuML ${runtime.data.nexuml_version}`}</span></div>
       <div role="status">{pending ? "Waiting for selected NexuML…" : message}</div>

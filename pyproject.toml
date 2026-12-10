@@ -47,12 +47,28 @@ Issues = "https://github.com/NexuFed/NexuML/issues"
 Releases = "https://github.com/NexuFed/NexuML/releases"
 
 [project.optional-dependencies]
-api = [
-    "fastapi>=0.115",
-    "uvicorn>=0.29",
-    "websockets>=13",
-    "psutil>=5.9.8",
+classic = [
+    "nexuml[studio]",
+    "nexuml-library[classic]>=0.2,<0.3",
+    "mlflow>=2.0",
+    "optuna>=3.0",
+    "nvidia-dali-cuda120; sys_platform == 'linux'",
+    "onnxscript>=0.1",
+    "Pillow>=10",
+    "soundfile>=0.12",
+    "imageio[ffmpeg]>=2.37",
+    "imageio-ffmpeg>=0.6",
+    "ray[default,train]>=2.57,<2.59",
+    "kubernetes>=36",
+    "boto3>=1.34",
 ]
+robotics = [
+    "nexuml-library[robotics]>=0.2,<0.3",
+    "ray[default,train]>=2.57,<2.59",
+    "kubernetes>=36",
+    "boto3>=1.34",
+]
+all = ["nexuml[classic,robotics]"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
@@ -60,99 +76,33 @@ dev = [
     "ruff>=0.4",
     "ty",
 ]
-audio = [
-    "soundfile>=0.12",
-]
-data = [
-    "tqdm>=4.66",
-]
-lance = [
-    "lancedb>=0.42.1",
-]
-hdf5 = [
-    "nexuml-library[hdf5]>=0.2,<0.3",
-]
-mcap = [
-    "nexuml-library[mcap]>=0.2,<0.3",
-]
-tracking = [
-    "mlflow>=2.0",
-]
-tuning = [
-    "optuna>=3.0",
-]
-dali = [
-    "nvidia-dali-cuda120; sys_platform == 'linux'",
-]
-export = [
-    "onnxscript>=0.1",
-    "Pillow>=10",
-    "soundfile>=0.12",
-]
-ray = [
-    "ray[default,train]>=2.57,<2.59",
-]
-reinforcement = [
-    "torchrl>=0.14",
-    "gymnasium>=1",
-]
-rendering = [
-    "Pillow>=10",
-]
-spectator = [
-    "nexuml-library[spectator]>=0.2,<0.3",
-]
-video = [
-    "nexuml[rendering]",
-    "imageio[ffmpeg]>=2.37",
-    "imageio-ffmpeg>=0.6",
-]
-kubernetes = [
-    "kubernetes>=36",
-]
-s3 = [
-    "boto3>=1.34",
-]
-library = [
+
+studio = [
     "nexuml-library>=0.2,<0.3",
-]
-robots = [
-    "nexuml-library[robots]>=0.2,<0.3",
-]
-isaac = [
-    "nexuml-library[isaac]>=0.2,<0.3",
-    "hydra-core>=1.4.0rc3",
-]
-lerobot = [
-    "nexuml-library[lerobot]>=0.2,<0.3",
-]
-lerobot-lance = [
-    "nexuml[lance,lerobot]",
-    "lerobot-lancedb>=0.3.1",
-]
-mujoco = [
-    "nexuml-library[mujoco]>=0.2,<0.3",
-]
-all = [
-    "nexuml[api,library,audio,data,tracking,tuning,dali,export,ray,kubernetes,s3,reinforcement,rendering,video]",
+    "fastapi>=0.115",
+    "uvicorn>=0.29",
+    "websockets>=13",
+    "psutil>=5.9.8",
 ]
 
 [dependency-groups]
+# Gives the workspace lock one PyTorch wheel family without pinning editable consumers.
+workspace-cuda130 = ["torch", "torchaudio", "torchvision", "torchcodec"]
 # Primary Physical AI workspace; use scripts/sync_physical_ai.py for its source-build allowlist.
-physical-ai = ["nexuml[isaac,lerobot-lance,ray,hdf5]", "isaaclab-arena", "lerobot[smolvla]"]
+physical-ai = ["nexuml[robotics]", "isaaclab-arena"]
+# Learners and test jobs that need reinforcement without a native simulator.
+rl-worker = ["nexuml-library>=0.2,<0.3", "torchrl>=0.14", "gymnasium>=1", "ray[default,train]>=2.57,<2.59"]
 # Newton/MJWarp headless workers use Lab without the Isaac Sim/Kit extra.
-isaac-kitless = ["nexuml[library,reinforcement]", "isaaclab>=3.0,<3.1", "hydra-core>=1.4.0rc3"]
-# Root-only backend/source selection is not inherited by editable consumers.
-native-sources = [
-    "mujoco-usd-converter>=0.6.1",
-    "torch",
-    "torchvision",
-    "torchaudio",
-    "torchcodec",
-    "cuda-toolkit[npp]",  # TorchCodec's CUDA wheel links NPP even for CPU decoding.
-]
+isaac-kitless = [{ include-group = "rl-worker" }, "isaaclab>=3.0,<3.1", "hydra-core>=1.4.0rc3"]
 # The workstation already supplies Isaac Sim/Kit. Hydra 1.4 no longer needs the source-only ANTLR runtime.
-isaac-image = ["nexuml[all,dev]", "nexuml-library[all,mujoco,video]", "isaaclab[ov,viser]>=3.0", "hydra-core>=1.4.0rc3"]
+isaac-image = [
+    "nexuml[classic,dev]",
+    "nexuml-library[mujoco,robot-data]",
+    "isaaclab[ov,viser]>=3.0",
+    "hydra-core>=1.4.0rc3",
+    "lerobot[smolvla]",
+    "mujoco-usd-converter>=0.6.1",
+]
 
 [project.scripts]
 nexuml = "nexuml.cli.main:app"
@@ -225,18 +175,22 @@ extra-paths = [
 exclude = ["docs"]
 
 [tool.uv]
-default-groups = ["native-sources"]
+default-groups = []
 # Standalone repository validation target, not published Python/backend restrictions.
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.12'"]
 # Native Lab/Sim dependencies publish prerelease wheels on NVIDIA's index.
 index-strategy = "first-index"
 prerelease = "if-necessary"
 override-dependencies = [
-    "packaging>=25.0",
+    "hydra-core>=1.4.0rc3", # isaaclab-arena
+    # Keep the native override local so the classic image honors DALI and virtualenv.
+    { package = { name = "ovphysx" }, dependencies = ["packaging>=25.0"] },
     # Match the upstream releases with conflicting metadata without pinning their selection.
     { package = { name = "isaacsim-core", version = "6.2.0.0" }, dependencies = ["filelock>=4.2.1,<5"] },
     { package = { name = "isaaclab", version = "3.0.0" }, dependencies = ["transformers>=5.22,<5.23"] },
     { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
+    # Sim and Arena use the same ONNX Runtime module; keep the workspace's CPU provider.
+    { package = { name = "isaacsim-robot", version = "6.2.0.0" }, dependencies = ["onnxruntime>=1.26,<2"] },
     # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
     "numpy>=2.2; python_version < '3.14'",
     "numpy>=2.3.3; python_version >= '3.14'",
@@ -245,8 +199,11 @@ override-dependencies = [
     "requests>=2.32.4",
     # Sim and LeRobot must share one cv2 provider, not overwrite each other's files.
     { package = { name = "lerobot" }, dependencies = ["opencv-python-headless-noffmpeg>=4.14.0.94rc3"] },
+    # This CUDA TorchCodec wheel links NPP even for CPU decoding.
+    { package = { name = "torchcodec", version = "0.17.0+cu130" }, dependencies = ["cuda-toolkit[npp]"] },
 ]
 exclude-dependencies = [
+    { package = { name = "isaacsim-robot", version = "6.2.0.0" }, dependencies = ["onnxruntime-gpu"] },
     { package = { name = "lerobot" }, dependencies = ["opencv-python-headless"] },
 ]
 
@@ -270,10 +227,10 @@ members = ["library"]
 
 [tool.uv.sources]
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena.git", branch = "main" }
-torch = [{ index = "pytorch-cu130", group = "native-sources" }]
-torchvision = [{ index = "pytorch-cu130", group = "native-sources" }]
-torchaudio = [{ index = "pytorch-cu130", group = "native-sources" }]
-torchcodec = [{ index = "pytorch-cu130", group = "native-sources" }]
+torch = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]
+torchvision = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]
+torchaudio = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]
+torchcodec = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]
 isaaclab = { index = "nvidia-pypi" }
 mujoco-usd-converter = { index = "pypi" }
 nvidia-dali-cuda120 = [{ index = "nvidia-pypi" }]

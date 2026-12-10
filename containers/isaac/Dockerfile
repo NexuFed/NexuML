@@ -29,9 +29,10 @@ ENV VIRTUAL_ENV=/env \
 WORKDIR /opt/nexuml
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY library/pyproject.toml library/README.md library/LICENSE ./library/
-# Only workspace packages are built. Every third-party package must have a wheel.
-RUN uv sync --locked --python /isaac-sim/kit/python/bin/python3 \
-    --group isaac-image --no-build --no-install-workspace --no-cache
+COPY scripts/sync_physical_ai.py ./scripts/
+# Use the existing source-build allowlist for the robotics dependencies.
+RUN /isaac-sim/kit/python/bin/python3 scripts/sync_physical_ai.py /env \
+    --group isaac-image --python /isaac-sim/kit/python/bin/python3
 COPY src ./src
 COPY library/src ./library/src
 RUN uv build --no-build --python /env/bin/python --wheel --all-packages --out-dir /tmp/workspace-wheels \

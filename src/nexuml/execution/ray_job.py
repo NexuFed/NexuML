@@ -316,7 +316,9 @@ def _submit_ray_job(
     try:
         from ray.job_submission import JobSubmissionClient
     except ImportError as error:
-        raise RuntimeError("Ray Jobs execution requires the nexuml[ray] extra") from error
+        raise RuntimeError(
+            "Ray Jobs execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     # The outer transport never crosses the worker configuration boundary.
     inner = execution.inner

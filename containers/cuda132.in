@@ -1,0 +1,6 @@
+# Current training runtime, without the robotics workspace groups.
+torch==2.15.0+cu132
+torchaudio==2.11.1+cu132
+torchvision==0.29.2+cu132
+torchcodec==1.0.0+cu132
+cuda-toolkit[npp]==13.2.2

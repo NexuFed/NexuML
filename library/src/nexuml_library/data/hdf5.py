@@ -143,7 +143,7 @@ def _h5py():
     try:
         return import_module("h5py")
     except ImportError as exc:
-        raise ImportError("HDF5 episode data requires the 'nexuml[hdf5]' extra") from exc
+        raise ImportError("HDF5 episode data requires nexuml-library[robot-data]") from exc
 
 
 def _local_link(group, path, h5):

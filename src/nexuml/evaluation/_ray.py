@@ -31,7 +31,9 @@ def require_ray_runtime():
     try:
         import ray
     except ImportError as error:
-        raise ImportError("Ray snapshot evaluation requires nexuml[ray]") from error
+        raise ImportError(
+            "Ray snapshot evaluation requires nexuml[classic] or nexuml[robotics]"
+        ) from error
     if not ray.is_initialized():
         raise ValueError(
             "Connect to an existing Ray runtime before selecting Ray snapshot evaluation"

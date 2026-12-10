@@ -15,6 +15,8 @@ def main() -> None:
     """Run one uv sync against the explicitly selected environment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("environment", type=Path)
+    parser.add_argument("--group", choices=("physical-ai", "isaac-image"), default="physical-ai")
+    parser.add_argument("--python", default="3.12")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--dev", action="store_true", help="Include the project's test tools.")
     args = parser.parse_args()
@@ -22,7 +24,9 @@ def main() -> None:
     with (ROOT / "uv.lock").open("rb") as file:
         lock = tomllib.load(file)
     registry = {entry["name"] for entry in lock["package"] if "registry" in entry["source"]}
-    command = ["uv", "sync", "--locked", "--python", "3.12", "--group", "physical-ai"]
+    command = ["uv", "sync", "--locked", "--python", args.python, "--group", args.group]
+    if args.group == "isaac-image":
+        command.extend(["--no-install-workspace", "--no-cache"])
     if args.dev:
         command.extend(["--extra", "dev"])
     for package in sorted(registry - SOURCE_BUILDS):

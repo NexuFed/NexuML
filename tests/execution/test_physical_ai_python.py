@@ -292,9 +292,12 @@ class PhysicalAIPythonTest(unittest.TestCase):
                         "version": "0",
                         "requires-python": "==" + version + ".*",
                         "dependencies": [
-                            "nexuml[dev,all,dali] @ " + Path(matrix["wheels"][0]["path"]).as_uri(),
-                            "nexuml-library[all] @ " + Path(matrix["wheels"][1]["path"]).as_uri(),
+                            "nexuml[classic,dev] @ " + Path(matrix["wheels"][0]["path"]).as_uri(),
+                            "nexuml-library[classic] @ "
+                            + Path(matrix["wheels"][1]["path"]).as_uri(),
                             "torch==2.14.1",
+                            "torchrl>=0.14",
+                            "gymnasium>=1",
                             "numpy==" + {"3.13": "2.3.1", "3.14": "2.3.3"}[version],
                         ],
                     },

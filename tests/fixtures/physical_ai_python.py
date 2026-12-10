@@ -173,10 +173,12 @@ def run_matrix(record: dict, root: Path, env: dict, stage, python_version: str):
 
     dependencies = [
         f"{wheel['package']}[{extras}] @ {Path(wheel['path']).as_uri()}"
-        for wheel, extras in zip(matrix["wheels"], ("dev,all,dali", "all"), strict=True)
+        for wheel, extras in zip(matrix["wheels"], ("classic,dev", "classic"), strict=True)
     ]
     dependencies += [
         "torch==2.14.1",
+        "torchrl>=0.14",
+        "gymnasium>=1",
         "numpy==" + {"3.13": "2.3.1", "3.14": "2.3.3"}[python_version],
     ]
     uv = tomllib.loads((source / "pyproject.toml").read_text())["tool"]["uv"]

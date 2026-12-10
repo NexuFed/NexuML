@@ -43,7 +43,7 @@ NexuML separates **reusable implementations** from **experiment composition**. D
 Create or activate your project's Python environment, then install the framework with the reusable base library:
 
 ```bash
-pip install "nexuml[library]"
+pip install nexuml-library
 ```
 
 Install only the framework and CLI when you want to provide all components yourself:

@@ -117,12 +117,14 @@ WORKDIR /workspace
 # Check and install locked external dependencies before copying source.
 COPY --chown=${UID}:${GID} pyproject.toml ./
 COPY --chown=${UID}:${GID} library/pyproject.toml library/
-COPY --chown=${UID}:${GID} containers/cuda128.in containers/cuda128.txt containers/
+ARG CUDA_LOCK=cuda128
+COPY --chown=${UID}:${GID} containers/${CUDA_LOCK}.in containers/${CUDA_LOCK}.txt containers/
 COPY --chown=${UID}:${GID} scripts/container_lock.py scripts/
 RUN --mount=type=cache,target=/home/${USERNAME}/.cache/uv,uid=${UID},gid=${GID} \
-    python scripts/container_lock.py --check \
+    backend="cu${CUDA_LOCK#cuda}" \
+    && python scripts/container_lock.py --check --backend "$backend" \
     && uv pip sync --python /env/bin/python --require-hashes --only-binary :all: \
-        --torch-backend cu128 containers/cuda128.txt
+        --torch-backend "$backend" "containers/${CUDA_LOCK}.txt"
 
 COPY --chown=${UID}:${GID} . .
 RUN --mount=type=cache,target=/home/${USERNAME}/.cache/uv,uid=${UID},gid=${GID} \
