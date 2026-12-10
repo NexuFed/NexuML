@@ -18,8 +18,8 @@ if TYPE_CHECKING:
         PolicyEvaluationSpec,
         ReinforcementLearningSpec,
     )
+    from nexuml.interaction import task_sampling
     from nexuml.interaction.runtime import EnvironmentRuntime
-    from nexuml.interaction.task_sampling import SceneTaskContract, SceneTaskSampling
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +194,7 @@ class EnvironmentBuildContext:
     render_mode: Literal["rgb_array"] | None = None
     viewer: PlaybackViewer | None = None
     spectator_port: int | None = None
-    scene_sampling: "SceneTaskSampling | None" = None
+    scene_sampling: "task_sampling.SceneTaskSampling | None" = None
 
     def __post_init__(self) -> None:
         if self.purpose not in ("train", "eval", "play"):
@@ -287,7 +287,7 @@ class EnvironmentDefinition(ComponentDefinition):
     def validate_local_task_sequence(self, tasks: tuple["EnvironmentDefinition", ...]) -> None:
         """Check whether the provider can open each task in one bounded job."""
 
-    def describe_scene_tasks(self) -> "SceneTaskContract | None":
+    def describe_scene_tasks(self) -> "task_sampling.SceneTaskContract | None":
         """Return the choices admitted within an installed scene, if supported."""
         return None
 
