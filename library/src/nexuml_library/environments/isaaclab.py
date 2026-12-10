@@ -356,6 +356,15 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         elif viewer != "headless":
             raise ValueError(f"Isaac {viewer} playback is not qualified")
 
+    def validate_local_task_sequence(self, tasks: tuple[EnvironmentDefinition, ...]) -> None:
+        """Require one task for this job; the native app cannot restart between batches.
+
+        Raises:
+            ValueError: If collecting the sequence would require another native environment.
+        """
+        if len(tasks) != 1 or tasks[0] != self:
+            raise ValueError("Isaac direct collection requires one task per native job scope")
+
     def build(self, context: EnvironmentBuildContext) -> "EnvironmentRuntime":
         if self.arena_factory is not None and context.render_mode is not None:
             raise ValueError("Arena composition supports headless state execution only")

@@ -237,6 +237,62 @@ def build_collector(
         raise
 
 
+class TaskBatchCollector:
+    """Run one direct collector at a time over complete task batches."""
+
+    def __init__(self, tasks, segments, policy, device, rank, *, contract):
+        self.tasks = tasks
+        self.segments = segments
+        self.rollout_policy = policy
+        self.device = device
+        self.rank = rank
+        self.contract = contract
+        self.current_task = None
+        self._active = None
+
+    @property
+    def policy(self):
+        return self._active.policy
+
+    def update_policy_weights_(self, weights):
+        self._active.update_policy_weights_(weights)
+
+    def __iter__(self):
+        for task, settings in self.segments:
+            frames = settings.frames_per_batch
+            self.current_task = task
+            self._active = build_collector(
+                self.tasks[task],
+                settings,
+                self.rollout_policy,
+                self.device,
+                self.rank,
+                contract=self.contract,
+            )
+            try:
+                rollouts = iter(self._active)
+                for _ in range(settings.total_frames // frames):
+                    batch = next(rollouts, None)
+                    if batch is None or batch.numel() != frames or batch.names[-1] != "time":
+                        raise RuntimeError(
+                            "Task collector did not produce its full on-policy batch"
+                        )
+                    yield batch
+            except BaseException as error:
+                try:
+                    self.shutdown()
+                except BaseException as cleanup:
+                    error.add_note(f"Task collector cleanup also failed: {cleanup}")
+                raise
+            else:
+                self.shutdown()
+
+    def shutdown(self):
+        if self._active is not None:
+            collector, self._active = self._active, None
+            collector.shutdown()
+
+
 class RolloutDataset(IterableDataset):
     """Each iteration requests one rollout; no hidden epoch-hook collection."""
 

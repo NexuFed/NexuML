@@ -142,6 +142,7 @@ class NexuRLLightningModule(L.LightningModule):
         if not isinstance(self.algorithm, torch.nn.Module):
             raise TypeError("RL algorithms must build a checkpointable nn.Module")
         self._collector = None
+        self._bounded_collector_factory = None
         self.spectator_port: int | None = None
         self._evaluation_cache = None
         self._pending_evaluation: tuple[tuple, ProcessEvaluation | RayEvaluation] | None = None
@@ -220,7 +221,8 @@ class NexuRLLightningModule(L.LightningModule):
                     * self.training_spec.collector.num_envs_per_collector
                 )
             with self._rank_guard("collector setup"):
-                self._collector = build_collector(
+                factory = self._bounded_collector_factory or build_collector
+                self._collector = factory(
                     self.scenario.interaction.environment,
                     self._fit_training(
                         total_frames=remaining // world_size, frames_per_batch=rank_batch, seed=seed

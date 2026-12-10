@@ -278,6 +278,9 @@ class EnvironmentDefinition(ComponentDefinition):
         """
         raise ValueError("This environment does not support interactive local fit")
 
+    def validate_local_task_sequence(self, tasks: tuple["EnvironmentDefinition", ...]) -> None:
+        """Check whether the provider can open each task in one bounded job."""
+
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Require provider opt-in before continuous policy interaction.
 

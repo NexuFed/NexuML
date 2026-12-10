@@ -2,6 +2,7 @@
 
 from nexuml.training.lightning import NexuSession, TrainResult, train
 from nexuml.training.local_fit import (
+    EnvironmentSamplingSpec,
     LocalFitResult,
     SampleEvaluation,
     SampleScope,
@@ -14,6 +15,7 @@ from nexuml.training.local_fit import (
 __all__ = [
     "NexuSession",
     "TrainResult",
+    "EnvironmentSamplingSpec",
     "LocalFitResult",
     "SampleEvaluation",
     "SampleScope",

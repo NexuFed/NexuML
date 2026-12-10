@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 import pytest
 import torch
+from pydantic import ValidationError
 from tensordict import TensorDict
 
 from nexuml.core.compiler import compile
@@ -29,7 +30,8 @@ from nexuml.core.types import (
     TrainingSpec,
 )
 from nexuml.data.dataset import NexuDataset
-from nexuml.training import local_fit, local_fit_manifest
+from nexuml.interaction.runtime import InteractionStep
+from nexuml.training import EnvironmentSamplingSpec, local_fit, local_fit_manifest
 from nexuml.training.local_fit import _check_recipe, _state_hash
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
@@ -95,6 +97,223 @@ def _interactive_example():
     scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=8)
     actor = CompiledPolicy.from_pipeline(compile(scenario))
     return scenario, actor.state_dict()
+
+
+def _weighted_interactive_request():
+    scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=2)
+    scenario.training.collector = scenario.training.collector.model_copy(
+        update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
+    )
+    provider = scenario.interaction.environment
+    tasks = {
+        "short": provider.model_copy(update={"task": "Synthetic-Short"}),
+        "long": provider.model_copy(update={"task": "Synthetic-Long"}),
+    }
+    state = CompiledPolicy.from_pipeline(compile(scenario)).state_dict()
+    return {
+        "trusted_recipe": scenario,
+        "initial_tensors": state,
+        "model_manifest": local_fit_manifest(scenario, state, global_version="round-1"),
+        "global_version": "round-1",
+        "budget": {"frames": 256},
+        "seed": 4,
+        "environment_tasks": tasks,
+        "environment_sampling": EnvironmentSamplingSpec(
+            unit="transition", weights={"short": 1.0, "long": 1.0}
+        ),
+    }
+
+
+@pytest.mark.parametrize("reason", ["units", "unknown", "placement", "budget", "rounding", "scope"])
+def test_weighted_interactive_admission_precedes_environment_allocation(monkeypatch, reason):
+    args = _weighted_interactive_request()
+    recipe = args["trusted_recipe"]
+    tasks = args["environment_tasks"]
+    if reason == "units":
+        contract = tasks["short"].contract
+        data = contract.model_dump()
+        data["actions"]["action"]["physical"]["units"] = ("deg",)
+        tasks["short"] = tasks["short"].model_copy(
+            update={"contract": type(contract).model_validate(data)}
+        )
+        expected = "actions field"
+    elif reason == "unknown":
+        tasks.pop("short")
+        expected = "unauthorized task"
+    elif reason == "placement":
+        recipe.training.collector = recipe.training.collector.model_copy(
+            update={"backend": "process"}
+        )
+        expected = "fresh direct synchronous"
+    elif reason == "budget":
+        args["budget"] = {"frames": 192}
+        expected = "whole rollouts"
+    elif reason == "rounding":
+        args["environment_sampling"] = EnvironmentSamplingSpec(
+            unit="transition", weights={"short": 1.0, "long": 3.0}
+        )
+        expected = "cannot be realized"
+    else:
+        expected = "one task per native job scope"
+    monkeypatch.setattr(IsaacLabEnvironment, "build", lambda *_: pytest.fail("allocated simulator"))
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
+    with pytest.raises(ValueError, match=expected):
+        local_fit(**args)
+
+
+def test_weighted_environment_rejects_empty_mass():
+    with pytest.raises(ValidationError, match="positive total weight"):
+        EnvironmentSamplingSpec(unit="transition", weights={"short": 0.0})
+
+
+def test_weighted_environment_rounds_whole_batches_with_stable_ties(monkeypatch):
+    from nexuml.training.local_fit import _environment_batches
+
+    args = _weighted_interactive_request()
+    recipe = args["trusted_recipe"]
+    tasks = args["environment_tasks"]
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_local_task_sequence", lambda *_: None)
+    with_rounding = EnvironmentSamplingSpec(
+        unit="transition", weights={"short": 0.1, "long": 0.3}, rounding="largest_remainder"
+    )
+    training = recipe.training.model_copy(update={"seed": args["seed"]})
+    segments, frames = _environment_batches(
+        recipe.interaction.environment, tasks, with_rounding, training, "cpu"
+    )
+    assert frames == {"short": 0, "long": 256}
+    assert [(task, spec.total_frames) for task, spec in segments] == [("long", 256)]
+
+
+@pytest.mark.parametrize("failure", [None, "setup", "step", "close"])
+def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
+    monkeypatch, failure
+):
+    from nexuml.evaluation.policy import evaluate_policy
+    from nexuml.training.reinforcement import NexuRLLightningModule
+
+    args = _weighted_interactive_request()
+    remaining = set()
+    events = []
+    starts = []
+    counts = {"Synthetic-Short": 0, "Synthetic-Long": 0}
+    evaluation_steps = []
+
+    class Runtime:
+        def __init__(self, definition, context):
+            if failure == "setup":
+                raise RuntimeError("Injected setup failure")
+            self.name = definition.task
+            assert not remaining
+            remaining.add(self.name)
+            events.append(("build", self.name, context.seed))
+            self.contract = definition.contract.model_copy(update={"num_envs": context.num_envs})
+            self.shape = () if context.num_envs == 1 else (context.num_envs,)
+            self.elapsed = torch.zeros(self.shape, dtype=torch.int64)
+            self.duration = 2 if self.name.endswith("Short") else 4
+            self.purpose = context.purpose
+
+        def reset(self, *, seed=None, mask=None):
+            if mask is None:
+                self.elapsed.zero_()
+            else:
+                self.elapsed.masked_fill_(mask.reshape(self.shape), 0)
+            return self.observation()
+
+        def observation(self):
+            state = self.elapsed.unsqueeze(-1).float().expand(*self.shape, 15) / self.duration
+            return TensorDict({"observation": state.clone()}, self.shape)
+
+        def step(self, action):
+            if failure == "step":
+                raise RuntimeError("Injected step failure")
+            if self.purpose == "eval":
+                evaluation_steps.append(self.name)
+            else:
+                counts[self.name] += self.elapsed.numel()
+            self.elapsed.add_(1)
+            return InteractionStep(
+                observation=self.observation(),
+                reward=1 - action["action"].square().mean(dim=-1, keepdim=True),
+                terminated=(self.elapsed == self.duration).unsqueeze(-1),
+                truncated=torch.zeros((*self.shape, 1), dtype=torch.bool),
+            )
+
+        def close(self):
+            remaining.remove(self.name)
+            events.append(("close", self.name))
+            if failure == "close":
+                raise RuntimeError("Injected close failure")
+
+    training_step = NexuRLLightningModule.training_step
+
+    def observe_start(module, rollout, batch_idx):
+        if batch_idx == 0:
+            assert module.trainer.global_step == int(module.algorithm.updates) == 0
+            assert all(not optimizer.state for optimizer in module.trainer.optimizers)
+            starts.append(_state_hash(module.policy.state_dict()))
+        return training_step(module, rollout, batch_idx)
+
+    monkeypatch.setattr(NexuRLLightningModule, "training_step", observe_start)
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_local_task_sequence", lambda *_: None)
+    monkeypatch.setattr(
+        IsaacLabEnvironment, "build", lambda definition, ctx: Runtime(definition, ctx)
+    )
+    if failure:
+        with pytest.raises(RuntimeError, match=f"Injected {failure} failure"):
+            local_fit(**args)
+        assert not remaining
+        return
+    result = local_fit(**args)
+    assert not remaining
+    assert [event[0] for event in events] == ["build", "close", "build", "close"]
+    assert counts == {"Synthetic-Short": 128, "Synthetic-Long": 128}
+    assert result.provenance["stop_reason"] == "transition_limit"
+    short, long = (result.provenance["tasks"][name] for name in ("short", "long"))
+    assert short["completed_episodes"] == 64 and long["completed_episodes"] == 32
+    for task in (short, long):
+        assert task["frames"] == task["planned_frames"] == 128
+        assert task["rollout_batches"] == 1
+        assert task["optimizer_steps"] > 0
+    assert (
+        result.provenance["optimizer_steps"] == short["optimizer_steps"] + long["optimizer_steps"]
+    )
+    assert result.episodes == 96
+    assert set(result.updated_tensors) == set(args["initial_tensors"])
+    evaluation = args["trusted_recipe"].model_copy(deep=True)
+    evaluation.interaction.evaluation_environment = args["environment_tasks"]["short"]
+    evaluation.policy_evaluation = evaluation.policy_evaluation.model_copy(
+        update={"episodes": 2, "seed": 122}
+    )
+    actor = CompiledPolicy.from_pipeline(compile(evaluation))
+    actor.load_state_dict(result.updated_tensors)
+    rng = torch.random.get_rng_state()
+    metrics = evaluate_policy(actor, evaluation)
+    assert torch.equal(torch.random.get_rng_state(), rng)
+    assert _state_hash(actor.state_dict()) == result.provenance["updated_tensor_sha256"]
+    assert metrics["eval/rl/length_mean"] == 2
+    assert evaluation_steps == ["Synthetic-Short"] * 4
+    assert not remaining
+    successor = local_fit_manifest(
+        args["trusted_recipe"], result.updated_tensors, global_version="round-2"
+    )
+    another = local_fit(
+        **{
+            **args,
+            "initial_tensors": result.updated_tensors,
+            "model_manifest": successor,
+            "global_version": "round-2",
+        }
+    )
+    assert starts == [
+        args["model_manifest"]["base"]["tensor_sha256"],
+        successor["base"]["tensor_sha256"],
+    ]
+    assert starts[0] != starts[1]
+    assert another.provenance["tasks"] == result.provenance["tasks"]
+    assert counts == {"Synthetic-Short": 256, "Synthetic-Long": 256}
+    assert not remaining
 
 
 def test_state_hash_compares_values_not_singleton_strides():
