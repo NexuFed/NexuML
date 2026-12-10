@@ -18,7 +18,7 @@ logger = logging.getLogger("lightning.pytorch")
 class NexuDataCreator:
     """Build datasets and datamodules from a ``DataSpec``."""
 
-    def build_dataset(self, spec: DataSpec) -> NexuDataset:
+    def build_dataset(self, spec: DataSpec, *, fixed_sample_splits: bool = False) -> NexuDataset:
         dataset_specs = list(spec.datasets)
         if spec.source is not None:
             dataset_specs.insert(0, DatasetSpec(source=spec.source))
@@ -30,6 +30,8 @@ class NexuDataCreator:
         all_label_names: list[str] = []
 
         for ds_spec in dataset_specs:
+            if fixed_sample_splits and ds_spec.max_samples is not None:
+                raise ValueError("A sample view requires a fixed source without random truncation")
             dataset = ds_spec.source.build()
             source_name = ds_spec.source.component_name
             if not isinstance(dataset, NexuDataset):
@@ -39,6 +41,16 @@ class NexuDataCreator:
                 )
 
             prepared = self._prepare_dataset(dataset, ds_spec)
+            if fixed_sample_splits:
+                meta = prepared.meta
+                if (
+                    meta is None
+                    or "split" not in meta
+                    or not meta["split"].isin(("train", "val", "test")).all()
+                    or prepared.temporal is not None
+                    or "episode_index" in meta
+                ):
+                    raise ValueError("A sample view requires fixed non-episodic splits")
             unique_source_name = self._make_source_name(source_name, seen_types)
             setattr(prepared, "source_type", source_name)
             source_datasets[unique_source_name] = prepared
@@ -108,8 +120,10 @@ class NexuDataCreator:
         self,
         spec: DataSpec,
         default_batch_size: int | AutoBatchSizeSpec = 64,
+        *,
+        fixed_sample_splits: bool = False,
     ) -> NexuDataModule:
-        dataset = self.build_dataset(spec)
+        dataset = self.build_dataset(spec, fixed_sample_splits=fixed_sample_splits)
         loader_spec = self._resolve_loader_spec(spec.loader, default_batch_size)
 
         return NexuDataModule(

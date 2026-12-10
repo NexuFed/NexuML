@@ -3,28 +3,86 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import random
 import re
+import signal
 import sys
 from tempfile import TemporaryDirectory
+from threading import RLock, current_thread, main_thread
 from typing import Any, Literal
 
 import lightning as L
+import numpy as np
 import torch
 
+from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.compiler import compile
 from nexuml.core.policy import CompiledPolicy
+from nexuml.core.post_train_layer import PostTrainFitLayer
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
+from nexuml.data.module import SampleSplit
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 _SCHEMA_VERSION = 3
 _StateScope = Literal["pipeline", "actor"]
+_SAMPLE_OPERATIONS = RLock()
+
+
+@dataclass(frozen=True)
+class SampleView:
+    """Ordered positions in a fixed split of an installed dataset revision."""
+
+    source_revision: str
+    split: SampleSplit
+    indices: tuple[int, ...]
+    digest: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_revision) is not str
+            or not self.source_revision.strip()
+            or self.split not in ("train", "val", "test")
+        ):
+            raise ValueError("A sample view requires a source revision and a valid split")
+        if (
+            not isinstance(self.indices, tuple)
+            or not self.indices
+            or any(type(index) is not int or index < 0 for index in self.indices)
+            or len(set(self.indices)) != len(self.indices)
+        ):
+            raise ValueError("Sample view indices must be distinct nonnegative integers")
+        if self.digest is not None and self.digest != self.sha256:
+            raise ValueError("Sample view digest does not match the ordered assignment")
+
+    @property
+    def sha256(self) -> str:
+        return _hash([self.source_revision, self.split, self.indices])
+
+
+@dataclass(frozen=True)
+class SampleScope:
+    """Local authorization for the installed recipe's split; None allows the entire split."""
+
+    source_revision: str
+    split: SampleSplit
+    allowed_indices: frozenset[int] | None = None
+
+    def authorize(self, view: SampleView) -> None:
+        if view.source_revision != self.source_revision:
+            raise ValueError("Sample view source revision is not authorized")
+        if view.split != self.split:
+            raise ValueError("Sample view split is not authorized")
+        if self.allowed_indices is not None and not self.allowed_indices.issuperset(view.indices):
+            raise ValueError("Sample view includes an unauthorized index")
 
 
 def _hash(value: Any) -> str:
@@ -62,7 +120,7 @@ def _validate_tensors(tensors, expected) -> None:
             raise ValueError("Model tensor shape, dtype, layout or finiteness differs")
 
 
-def _check_recipe(recipe) -> None:
+def _check_recipe(recipe, *, sample_view: bool = False) -> None:
     from nexuml.execution.definitions import LocalExecution
 
     if not isinstance(recipe, ScenarioSpec) or not isinstance(recipe.training, TrainingSpec):
@@ -80,8 +138,12 @@ def _check_recipe(recipe) -> None:
     if recipe.data.preprocessing.enabled or not isinstance(recipe.training.batch_size, int):
         raise ValueError("Local fit requires explicit prepared inputs and a fixed batch size")
     loader = recipe.data.loader
-    if loader.num_workers or loader.weighted_sampling or loader.backend.component_name != "torch":
+    if loader.backend.component_name != "torch":
+        raise ValueError("Local fit requires the native TorchLoader")
+    if not sample_view and (loader.num_workers or loader.weighted_sampling):
         raise ValueError("Local fit requires the deterministic single-process TorchLoader")
+    if sample_view and loader.num_workers and loader.persistent_workers:
+        raise ValueError("Sample views require operation-owned, nonpersistent loader workers")
 
 
 def _apply_trainable_scope(
@@ -124,6 +186,7 @@ def local_fit_manifest(
     trainable_names: tuple[str, ...] | None = None,
     global_version: str | None = None,
     state_scope: _StateScope | None = None,
+    sample_scope: SampleScope | None = None,
 ) -> dict[str, Any]:
     """Describe exact numeric state and locally installed model/physical semantics.
 
@@ -150,7 +213,7 @@ def local_fit_manifest(
         if global_version is None:
             raise ValueError("Interactive local fit requires an explicit global_version")
     else:
-        _check_recipe(trusted_recipe)
+        _check_recipe(trusted_recipe, sample_view=sample_scope is not None)
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(0)
         pipeline = compile(trusted_recipe)
@@ -200,8 +263,22 @@ class LocalFitResult:
 
 
 class _Consumption(L.Callback):
-    def __init__(self):
+    def __init__(self, *, record_lr: bool = False):
         self.samples = 0
+        self.record_lr = record_lr
+        self.lr_changes: list[dict[str, Any]] = []
+
+    def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+        if self.record_lr:
+            rates = [
+                float(group["lr"])
+                for optimizer in trainer.optimizers
+                for group in optimizer.param_groups
+            ]
+            if not self.lr_changes or rates != self.lr_changes[-1]["rates"]:
+                if not all(math.isfinite(rate) for rate in rates):
+                    raise ValueError("Local fit produced a nonfinite learning rate")
+                self.lr_changes.append({"step": trainer.global_step, "rates": rates})
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
         if outputs is None or not torch.isfinite(outputs["loss"]).all():
@@ -533,6 +610,85 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
     return len(train), int(train["episode_index"].nunique()), digest.hexdigest()
 
 
+def _require_manifest(model_manifest):
+    if (
+        not isinstance(model_manifest, Mapping)
+        or type(model_manifest.get("schema_version")) is not int
+        or model_manifest["schema_version"] != _SCHEMA_VERSION
+    ):
+        raise ValueError(
+            "Local fit requires manifest schema 3; regenerate from the trusted ordered recipe "
+            "and verified base tensors"
+        )
+
+
+def _device_and_seed(device, seed):
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError("seed must be an unsigned 32-bit integer")
+    if device == "cpu":
+        return "cpu", 1
+    if isinstance(device, str) and re.fullmatch(r"cuda:(0|[1-9][0-9]*)", device):
+        index = int(device.split(":")[1])
+        if not torch.cuda.is_available() or index >= torch.cuda.device_count():
+            raise ValueError("Selected CUDA device is not available")
+        return "gpu", f"{index},"  # An unseparated integer means a device count.
+    raise ValueError("device must be 'cpu' or one explicit 'cuda:N' device")
+
+
+@contextmanager
+def _sample_rng(device, seed):
+    # Lightning, Python transforms and worker initialization use process-global settings.
+    devices = [] if device == "cpu" else [int(device.split(":")[1])]
+    env_keys = ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
+    with _SAMPLE_OPERATIONS, torch.random.fork_rng(devices=devices):
+        env = {key: os.environ.get(key) for key in env_keys}
+        python_state, numpy_state = random.getstate(), np.random.get_state()
+        deterministic = torch.get_deterministic_debug_mode()
+        benchmark = torch.backends.cudnn.benchmark
+        sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
+        try:
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.random.default_generator.manual_seed(seed)
+            for index in devices:
+                with torch.cuda.device(index):
+                    torch.cuda.manual_seed(seed)
+            os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
+            yield
+        except SystemExit as error:
+            if isinstance(error.__context__, KeyboardInterrupt):
+                raise error.__context__ from None
+            raise
+        finally:
+            if sigint is not None and signal.getsignal(signal.SIGINT) != sigint:
+                signal.signal(signal.SIGINT, sigint)
+            random.setstate(python_state)
+            np.random.set_state(numpy_state)
+            torch.set_deterministic_debug_mode(deterministic)
+            torch.backends.cudnn.benchmark = benchmark
+            for key, value in env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def _validate_sample_request(recipe, sample_scope, sample_view, splits):
+    if (
+        not isinstance(sample_scope, SampleScope)
+        or not isinstance(sample_view, SampleView)
+        or sample_view.split not in splits
+    ):
+        raise ValueError(
+            f"A trusted sample scope and an authorized {' or '.join(splits)} view are required"
+        )
+    sample_scope.authorize(sample_view)
+    if recipe.interaction is not None or recipe.policy is not None:
+        raise ValueError("Sample views require an ordinary supervised dataset recipe")
+    if recipe.training.strategy != "auto" or recipe.training.precision != "32-true":
+        raise ValueError("Sample views require the single-device, full precision learning profile")
+
+
 def local_fit(
     *,
     trusted_recipe: ScenarioSpec,
@@ -546,8 +702,10 @@ def local_fit(
     device: str = "cpu",
     global_version: str | None = None,
     state_scope: _StateScope | None = None,
+    sample_scope: SampleScope | None = None,
+    sample_view: SampleView | None = None,
 ) -> LocalFitResult:
-    """Fit approved private episodes with NexuSession and a fresh optimizer each call.
+    """Fit an approved dataset view or environment with NexuSession.
 
     ``local_data`` must exactly match the operator-owned recipe binding. Budgets
     contain exactly one positive integer, ``steps`` or ``epochs``. One frame is
@@ -557,6 +715,10 @@ def local_fit(
     and ``state_scope`` must match the operator-approved manifest. An actor-scope
     dataset fit uses a stateless terminal loss stage outside the actor and
     carries the immutable adapter and processor state through unchanged.
+
+    For supervised sample fits, pass the locally authorized ``sample_scope`` and
+    requested ``sample_view`` instead of ``local_data``. An epoch budget may also
+    include a step cap. A step-only budget must finish exactly.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved ``global_version`` and manifest. The caller owns the
@@ -571,35 +733,16 @@ def local_fit(
     interactive = isinstance(trusted_recipe, ScenarioSpec) and isinstance(
         trusted_recipe.training, ReinforcementLearningSpec
     )
+    samples = sample_view is not None or sample_scope is not None
     scope = _resolve_state_scope(interactive, state_scope)
     if not interactive:
-        _check_recipe(trusted_recipe)
-    if (
-        not isinstance(model_manifest, Mapping)
-        or type(model_manifest.get("schema_version")) is not int
-        or model_manifest["schema_version"] != _SCHEMA_VERSION
-    ):
-        raise ValueError(
-            "Local fit requires manifest schema 3; regenerate from the trusted ordered recipe "
-            "and verified base tensors"
-        )
+        _check_recipe(trusted_recipe, sample_view=samples)
+    _require_manifest(model_manifest)
     if optimizer_mode != "reset":
         raise ValueError("Only optimizer_mode='reset' is supported")
-    devices: int | str = 1
-    if device == "cpu":
-        accelerator = "cpu"
-    elif isinstance(device, str) and re.fullmatch(r"cuda:(0|[1-9][0-9]*)", device):
-        index = int(device.split(":")[1])
-        if not torch.cuda.is_available() or index >= torch.cuda.device_count():
-            raise ValueError("Selected CUDA device is not available")
-        accelerator = "gpu"
-        devices = f"{index},"  # Lightning interprets an unseparated integer as a device count.
-    else:
-        raise ValueError("device must be 'cpu' or one explicit 'cuda:N' device")
-    if type(seed) is not int or not 0 <= seed < 2**32:
-        raise ValueError("seed must be an unsigned 32-bit integer")
+    accelerator, devices = _device_and_seed(device, seed)
     if interactive:
-        if local_data is not None:
+        if local_data is not None or samples:
             raise ValueError("Interactive local fit cannot consume a dataset")
         return _fit_interactive(
             trusted_recipe,
@@ -611,42 +754,93 @@ def local_fit(
             device,
             global_version,
         )
-    if not isinstance(budget, Mapping) or set(budget) not in ({"steps"}, {"epochs"}):
-        raise ValueError("budget requires exactly one of steps or epochs")
-    amount = next(iter(budget.values()))
-    if type(amount) is not int or amount <= 0:
+    allowed_budgets = (
+        ({"steps"}, {"epochs"}, {"steps", "epochs"}) if samples else ({"steps"}, {"epochs"})
+    )
+    if not isinstance(budget, Mapping) or set(budget) not in allowed_budgets:
+        raise ValueError("Invalid local fit budget: use steps or epochs")
+    if any(type(amount) is not int or amount <= 0 for amount in budget.values()):
         raise ValueError("Local fit budget must be a positive integer")
-    if not isinstance(local_data, DataSpec) or lower_model(local_data) != lower_model(
-        trusted_recipe.data
-    ):
-        raise ValueError("Local data binding is not authorized by the installed recipe")
-    # shortcut: one complete episode source, extend only with tested multi-source accounting.
-    if local_data.source is not None or len(local_data.datasets) != 1:
-        raise ValueError("Local fit requires one explicit episode source")
-    source = local_data.datasets[0]
-    root = getattr(source.source, "root", None)
-    if (
-        source.split_type != "keep"
-        or source.max_samples is not None
-        or not isinstance(root, str)
-        or "://" in root
-        or not Path(root).is_dir()
-    ):
-        raise ValueError(
-            "Local fit requires complete approved on-disk episodes with preserved splits"
+    if samples:
+        _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
+        if local_data is not None or scope != "pipeline":
+            raise ValueError("A sample fit requires a pipeline and cannot also bind episodes")
+    else:
+        if not isinstance(local_data, DataSpec) or lower_model(local_data) != lower_model(
+            trusted_recipe.data
+        ):
+            raise ValueError("Local data binding is not authorized by the installed recipe")
+        # shortcut: one complete episode source, extend only with tested multi-source accounting.
+        if local_data.source is not None or len(local_data.datasets) != 1:
+            raise ValueError("Local fit requires one explicit episode source")
+        source = local_data.datasets[0]
+        root = getattr(source.source, "root", None)
+        if (
+            source.split_type != "keep"
+            or source.max_samples is not None
+            or not isinstance(root, str)
+            or "://" in root
+            or not Path(root).is_dir()
+        ):
+            raise ValueError(
+                "Local fit requires complete approved on-disk episodes with preserved splits"
+            )
+    with _sample_rng(device, seed) if samples else nullcontext():
+        return _fit_dataset(
+            trusted_recipe,
+            initial_tensors,
+            model_manifest,
+            trainable_names,
+            global_version,
+            scope,
+            budget,
+            seed,
+            accelerator,
+            devices,
+            sample_scope,
+            sample_view,
         )
+
+
+def _fit_dataset(
+    trusted_recipe,
+    initial_tensors,
+    model_manifest,
+    trainable_names,
+    global_version,
+    scope,
+    budget,
+    seed,
+    accelerator,
+    devices,
+    sample_scope,
+    sample_view,
+):
+    if sample_view is not None:
+        scheduler = trusted_recipe.training.scheduler
+        factory = scheduler.resolve()
+        if (
+            not isinstance(factory, type)
+            or not issubclass(factory, torch.optim.lr_scheduler.LRScheduler)
+            or issubclass(factory, torch.optim.lr_scheduler.ReduceLROnPlateau)
+            or scheduler.warmup is not None
+        ):
+            raise ValueError(
+                "Sample fits require an epoch-stepped scheduler without validation or warmup"
+            )
     expected = local_fit_manifest(
         trusted_recipe,
         initial_tensors,
         trainable_names=trainable_names,
         global_version=global_version,
         state_scope=scope,
+        sample_scope=sample_scope,
     )
     state = _approved_base(model_manifest, expected, initial_tensors)
     training = trusted_recipe.training.model_copy(
         update={
-            "max_epochs": amount if "epochs" in budget else -1,
-            "max_steps": amount if "steps" in budget else None,
+            "max_epochs": budget.get("epochs", -1),
+            "max_steps": budget.get("steps"),
             "seed": seed,
             "deterministic": True,
             "accelerator": accelerator,
@@ -680,29 +874,57 @@ def local_fit(
             log_dir=private_run,
             enable_loggers=False,
             enable_progress_bar=False,
+            _sample_view=sample_view,
         )
+        if sample_view is not None:
+            _check_sample_pipeline(session.pipeline)
+            actual = _model_manifest(session.pipeline, state, trainable_names, global_version)
+            if actual != expected:
+                raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
-        windows, episodes, data_hash = _episode_receipt(session.data_module.dataset, trusted_recipe)
+        if sample_view is None:
+            windows, episodes, data_hash = _episode_receipt(
+                session.data_module.dataset, trusted_recipe
+            )
+        else:
+            windows, episodes, data_hash = 0, 0, sample_view.sha256
         implementation = _implementation_hash(session.pipeline)
-        consumption = _Consumption()
+        consumption = _Consumption(record_lr=sample_view is not None)
         getattr(session.trainer, "callbacks").append(consumption)
         session.fit()
-        if not session.trainer.global_step:
+        steps = session.trainer.global_step
+        if not steps:
             raise ValueError("Local fit executed no optimizer updates")
-        metrics = {
-            "optimizer_steps": float(session.trainer.global_step),
-            "consumed_windows": float(consumption.samples),
-        }
+        metrics = {"optimizer_steps": float(steps)}
         for key, value in session.trainer.callback_metrics.items():
             if key == "train/loss":
                 metrics[key] = float(value)
-        meta = session.data_module.dataset.meta
-        assert meta is not None  # Checked before fitting by _episode_receipt.
-        if (meta["split"] == "val").any():
-            for key, value in session.validate()[0].items():
-                if key == "val/loss":
-                    metrics[key] = float(value)
+        sample_receipt = {}
+        if sample_view is None:
+            metrics["consumed_windows"] = float(consumption.samples)
+            meta = session.data_module.dataset.meta
+            assert meta is not None  # Checked before fitting by _episode_receipt.
+            if (meta["split"] == "val").any():
+                for key, value in session.validate()[0].items():
+                    if key == "val/loss":
+                        metrics[key] = float(value)
+        else:
+            step_limit = budget.get("steps")
+            epoch_limit = budget.get("epochs")
+            hit_steps = steps == step_limit
+            if not hit_steps and (
+                epoch_limit is None or session.trainer.current_epoch < epoch_limit
+            ):
+                raise ValueError("Local fit did not meet the approved sample budget")
+            metrics.update(
+                eligible_samples=float(len(sample_view.indices)),
+                consumed_samples=float(consumption.samples),
+            )
+            sample_receipt = {
+                "stop_reason": "step_limit" if hit_steps else "epoch_limit",
+                "lr_changes": consumption.lr_changes,
+            }
         updated = dict(state)
         updated.update(
             {
@@ -731,5 +953,154 @@ def local_fit(
             "data_hash": data_hash,
             "fit_config_hash": _hash(lower_model(training)),
             "implementation_sha256": implementation,
+            **sample_receipt,
         },
     )
+
+
+def _check_sample_pipeline(pipeline):
+    if any(
+        isinstance(layer, PostTrainFitLayer)
+        or type(layer).on_fit_end is not PipelineLayer.on_fit_end
+        for _, _, layer in pipeline.iter_layers()
+    ):
+        raise ValueError("Sample fits cannot use layers that require post-training mutation")
+    if next(pipeline.buffers(), None) is not None:
+        raise ValueError("Sample fits require a pipeline without unqualified model buffers")
+
+
+@dataclass(frozen=True)
+class SampleEvaluation:
+    """Scalar results from one independently evaluated snapshot and held-out view."""
+
+    metrics: dict[str, float]
+    samples: int
+    provenance: dict[str, Any]
+
+
+def evaluate_view(
+    trusted_recipe: ScenarioSpec,
+    snapshot: Mapping[str, torch.Tensor],
+    view: SampleView,
+    *,
+    sample_scope: SampleScope,
+    model_manifest: Mapping[str, Any],
+    seed: int,
+    device: str = "cpu",
+    trainable_names: tuple[str, ...] | None = None,
+    global_version: str | None = None,
+) -> SampleEvaluation:
+    """Evaluate an approved snapshot with the recipe's test metric lifecycle.
+
+    Returns:
+        Finite scalar metrics with the evaluated snapshot and view identities.
+
+    Raises:
+        ValueError: If authorization, state or numerical checks fail.
+    """
+    _check_recipe(trusted_recipe, sample_view=True)
+    _validate_sample_request(trusted_recipe, sample_scope, view, ("val", "test"))
+    _require_manifest(model_manifest)
+    accelerator, devices = _device_and_seed(device, seed)
+    with _sample_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
+        expected = local_fit_manifest(
+            trusted_recipe,
+            snapshot,
+            trainable_names=trainable_names,
+            global_version=global_version,
+            sample_scope=sample_scope,
+        )
+        base = _approved_base(model_manifest, expected, snapshot)
+        session = NexuSession(
+            trusted_recipe.model_copy(deep=True),
+            accelerator=accelerator,
+            devices=devices,
+            log_dir=root,
+            enable_loggers=False,
+            enable_progress_bar=False,
+            _sample_view=view,
+        )
+        if _model_manifest(session.pipeline, base, trainable_names, global_version) != expected:
+            raise ValueError("The bound sample source changes the approved model manifest")
+        session.pipeline.load_state_dict(base, strict=True)
+        data_module = session.data_module
+        data_module.setup()
+        loader = (
+            data_module.val_dataloader() if view.split == "val" else data_module.test_dataloader()
+        )
+        (report,) = session.test(dataloaders=loader)
+        if _state_hash(session.pipeline.state_dict()) != expected["base"]["tensor_sha256"]:
+            raise ValueError("Snapshot evaluation changed numeric model state")
+        results = {
+            **report,
+            **{
+                f"test/{key}": value
+                for key, value in session.lightning_module.evaluation_results.items()
+            },
+        }
+        metrics = {key: float(value) for key, value in results.items()}
+        if not all(math.isfinite(value) for value in metrics.values()):
+            raise ValueError("Snapshot evaluation produced a nonfinite metric")
+    return SampleEvaluation(
+        metrics,
+        len(view.indices),
+        {"base": expected["base"], "split": view.split, "view_sha256": view.sha256, "seed": seed},
+    )
+
+
+class BoundedSampleSession:
+    """Reuse an installed recipe while each operation owns a fresh trainer and data view."""
+
+    def __init__(self, recipe: ScenarioSpec, *, device: str = "cpu") -> None:
+        _check_recipe(recipe, sample_view=True)
+        self._recipe: ScenarioSpec | None = recipe.model_copy(deep=True)
+        self._device = device
+
+    @property
+    def recipe(self) -> ScenarioSpec:
+        """Installed recipe for the bounded operations.
+
+        Raises:
+            RuntimeError: If the session is closed.
+        """
+        if self._recipe is None:
+            raise RuntimeError("The bounded session is closed")
+        return self._recipe
+
+    def __enter__(self) -> BoundedSampleSession:
+        if self._recipe is None:
+            raise RuntimeError("The bounded session is closed")
+        return self
+
+    def __exit__(self, *_exc_info) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._recipe = None
+
+    def fit_view(
+        self,
+        *,
+        initial_tensors: Mapping[str, torch.Tensor],
+        model_manifest: Mapping[str, Any],
+        view: SampleView,
+        sample_scope: SampleScope,
+        budget: Mapping[str, int],
+        seed: int,
+        optimizer_mode: str = "reset",
+        trainable_names: tuple[str, ...] | None = None,
+        global_version: str | None = None,
+    ) -> LocalFitResult:
+        return local_fit(
+            trusted_recipe=self.recipe,
+            initial_tensors=initial_tensors,
+            model_manifest=model_manifest,
+            sample_view=view,
+            sample_scope=sample_scope,
+            budget=budget,
+            seed=seed,
+            device=self._device,
+            optimizer_mode=optimizer_mode,
+            trainable_names=trainable_names,
+            global_version=global_version,
+        )

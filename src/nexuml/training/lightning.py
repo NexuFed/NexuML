@@ -8,7 +8,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import lightning as L
 import torch
@@ -37,6 +37,9 @@ from nexuml.evaluation.algorithm import EvalAlgorithm
 from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
 
+if TYPE_CHECKING:
+    from nexuml.training.local_fit import BoundedSampleSession, SampleView
+
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
 
 # Enable Tensor Cores on Ampere+ GPUs (suppresses the "trade-off precision for performance" tip)
@@ -52,6 +55,8 @@ class NexuLightningModule(L.LightningModule):
         pipeline: CompiledPipeline | None = None,
         scenario: ScenarioSpec | dict[str, Any] | None = None,
         runtime_metadata: dict[str, Any] | None = None,
+        *,
+        visualize_evaluation: bool = True,
     ):
         super().__init__()
         if scenario is not None and not isinstance(scenario, ScenarioSpec):
@@ -62,6 +67,7 @@ class NexuLightningModule(L.LightningModule):
             pipeline = compile(scenario)
 
         self.pipeline = pipeline
+        self.visualize_evaluation = visualize_evaluation
         self.scenario = scenario
         self.fit_device: str | None = None
         self._eval_results: dict[str, float] = {}
@@ -412,9 +418,10 @@ class NexuLightningModule(L.LightningModule):
         for prefix, algorithm in self._evaluation_algorithms:
             algorithm.eval_end()
 
-        logger_obj = getattr(self, "loggers", None) or self.logger
-        for prefix, algorithm in self._evaluation_algorithms:
-            algorithm.visualize(logger_obj)
+        if self.visualize_evaluation:
+            logger_obj = getattr(self, "loggers", None) or self.logger
+            for prefix, algorithm in self._evaluation_algorithms:
+                algorithm.visualize(logger_obj)
 
         self._eval_results = {}
         for prefix, algorithm in self._evaluation_algorithms:
@@ -614,6 +621,8 @@ class NexuSession:
         run_name: str | None = None,
         num_nodes: int = 1,
         spectator_port: int | None = None,
+        *,
+        _sample_view: SampleView | None = None,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -631,6 +640,7 @@ class NexuSession:
             raise ValueError("num_nodes must be positive.")
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
+        self._sample_view = _sample_view
         self.spectator_port = spectator_port
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
@@ -665,6 +675,17 @@ class NexuSession:
             New ``NexuSession`` instance.
         """
         return cls(scenario=scenario, **kwargs)
+
+    @classmethod
+    def bounded(cls, scenario: ScenarioSpec, *, device: str = "cpu") -> BoundedSampleSession:
+        """Open a handle for independent bounded operations on an installed recipe.
+
+        Returns:
+            A context-managed handle that creates a fresh session per fit.
+        """
+        from nexuml.training.local_fit import BoundedSampleSession
+
+        return BoundedSampleSession(scenario, device=device)
 
     @classmethod
     def from_trainer_checkpoint(
@@ -740,7 +761,11 @@ class NexuSession:
                     scenario=self.scenario,
                 )
             else:
-                self._runtime = create_runtime_artifacts(self.scenario)
+                self._runtime = (
+                    create_runtime_artifacts(self.scenario)
+                    if self._sample_view is None
+                    else create_runtime_artifacts(self.scenario, sample_view=self._sample_view)
+                )
             if self.spectator_port is not None:
                 module = self._runtime.lightning_module
                 assert isinstance(module, NexuRLLightningModule)
@@ -829,7 +854,9 @@ class NexuSession:
             enable_model_summary=False,
             logger=self.trainer_loggers,
             callbacks=self.trainer_callbacks or None,
-            num_sanity_val_steps=0 if reinforcement or max_epochs == 0 else 2,
+            num_sanity_val_steps=0 if reinforcement or max_epochs == 0 or self._sample_view else 2,
+            limit_val_batches=0 if self._sample_view else None,
+            enable_checkpointing=False if self._sample_view else None,
             use_distributed_sampler=not reinforcement,
             log_every_n_steps=1,
         )
@@ -1273,12 +1300,17 @@ def _offline_policy(pipeline: CompiledPipeline) -> CompiledPolicy | None:
 def create_runtime_artifacts(
     scenario: ScenarioSpec,
     apply_selective_checkpoint: bool = True,
+    *,
+    sample_view: SampleView | None = None,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
     Returns:
         ``RuntimeArtifacts`` containing the compiled pipeline, Lightning module,
         data module, and optional load report.
+
+    Raises:
+        ValueError: If a bound sample does not match the approved input shape.
     """
     if isinstance(scenario.training, ReinforcementLearningSpec):
         if scenario.training.seed is not None:
@@ -1295,10 +1327,26 @@ def create_runtime_artifacts(
         module = NexuRLLightningModule(scenario, policy=policy)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
-    if seed is not None:
+    if seed is not None and sample_view is None:
         L.seed_everything(seed, workers=True)
-    data_module = create_data_module_from_spec(scenario)
-    hydrated_scenario = _hydrate_scenario_from_dataset(scenario, data_module)
+    if sample_view is None:
+        data_module = create_data_module_from_spec(scenario)
+        hydrated_scenario = _hydrate_scenario_from_dataset(scenario, data_module)
+    else:
+        from nexuml.data.creator import NexuDataCreator
+
+        data_module = NexuDataCreator().build(
+            scenario.data, scenario.training.batch_size, fixed_sample_splits=True
+        )
+        data_module.restrict_to_samples(sample_view.split, sample_view.indices)
+        # A subset must not infer a new class vocabulary or add metadata keys to the model.
+        inputs, _ = data_module.dataset[0]
+        if scenario.data.input_contracts:
+            CompiledPolicy._validate_fields(inputs, scenario.data.input_contracts, "Dataset input")
+        for key, shape in scenario.data.input_shapes.items():
+            if key not in inputs or tuple(inputs[key].shape) != tuple(shape):
+                raise ValueError(f"Dataset input {key!r} does not match the approved shape")
+        hydrated_scenario = scenario
     pipeline = compile(hydrated_scenario)
     policy = _offline_policy(pipeline)
 
@@ -1325,7 +1373,9 @@ def create_runtime_artifacts(
         )
 
     runtime_metadata: dict[str, Any] = {"load_report": load_report or {}}
-    lightning_module = NexuLightningModule(pipeline, scenario=hydrated_scenario)
+    lightning_module = NexuLightningModule(
+        pipeline, scenario=hydrated_scenario, visualize_evaluation=sample_view is None
+    )
     auto_result = _resolve_auto_batch_size_if_needed(
         scenario=hydrated_scenario,
         lightning_module=lightning_module,
