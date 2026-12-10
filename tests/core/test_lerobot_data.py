@@ -22,6 +22,7 @@ from nexuml.core.serialization import lower_component, restore_component
 from nexuml.core.types import (
     DataSpec,
     DatasetSpec,
+    EpisodeSamplingSpec,
     LoaderSpec,
     PhysicalTensorContract,
     ScenarioSpec,
@@ -78,6 +79,14 @@ def _source(path, **overrides):
 def test_invalid_definition(overrides):
     with pytest.raises(ValidationError):
         _source("unused", **overrides)
+
+
+@pytest.mark.parametrize("weight", [-1.0, float("inf"), float("nan"), 0.0])
+def test_episode_sampling_requires_finite_positive_mass(weight):
+    with pytest.raises(ValidationError):
+        EpisodeSamplingSpec(
+            unit="episode", weights={"task": weight}, draws=1, seed=42, replacement="without"
+        )
 
 
 def test_definition_roundtrip_and_frozen_fields():
@@ -219,6 +228,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         ScenarioSpec,
         TrainingSpec,
     )
+    from nexuml.training import local_fit, local_fit_manifest
     from nexuml.training.lightning import (
         NexuSession,
         create_runtime_artifacts_from_trainer_checkpoint,
@@ -338,6 +348,53 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         second, _ = policy.step(batch, state)
         torch.testing.assert_close(second["action"], expected[0])
         torch.testing.assert_close(keep["cursor"], torch.ones(2, dtype=torch.int64))
+
+    view = LeRobotEpisodeView(
+        source_revision=source.metadata_revision(), split="train", episodes=(2,)
+    )
+    weighted = scenario.model_copy(deep=True)
+    weighted.interaction = weighted.policy = None
+    weighted.data.datasets[0].source = source.model_copy(update={"episode_view": view})
+    weighted.data.loader.episode_sampling = EpisodeSamplingSpec(
+        unit="window", weights={"test-task-2": 1.0}, draws=2, seed=7, replacement="without"
+    )
+    initial_tensors = {
+        name: tensor.detach().cpu().clone()
+        for name, tensor in session.pipeline.state_dict().items()
+    }
+    trainable = (weight_name,)
+    manifest = local_fit_manifest(weighted, initial_tensors, trainable_names=trainable)
+    stats = next(name for name in initial_tensors if ".train_stat_" in name)
+    with pytest.raises(ValueError, match="installed immutable model buffers"):
+        local_fit_manifest(
+            weighted,
+            {**initial_tensors, stats: initial_tensors[stats] + 1},
+            trainable_names=trainable,
+        )
+    update = local_fit(
+        trusted_recipe=weighted,
+        initial_tensors=initial_tensors,
+        model_manifest=manifest,
+        local_data=weighted.data,
+        trainable_names=trainable,
+        budget={"steps": 1},
+        seed=7,
+    )
+    assert update.metrics["optimizer_steps"] == 1
+    assert update.metrics["consumed_windows"] == 2
+    assert set(update.updated_tensors) == set(initial_tensors)
+    for name in initial_tensors:
+        assert torch.equal(update.updated_tensors[name], initial_tensors[name]) == (
+            name not in trainable
+        )
+    independent = NexuSession.from_scenario(scenario, **settings)
+    independent.pipeline.load_state_dict(update.updated_tensors, strict=True)
+    independent_policy = independent.runtime.policy
+    assert independent_policy is not None
+    with torch.inference_mode():
+        independently_predicted = independent_policy.eval()(x.clone())["action"]
+    assert torch.isfinite(independently_predicted).all()
+
     example = tmp_path / "recorded-input.pt"
     torch.save((x.to_dict(), expected), example)
     output = tmp_path / "package"
@@ -503,6 +560,49 @@ class TestLocalLeRobot:
         for index in range(len(left)):
             for before, after in zip(left[index], right[index], strict=True):
                 torch.testing.assert_close(before, after, rtol=0, atol=0)
+
+    def test_episode_and_window_quotas_drive_the_training_loader(self, tmp_path):
+        root = _write_dataset(tmp_path / "sampling", episode_lengths=(2, 3, 5))
+        source = _source(root, split_episodes={"train": (1, 2), "val": (0,)})
+        view = LeRobotEpisodeView(
+            source_revision=source.metadata_revision(), split="train", episodes=(1, 2)
+        )
+        selected = source.model_copy(update={"episode_view": view})
+
+        def visits(unit, replacement, shortfall="error", weights=None, draws=3):
+            sampling = EpisodeSamplingSpec(
+                unit=unit,
+                weights=weights or {"test-task-2": 1.0, "test-task-1": 1.0, "test-task-0": 0.0},
+                draws=draws,
+                seed=11,
+                replacement=replacement,
+                shortfall=shortfall,
+            )
+            module = NexuDataCreator().build(
+                DataSpec(
+                    datasets=[DatasetSpec(source=selected, split_type="keep")],
+                    loader=LoaderSpec(batch_size=4, episode_sampling=sampling),
+                )
+            )
+            module.setup()
+            return torch.cat([x["observation.state"] for x, _ in module.train_dataloader()])
+
+        episodes = visits("episode", "with")
+        window_rows = visits("window", "without")
+        assert episodes[:, 0].long().bincount().tolist() == [0, 6, 5]
+        assert window_rows[:, 0].long().bincount().tolist() == [0, 2, 1]
+        assert episodes[episodes[:, 0] == 1, 1].tolist() == [0, 1, 2, 0, 1, 2]
+        assert len(set(map(tuple, window_rows.tolist()))) == 3
+        torch.testing.assert_close(episodes, visits("episode", "with"))
+        with pytest.raises(ValueError, match="without replacement"):
+            visits("episode", "without")
+        assert visits("episode", "without", "allow")[:, 0].long().bincount().tolist() == [0, 3, 5]
+        with pytest.raises(ValueError, match="No eligible window"):
+            visits("window", "with", weights={"test-task-1": 1.0, "test-task-0": 0.001})
+        tied = visits(
+            "window", "without", weights={"test-task-2": 0.1, "test-task-1": 0.3}, draws=2
+        )
+        assert tied[:, 0].tolist() == [1, 1]
 
     def test_state_parity_splits_and_nested_views(self, local_dataset):
         dataset = _source(local_dataset).build()

@@ -11,6 +11,7 @@ from torch.utils.data import Subset, WeightedRandomSampler, random_split
 
 from nexuml.core.types import LoaderSpec
 from nexuml.data.dataset import NexuDataset
+from nexuml.data.episode_sampling import EpisodeSchedule, build_episode_schedule
 from nexuml.data.loaders import get_loader_backend
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class NexuDataModule(L.LightningDataModule):
         self._train_ds: NexuDataset | Subset | None = None
         self._val_ds: NexuDataset | Subset | None = None
         self._test_ds: NexuDataset | Subset | None = None
+        self.episode_schedule: EpisodeSchedule | None = None
 
     def restrict_to_samples(self, split: SampleSplit, indices: tuple[int, ...]) -> None:
         """Bind an ordered split-relative view before making loaders.
@@ -63,6 +65,7 @@ class NexuDataModule(L.LightningDataModule):
             raise ValueError("Sample view index is out of range for its split")
         self.dataset = self.dataset.take(positions[list(indices)].tolist())
         self._train_ds = self._val_ds = self._test_ds = None
+        self.episode_schedule = None
 
     def setup(self, stage: str | None = None) -> None:
         if self._train_ds is not None:
@@ -154,6 +157,12 @@ class NexuDataModule(L.LightningDataModule):
         )
 
     def train_dataloader(self):
+        if (episode_sampling := self.loader_spec.episode_sampling) is not None:
+            if not isinstance(self._train_ds, NexuDataset):
+                raise ValueError("Episode sampling requires the preserved training split")
+            self.episode_schedule = build_episode_schedule(self._train_ds.meta, episode_sampling)
+            order = [window for _, windows in self.episode_schedule.draws for window in windows]
+            return self._loader(self._train_ds.take(order), split="train")
         sampler = self._make_sampler(self._train_ds)
         return self._loader(
             self._train_ds,

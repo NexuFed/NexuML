@@ -19,8 +19,10 @@ from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
     DataSpec,
     DatasetSpec,
+    EpisodeSamplingSpec,
     InteractionSpec,
     LayerSpec,
+    LoaderSpec,
     PipelineSpec,
     PolicySpec,
     ScenarioSpec,
@@ -53,9 +55,11 @@ class UnitDataset(NexuDataset):
         meta = pd.DataFrame(
             [
                 {
+                    "source_dataset": "unit-episodes",
                     "episode_index": e,
                     "frame_index": f,
                     "timestamp": f / 30,
+                    "task": f"task-{e}",
                     "split": ("train", "train", "val", "test")[e],
                 }
                 for e in range(4)
@@ -341,6 +345,72 @@ def test_epoch_budget_uses_existing_session(tmp_path):
     result = local_fit(**args)
     assert result.metrics["optimizer_steps"] == 4
     assert result.metrics["consumed_windows"] == 16
+
+
+@pytest.mark.parametrize(
+    ("budget", "steps", "windows", "completed", "partial", "reason"),
+    [
+        ({"steps": 2}, 2, 6, 1, 1, "step_limit"),
+        ({"epochs": 2}, 6, 16, 4, 0, "epoch_limit"),
+    ],
+)
+def test_weighted_fit_receipts_match_observed_training_batches(
+    tmp_path, monkeypatch, budget, steps, windows, completed, partial, reason
+):
+    from nexuml.training.lightning import NexuLightningModule
+
+    args = request(tmp_path)
+    scenario = args["trusted_recipe"]
+    scenario.training.batch_size = 3
+    scenario.data.loader = LoaderSpec(
+        episode_sampling=EpisodeSamplingSpec(
+            unit="episode",
+            weights={"task-0": 1.0, "task-1": 0.0},
+            draws=2,
+            seed=8,
+            replacement="with",
+        )
+    )
+    args.update(
+        budget=budget,
+        model_manifest=local_fit_manifest(scenario, args["initial_tensors"]),
+    )
+    training_step = NexuLightningModule.training_step
+    seen = []
+
+    def observe(module, batch, batch_idx):
+        seen.extend((batch[0]["observation"] * 10).round().int().tolist())
+        return training_step(module, batch, batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", observe)
+    result = local_fit(**args)
+    assert seen == [[0, index % 4] for index in range(windows)]
+    assert (result.train_windows, result.episodes) == (8, 2)
+    assert result.metrics["optimizer_steps"] == steps
+    assert result.metrics["consumed_windows"] == windows
+    assert result.provenance["stop_reason"] == reason
+    sampling = result.provenance["episode_sampling"]
+    assert sampling["unit"] == "episode"
+    assert sampling["tasks"] == {
+        "task-0": {
+            "eligible_episodes": 1,
+            "eligible_windows": 4,
+            "requested_draws_per_epoch": 2,
+            "scheduled_draws_per_epoch": 2,
+            "completed_draws": completed,
+            "partial_draws": partial,
+            "consumed_windows": windows,
+        },
+        "task-1": {
+            "eligible_episodes": 1,
+            "eligible_windows": 4,
+            "requested_draws_per_epoch": 0,
+            "scheduled_draws_per_epoch": 0,
+            "completed_draws": 0,
+            "partial_draws": 0,
+            "consumed_windows": 0,
+        },
+    }
 
 
 @pytest.mark.parametrize("bad", ["missing", "unexpected", "shape", "dtype", "nan", "pickle"])

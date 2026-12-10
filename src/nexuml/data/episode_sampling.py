@@ -1,0 +1,82 @@
+"""Select training windows without changing the eligible episode view."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from fractions import Fraction
+from random import Random
+
+from nexuml.core.types import EpisodeSamplingSpec
+
+
+@dataclass(frozen=True)
+class EpisodeSchedule:
+    """Local draw order and aggregate eligibility for one epoch."""
+
+    draws: list[tuple[str, list[int]]]
+    requested: dict[str, int]
+    eligible: dict[str, tuple[int, int]]
+
+
+def build_episode_schedule(meta, spec: EpisodeSamplingSpec) -> EpisodeSchedule:
+    """Resolve seeded task quotas over split-relative units with largest remainders.
+
+    Returns:
+        Draws in visit order. Episode draws visit one episode's eligible
+        windows in their original order.
+
+    Raises:
+        ValueError: If metadata, task mass or the requested draw budget is invalid.
+    """
+    columns = ["source_dataset", "episode_index", "task", "split"]
+    if meta is None or not set(columns) <= set(meta):
+        raise ValueError("Episode sampling requires split, source, episode and task metadata")
+    if meta[columns].isna().any().any() or set(meta["split"]) != {"train"}:
+        raise ValueError("Episode sampling requires complete training metadata")
+
+    episodes = {}
+    for index, (source, episode, task, _split) in enumerate(
+        meta[columns].itertuples(index=False, name=None)
+    ):
+        if not isinstance(task, str) or not task.strip():
+            raise ValueError("An episode requires a named task")
+        expected, windows = episodes.setdefault((source, episode), (task, []))
+        if task != expected:
+            raise ValueError("An episode cannot belong to multiple tasks")
+        windows.append(index)
+
+    pools = defaultdict(list)
+    eligible = {}
+    for task, windows in episodes.values():
+        episodes_count, windows_count = eligible.get(task, (0, 0))
+        eligible[task] = (episodes_count + 1, windows_count + len(windows))
+        if spec.unit == "episode":
+            pools[task].append(windows)
+        else:
+            pools[task].extend([window] for window in windows)
+    weights = {task: Fraction(str(value)) for task, value in spec.weights.items() if value}
+    if missing := weights.keys() - pools.keys():
+        raise ValueError(
+            f"No eligible {spec.unit} units for positive-weight tasks: {sorted(missing)}"
+        )
+    total = sum(weights.values())
+    quotas = {task: spec.draws * weight / total for task, weight in weights.items()}
+    counts = {task: int(quota) for task, quota in quotas.items()}
+    remainder = spec.draws - sum(counts.values())
+    for task in sorted(quotas, key=lambda task: (counts[task] - quotas[task], task))[:remainder]:
+        counts[task] += 1
+
+    rng = Random(spec.seed)
+    units = []
+    for task in sorted(counts):
+        pool, count = pools[task], counts[task]
+        if spec.replacement == "with":
+            chosen = rng.choices(pool, k=count)
+        else:
+            if count > len(pool) and spec.shortfall == "error":
+                raise ValueError(
+                    f"Task {task!r} cannot meet its {spec.unit} quota without replacement"
+                )
+            chosen = rng.sample(pool, k=min(count, len(pool)))
+        units.extend((task, windows) for windows in chosen)
+    rng.shuffle(units)
+    return EpisodeSchedule(units, counts, eligible)

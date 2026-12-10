@@ -28,6 +28,7 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.post_train_layer import PostTrainFitLayer
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
+from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.data.module import SampleSplit
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
@@ -178,6 +179,8 @@ def _check_recipe(recipe, *, sample_view: bool = False) -> None:
         raise ValueError("Local fit requires the native TorchLoader")
     if not sample_view and (loader.num_workers or loader.weighted_sampling):
         raise ValueError("Local fit requires the deterministic single-process TorchLoader")
+    if sample_view and loader.episode_sampling is not None:
+        raise ValueError("Sample fits cannot use episode sampling")
     if sample_view and loader.num_workers and loader.persistent_workers:
         raise ValueError("Sample views require operation-owned, nonpersistent loader workers")
 
@@ -299,10 +302,12 @@ class LocalFitResult:
 
 
 class _Consumption(L.Callback):
-    def __init__(self, *, record_lr: bool = False):
+    def __init__(self, *, record_lr: bool = False, record_epochs: bool = False):
         self.samples = 0
         self.record_lr = record_lr
+        self.record_epochs = record_epochs
         self.lr_changes: list[dict[str, Any]] = []
+        self.epoch_windows: dict[int, int] = {}
 
     def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
         if self.record_lr:
@@ -319,7 +324,40 @@ class _Consumption(L.Callback):
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
         if outputs is None or not torch.isfinite(outputs["loss"]).all():
             raise ValueError("Local fit produced a nonfinite loss")
-        self.samples += batch[0].batch_size[0]
+        size = batch[0].batch_size[0]
+        self.samples += size
+        if self.record_epochs:
+            epoch = trainer.current_epoch
+            self.epoch_windows[epoch] = self.epoch_windows.get(epoch, 0) + size
+
+
+def _weighted_episode_receipt(schedule: EpisodeSchedule, consumed: Mapping[int, int]):
+    counts = {
+        task: {
+            "eligible_episodes": schedule.eligible.get(task, (0, 0))[0],
+            "eligible_windows": schedule.eligible.get(task, (0, 0))[1],
+            "requested_draws_per_epoch": schedule.requested.get(task, 0),
+            "scheduled_draws_per_epoch": 0,
+            "completed_draws": 0,
+            "partial_draws": 0,
+            "consumed_windows": 0,
+        }
+        for task in sorted(schedule.eligible.keys() | schedule.requested.keys())
+    }
+    for task, _ in schedule.draws:
+        counts[task]["scheduled_draws_per_epoch"] += 1
+    for remaining in consumed.values():
+        for task, windows in schedule.draws:
+            if not remaining:
+                break
+            visited = min(remaining, len(windows))
+            remaining -= visited
+            counts[task]["consumed_windows"] += visited
+            key = "completed_draws" if visited == len(windows) else "partial_draws"
+            counts[task][key] += 1
+        if remaining:
+            raise ValueError("Weighted fit consumed windows outside its scheduled draws")
+    return counts
 
 
 def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
@@ -388,7 +426,7 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version):
     if set(state) - (parameters.keys() | buffers.keys()):
         raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
-    if actor and (
+    if (actor or config.data.loader.episode_sampling is not None) and (
         _state_hash({name: initial_tensors[name] for name in persistent_buffers})
         != _state_hash({name: state[name] for name in persistent_buffers})
     ):
@@ -927,7 +965,10 @@ def _fit_dataset(
         else:
             windows, episodes, data_hash = 0, 0, sample_view.sha256
         implementation = _implementation_hash(session.pipeline)
-        consumption = _Consumption(record_lr=sample_view is not None)
+        episode_sampling = trusted_recipe.data.loader.episode_sampling
+        consumption = _Consumption(
+            record_lr=sample_view is not None, record_epochs=episode_sampling is not None
+        )
         getattr(session.trainer, "callbacks").append(consumption)
         session.fit()
         steps = session.trainer.global_step
@@ -937,9 +978,23 @@ def _fit_dataset(
         for key, value in session.trainer.callback_metrics.items():
             if key == "train/loss":
                 metrics[key] = float(value)
-        sample_receipt = {}
+        fit_receipt = {}
         if sample_view is None:
             metrics["consumed_windows"] = float(consumption.samples)
+            if episode_sampling is not None:
+                schedule = session.data_module.episode_schedule
+                assert schedule is not None  # The training loader owns the realized draw order.
+                hit_steps = steps == budget.get("steps")
+                if not hit_steps and session.trainer.current_epoch < budget.get("epochs", math.inf):
+                    raise ValueError("Weighted fit did not meet the approved budget")
+                fit_receipt = {
+                    "stop_reason": "step_limit" if hit_steps else "epoch_limit",
+                    "episode_sampling": {
+                        "unit": episode_sampling.unit,
+                        "schedule_sha256": _hash([lower_model(episode_sampling), schedule.draws]),
+                        "tasks": _weighted_episode_receipt(schedule, consumption.epoch_windows),
+                    },
+                }
             meta = session.data_module.dataset.meta
             assert meta is not None  # Checked before fitting by _episode_receipt.
             if (meta["split"] == "val").any():
@@ -958,7 +1013,7 @@ def _fit_dataset(
                 eligible_samples=float(len(sample_view.indices)),
                 consumed_samples=float(consumption.samples),
             )
-            sample_receipt = {
+            fit_receipt = {
                 "stop_reason": "step_limit" if hit_steps else "epoch_limit",
                 "lr_changes": consumption.lr_changes,
             }
@@ -990,7 +1045,7 @@ def _fit_dataset(
             "data_hash": data_hash,
             "fit_config_hash": _hash(lower_model(training)),
             "implementation_sha256": implementation,
-            **sample_receipt,
+            **fit_receipt,
         },
     )
 
