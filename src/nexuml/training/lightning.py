@@ -38,7 +38,7 @@ from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 if TYPE_CHECKING:
-    from nexuml.training.local_fit import BoundedSampleSession, SampleView
+    from nexuml.training.local_fit import BoundedSampleSession, SampleScope, SampleView
 
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
 
@@ -623,6 +623,7 @@ class NexuSession:
         spectator_port: int | None = None,
         *,
         _sample_view: SampleView | None = None,
+        _sample_scope: SampleScope | None = None,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -641,6 +642,7 @@ class NexuSession:
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
         self._sample_view = _sample_view
+        self._sample_scope = _sample_scope
         self.spectator_port = spectator_port
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
@@ -764,7 +766,11 @@ class NexuSession:
                 self._runtime = (
                     create_runtime_artifacts(self.scenario)
                     if self._sample_view is None
-                    else create_runtime_artifacts(self.scenario, sample_view=self._sample_view)
+                    else create_runtime_artifacts(
+                        self.scenario,
+                        sample_view=self._sample_view,
+                        sample_scope=self._sample_scope,
+                    )
                 )
             if self.spectator_port is not None:
                 module = self._runtime.lightning_module
@@ -1302,6 +1308,7 @@ def create_runtime_artifacts(
     apply_selective_checkpoint: bool = True,
     *,
     sample_view: SampleView | None = None,
+    sample_scope: SampleScope | None = None,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
@@ -1338,6 +1345,8 @@ def create_runtime_artifacts(
         data_module = NexuDataCreator().build(
             scenario.data, scenario.training.batch_size, fixed_sample_splits=True
         )
+        if sample_scope is not None:
+            sample_scope.verify_metadata(data_module.dataset.meta)
         data_module.restrict_to_samples(sample_view.split, sample_view.indices)
         # A subset must not infer a new class vocabulary or add metadata keys to the model.
         inputs, _ = data_module.dataset[0]

@@ -75,6 +75,8 @@ class SampleScope:
     source_revision: str
     split: SampleSplit
     allowed_indices: frozenset[int] | None = None
+    identity_columns: tuple[str, ...] = ()
+    identity_sha256: str | None = None
 
     def authorize(self, view: SampleView) -> None:
         if view.source_revision != self.source_revision:
@@ -83,6 +85,40 @@ class SampleScope:
             raise ValueError("Sample view split is not authorized")
         if self.allowed_indices is not None and not self.allowed_indices.issuperset(view.indices):
             raise ValueError("Sample view includes an unauthorized index")
+
+    @staticmethod
+    def metadata_sha256(columns, rows) -> str:
+        """Hash ordered scalar source identities and any approved label columns.
+
+        Returns:
+            Hex SHA-256 of the column names and ordered rows.
+
+        Raises:
+            ValueError: If column names are missing or a value is not a supported scalar.
+        """
+        values = tuple(rows)
+        if not columns or any(
+            type(value) not in (int, str, bool) for row in values for value in row
+        ):
+            raise ValueError("Sample identities require non-null scalar metadata")
+        return _hash([columns, values])
+
+    def verify_metadata(self, meta) -> None:
+        """Check the approved full split before binding the requested positions.
+
+        Raises:
+            ValueError: If required identity columns or ordered identities differ.
+        """
+        if self.identity_sha256 is None and not self.identity_columns:
+            return
+        if meta is None or not {"split", *self.identity_columns} <= set(meta):
+            raise ValueError("The installed source is missing approved sample identity columns")
+        rows = meta.loc[meta["split"] == self.split, list(self.identity_columns)]
+        if (
+            self.metadata_sha256(self.identity_columns, rows.itertuples(index=False, name=None))
+            != self.identity_sha256
+        ):
+            raise ValueError("The installed sample identities or split order differ from approval")
 
 
 def _hash(value: Any) -> str:
@@ -875,6 +911,7 @@ def _fit_dataset(
             enable_loggers=False,
             enable_progress_bar=False,
             _sample_view=sample_view,
+            _sample_scope=sample_scope,
         )
         if sample_view is not None:
             _check_sample_pipeline(session.pipeline)
@@ -1019,6 +1056,7 @@ def evaluate_view(
             enable_loggers=False,
             enable_progress_bar=False,
             _sample_view=view,
+            _sample_scope=sample_scope,
         )
         if _model_manifest(session.pipeline, base, trainable_names, global_version) != expected:
             raise ValueError("The bound sample source changes the approved model manifest")

@@ -87,6 +87,35 @@ def test_invalid_assignment_digest_duplicates_and_out_of_range(request_args):
     assert RowDataset.reads == []
 
 
+@pytest.mark.parametrize("split", ["train", "val"])
+def test_approved_split_identity_is_checked_before_reading_samples(request_args, split):
+    recipe = request_args["trusted_recipe"]
+    state = request_args["initial_tensors"]
+    columns = ("row",)
+    reordered = ((1,), (0,), *((i,) for i in range(2, 9)))
+    scope = SampleScope(
+        "rows-v1",
+        split,
+        identity_columns=columns,
+        identity_sha256=SampleScope.metadata_sha256(
+            columns, reordered if split == "train" else ((11,), (9,), (10,))
+        ),
+    )
+    with pytest.raises(ValueError, match="installed sample identities or split order"):
+        if split == "train":
+            local_fit(**{**request_args, "sample_scope": scope})
+        else:
+            evaluate_view(
+                recipe,
+                state,
+                SampleView("rows-v1", "val", (0,)),
+                sample_scope=scope,
+                model_manifest=request_args["model_manifest"],
+                seed=19,
+            )
+    assert RowDataset.reads == []
+
+
 @pytest.mark.parametrize(
     ("budget", "steps", "samples", "stop_reason"),
     [
