@@ -31,7 +31,7 @@ from nexuml.core.types import (
 )
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.super_dataset import SuperDataset
-from nexuml_library.data.lerobot import LeRobotDataSource
+from nexuml_library.data.lerobot import LeRobotDataSource, LeRobotEpisodeView
 
 
 def _source(path, **overrides):
@@ -128,7 +128,13 @@ assert not any(name.split('.')[0] in {'lerobot', 'isaaclab', 'isaacsim'}
 
 
 def _write_dataset(
-    root: Path, *, video: bool = False, image: bool = False, auxiliary: bool = False
+    root: Path,
+    *,
+    video: bool = False,
+    image: bool = False,
+    auxiliary: bool = False,
+    episode_lengths: tuple[int, ...] = (3, 3, 3),
+    first_episode_bias: float = 0.0,
 ) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
@@ -164,11 +170,12 @@ def _write_dataset(
         **kwargs,
     )
     try:
-        for episode in range(3):
-            for frame in range(3):
+        for episode, length in enumerate(episode_lengths):
+            bias = first_episode_bias if episode == 0 else 0
+            for frame in range(length):
                 values = {
-                    "observation.state": np.array([episode, frame], dtype=np.float32),
-                    "action": np.array([episode + 10, frame + 20], dtype=np.float32),
+                    "observation.state": np.array([episode + bias, frame], dtype=np.float32),
+                    "action": np.array([episode + 10 + bias, frame + 20], dtype=np.float32),
                     "task": f"test-task-{episode}",
                     "policy_revision": f"test-revision-{episode}",
                 }
@@ -425,6 +432,78 @@ def forbid_network(monkeypatch):
 @pytest.mark.requires_optional("lerobot")
 @pytest.mark.usefixtures("forbid_network")
 class TestLocalLeRobot:
+    def test_versioned_view_opens_only_authorized_episodes_and_preserves_window_edges(
+        self, tmp_path, monkeypatch
+    ):
+        from nexuml_library.data import lerobot
+
+        dataset = _write_dataset(tmp_path / "unequal", episode_lengths=(2, 3, 5))
+        source = _source(
+            dataset,
+            split_episodes={"train": (1, 2), "val": (0,)},
+            delta_timestamps={"action": (0, 0.1)},
+        )
+        view = LeRobotEpisodeView(
+            source_revision=source.metadata_revision(), split="train", episodes=(1, 2)
+        )
+        reader = lerobot._open_frame_reader
+        opened = []
+
+        def observe(metadata, root, episodes, timestamps):
+            opened.append(tuple(episodes))
+            return reader(metadata, root, episodes, timestamps)
+
+        monkeypatch.setattr(lerobot, "_open_frame_reader", observe)
+        with pytest.raises(ValidationError, match="authorized source split"):
+            _source(
+                dataset,
+                episode_view=LeRobotEpisodeView(
+                    source_revision=view.source_revision, split="train", episodes=(0,)
+                ),
+            )
+        with pytest.raises(ValueError, match="authorized view revision"):
+            source.model_copy(
+                update={"episode_view": view.model_copy(update={"source_revision": "e" * 64})}
+            ).build()
+        assert opened == []
+        selected = source.model_copy(update={"episode_view": view})
+        selected = restore_component(kind="data_source", value=lower_component(selected))
+        local = selected.build()
+        assert opened == [(1, 2)]
+        assert local.provenance["episode_view"] == view.model_dump()
+        assert local.meta.groupby("episode_index").size().to_dict() == {1: 3, 2: 5}
+        assert local.meta["split"].unique().tolist() == ["train"]
+        assert set(local.meta["task"]) == {"test-task-1", "test-task-2"}
+        _, end = local[2]
+        assert end["action_is_pad"].tolist() == [False, True]
+        assert end["action"][:, 0].tolist() == [11.0, 11.0]
+        _, start = local[3]
+        assert start["action_is_pad"].tolist() == [False, False]
+        assert start["action"][:, 0].tolist() == [12.0, 12.0]
+
+    def test_view_stats_and_train_windows_ignore_held_out_values(self, tmp_path):
+        def selected(label, held_out_bias):
+            root = _write_dataset(
+                tmp_path / label, episode_lengths=(2, 3, 5), first_episode_bias=held_out_bias
+            )
+            source = _source(root, split_episodes={"train": (1, 2), "val": (0,)})
+            view = LeRobotEpisodeView(
+                source_revision=source.metadata_revision(), split="train", episodes=(2,)
+            )
+            return source.model_copy(update={"episode_view": view}).build()
+
+        left, right = selected("baseline", 0), selected("held-out-change", 100)
+        assert left.provenance["episode_view"] != right.provenance["episode_view"]
+        first, second = left.train_stats(), right.train_stats()
+        assert first["observation.state"]["mean"][0] == 2.0
+        for feature in first:
+            for stat in first[feature]:
+                np.testing.assert_array_equal(first[feature][stat], second[feature][stat])
+        assert len(left) == len(right) == 5
+        for index in range(len(left)):
+            for before, after in zip(left[index], right[index], strict=True):
+                torch.testing.assert_close(before, after, rtol=0, atol=0)
+
     def test_state_parity_splits_and_nested_views(self, local_dataset):
         dataset = _source(local_dataset).build()
         assert len(dataset) == 9
