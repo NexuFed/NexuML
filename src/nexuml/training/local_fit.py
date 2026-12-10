@@ -928,6 +928,7 @@ def local_fit(
     sample_view: SampleView | None = None,
     environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
     environment_sampling: EnvironmentSamplingSpec | None = None,
+    proximal_weight: float = 0.0,
     _sample_continuation: _SampleContinuation | None = None,
 ) -> LocalFitResult:
     """Fit an approved dataset view or environment with NexuSession.
@@ -944,6 +945,8 @@ def local_fit(
     For supervised sample fits, pass the locally authorized ``sample_scope`` and
     requested ``sample_view`` instead of ``local_data``. An epoch budget may also
     include a step cap. A step-only budget must finish exactly.
+    A nonzero ``proximal_weight`` adds half that weight times the squared
+    distance from the approved initial trainable parameters to the training loss.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved ``global_version`` and manifest. The caller owns the
@@ -963,6 +966,14 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if (
+        type(proximal_weight) not in (int, float)
+        or not math.isfinite(proximal_weight)
+        or proximal_weight < 0
+        or proximal_weight
+        and (not samples or interactive)
+    ):
+        raise ValueError("A finite nonnegative proximal weight is supported only for sample fits")
     scope = _resolve_state_scope(interactive, state_scope)
     if not interactive:
         _check_recipe(trusted_recipe, sample_view=samples)
@@ -1033,6 +1044,7 @@ def local_fit(
             sample_scope,
             sample_view,
             _sample_continuation,
+            proximal_weight,
         )
 
 
@@ -1110,6 +1122,7 @@ def _fit_dataset(
     sample_scope,
     sample_view,
     sample_continuation,
+    proximal_weight,
 ):
     if sample_view is not None:
         scheduler = trusted_recipe.training.scheduler
@@ -1179,6 +1192,8 @@ def _fit_dataset(
                 raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
+        if proximal_weight:
+            session.lightning_module._bind_proximal_objective(proximal_weight)
         if sample_view is None:
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
@@ -1200,7 +1215,7 @@ def _fit_dataset(
             raise ValueError("Local fit executed no optimizer updates")
         metrics = {"optimizer_steps": float(steps)}
         for key, value in session.trainer.callback_metrics.items():
-            if key == "train/loss":
+            if key in {"train/loss", "train/loss/regularization", "train/loss/total"}:
                 metrics[key] = float(value)
         fit_receipt = {}
         if sample_view is None:
@@ -1241,6 +1256,8 @@ def _fit_dataset(
                 "stop_reason": "step_limit" if hit_steps else "epoch_limit",
                 "lr_changes": consumption.lr_changes,
             }
+            if proximal_weight:
+                fit_receipt["proximal_weight"] = float(proximal_weight)
         updated = dict(state)
         updated.update(
             {
@@ -1409,6 +1426,7 @@ class BoundedSampleSession:
         optimizer_mode: str = "reset",
         trainable_names: tuple[str, ...] | None = None,
         global_version: str | None = None,
+        proximal_weight: float = 0.0,
     ) -> LocalFitResult:
         return local_fit(
             trusted_recipe=self.recipe,
@@ -1422,4 +1440,5 @@ class BoundedSampleSession:
             optimizer_mode=optimizer_mode,
             trainable_names=trainable_names,
             global_version=global_version,
+            proximal_weight=proximal_weight,
         )

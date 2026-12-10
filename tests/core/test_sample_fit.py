@@ -220,6 +220,45 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     torch.testing.assert_close(predictions[0], predictions[1][list(view.indices)])
 
 
+def test_bounded_proximal_objective_matches_independent_gradient(request_args):
+    scenario = request_args.pop("trusted_recipe")
+    request_args["view"] = request_args.pop("sample_view")
+    request_args["budget"] = {"steps": 2}
+    base = {name: tensor.clone() for name, tensor in request_args["initial_tensors"].items()}
+    weight = 250.0
+    with NexuSession.bounded(scenario) as session:
+        ordinary = session.fit_view(**request_args)
+        zero = session.fit_view(**request_args, proximal_weight=0.0)
+        fitted = session.fit_view(**request_args, proximal_weight=weight)
+
+    reference = compile(scenario)
+    reference.load_state_dict(base)
+    optimizer = reference.create_optimizer()
+    data = Rows().build()
+    indices = request_args["view"].indices
+    for batch in (indices[:4], indices[4:]):
+        features, labels = zip(*(data[index] for index in batch), strict=True)
+        outputs, _ = reference(torch.stack(features), torch.stack(labels))
+        outputs["bc_loss"].mean().backward()
+        with torch.no_grad():
+            for name, parameter in reference.named_parameters():
+                parameter.grad.add_(parameter - base[name], alpha=weight)
+        optimizer.step()
+        optimizer.zero_grad()
+
+    assert fitted.provenance["proximal_weight"] == weight
+    assert fitted.metrics["train/loss/regularization"] > 0
+    assert ordinary.provenance == zero.provenance
+    assert any(
+        not torch.equal(fitted.updated_tensors[name], zero.updated_tensors[name]) for name in base
+    )
+    for name, expected in reference.state_dict().items():
+        torch.testing.assert_close(fitted.updated_tensors[name], expected)
+        torch.testing.assert_close(
+            request_args["initial_tensors"][name], base[name], rtol=0, atol=0
+        )
+
+
 def test_bounded_session_rechecks_base_and_closes(request_args):
     scenario = request_args.pop("trusted_recipe")
     request_args["view"] = request_args.pop("sample_view")

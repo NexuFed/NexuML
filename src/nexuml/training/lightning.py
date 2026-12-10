@@ -70,6 +70,8 @@ class NexuLightningModule(L.LightningModule):
         self.visualize_evaluation = visualize_evaluation
         self.scenario = scenario
         self.fit_device: str | None = None
+        self._proximal_weight = 0.0
+        self._proximal_reference: dict[str, torch.Tensor] = {}
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
@@ -81,6 +83,14 @@ class NexuLightningModule(L.LightningModule):
                 "runtime_metadata": runtime_metadata or {},
             }
         )
+
+    def _bind_proximal_objective(self, weight: float) -> None:
+        self._proximal_weight = weight
+        self._proximal_reference = {
+            name: parameter.detach().clone()
+            for name, parameter in self.pipeline.named_parameters()
+            if parameter.requires_grad
+        }
 
     def forward(
         self, x: TensorDict, y: TensorDict | None = None
@@ -130,6 +140,16 @@ class NexuLightningModule(L.LightningModule):
         x, y = batch
         x_out, y_out = self.pipeline(x, y)
         loss, loss_dict = self._compute_loss(x_out)
+        if self._proximal_reference:
+            penalty = (self._proximal_weight / 2.0) * sum(
+                (parameter - self._proximal_reference[name]).square().sum()
+                for name, parameter in self.pipeline.named_parameters()
+                if name in self._proximal_reference
+            )
+            loss = loss + penalty
+            loss_dict.update(
+                {"loss/regularization": float(penalty.detach()), "loss/total": loss.item()}
+            )
 
         for name, val in loss_dict.items():
             self.log(
@@ -199,6 +219,9 @@ class NexuLightningModule(L.LightningModule):
 
     def on_fit_start(self):
         self.fit_device = str(self.device)
+        self._proximal_reference = {
+            name: value.to(self.device) for name, value in self._proximal_reference.items()
+        }
         self.pipeline.call_layer_hook("on_fit_start")
 
     def on_fit_end(self):
