@@ -39,9 +39,15 @@ with twelve optimizer steps. The fixed-slot run verified 1,200/150/150
 transitions for pick-place/push/stack. The reset-weighted run requested 50/30/20,
 observed 11/7/2 resets and 870/480/150 transitions, and completed 6/3/1
 episodes respectively. Those shares differ because resets and interactions
-use different denominators. The reset-weighted run returned through its
-owned rollout scope and exited normally. Native interruption qualification
-remains open.
+use different denominators. The reset-weighted fit and three independent
+fixed-slot actor evaluations returned through their owned rollout scopes
+and exited normally.
+
+Separate native processes received SIGINT immediately after allocating the
+environment and after the first real transition. Both ran the device
+settlement hook, returned exit code `1` without a fit result, and released
+the GPU to `44 MiB` idle without a forced container stop. Interruption
+during native close itself remains unqualified.
 
 ## Exclusive-goal control
 
@@ -61,4 +67,5 @@ and `0.110875` for the base; mean final goal distance was `0.091383 m` in both.
 The proof containers exceeded the harness deadline after reporting fit and
 evaluation results. Their logs also contain native Hub startup retries. Both
 containers were stopped and removed. Device use returned to the `44 MiB` idle
-baseline; graceful native completion and interruption remain unqualified.
+baseline. The later mixed-scene runs above verified normal completion and
+interruption during initialization and collection.
