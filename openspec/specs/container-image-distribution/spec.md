@@ -77,7 +77,7 @@ The workflow SHALL verify that the built image contains importable core and libr
 #### Scenario: Image verification fails
 
 - **WHEN** any required package, CLI, version, or startup check fails
-- **THEN** the workflow fails and publishes no image tag for that revision.
+- **THEN** the workflow fails that profile and publishes no image tag for it.
 
 ### Requirement: GHCR publication uses explicit CUDA variants
 
