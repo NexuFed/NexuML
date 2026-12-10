@@ -3,7 +3,7 @@
 ## 1. Task-aware direct collection
 
 - [x] 1.1 Bind authorized task and goal variants to the exact actor/processor before environment creation. Test wrong action units, unauthorized task, zero mass and unsupported execution placement.
-- [ ] 1.2 Add deterministic reset- versus transition-unit scheduling at the native collector boundary. Use unequal-duration tasks to verify separate denominators, whole-rollout feasibility, stable allocation and explicit shortfalls.
+- [x] 1.2 Add deterministic reset- versus transition-unit scheduling at the native collector boundary. Use unequal-duration tasks to verify separate denominators, whole-rollout feasibility, stable allocation and explicit shortfalls.
 - [x] 1.3 Validate whole-rollout transition limits; for any supported episode-count budget test vectorized completion and trailing-batch semantics. Reject unqualified combinations without consuming frames.
 
 ## 2. Update, evaluation and release

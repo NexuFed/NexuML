@@ -1,13 +1,22 @@
-# Bounded direct PPO with transition quotas
+# Bounded direct PPO with task sampling
 
-Use the existing approved actor, manifest and `local_fit(..., budget={"frames": n})`
-entry. The operator provides `environment_tasks`, a mapping of permitted names
-to installed definitions. `environment_sampling=EnvironmentSamplingSpec(
-unit="transition", weights=...)` selects among them. Exact quota allocation is
-the default. For budgets that cannot represent the exact proportions in whole
-rollouts, request `rounding="largest_remainder"` to use stable task-name
-tie-breaking. Sampling and actor initialization use the fit seed. Episode-count
-budgets and reset-unit weights are not supported by this slice.
+Use the approved actor, manifest and `local_fit(..., budget={"frames": n})`
+entry. The installed `isaac-so101-placement-ppo` reference declares three scene
+choices. Pass `environment_sampling=EnvironmentSamplingSpec(unit="transition",
+weights={"pick-place": 8, "push": 1, "stack": 1})` to allocate fixed vectorized
+slots for the whole fit, including subsequent episode resets. Exact allocation
+requires lane counts that realize the requested proportions; use
+`rounding="largest_remainder"` to allow rounding with task-name tie-breaking.
+For `unit="reset"`, use relative weights and draw each time a native lane
+resets. A lane retains its goal until reset. Completed episodes count against
+the ending goal, even when the simulator resets it to a different goal in the
+same step. The transition budget must still contain complete rollout batches.
+
+Providers that support changing environments between batches can instead take
+`environment_tasks`, a mapping of permitted names to installed definitions.
+That path allocates whole rollout batches and supports transition weights only.
+Isaac rejects combinations that require reopening a different native scene.
+Episode-count budgets are unsupported.
 
 Preflight checks the actor and action/observation/critic contracts, placement,
 and each scheduled segment before opening collectors. One learner applies the
@@ -23,11 +32,18 @@ Fresh held-out evaluation completed two episodes without changing the actor or
 PyTorch RNG. Injected setup, rollout and close failures returned no update and
 left no fixture runtime live.
 
-Isaac's native job scope binds one environment definition and cannot reopen
-another scene between batches. Its provider rejects mixed definitions before
-allocation. Native multi-goal collection needs task selection inside one
-installed scene. Reset weighting and native interruption qualification remain
-open.
+## Mixed-goal native collection
+
+The same workstation profile ran three 500-transition rollouts in ten slots
+with twelve optimizer steps. The fixed-slot run verified 1,200/150/150
+transitions for pick-place/push/stack. The reset-weighted run requested 50/30/20,
+observed 11/7/2 resets and 870/480/150 transitions, and completed 6/3/1
+episodes respectively. Those shares differ because resets and interactions
+use different denominators. The reset-weighted run returned through its
+owned rollout scope and exited normally. Native interruption qualification
+remains open.
+
+## Exclusive-goal control
 
 The exclusive SO-101 stack reference ran with Isaac Sim 6.2.0, Isaac Lab 3.0.0
 and an RTX 4080 SUPER. It used eight environments, 128 transitions, one rollout,

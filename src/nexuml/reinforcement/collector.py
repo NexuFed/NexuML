@@ -87,6 +87,7 @@ def build_collector(
     *,
     contract=None,
     spectator_port=None,
+    scene_sampling=None,
 ) -> Any:
     """Build TorchRL collection at the execution site, with the Ray teardown repair.
 
@@ -99,6 +100,8 @@ def build_collector(
     """
     preflight_rl_training(definition, training, device=str(device))
     spec = training.collector
+    if scene_sampling is not None and spec.backend != "direct":
+        raise ValueError("Scene task sampling requires a direct collector")
     worker_policy = policy
     policy_device = str(device) if spec.policy_device == "auto" else spec.policy_device
     for name, value in (
@@ -142,6 +145,7 @@ def build_collector(
         worker_rank=rank,
         num_envs=spec.num_envs_per_collector,
         spectator_port=spectator_port,
+        scene_sampling=scene_sampling,
     )
     factories = [
         EnvironmentFactory(

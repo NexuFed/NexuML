@@ -384,7 +384,14 @@ def _create_environment(owner, definition, context):
         cfg.compute_final_obs = True
         physics_type = type(cfg.sim.physics)
         if definition.task_config is not None:
-            cfg = definition.task_config.build(cfg)
+            cfg = definition.task_config.build(
+                cfg,
+                **(
+                    {"scene_task_plan": context.scene_sampling.plan}
+                    if context.scene_sampling is not None
+                    else {}
+                ),
+            )
             cfg = resolve_presets(
                 cfg,
                 selected=(
@@ -401,6 +408,8 @@ def _create_environment(owner, definition, context):
         raise TypeError("Native customization must produce a manager/direct RL config")
     if owner._marl != bool(owner.contract.groups):
         raise ValueError("Native DirectMARL type and declared grouped contract must agree")
+    if context.scene_sampling is not None and not isinstance(cfg, native_envs.ManagerBasedRLEnvCfg):
+        raise ValueError("Native scene task sampling requires a manager-based environment")
     if (
         cfg.scene.num_envs != context.num_envs
         or torch.device(cfg.sim.device) != device
@@ -580,6 +589,12 @@ class _IsaacLabRuntime:
         self._marl = False
         self._marl_boundary = None
         self._bindings = definition.bindings
+        self._scene_sampling = context.scene_sampling
+        if self._scene_sampling is not None and (
+            definition.scene_tasks is None
+            or definition.scene_tasks.choices != self._scene_sampling.plan.choices
+        ):
+            raise ValueError("Native task plan does not match the installed scene task choices")
         self._rendering = context.render_mode == "rgb_array"
         self._terminal_frame = None
         self._in_step = False
@@ -840,7 +855,10 @@ class _IsaacLabRuntime:
                 observations, _ = self.native.reset(
                     seed=seed, env_ids=reset.nonzero(as_tuple=False).flatten()
                 )
-            self._process_reset(self._state(observations), reset)
+            raw = self._state(observations)
+            if self._scene_sampling is not None:
+                self._scene_sampling.reset(raw, reset)
+            self._process_reset(raw, reset)
         if self._pending_reset is not None:
             self._pending_reset &= ~requested
         assert self._observation is not None
@@ -934,6 +952,8 @@ class _IsaacLabRuntime:
             raise ValueError("Native Isaac rewards must be finite")
         raw = self._state(observations)
         self._pending_reset = terminated | truncated
+        if self._scene_sampling is not None:
+            self._scene_sampling.step(raw, self._pending_reset)
         final = raw.clone()
         if self._pending_reset.any():
             if "final_obs" not in info:

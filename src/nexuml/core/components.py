@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         ReinforcementLearningSpec,
     )
     from nexuml.interaction.runtime import EnvironmentRuntime
+    from nexuml.interaction.task_sampling import SceneTaskContract, SceneTaskSampling
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +194,7 @@ class EnvironmentBuildContext:
     render_mode: Literal["rgb_array"] | None = None
     viewer: PlaybackViewer | None = None
     spectator_port: int | None = None
+    scene_sampling: "SceneTaskSampling | None" = None
 
     def __post_init__(self) -> None:
         if self.purpose not in ("train", "eval", "play"):
@@ -209,6 +211,10 @@ class EnvironmentBuildContext:
             or not 1 <= self.spectator_port <= 64535
         ):
             raise ValueError("Training Viser requires purpose='train' and a port from 1 to 64535")
+        if self.scene_sampling is not None and (
+            self.purpose != "train" or self.spectator_port is not None
+        ):
+            raise ValueError("Scene task sampling requires a headless training context")
 
 
 class EnvironmentDefinition(ComponentDefinition):
@@ -280,6 +286,10 @@ class EnvironmentDefinition(ComponentDefinition):
 
     def validate_local_task_sequence(self, tasks: tuple["EnvironmentDefinition", ...]) -> None:
         """Check whether the provider can open each task in one bounded job."""
+
+    def describe_scene_tasks(self) -> "SceneTaskContract | None":
+        """Return the choices admitted within an installed scene, if supported."""
+        return None
 
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Require provider opt-in before continuous policy interaction.

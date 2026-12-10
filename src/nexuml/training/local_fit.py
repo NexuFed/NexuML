@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from fractions import Fraction
+from functools import partial
 import hashlib
 from itertools import groupby
 import json
@@ -18,12 +18,11 @@ import signal
 import sys
 from tempfile import TemporaryDirectory
 from threading import RLock, current_thread, main_thread
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 import lightning as L
 import numpy as np
 import torch
-from pydantic import Field, FiniteFloat, field_validator
 
 from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.compiler import compile
@@ -31,37 +30,21 @@ from nexuml.core.components import EnvironmentDefinition
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.post_train_layer import PostTrainFitLayer
 from nexuml.core.serialization import lower_component, lower_model
-from nexuml.core.types import (
-    DataSpec,
-    ReinforcementLearningSpec,
-    ScenarioSpec,
-    SpecModel,
-    TrainingSpec,
-)
+from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
 from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.data.module import SampleSplit
-from nexuml.reinforcement.collector import TaskBatchCollector
+from nexuml.interaction.task_sampling import (
+    EnvironmentSamplingSpec,
+    SceneTaskSampling,
+    allocate_task_quotas,
+)
+from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 _SCHEMA_VERSION = 3
 _StateScope = Literal["pipeline", "actor"]
 _SAMPLE_OPERATIONS = RLock()
-
-
-class EnvironmentSamplingSpec(SpecModel):
-    """Relative mass per authorized task, measured in physical transitions."""
-
-    unit: Literal["transition"]
-    weights: dict[str, Annotated[FiniteFloat, Field(ge=0)]]
-    rounding: Literal["exact", "largest_remainder"] = "exact"
-
-    @field_validator("weights")
-    @classmethod
-    def _positive_task_mass(cls, weights: dict[str, float]) -> dict[str, float]:
-        if any(not task.strip() for task in weights) or not any(weights.values()):
-            raise ValueError("Environment sampling requires named tasks with positive total weight")
-        return weights
 
 
 @dataclass(frozen=True)
@@ -605,11 +588,14 @@ def _environment_batches(env, tasks, sampling, training, device):
     if not isinstance(tasks, Mapping) or not isinstance(sampling, EnvironmentSamplingSpec):
         raise ValueError("Weighted environment fits need an installed task set and sampling spec")
     sampling = EnvironmentSamplingSpec.model_validate(sampling.model_dump())
+    if sampling.unit != "transition":
+        raise ValueError("Reset task sampling requires an installed scene")
     if sampling.weights.keys() - tasks.keys():
         raise ValueError("Environment sampling requests an unauthorized task")
     contract = env.describe()
-    weights = {task: Fraction(str(value)) for task, value in sampling.weights.items() if value}
-    for task in weights:
+    for task, mass in sampling.weights.items():
+        if not mass:
+            continue
         definition = tasks[task]
         if not isinstance(definition, EnvironmentDefinition):
             raise ValueError("Weighted fits require installed environment definitions")
@@ -624,16 +610,8 @@ def _environment_batches(env, tasks, sampling, training, device):
             != list(contract.critic_observations.items())
         ):
             raise ValueError("Task observation, action or critic order differs from the base")
-    total = sum(weights.values())
     batches = training.total_frames // training.frames_per_batch
-    quotas = {task: batches * mass / total for task, mass in weights.items()}
-    counts = {task: int(quota) for task, quota in quotas.items()}
-    remaining = batches - sum(counts.values())
-    if sampling.rounding == "exact" and remaining:
-        raise ValueError("Requested task mix cannot be realized in whole rollout batches")
-    ranked = sorted(counts, key=lambda task: (counts[task] - quotas[task], task))
-    for task in ranked[:remaining]:
-        counts[task] += 1
+    counts = allocate_task_quotas(sampling.weights, batches, exact=sampling.rounding == "exact")
     order = [task for task in sorted(counts) for _ in range(counts[task])]
     random.Random(training.seed).shuffle(order)
     planned_tasks = tuple(tasks[task] for task in sorted(set(order)))
@@ -687,8 +665,9 @@ def _fit_interactive(
     effective = training.model_copy(update={"total_frames": frames, "seed": seed})
     preflight_rl_training(env, effective, device=device)
     segments, planned = [], None
+    scene_sampling = None
     task_provenance = {}
-    if environment_tasks is not None or environment_sampling is not None:
+    if environment_tasks is not None:
         segments, planned = _environment_batches(
             env, environment_tasks, environment_sampling, effective, device
         )
@@ -698,6 +677,15 @@ def _fit_interactive(
                 {task: environment_tasks[task].checkpoint_identity() for task, _ in segments}
             ),
         }
+    elif environment_sampling is not None:
+        scene_tasks = env.describe_scene_tasks()
+        if scene_tasks is None or not isinstance(environment_sampling, EnvironmentSamplingSpec):
+            raise ValueError("Scene task sampling requires an installed scene task contract")
+        sampling = EnvironmentSamplingSpec.model_validate(environment_sampling.model_dump())
+        scene_sampling = SceneTaskSampling(
+            scene_tasks, sampling, effective.collector.num_envs_per_collector, seed
+        )
+        task_provenance = {"sampling": lower_model(sampling)}
     recipe_hash = _hash(
         {
             "environment": env.checkpoint_identity(),
@@ -735,6 +723,10 @@ def _fit_interactive(
                 )
 
             module._bounded_collector_factory = collector_factory
+        elif scene_sampling is not None:
+            module._bounded_collector_factory = partial(
+                build_collector, scene_sampling=scene_sampling
+            )
         receipt = _RolloutReceipt(planned)
         trainer = session.trainer
         implementation = _implementation_hash(module)
@@ -751,6 +743,11 @@ def _fit_interactive(
             if any(row["frames"] != row["planned_frames"] for row in receipt.tasks.values()):
                 raise ValueError("Interactive local fit did not meet the allocated task budgets")
             task_provenance.update(tasks=receipt.tasks, stop_reason="transition_limit")
+        elif scene_sampling is not None:
+            task_provenance.update(
+                tasks=scene_sampling.receipt(frames, receipt.episodes),
+                stop_reason="transition_limit",
+            )
         if not all(torch.isfinite(tensor).all() for tensor in module.state_dict().values()):
             raise ValueError("Interactive local fit produced nonfinite learning state")
     _validate_update(updated, state, expected)
@@ -945,8 +942,10 @@ def local_fit(
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved ``global_version`` and manifest. The caller owns the
     environment's whole-job scope, including persisting any returned update.
-    For task mixtures, pass installed ``environment_tasks`` and a separate
-    ``environment_sampling`` request. Transition weights allocate whole rollouts.
+    Pass ``environment_sampling`` to sample the installed scene's task choices.
+    Reset weights draw at episode reset; transition weights allocate entire
+    vectorized rollout slots. With separate ``environment_tasks``, transition
+    weights instead allocate whole rollouts to compatible environment definitions.
 
     Returns:
         Validated CPU numeric tensors, allowlisted scalars and opaque fingerprints.
