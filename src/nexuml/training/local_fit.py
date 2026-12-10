@@ -41,6 +41,11 @@ from nexuml.interaction.task_sampling import (
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
 from nexuml.training.lightning import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
+from nexuml.training.sample_continuation import (
+    SampleCheckpoint,
+    _SampleContinuation,
+    _validate_profile,
+)
 
 _SCHEMA_VERSION = 3
 _StateScope = Literal["pipeline", "actor"]
@@ -923,6 +928,7 @@ def local_fit(
     sample_view: SampleView | None = None,
     environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
     environment_sampling: EnvironmentSamplingSpec | None = None,
+    _sample_continuation: _SampleContinuation | None = None,
 ) -> LocalFitResult:
     """Fit an approved dataset view or environment with NexuSession.
 
@@ -1026,7 +1032,68 @@ def local_fit(
             devices,
             sample_scope,
             sample_view,
+            _sample_continuation,
         )
+
+
+def fit_sample_checkpoint(
+    *,
+    trusted_recipe: ScenarioSpec,
+    initial_tensors: Mapping[str, torch.Tensor],
+    model_manifest: Mapping[str, Any],
+    sample_scope: SampleScope,
+    sample_view: SampleView,
+    budget: Mapping[str, int],
+    seed: int,
+    global_version: str,
+    previous: SampleCheckpoint | None,
+) -> tuple[LocalFitResult, SampleCheckpoint]:
+    """Rebase an approved CPU sample fit and return a separate local successor.
+
+    Explicitly pass ``previous=None`` to start a new private learner. A resume
+    uses the committed checkpoint selected by the local owner. Its tensors
+    never enter the returned shared result or replace the assigned base.
+
+    Returns:
+        The shareable fit result and a separate private sample checkpoint.
+
+    Raises:
+        ValueError: If the view, recipe, base, or predecessor is incompatible.
+        RuntimeError: If the fit does not produce a private boundary checkpoint.
+    """
+    _check_recipe(trusted_recipe, sample_view=True)
+    _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
+    _require_manifest(model_manifest)
+    _validate_profile(trusted_recipe, budget, "cpu")
+    if global_version is None:
+        raise ValueError("Private continuation requires an explicitly assigned global version")
+    continuation = _SampleContinuation(
+        previous,
+        _hash(
+            {
+                "recipe": lower_model(trusted_recipe),
+                "actor": model_manifest["manifest"],
+                "sample_view": sample_view.sha256,
+                "source_metadata": sample_scope.identity_sha256,
+                "torch": str(torch.__version__),
+                "lightning": L.__version__,
+            }
+        ),
+    )
+    result = local_fit(
+        trusted_recipe=trusted_recipe,
+        initial_tensors=initial_tensors,
+        model_manifest=model_manifest,
+        sample_scope=sample_scope,
+        sample_view=sample_view,
+        budget=budget,
+        seed=seed,
+        global_version=global_version,
+        _sample_continuation=continuation,
+    )
+    if continuation.successor is None:
+        raise RuntimeError("Private sample fit did not produce a boundary checkpoint")
+    return result, continuation.successor
 
 
 def _fit_dataset(
@@ -1042,6 +1109,7 @@ def _fit_dataset(
     devices,
     sample_scope,
     sample_view,
+    sample_continuation,
 ):
     if sample_view is not None:
         scheduler = trusted_recipe.training.scheduler
@@ -1123,6 +1191,9 @@ def _fit_dataset(
             record_lr=sample_view is not None, record_epochs=episode_sampling is not None
         )
         getattr(session.trainer, "callbacks").append(consumption)
+        if sample_continuation is not None:
+            sample_continuation.bind_implementation(implementation)
+            session.trainer.callbacks.append(sample_continuation)
         session.fit()
         steps = session.trainer.global_step
         if not steps:
@@ -1190,7 +1261,9 @@ def _fit_dataset(
             "update_kind": "full",
             "scope": scope,
             "objective": "dataset_loss",
-            "optimizer_mode": "reset",
+            "optimizer_mode": "private_continuation"
+            if sample_continuation is not None and sample_continuation.previous is not None
+            else "reset",
             "seed": seed,
             "budget": dict(budget),
             "model_manifest": expected,

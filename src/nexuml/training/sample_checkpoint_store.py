@@ -1,0 +1,200 @@
+"""Disk custody for ordered sample checkpoints. Only the local owner can promote."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+from safetensors.torch import load_file, save_file
+
+from nexuml.training.sample_continuation import SampleCheckpoint
+
+
+def _version(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise ValueError("Invalid private checkpoint version")
+    return value
+
+
+def _sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _fsync(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class SampleCheckpointStore:
+    """Keep immutable local snapshots and a separately selected committed version."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = Path(root)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = self.root.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise ValueError("Private checkpoints require an owner-only directory")
+        for name in ("staged", "committed"):
+            directory = self.root / name
+            directory.mkdir(mode=0o700, exist_ok=True)
+            if not stat.S_ISDIR(directory.lstat().st_mode):
+                raise ValueError("Invalid private checkpoint directory")
+        _fsync(self.root)
+        _fsync(self.root.parent)
+
+    @contextmanager
+    def _locked(self):
+        from fcntl import LOCK_EX, flock
+
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+        with os.fdopen(os.open(self.root / ".lock", flags, 0o600), "rb+") as lock:
+            flock(lock, LOCK_EX)
+            yield
+
+    def _current(self):
+        try:
+            fd = os.open(self.root / "current", os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as pointer:
+                return _version(pointer.read(65).decode("ascii"))
+        except FileNotFoundError:
+            return None
+
+    def _record(self, directory, version):
+        location = self.root / directory / _version(version)
+        blob, manifest = location / "state.safetensors", location / "checkpoint.json"
+        if any(path.is_symlink() for path in (location, blob, manifest)):
+            raise ValueError("Invalid private checkpoint file")
+        with manifest.open("rb") as stream:
+            raw = stream.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise ValueError("Private checkpoint metadata exceeds the supported profile")
+        if hashlib.sha256(raw).hexdigest() != version:
+            raise ValueError("Private checkpoint metadata changed")
+        metadata = json.loads(raw)
+        if metadata.pop("tensor_sha256") != _sha256(blob):
+            raise ValueError("Private checkpoint tensors changed")
+        return blob, metadata
+
+    def stage(self, checkpoint: SampleCheckpoint, *, expected_previous: str | None) -> str:
+        """Write a private successor without changing the selected predecessor.
+
+        Returns:
+            The immutable candidate's full content identity.
+
+        Raises:
+            ValueError: If the predecessor is no longer the selected version.
+        """
+        with self._locked():
+            if self._current() != expected_previous:
+                raise ValueError("Private checkpoint predecessor changed")
+            directory = self.root / "staged"
+            with TemporaryDirectory(prefix=".prepare-", dir=directory) as temporary:
+                record = Path(temporary)
+                blob = record / "state.safetensors"
+                save_file(checkpoint.tensors, str(blob))
+                with blob.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                data = {
+                    "profile": checkpoint.profile,
+                    "contract_sha256": checkpoint.contract_sha256,
+                    "implementation_sha256": checkpoint.implementation_sha256,
+                    "epochs": checkpoint.epochs,
+                    "steps": checkpoint.steps,
+                    "learning_rate": checkpoint.learning_rate,
+                    "python_rng": checkpoint.python_rng,
+                    "numpy_rng": checkpoint.numpy_rng,
+                    "previous": expected_previous,
+                    "tensor_sha256": _sha256(blob),
+                }
+                raw = json.dumps(
+                    data, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ).encode()
+                if len(raw) > 64 * 1024:
+                    raise ValueError("Private checkpoint metadata exceeds the supported profile")
+                with (record / "checkpoint.json").open("xb") as stream:
+                    stream.write(raw)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                version = hashlib.sha256(raw).hexdigest()
+                if (directory / version).exists():
+                    self._record("staged", version)
+                else:
+                    _fsync(record)
+                    os.rename(record, directory / version)
+                    _fsync(directory)
+                return version
+
+    def promote(self, version: str, *, expected_previous: str | None) -> None:
+        """Select one complete candidate; retries of the same selection are harmless.
+
+        Raises:
+            ValueError: If the candidate is invalid or based on another version.
+        """
+        version = _version(version)
+        with self._locked():
+            current = self._current()
+            if current not in (version, expected_previous):
+                raise ValueError("Private checkpoint predecessor changed")
+            retained = self.root / "committed" / version
+            directory = "committed" if retained.exists() else "staged"
+            _, metadata = self._record(directory, version)
+            if metadata["previous"] != expected_previous:
+                raise ValueError("Private checkpoint candidate has a different predecessor")
+            if current == version:
+                return
+            if directory == "staged":
+                os.rename(self.root / "staged" / version, retained)
+                _fsync(self.root / "committed")
+                _fsync(self.root / "staged")
+            with NamedTemporaryFile(prefix=".current-", dir=self.root, delete=False) as pointer:
+                candidate = Path(pointer.name)
+                try:
+                    pointer.write(version.encode())
+                    pointer.flush()
+                    os.fsync(pointer.fileno())
+                    os.replace(candidate, self.root / "current")
+                    _fsync(self.root)
+                finally:
+                    candidate.unlink(missing_ok=True)
+
+    def discard(self, version: str) -> None:
+        """Discard an unaccepted candidate; accepted versions remain retained."""
+        with self._locked():
+            directory = self.root / "staged" / _version(version)
+            if directory.exists():
+                shutil.rmtree(directory)
+                _fsync(directory.parent)
+
+    def load(self, expected: str) -> SampleCheckpoint:
+        """Load the selected version only; never silently start a new learner.
+
+        Returns:
+            The verified private checkpoint for the local learner.
+
+        Raises:
+            ValueError: If the selected version or its contents are incompatible.
+        """
+        with self._locked():
+            if self._current() != _version(expected):
+                raise ValueError("Private checkpoint is not the selected version")
+            blob, metadata = self._record("committed", expected)
+            metadata.pop("previous")
+            version, keys, gaussian = metadata["python_rng"]
+            metadata["python_rng"] = (version, tuple(keys), gaussian)
+            metadata["numpy_rng"] = tuple(metadata["numpy_rng"])
+            return SampleCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))

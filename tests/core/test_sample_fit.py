@@ -1,13 +1,19 @@
 """Bounded sample-view contracts through the production NexuSession path."""
 
 import gc
+import os
 import random
+import subprocess
+import sys
 import weakref
+from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 import torch
+from safetensors.torch import load_file, save_file
 from tensordict import TensorDict
 from test_local_fit import recipe
 
@@ -16,7 +22,15 @@ from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
 from nexuml.core.types import DatasetSpec, SchedulerSpec
 from nexuml.data.dataset import NexuDataset
-from nexuml.training import NexuSession, SampleScope, SampleView, evaluate_view, local_fit
+from nexuml.training import (
+    NexuSession,
+    SampleCheckpointStore,
+    SampleScope,
+    SampleView,
+    evaluate_view,
+    fit_sample_checkpoint,
+    local_fit,
+)
 from nexuml.training import local_fit_manifest
 from nexuml.training.lightning import NexuLightningModule
 
@@ -42,8 +56,7 @@ class RowDataset(NexuDataset):
         )
 
 
-@pytest.fixture
-def request_args(tmp_path):
+def _sample_request(tmp_path):
     scenario = recipe(tmp_path).model_copy(update={"interaction": None, "policy": None})
     scenario.data.datasets = [DatasetSpec(source=Rows(), split_type="keep")]
     scenario.data.loader.shuffle_train = False
@@ -58,6 +71,11 @@ def request_args(tmp_path):
         "budget": {"epochs": 2},
         "seed": 19,
     }
+
+
+@pytest.fixture
+def request_args(tmp_path):
+    return _sample_request(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -254,6 +272,187 @@ def test_scheduler_progress_is_operation_relative(request_args):
     assert schedule == second.provenance["lr_changes"]
     assert [point["step"] for point in schedule] == [0, 2]
     assert schedule[0]["rates"][0] * 0.5 == schedule[1]["rates"][0]
+
+
+def test_private_adam_continuation_uses_new_base_and_keeps_cumulative_state(
+    request_args, tmp_path, monkeypatch
+):
+    from nexuml.training import sample_checkpoint_store
+
+    scenario = request_args["trusted_recipe"]
+    scenario.training.scheduler = SchedulerSpec(
+        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
+    )
+    args = {
+        **request_args,
+        "budget": {"epochs": 1},
+        "global_version": "accepted-1",
+        "model_manifest": local_fit_manifest(
+            scenario, request_args["initial_tensors"], global_version="accepted-1"
+        ),
+    }
+    initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
+    next_base = {name: tensor + 0.1 for name, tensor in initial.updated_tensors.items()}
+    next_args = {
+        **args,
+        "initial_tensors": next_base,
+        "model_manifest": local_fit_manifest(scenario, next_base, global_version="accepted-2"),
+        "global_version": "accepted-2",
+    }
+    with monkeypatch.context() as patch:
+        original_step = NexuLightningModule.training_step
+        entered = []
+
+        def capture_base(module, batch, batch_idx):
+            if not entered:
+                entered.append(
+                    {name: tensor.clone() for name, tensor in module.pipeline.state_dict().items()}
+                )
+            return original_step(module, batch, batch_idx)
+
+        patch.setattr(NexuLightningModule, "training_step", capture_base)
+        continued, successor = fit_sample_checkpoint(**next_args, previous=checkpoint)
+    assert all(torch.equal(value, entered[0][name]) for name, value in next_base.items())
+    store = SampleCheckpointStore(tmp_path / "private")
+    with pytest.raises(ValueError, match="not the selected version"):
+        store.load("a" * 64)
+    current = store.stage(checkpoint, expected_previous=None)
+    store.promote(current, expected_previous=None)
+    with monkeypatch.context() as patch:
+
+        def partial_write(tensors, filename):
+            Path(filename).write_bytes(b"partial")
+            raise OSError("interrupted checkpoint write")
+
+        patch.setattr(sample_checkpoint_store, "save_file", partial_write)
+        with pytest.raises(OSError, match="interrupted checkpoint write"):
+            store.stage(successor, expected_previous=current)
+    assert store.load(current).steps == checkpoint.steps
+    assert not list((store.root / "staged").iterdir())
+    dropped = store.stage(successor, expected_previous=current)
+    store.discard(dropped)
+    store.discard(dropped)
+    assert not list((store.root / "staged").iterdir())
+    with monkeypatch.context() as patch:
+
+        def cancel_fit(*args):
+            raise KeyboardInterrupt
+
+        patch.setattr(NexuLightningModule, "training_step", cancel_fit)
+        with pytest.raises(KeyboardInterrupt):
+            fit_sample_checkpoint(**next_args, previous=store.load(current))
+    assert store.load(current).steps == checkpoint.steps
+    assert not list((store.root / "staged").iterdir())
+    save_file(next_base, str(tmp_path / "new-base.safetensors"))
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from pathlib import Path
+from safetensors.torch import load_file, save_file
+from nexuml.core.types import SchedulerSpec
+from nexuml.training import SampleCheckpointStore, fit_sample_checkpoint, local_fit_manifest
+from test_sample_fit import _sample_request
+
+root, previous = Path(sys.argv[1]), sys.argv[2]
+args = _sample_request(root)
+recipe = args["trusted_recipe"]
+recipe.training.scheduler = SchedulerSpec(
+    factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
+)
+base = load_file(str(root / "new-base.safetensors"))
+args.update(
+    initial_tensors=base,
+    model_manifest=local_fit_manifest(recipe, base, global_version="accepted-2"),
+    global_version="accepted-2",
+    budget={"epochs": 1},
+)
+store = SampleCheckpointStore(root / "private")
+result, successor = fit_sample_checkpoint(**args, previous=store.load(previous))
+save_file(result.updated_tensors, str(root / "restored.safetensors"))
+store.stage(successor, expected_previous=previous)
+""",
+            str(tmp_path),
+            current,
+        ],
+        cwd=Path(__file__).resolve().parent,
+        env={**os.environ, "OMP_NUM_THREADS": "2"},
+        check=True,
+        timeout=45,
+    )
+    restored = load_file(str(tmp_path / "restored.safetensors"))
+    candidate = store.stage(successor, expected_previous=current)
+    assert {directory.name for directory in (store.root / "staged").iterdir()} == {candidate}
+    with monkeypatch.context() as patch:
+
+        def interrupted_selection(source, destination):
+            assert destination.name == "current"
+            raise OSError("interrupted checkpoint promotion")
+
+        patch.setattr(sample_checkpoint_store.os, "replace", interrupted_selection)
+        with pytest.raises(OSError, match="interrupted checkpoint promotion"):
+            store.promote(candidate, expected_previous=current)
+    assert store.load(current).steps == checkpoint.steps
+    store.promote(candidate, expected_previous=current)
+    reset = local_fit(**next_args)
+    assert continued.metrics["optimizer_steps"] == 2
+    assert (checkpoint.epochs, checkpoint.steps) == (1, 2)
+    assert (successor.epochs, successor.steps) == (2, 4)
+    assert continued.provenance["optimizer_mode"] == "private_continuation"
+    assert continued.provenance["model_manifest"]["base"]["global_version"] == "accepted-2"
+    assert continued.provenance["lr_changes"][0]["rates"] == [checkpoint.learning_rate]
+    assert successor.learning_rate == checkpoint.learning_rate * 0.5
+    assert continued.updated_tensors.keys() == next_base.keys()
+    assert all(
+        torch.equal(tensor, restored[name]) for name, tensor in continued.updated_tensors.items()
+    )
+    assert any(
+        not torch.equal(tensor, reset.updated_tensors[name])
+        for name, tensor in continued.updated_tensors.items()
+    )
+    with pytest.raises(ValueError, match="checkpoint profile"):
+        fit_sample_checkpoint(**next_args, previous=replace(checkpoint, contract_sha256="changed"))
+    with pytest.raises(ValueError, match="checkpoint profile"):
+        fit_sample_checkpoint(**next_args, previous=replace(checkpoint, profile="older"))
+    with pytest.raises(ValueError, match="implementation changed"):
+        fit_sample_checkpoint(
+            **next_args, previous=replace(checkpoint, implementation_sha256="changed")
+        )
+    wrong_slot = next(name for name in checkpoint.tensors if name.endswith("/exp_avg"))
+    with pytest.raises(ValueError, match="Invalid private Adam parameter state"):
+        fit_sample_checkpoint(
+            **next_args,
+            previous=replace(
+                checkpoint, tensors={**checkpoint.tensors, wrong_slot: torch.empty(0)}
+            ),
+        )
+
+    committed = store.load(candidate)
+    assert (committed.epochs, committed.steps, committed.learning_rate) == (
+        2,
+        4,
+        successor.learning_rate,
+    )
+    assert (
+        committed.python_rng == successor.python_rng and committed.numpy_rng == successor.numpy_rng
+    )
+    store.promote(candidate, expected_previous=current)
+    store.discard(candidate)
+    assert store.load(candidate).steps == successor.steps
+    with pytest.raises(ValueError, match="not the selected version"):
+        store.load(current)
+    corrupt = store.root / "committed" / candidate / "state.safetensors"
+    corrupt.write_bytes(b"partial")
+    with pytest.raises(ValueError, match="checkpoint tensors changed"):
+        store.load(candidate)
+
+
+def test_private_continuation_rejects_an_unqualified_profile_before_data_reads(request_args):
+    with pytest.raises(ValueError, match="whole ordered CPU Adam/StepLR"):
+        fit_sample_checkpoint(**request_args, global_version="v1", previous=None)
+    assert RowDataset.reads == []
 
 
 def test_unqualified_model_buffers_are_rejected_before_optimization(request_args, monkeypatch):
