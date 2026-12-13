@@ -76,3 +76,23 @@ With identical 0.25 inputs and fixed noise, changing only lane zero's
 order changed its first action by 0.0075 maximum, lane one by zero.
 Switching mid-chunk gave cursors `[1,2]` and preserved lane one's queued
 command. This checks conditioning, not task competence.
+
+NexuML `23f5ec75`, installed NexuLibrary paired implementation `59aac12`.
+Ran the same package in two fresh CUDA processes with the original
+10000–10049 conditions, `HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2`,
+`NEXUML_SO101_MODEL=smolvla NEXUML_SO101_ORDER=reverse` then `forward`:
+
+```bash
+.venv/bin/python -I -m nexuml evaluate "$PACKAGE" \
+  --scenario-file ../NexuLibrary/configs/robotics/so101/cube_stack/evaluation.py --device cuda:0
+```
+
+| Native goal | Success (95% Wilson) | Mean steps | Rollout seconds | Steps/s | Action p50/p95/p99 ms |
+|---|---:|---:|---:|---:|---:|
+| Blue on red | 0/50 (0–7.13%) | 120 | 209.54 | 28.63 | 0.36 / 94.72 / 98.68 |
+| Red on blue | 0/50 (0–7.13%) | 120 | 208.89 | 28.72 | 0.34 / 94.50 / 97.88 |
+
+Both reported 970,407,936 bytes peak Torch CUDA allocation. Tail latency
+exceeded the 50 ms control period. The 12-update smoke failed both goals;
+neither an adequate-budget fit nor generalization to unseen instructions
+is established.
