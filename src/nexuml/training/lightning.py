@@ -1053,10 +1053,11 @@ class NexuSession:
         if self.trainer_checkpoint is not None:
             if scenario is not None and isinstance(scenario.training, ReinforcementLearningSpec):
                 return scenario
-            return load_scenario_from_trainer_checkpoint(
+            saved = load_scenario_from_trainer_checkpoint(
                 self.trainer_checkpoint,
                 fallback=scenario,
             )
+            return _offline_continuation(saved, scenario)
         assert scenario is not None
         return scenario
 
@@ -1523,6 +1524,28 @@ def load_scenario_from_trainer_checkpoint(
     return ScenarioSpec.model_validate(restore_model_data(scenario_data, ScenarioSpec))
 
 
+def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
+    if requested is None or saved.policy is None or not isinstance(saved.training, TrainingSpec):
+        return saved
+    for name in ("pipeline", "interaction", "policy"):
+        if getattr(requested, name) != getattr(saved, name):
+            raise ValueError(f"Offline resume requires unchanged checkpoint {name}")
+    # Compile hints are filled from the actual dataset before checkpointing.
+    if (
+        requested.data.model_copy(
+            update={"input_shapes": saved.data.input_shapes, "num_classes": saved.data.num_classes}
+        )
+        != saved.data
+    ):
+        raise ValueError("Offline resume requires unchanged checkpoint data")
+    budget = {"max_steps", "max_epochs"}
+    if not isinstance(requested.training, TrainingSpec) or requested.training.model_dump(
+        exclude=budget
+    ) != saved.training.model_dump(exclude=budget):
+        raise ValueError("Offline resume only supports changing the training budget")
+    return saved.model_copy(update={"training": requested.training, "exports": requested.exports})
+
+
 def create_runtime_artifacts_from_trainer_checkpoint(
     checkpoint_path: str | Path,
     scenario: ScenarioSpec | None = None,
@@ -1567,6 +1590,7 @@ def create_runtime_artifacts_from_trainer_checkpoint(
             checkpoint_path, scenario=restored_scenario
         )
         return RuntimeArtifacts(module.pipeline, module, data_module)
+    restored_scenario = _offline_continuation(restored_scenario, scenario)
     runtime = create_runtime_artifacts(restored_scenario, apply_selective_checkpoint=False)
     runtime.lightning_module = NexuLightningModule.load_from_checkpoint(
         checkpoint_path,

@@ -14,6 +14,7 @@ from nexuml import nn_module
 from nexuml.core.export import export_package, load_package_for_training
 from nexuml.core.types import (
     DataSpec,
+    ExportSpec,
     InteractionContract,
     InteractionSpec,
     LayerSpec,
@@ -229,15 +230,26 @@ for source in (root / 'policy', root / 'policy/pipeline.package'):
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
-    state["hyper_parameters"]["scenario"]["training"]["max_steps"] = 5
-    torch.save(state, checkpoint_path)
+    continuation = _scenario(steps=5)
+    continuation.exports = [ExportSpec(kind="train_package", output=str(tmp_path / "next"))]
+    changed = continuation.model_copy(deep=True)
+    changed.training.lr *= 2
+    with pytest.raises(ValueError, match="training budget"):
+        NexuSession.from_trainer_checkpoint(checkpoint_path, scenario=changed)
+    changed = continuation.model_copy(deep=True)
+    changed.data.train_split = 0.5
+    with pytest.raises(ValueError, match="unchanged checkpoint data"):
+        NexuSession.from_trainer_checkpoint(checkpoint_path, scenario=changed)
     resumed = NexuSession.from_trainer_checkpoint(
         checkpoint_path,
+        scenario=continuation,
         log_dir=tmp_path / "resume",
         enable_progress_bar=False,
         enable_loggers=False,
     )
     resumed.fit()
+    assert resumed.scenario.exports == continuation.exports
+    assert resumed.pipeline.resolved_config.training.max_steps == 5
     assert resumed.runtime.policy is not None
     assert resumed.trainer.global_step == 5
     assert not torch.equal(resumed.runtime.policy(observation)["action"], expected)
