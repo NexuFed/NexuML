@@ -81,6 +81,31 @@ Identical command with `$RUN/base`: **0/50**, same interval and length,
 121.058 s, 49.56 steps/s, p50/p95/p99 3.71/30.41/33.46 ms and
 9,249,591,808 peak Torch CUDA bytes. No observed success gain.
 
+### Shared manifest stress check
+
+NexuML `07e6aa1e`, NexuLibrary `1355b72`, same shared interpreter,
+offline CPU with patched WAM sources. Used the five [paired recordings](smolvla-results.md)
+plus three unsuccessful reverse attempts (163, 164, 167) **only in test**
+for a reader check. The standard and Lance exports contained 802 frames.
+With `NEXUML_SO101_DATA` pointing to Lance, built the SmolVLA, LeWAM VAE
+and released Cosmo sources from their scenarios, read the first and last
+window in each partition. All selected train 0–2 and test 3–7. SmolVLA
+and LeWAM each returned 331/471 windows and Cosmo 245/348 at 15 Hz.
+No training or quality estimate used this eight-episode fixture.
+
+The first Cosmo build rejected paired starts. The reader now distinguishes
+instructions within a reset group; duplicate group/instruction pairs still
+fail and `SO101PlacementSource` rejects groups or seeds crossing splits.
+Placement and forecast tests: 47 passed, 3 skipped, including missing and
+changed partitions, duplicate cases and the interleaved 13-episode fixture.
+For the optional prepared view, converted the original 162/166 HDF5 pair
+at the released VAE resolution and built `CosmoWindows` using
+`NEXUML_SO101_COSMO_VIEW`. The saved IDs were 162/166 and native counts
+71/86. Calling the upstream reader with the unmodified release settings
+instead looked for the author's data directory; both training and forecast
+disable that external cache. This is data-path evidence, not mixed-prompt
+Cosmo deployment: its existing policy export requires one training prompt.
+
 ### Native adapter parity
 
 CPU, two threads, offline, seed 7 reset before each call. Restored
