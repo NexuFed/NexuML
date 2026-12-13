@@ -52,7 +52,7 @@ For supported WAM forward prediction evaluation and optional training variants, 
 - **THEN** each future target retains its corresponding command and initial-state identity, differences remain observable, and separately generated training variants preserve source-group splits.
 
 ### Requirement: Native AutoData and diverse successful demonstrations
-New synthetic generation SHALL prefer maintained AutoData with verified task-space/end-effector targets, subtask annotations, physically valid native rollouts and explicit backend/dependency compatibility. Preserve legacy Mimic recordings and qualified paths; do not build a parallel generator. A primary teacher SHALL be independently evaluated for capability before scaling collection. Progressively target 50, 200 and 1,000+ diverse successful demonstrations where quality and approved resources permit; retain failures for eligible learning and preserve reset/parent split identity. All models SHALL use shared canonical dataset manifests and native views, not hardcoded episode cohorts.
+New synthetic generation SHALL prefer maintained AutoData with verified task-space/end-effector targets, subtask annotations, physically valid native rollouts and explicit backend/dependency compatibility. Preserve legacy Mimic recordings and qualified paths; do not build a parallel generator. Independently evaluate the primary teacher before scaling collection.
 
 #### Scenario: An existing SO-101 joint-target demonstration is selected
 - **WHEN** AutoData requires a task-space control interface
@@ -61,3 +61,8 @@ New synthetic generation SHALL prefer maintained AutoData with verified task-spa
 #### Scenario: Demonstration scale increases
 - **WHEN** A qualified expert produces new valid trajectories across collection seeds
 - **THEN** the report records success rate, diversity, grasp timing, provenance and throughput; standard LeRobot and compatible Lance views match, and benchmark conditions and parent derivatives are excluded from training.
+- **AND** progressively target 50, 200 and 1,000+ diverse successes where quality and approved resources permit. Retain failures for eligible learning and preserve reset/parent split identity.
+
+#### Scenario: A model selects training episodes
+- **WHEN** any model opens a demonstration dataset
+- **THEN** it uses the shared canonical manifest and native views instead of hardcoded episode cohorts.

@@ -143,6 +143,14 @@ These do not prove installed wheel, simulator or Ray parity.
 including Numba requiring NumPy below 2.5 and cmeel-boost requiring
 2.3.x. `.venv/bin/python -c 'import numba'` actually failed:
 `Numba needs NumPy 2.4 or less. Got NumPy 2.5.` The global consumer
-override allows 2.5.5, unlike the historical 2.2.6 receipt. Reconcile
-the override with native dependencies and regenerate the one lock before
-requalification. The copy-mode sync consumed 30 GiB; check capacity first.
+override allowed 2.5.5, unlike the historical 2.2.6 receipt.
+
+Removing the global NumPy override and running `uv lock --python 3.12`
+changed only NumPy to 2.3.1 (lock SHA-256
+`461c8f59f5394822dc57d01bdfa15d0e8b16848a152c0ceb57a5fb77084d25db`).
+After the same sync, Numba 0.64.0, Torch, TorchRL, OpenCV, LeRobot and
+LanceDB imported together. `uv pip check` reported 11 remaining non-NumPy
+discrepancies. The above 443 tests plus `tests/packaging/test_robot_dependencies.py`
+and `tests/core/test_lerobot_data.py` passed (522 total). The historical
+LeWAM and Cosmo `<2.3` source requirements still need compatibility testing
+before claiming unified WAM support. Native Isaac/Arena and Ray remain open.

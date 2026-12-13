@@ -77,21 +77,27 @@ Cosmo Small WAM SHALL use maintained PyTorch VAE/WAMDiT/DDIM, native masked fram
 - **AND** published weights, including EMA-only inference artifacts, are identified as initialization; actual resume uses full NexuML training state
 
 ### Requirement: Native off-policy RL within the existing lifecycle
-NexuML SHALL provide generic TorchRL TD3 and SAC algorithms through the existing learner/session and policy lifecycle, reusing native objectives, target/exploration primitives and bounded replay. TD3 SHALL use NexuFL's TorchRL reference only as implementation guidance, without federated grouping or dependency. Preserve on-policy PPO semantics. Store correct native transitions, including terminated versus truncated and terminal observation, explicit replay placement/warm-up/sampling/update ratio, seeded exploration, twin critics and target updates, checkpoint/optimizer/replay state or explicit non-exact restart policy. Export the deployable actor independently of learner state.
+NexuML SHALL provide generic TorchRL TD3 and SAC through the existing learner/session and policy lifecycle, reusing native objectives, target/exploration primitives and bounded replay. Use NexuFL's TD3 reference only as guidance, without federated grouping or dependency. Preserve on-policy PPO semantics and export the actor independently of learner state.
 
 #### Scenario: A continuous robot policy learns via TD3 and SAC
 - **WHEN** Native simulation generates bounded transitions
 - **THEN** replay retains valid transitions across collection batches, delayed TD3 actor/target updates or native SAC entropy/target updates and real learning are verified, resume and exported actor parity hold, and no server/client groups or fresh-only PPO batch imitation of replay are present.
+- **AND** retain terminal observations and distinguish termination from truncation. Verify replay placement, warm-up, sampling, update ratio, seeded exploration, twin critics and target updates.
+- **AND** restore checkpoint, optimizer and replay state or declare a non-exact restart policy.
 
 ### Requirement: Runtime instruction, structured input and artifact portability
-Policy contracts SHALL retain structured observations until model-specific transforms, select actual dataset manifests and worker devices, and carry runtime task context to language-conditioned native processors for training, evaluation, play and collection. Packages SHALL not require one frozen instruction per export. Keep caller-owned per-environment history/chunk state and reset semantics; no training data or private learner required for inference. Native model-specific export uses existing lifecycle.
+Policy contracts SHALL preserve structured observations until model transforms and pass runtime task context to native language processors during training, evaluation, play and collection. Use dataset manifests, worker devices and the existing export lifecycle. Packages SHALL support runtime instructions and caller-owned per-environment history, chunks and resets without training data or a private learner at inference.
 
 #### Scenario: One VLA package executes two tasks
 - **WHEN** The same exported SmolVLA weights receive two supported instructions in comparable scenes
 - **THEN** native processor tokens and context reflect each instruction, reset clears stale chunks/history, actual matching task success is evaluated, and no repackaging, fixed data IDs, or hardcoded device is necessary.
 
 ### Requirement: Quality-gated WAM and corrective learning
-LeWAM scratch and pretrained Cosmo SHALL be qualified for control and useful action-conditioned futures before using predictions for planning. Where appropriate and supported after quality gates, investigate native RTC or action-only inference with future prediction retained in training, model-based control, DAgger, HIL-SERL-style intervention/SAC and residual RL over frozen policies. These later stages are conditional on success, native objective/controller support and approved resources; no fabricated likelihood for flow/diffusion chunks.
+Scratch LeWAM and pretrained Cosmo SHALL demonstrate control and useful action-conditioned forecasts before planning. Further work requires passed quality gates, native objective/controller support and approved resources. Never fabricate likelihoods for flow or diffusion chunks.
+
+#### Scenario: A qualified model supports further experiments
+- **WHEN** the required resources and native interfaces are available
+- **THEN** investigate applicable native RTC or action-only inference retaining future prediction during training, model-based control, DAgger, HIL-SERL-style intervention/SAC and residual RL over frozen policies.
 
 #### Scenario: A capable base policy is selected for post-training
 - **WHEN** The policy collects new experience and corrective supervision or a bounded residual is trained

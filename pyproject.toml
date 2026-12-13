@@ -189,9 +189,6 @@ override-dependencies = [
     { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
     # Sim and Arena use the same ONNX Runtime module; keep the workspace's CPU provider.
     { package = { name = "isaacsim-robot", version = "6.2.0.0" }, dependencies = ["onnxruntime>=1.26,<2"] },
-    # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
-    "numpy>=2.2; python_version < '3.14'",
-    "numpy>=2.3.3; python_version >= '3.14'",
     "urllib3>=2.8.0",
     # Sim's 2.32.3 pin predates the CVE-2024-47081 netrc credential-leak fix.
     "requests>=2.32.4",

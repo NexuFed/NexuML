@@ -140,17 +140,13 @@ def test_exact_dependency_versions_live_in_the_lock():
                     )
 
 
-def test_numpy_override_supports_python314_wheels():
+def test_workspace_respects_native_numpy_requirements():
+    # A global override let uv select NumPy 2.5 even though Numba rejected it at import.
     core = tomllib.loads(Path("pyproject.toml").read_text())
-    overrides = [
-        Requirement(item)
+    assert not any(
+        isinstance(item, str) and Requirement(item).name == "numpy"
         for item in core["tool"]["uv"]["override-dependencies"]
-        if isinstance(item, str) and Requirement(item).name == "numpy"
-    ]
-    for python, version in [("3.13", "2.2"), ("3.14", "2.3.3")]:
-        marker_env = {"python_version": python, "python_full_version": python + ".0"}
-        selected = [req for req in overrides if req.marker and req.marker.evaluate(marker_env)]
-        assert len(selected) == 1 and str(selected[0].specifier) == ">=" + version
+    )
 
 
 def test_download_dependency_does_not_leak_netrc_to_a_different_host(tmp_path, monkeypatch):

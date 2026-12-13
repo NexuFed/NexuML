@@ -46,18 +46,24 @@ All required native learning, data and evaluation evidence SHALL identify the ac
 - **THEN** both runs use same installed dependency environment with documented separate job lifecycles, actual resume/export and held-out task results, and any dependency or resource blocker remains visible rather than hidden by another runtime.
 
 ### Requirement: Common task progress and benchmark robustness
-Independent evaluation SHALL report native reach, grasp, lift, transport, release/settled placement and failure stage where relevant, task success separately from reward and offline loss, uncertainty, physical/visual robustness, recovery, instruction generalization, timing and resource metrics. WAM forecasts SHALL compare aligned actual futures to predicted futures and stationary/action-agnostic controls. Conditions, budgets and thresholds SHALL be frozen before evaluation; a failed policy is not qualified merely because it ran. Use maintained Arena parallel evaluation where supported and existing Ray otherwise.
+Independent evaluation SHALL freeze conditions, budgets and thresholds before scoring, use maintained Arena parallel evaluation where supported and existing Ray otherwise, and report native success separately from reward and offline loss. Execution alone SHALL NOT qualify a failed policy.
 
 #### Scenario: Two policy families share a manipulation task
 - **WHEN** They are scored on the same frozen physical conditions
 - **THEN** task outcomes/milestones and raw per-condition results are comparable, differences in observations, control rates, architecture and training budget are disclosed, and benchmark data never enter later learning.
+- **AND** report reach, grasp, lift, transport, release/settled placement and failure stage where relevant, uncertainty, physical/visual robustness, recovery, instruction generalization, timing and resource metrics.
+
+#### Scenario: A WAM forecasts a benchmark trajectory
+- **WHEN** the evaluator scores future predictions
+- **THEN** compare predictions against aligned actual futures and stationary and action-agnostic controls.
 
 ### Requirement: Distinct train, play, evaluate and optional viewing
-NexuML SHALL preserve train (weight updates), play (fixed-policy visual inspection, no benchmark score), evaluate (independent official metrics), and recording through existing interfaces. A scenario SHALL be headless by default; viewing SHALL be explicitly opt-in at execution time using existing Viser/native viewers, safe private transport and common controls across supported online training, playback, evaluation and collection. Arena evaluation SHALL keep native runner and package weights, not substitute playback for scoring. Offline fitting SHALL not start Isaac; optional immutable snapshot playback/evaluation SHALL use an independent process or Ray placement in the same dependency environment.
+NexuML SHALL preserve train (weight updates), play (fixed-policy inspection without scoring), evaluate (independent official metrics) and recording through existing interfaces. Scenarios SHALL default to headless with explicit runtime opt-in for existing Viser/native viewers. Offline fitting SHALL NOT start Isaac.
 
 #### Scenario: A user toggles visualization on the same scenario
 - **WHEN** The user trains with or without watch, plays a fixed package, or evaluates the same compatible policy with or without an explicitly selected viewer
 - **THEN** headless runs open no listener, viewed runs show actual changing simulation state, read-only spectator does not change policy/physics/seeded outcomes, private access/cleanup/reconnect work, and unsupported provider/viewer combinations fail explicitly.
+- **AND** supported online training, playback, evaluation and collection use common controls and safe private transport. Arena scores package weights with the native runner, never playback.
 
 #### Scenario: Offline learning is visualized through snapshots
 - **WHEN** An ACT, VLA or WAM trainer reaches a configured snapshot interval

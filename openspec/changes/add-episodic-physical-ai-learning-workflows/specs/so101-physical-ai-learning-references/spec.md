@@ -3,11 +3,12 @@
 ## ADDED Requirements
 
 ### Requirement: Shared SO-101 task and state PPO baseline
-NexuLibrary SHALL reuse the existing SO-101 native task, embodiment, action adapters, physical contact/release success and Arena configurations. Provide a reproducible state-based PPO-from-scratch baseline (separate Gaussian MLP actor/critic, starting widths 256/256/128 ELU or documented native equivalent) and preserve the existing imitation-initialized six-action cube-stacking scenario (formerly pick_place). Explicitly identify privileged observations, joint targets and the six-action interface.
+NexuLibrary SHALL reuse the native SO-101 task, embodiment, action adapters, physical contact/release success and Arena configs. Provide reproducible state PPO from scratch and preserve imitation-initialized six-action cube stacking (formerly pick_place). Identify privileged observations, joint targets and the six-action interface.
 
 #### Scenario: Shared SO-101 task and state PPO baseline is exercised
 - **WHEN** The state teacher trains on a native SO-101 manipulation task
 - **THEN** real PPO updates, fresh home-pose held-out outcomes and a native comparable baseline are recorded; a scripted or preloaded actor does not establish from-scratch learning.
+- **AND** use separate Gaussian MLP actor and critic with starting widths 256/256/128 and ELU or a documented native equivalent.
 
 ### Requirement: Camera PPO and visual distillation references
 NexuLibrary SHALL provide separately runnable camera/proprioception PPO-from-scratch and frozen-teacher visual distillation examples using reusable visual encoders, native reward/task and declared critic privilege. Compare against state teacher without claiming matched sensors where different.
@@ -52,7 +53,11 @@ NexuLibrary SHALL compare ACT, SmolVLA, LeWAM action-only and joint objectives, 
 - **AND** measure predicted and actual scene, object and state effects over horizons with copy-last-frame and shuffled or ignored-action controls
 
 ### Requirement: Task curriculum and learning quality
-NexuLibrary SHALL provide native joint reach, end-effector reach, object reach, pick-and-lift, tray pick-and-place, cube stacking and language-conditioned/multi-object tasks through the exact composable inventory in robotics-layout.md. Preserve the original five-action PhysX reach and six-action Newton stacking protocols and native success, with separately versioned task/horizon variations. Qualify a strong privileged expert (target at least 90% independent success before using as primary demonstration teacher) and progressively more difficult deployable policies with predeclared task-specific quality and robustness targets. Zero success cannot pass policy quality even if native updates, resume/export/reload and benchmark execution pass.
+NexuLibrary SHALL provide native joint, end-effector and object reach, pick-and-lift, tray pick-and-place, cube stacking and language-conditioned/multi-object tasks per robotics-layout.md. Preserve five-action PhysX reach and six-action Newton stacking protocols and native success. Version task/horizon variants separately. Zero success SHALL NOT pass policy quality, even after successful updates, resume, export, reload and benchmarking.
+
+#### Scenario: A privileged expert is selected for demonstrations
+- **WHEN** the curriculum advances toward harder deployable policies
+- **THEN** predeclare task-specific quality and robustness targets and qualify the expert against a target of at least 90% independent success before using it as primary teacher.
 
 #### Scenario: A learner fails stacking
 - **WHEN** A state or visual policy achieves finite losses but zero placements
