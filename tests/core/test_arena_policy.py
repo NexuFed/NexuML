@@ -16,12 +16,15 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.torch_adapter import nn_module
 from nexuml.core.types import (
     ActionChunkSpec,
+    FactorySpec,
     LayerSpec,
     PipelineSpec,
+    PolicyEvaluationSpec,
     PolicySpec,
     SensorProcessingContract,
     TensorFieldContract,
 )
+from nexuml.evaluation.policy import evaluate_policy
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.evaluation import arena
 from nexuml_library.evaluation.arena import ArenaPolicy, run_arena_condition
@@ -62,6 +65,27 @@ def test_arena_bridge_decodes_the_synthetic_policy_without_remapping(sample):
     assert action.shape == (2, 5)
     assert torch.equal(action, expected)
     assert len(adapter.action_ms) == 1 and adapter.action_ms[0] >= 0
+
+
+def test_arena_watch_rejects_conflicting_outputs_before_native_launch(sample):
+    policy, contract, bindings = sample
+    scenario = physical_ppo()
+    suite = arena.ArenaBenchmarkEnvironment(
+        suite="synthetic",
+        revision="1",
+        contract=contract,
+        bindings=bindings,
+        factory=FactorySpec.from_factory(native),
+        conditions={"start": 13},
+    )
+    scenario.interaction.evaluation_environment = suite.model_copy(update={"kit_viewer": True})
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    with pytest.raises(ValueError, match="Kit viewer"):
+        evaluate_policy(policy, scenario, spectator_port=8081)
+    scenario.interaction.evaluation_environment = suite
+    scenario.policy_evaluation.video.enabled = True
+    with pytest.raises(ValueError, match="generic replay video"):
+        evaluate_policy(policy, scenario, spectator_port=8081)
 
 
 def test_arena_suite_timing_and_uncertainty():
