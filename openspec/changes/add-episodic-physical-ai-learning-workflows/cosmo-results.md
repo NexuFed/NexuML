@@ -81,6 +81,31 @@ Identical command with `$RUN/base`: **0/50**, same interval and length,
 121.058 s, 49.56 steps/s, p50/p95/p99 3.71/30.41/33.46 ms and
 9,249,591,808 peak Torch CUDA bytes. No observed success gain.
 
+### Wrist ACT control
+
+Trained scratch `cube_stack/act.py` on the same successful 162/166 Lance
+pair, seed 7, batch two, `NEXUML_SO101_VIEW=wrist`, CPU, two threads,
+72 updates over at most two epochs, LR 1e-4. Test ACT loss 0.997265 is
+not on the native WAM objective scale. Checkpoint SHA-256
+`93b041124e9f4049274584c76e4123d552743f131e7ec799fd76383f1a60f23e`;
+package `302b220fdc34ab303adcedaffa585ba55ecf2f0fb07e698518ee2ad9f7a43002`.
+
+Both use the wrist rather than front RGB and issue six commands at
+20 Hz. ACT uses the current wrist and joint observation, predicts eight
+commands and replans every four ticks. Cosmo uses pretrained features,
+language and temporal context at 15 Hz. Both replan every 200 ms, but
+matching the update count and scene does not match training compute,
+pretraining or the number of resampled windows.
+
+Repeated the Arena command above with `NEXUML_SO101_VIEW=wrist` and
+`NEXUML_SO101_MODEL` unset, installed NexuLibrary `75b596f`. On the same
+10000–10049 starts, ACT scored **0/50** (Wilson 95% 0–7.13%), mean 120
+steps, 71.473 s, 83.95 steps/s, p50/p95/p99 0.27/3.28/3.64 ms and
+1,221,311,488 peak Torch CUDA bytes. All three policies failed all
+starts. The observed paired success differences are zero; these trials
+do not establish equivalence or useful control. Timings are local
+diagnostics, not dedicated-host benchmarks.
+
 ### Shared manifest stress check
 
 NexuML `07e6aa1e`, NexuLibrary `1355b72`, same shared interpreter,

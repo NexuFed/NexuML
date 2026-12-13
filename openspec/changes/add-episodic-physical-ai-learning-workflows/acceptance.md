@@ -115,7 +115,7 @@ offline. The five recording digests above were checked against the files.
 | `cube_stack/diffusion` | T/E/P, D, [viewing](viewing-results.md) | New; named `diffusion.py`, not catalogue `diffusion_policy.py`. 24 updates 0/1; resumed 36-step export played only. |
 | `cube_stack/smolvla`, `multi_object/smolvla` | T then `smolvla.py CHECKPOINT PACKAGE`, E/P; B, [native parity](smolvla-results.md) | Migrated, paired runtime added. Single 2→4, paired 12 updates, 0/50 in each order; no adequate-budget quality pass. Paired stacking is not general multi-object control. |
 | `cube_stack/{lewam_vae,lewam_world,lewam_action_only}` | T, calibration and export via sibling README, E/P, B, [stage identities](lewam-results.md) | Migrated and recovered on patched sources. Each 12→24; both controllers 0/50, forecasts worse than persistence. |
-| `cube_stack/cosmo` | T, `cosmo.py CHECKPOINT PACKAGE`, E/P, B, [source, weights and parity](cosmo-results.md) | Migrated. Stack91 36→72; base and adapted 0/50. Original cubes release inaccessible. |
+| `cube_stack/cosmo` | T, `cosmo.py CHECKPOINT PACKAGE`, E/P, B, [source, weights and parity](cosmo-results.md) | Migrated. Stack91 36→72; base, adapted and 72-update wrist ACT each 0/50. Original cubes release inaccessible. |
 | `cube_stack/{td3,sac,dagger,residual_rl,hil_serl}`, `multi_object/{collect,cosmo,evaluation}` | Pending §§7–11 | Missing. Joint replay smoke does not qualify stacking. Corrections, residual and asynchronous control require competent policies. |
 
 | Other workflow | Command / evidence | Status |
