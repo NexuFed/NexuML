@@ -73,6 +73,33 @@ ticks and holds absolute targets on intervening 20 Hz ticks. This is
 the functional fine-tuning check with the maintained public alternative;
 neither the inaccessible cubes release nor learned control passed.
 
+### Independent forecast viewer
+
+NexuLibrary `5a01d39`, label spacing `40bf814`. With patched source
+available in the same interpreter:
+
+```bash
+python -m nexulibrary.robotics.evaluation.forecast "$RUN/72.ckpt" wrist.json --device cuda --model cosmo --watch 18383
+```
+
+The two-future-tick diagnostic on CPU (4.ckpt below) gave byte-identical
+JSON with and without loopback Viser, 78 complete windows, SHA-256
+`73838deec77f5d905fef4e866adc8d19185e295556c4add959e9fff7b2adc79c`.
+The port was reusable. All 78 panels rendered separately. The alignment
+test checks unpadding, raw units, next states, action times and exclusion
+of future commands from policy-mode sampling.
+
+On released step-72 EMA, `evaluate_cosmo` with a panel capture callback,
+CUDA and seed 7 produced 72 complete windows at model frames 7–78
+(seed 166, one test episode), without Isaac. Inspected the rendered board.
+Raw rows SHA-256 `89e8631e702eb6c5bf444af079904e142c121f0fec2c4bc280c3495d7402810d`.
+At +67/+533 ms RGB MSE was 0.030529/0.055444 vs copy-last
+0.000318/0.001583. Five-arm-joint MAE was 31.68/27.98 degrees vs holding
+1.11/7.01, jaw MAE 31.73/29.62 percentage points vs 2.04/15.67.
+World-mode predictions use the recorded deltas; the separate policy
+sample only sees history. Unclipped forecasts include impossible joint
+values. Diagnostic support passes; forecast quality fails.
+
 ## Initial diagnostic
 
 On the successful 162/166 stack pair, native `encode_episode` with a
