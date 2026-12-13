@@ -249,7 +249,19 @@ def train_cmd(
             console.print(f"[red]Execution profile error: {exc}[/red]")
             raise typer.Exit(1) from exc
 
-    if scenario is not None and max_epochs is not None:
+    if scenario is None:
+        from nexuml.core.types import ReinforcementLearningSpec
+        from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
+
+        assert trainer_checkpoint is not None
+        scenario = load_scenario_from_trainer_checkpoint(trainer_checkpoint)
+        if (override or max_epochs is not None) and not isinstance(
+            scenario.training, ReinforcementLearningSpec
+        ):
+            console.print("[red]Checkpoint-only overrides require RL training[/red]")
+            raise typer.Exit(1)
+
+    if max_epochs is not None:
         from nexuml.core.types import TrainingSpec
 
         if not isinstance(scenario.training, TrainingSpec):
@@ -262,7 +274,7 @@ def train_cmd(
         ):
             scenario.training.scheduler.kwargs["max_epochs"] = max_epochs
 
-    if scenario is not None and override:
+    if override:
         from nexuml.cli.overrides import apply_overrides
 
         try:
@@ -271,8 +283,7 @@ def train_cmd(
             console.print(f"[red]Override error: {exc}[/red]")
             raise typer.Exit(1) from exc
 
-    scenario_label = scenario.name if scenario is not None else str(trainer_checkpoint)
-    console.print(f"[blue]Training scenario: {scenario_label}[/blue]")
+    console.print(f"[blue]Training scenario: {scenario.name}[/blue]")
 
     if (
         scenario is not None
@@ -303,12 +314,6 @@ def train_cmd(
             console.print(f"[yellow]Warning: diagram export failed: {exc}[/yellow]")
 
     from nexuml.execution import run
-
-    if scenario is None:
-        from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
-
-        assert trainer_checkpoint is not None
-        scenario = load_scenario_from_trainer_checkpoint(trainer_checkpoint)
 
     from nexuml.execution.definitions import (
         LocalExecution,
