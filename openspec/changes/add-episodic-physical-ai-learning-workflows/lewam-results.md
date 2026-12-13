@@ -75,7 +75,43 @@ NexuLibrary `f383dcc` added a seed-7 within-window permutation of whole
 commands using a separate generator. All 107 windows changed (maximum
 absolute command change per window 0.000391–2.0). Shuffled RGB MSE equaled
 conditional MSE exactly on all 428 rows. The original metrics reproduced
-exactly. This does not test different actions from a restored simulator state.
+exactly.
+
+## Restored-state counterfactuals
+
+NexuLibrary `c5c93d2`, `reports/robotics/so101/lewam-counterfactual.json`
+(SHA-256 `875af99e57dd488dc392c9b3f4b91f419ec585a05b97e60ddc92bd03ae5869d8`).
+From NexuLibrary with the shared Python, patched LeWAM available for scoring,
+and `CAPTURE` pointing at the scripted seed-166 test HDF5:
+
+```bash
+B=tests/robotics/benchmarks/so101_counterfactual.py
+python "$B" replay "$CAPTURE" 49 branches.pt
+python "$B" score world2.ckpt branches.pt counterfactual.json
+```
+
+Restored frame 49 before the first command of each branch. The ten recorded
+scene tensors (robot and three cubes, including velocities) matched exactly.
+Current front/wrist images and joint offsets matched within 1e-6 absolute.
+Scoring checked the test seed and reset group; a changed group was rejected.
+No training variants were generated. Parent capture, trace and checkpoint
+hashes, commands, native stack flags and trajectories are in the report.
+
+| Eight 20 Hz commands | Cube displacement at 350 / 400 ms | Final height |
+|---|---:|---:|
+| Recorded closed-gripper lift | 67.5 / 75.8 mm | 95.8 mm |
+| Same arm, open gripper | 8.3 / 7.7 mm | 20.4 mm |
+| Lateral push | 44.2 / 54.4 mm | 22.9 mm |
+| Hold first command | 4.1 / 4.6 mm | 20.8 mm |
+
+No branch completed a stack within eight ticks. With identical context and
+world noise, **predicted RGB and latents were bitwise identical across all
+four branches**, despite different actual outcomes. Copy-last beat
+conditional predictions on both metrics in all 16 camera/horizon/branch
+comparisons; shuffled and ignored commands matched conditional errors.
+Joint and cube trajectories have copy-state errors only: this model has
+no future joint or object pose head. This is one diagnostic start, not a
+forecast quality pass or a pretrained Cosmo result.
 
 ## Independent Arena control
 
