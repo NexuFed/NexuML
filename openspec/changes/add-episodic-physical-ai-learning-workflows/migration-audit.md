@@ -210,3 +210,25 @@ Neither patched tree is an installable dependency in this lock. Require
 reviewed Git revisions with compatible metadata, Cosmo packaging and
 the native API changes before repeating installed local and worker checks.
 Do not treat the scratch import path as an installation method.
+
+### Local patch handoff (unpublished)
+
+Apply with `git apply` in order to the respective source revisions in 0.2:
+
+1. LeWAM: `patches/lewam-lerobot-0.7.patch`, `patches/lewam-python-package.patch`,
+   then `patches/lewam-numpy.patch`. The last patch admits the tested NumPy
+   2.3 series without overriding any other dependency's bounds.
+2. Cosmo: `patches/cosmo-native-objective.patch`, then
+   `patches/cosmo-package.patch`. The wheel exposes `cosmo_small_wam`
+   modules rather than global `utils` or `wam`. Use the `dino` extra for
+   image features. The source CLI retains its separate upstream requirements;
+   the model imports need neither physical drivers nor TensorBoard.
+
+Both `uv build --wheel` outputs were unpacked via `uv pip install --no-deps
+--target` into one disposable directory for packaging tests only. With
+`.venv/bin/python -I` and only that directory added, ACT, SmolVLA, LeWAM
+policy/calibration and Cosmo dataset, objective, model and sampler imported
+together without Kit or top-level Cosmo modules. LeWAM's 85 tests passed
+against the unpacked package. Publication stays with the user. Once reviewed
+Git revisions are available, use them in the shared group and regenerate
+`uv.lock`; these local builds are not runtime dependencies.

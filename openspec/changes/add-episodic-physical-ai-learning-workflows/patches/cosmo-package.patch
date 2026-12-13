@@ -1,0 +1,59 @@
+diff --git a/pyproject.toml b/pyproject.toml
+new file mode 100644
+index 0000000..fc5d0dc
+--- /dev/null
++++ b/pyproject.toml
+@@ -0,0 +1,24 @@
++[build-system]
++requires = ["hatchling>=1.27"]
++build-backend = "hatchling.build"
++
++[project]
++name = "cosmo-small-wam"
++version = "0.1.0"
++description = "Cosmo Small WAM model and training objective"
++requires-python = ">=3.12"
++license = "MIT"
++dependencies = [
++  "numpy>=2,<2.4",
++  "torch>=2.7,<2.12",
++  "Pillow",
++  "PyYAML",
++  "tqdm",
++]
++
++[project.optional-dependencies]
++dino = ["transformers"]
++
++[tool.hatch.build.targets.wheel]
++only-include = ["dino.py", "train_wam.py", "utils.py", "vae_model.py", "wam.py", "config.yaml"]
++sources = {"" = "cosmo_small_wam"}
+diff --git a/train_wam.py b/train_wam.py
+index 67a2035..e709df1 100644
+--- a/train_wam.py
++++ b/train_wam.py
+@@ -32,3 +32,2 @@ import torch.nn.functional as F
+ from torch.utils.data import DataLoader, Dataset
+-from torch.utils.tensorboard import SummaryWriter
+ from PIL import Image
+@@ -36,6 +35,12 @@ from tqdm import tqdm
+
+-from dino import DinoEncoder
+-from utils import count_params, get_config, quat2axisangle, split_episodes, write_run_info
+-from vae_model import build_vae
+-from wam import WAMDiT, wam_sample
++if __package__:
++    from .dino import DinoEncoder
++    from .utils import count_params, get_config, quat2axisangle, split_episodes, write_run_info
++    from .vae_model import build_vae
++    from .wam import WAMDiT, wam_sample
++else:
++    from dino import DinoEncoder
++    from utils import count_params, get_config, quat2axisangle, split_episodes, write_run_info
++    from vae_model import build_vae
++    from wam import WAMDiT, wam_sample
+
+@@ -399,2 +404,3 @@ def build_model(model_config, init, ema_decay, device):
+ def main():
++    from torch.utils.tensorboard import SummaryWriter
+     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
