@@ -8,6 +8,54 @@ LeRobot 0.7.1, RTX 4080 SUPER. Training used local sources for the three
 upstream tests. No site-packages edits. This verifies the patch, not
 installation from a published revision or worker reproducibility.
 
+## Pick/lift capacity comparison
+
+NexuML `4c5eff0a`, NexuLibrary `ef18e08` and `75b596f`. The installed
+`so101/pick_lift/collect.py` recorded the scripted controller against
+the sustained lift predicate. Seed 1000 (train) and 9000 (validation,
+stored as test) ended successfully after 63 and 67 commands. Initial red
+cube XY positions were (0.297, −0.074) and (0.161, 0.070) m. Minimum
+heights over the final ten states were 73.39 and 72.41 mm. Native
+curriculum tests passed 11/11. Standard LeRobot and Lance returned
+identical metadata, observations, actions and masks for all 130 windows.
+Both lift stages rejected the stack dataset.
+
+Following the sibling robotics README with `NEXUML_SO101_LEWAM_CAPACITY`
+set to `tiny` then `native`, fitted `lewam_vae.py` on Lance, calibrated
+on CUDA in a fresh process, then fitted `lewam_world.py`. Each used
+`NexuSession.fit()` with one epoch then resumed to two, batch 8, seed 7.
+Both calibrations visited exactly 63 unique train frames (126 images),
+sequence digest `ecfcd0fed8d9dd824c1492aada42c79d1df4e2dd8d7c64a8f0841f0b1c30e46f`.
+Native rejected a tiny calibration on the same stack dataset. The
+previous stack checkpoint still restored with width 96.
+
+| Capacity | Stage | Validation objective, steps 8 → 16 | Peak allocated CUDA bytes | Restored tensors | Optimizer entries at 16 |
+|---|---|---:|---:|---:|---:|
+| Tiny (48², width 96, depth 2) | VAE | 0.584252 → 0.560335 | 336775680 | 278 | 112 |
+| Tiny | Joint | 1.716932 → 1.610150 | 61376512 | 280 | 79 |
+| Native (96², width 384, depth 8) | VAE | 0.576960 → 0.538159 | 3165729280 | 438 | 112 |
+| Native | Joint | 1.683191 → 1.528632 | 839972864 | 440 | 159 |
+
+Final stage tensors matched exactly, scheduler epoch 2, CPU/CUDA RNG
+saved. EMA changed and the frozen autoencoder stayed identical across
+joint continuation. Both isolated CPU packages retained the lift task
+and matched checkpoint actions bitwise over seven seeded ticks, two
+lanes, resetting lane zero after three ticks (final cursors 4 and 3).
+One validation episode and different image resolutions do not establish
+better control or forecasting.
+
+```text
+SHA-256
+1000 HDF5     20af1f9109eeff21f8917c3e4e107cd3b008d7e7799188ef7dd857f3ba8fdb0b
+9000 HDF5     515643e9d840b54eaab769b4e8b32b681336f8c294230306d828cd130d585b72
+tiny VAE      684dbb6a15b8509699d63dc832230943acb032a0b4adf387a2c69c748f8c9c81
+tiny joint    9b9243c57e5391e80e71857c88a812b059ee09e876cb6125ba397442bd4ad187
+tiny package  0a4d2bcd525253a039a89999c4ff601f102863c0ceef58c88eb7f4568e1eca47
+native VAE    9481b0a7014c64a9a0593d16eda8d64193a3bbebe44ec43093e1fd4ca86de93a
+native joint  afb414547d3674c9a986e08c197e5f36d468aef711661a5c0a663123d64a6ece
+native package af57b2b9ea0fd224829189460692684094e09ea806c5e44e09f1105fcce00eaa
+```
+
 ## Calibration and continuation
 
 Used the two successful stack recordings (162 train, 166 test), H.264
