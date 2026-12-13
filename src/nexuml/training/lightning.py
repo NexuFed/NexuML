@@ -1608,7 +1608,7 @@ def load_scenario_from_trainer_checkpoint(
 
 
 def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
-    if requested is None or saved.policy is None or not isinstance(saved.training, TrainingSpec):
+    if requested is None or not isinstance(saved.training, TrainingSpec):
         return saved
     # An unextended resume uses the checkpoint's own job scope and exports.
     if isinstance(requested.training, TrainingSpec) and (
@@ -1670,6 +1670,7 @@ def create_runtime_artifacts_from_trainer_checkpoint(
             checkpoint_path, pipeline=pipeline, scenario=restored_scenario, strict=True
         )
         return RuntimeArtifacts(pipeline, module, None, policy=policy)
+    restored_scenario = _offline_continuation(restored_scenario, scenario)
     if restored_scenario.interaction is None or restored_scenario.policy is None:
         seed = getattr(restored_scenario.training, "seed", None)
         if seed is not None:
@@ -1679,7 +1680,6 @@ def create_runtime_artifacts_from_trainer_checkpoint(
             checkpoint_path, scenario=restored_scenario
         )
         return RuntimeArtifacts(module.pipeline, module, data_module)
-    restored_scenario = _offline_continuation(restored_scenario, scenario)
     runtime = create_runtime_artifacts(restored_scenario, apply_selective_checkpoint=False)
     runtime.lightning_module = NexuLightningModule.load_from_checkpoint(
         checkpoint_path,

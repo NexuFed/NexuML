@@ -215,6 +215,25 @@ def test_ordinary_supervised_training_retains_defaults_and_no_policy(tmp_path):
     assert scenario.training.seed is None and scenario.training.deterministic is False
 
 
+def test_training_only_stage_extends_checkpoint_budget_without_a_policy(tmp_path):
+    session = _session(_scenario(steps=2, offline=False), tmp_path / "first")
+    session.fit()
+    checkpoint = tmp_path / "stage.ckpt"
+    session.trainer.save_checkpoint(checkpoint)
+    resumed = NexuSession.from_trainer_checkpoint(
+        checkpoint,
+        scenario=_scenario(steps=4, offline=False),
+        log_dir=tmp_path / "next",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    )
+    resumed.fit()
+    assert resumed.runtime.policy is None
+    assert resumed.pipeline.resolved_config.training.max_steps == 4
+    assert resumed.trainer.global_step == 4
+    assert all(int(state["step"]) == 4 for state in resumed.trainer.optimizers[0].state.values())
+
+
 def test_offline_policy_checkpoint_export_reload_and_resume(tmp_path):
     session = _session(_scenario(steps=3), tmp_path / "run")
     result = session.run()

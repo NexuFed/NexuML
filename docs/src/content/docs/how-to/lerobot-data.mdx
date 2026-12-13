@@ -96,7 +96,7 @@ Training samples noise and masks padded loss terms. Inference uses ten
 DDIM steps from the same seeded noise per lane for repeatable replanning.
 The package needs LeRobot and Diffusers, but no recording or simulator.
 
-To extend a local offline policy fit, pass the same scenario file and
+To extend a local offline fit (including a training-only stage), pass the same scenario file and
 `--trainer-checkpoint PATH` to `nexuml train`. Increase the **total**
 `training.max_epochs` or `training.max_steps` and select a fresh export
 directory in the scenario. Resume retains the saved data, policy and
