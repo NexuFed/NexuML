@@ -98,6 +98,11 @@ controller. A missing file has no runnable command or passing test. B checks
 include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 `test_g1_locomotion`, `test_forecast` and `test_ppo_bounded`.
 
+At this snapshot 30 of 58 target Python paths exist literally. The other
+28 comprise one differently named Diffusion scenario and 27 missing
+entries. Joint SAC is additional (32 files total). D passed 153 tests
+offline. The five recording digests above were checked against the files.
+
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
