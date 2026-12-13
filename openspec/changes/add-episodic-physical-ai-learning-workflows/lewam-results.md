@@ -26,6 +26,10 @@ three passed, including frame sequence SHA-256
 `eb196dfcc0433305675768017bf4d560237161b087844f1d4022ee52e29ce225`.
 This compares identical decoded pixels, not lossy video against original
 renders. Zeroing M2 in memory triggered native degenerate-channel rejection.
+Wrong count, near-zero M2, NaN and infinity were rejected too. Independent
+scratch copies rejected altered config and weight bytes, a different
+dataset root and a swapped training split. Calibration refused a world
+checkpoint; policy export refused a VAE checkpoint.
 
 Used the first CUDA calibration for both `lewam_world.py` and
 `lewam_action_only.py`. All three stages used renamed experiments, seed 7,
@@ -67,21 +71,50 @@ Failed predictive quality: copying the last frame wins throughout. No
 useful action dependence demonstrated. LeWAM supplies measured joint offsets
 and predicted commands in the panel, not predicted joint trajectories.
 
+NexuLibrary `f383dcc` added a seed-7 within-window permutation of whole
+commands using a separate generator. All 107 windows changed (maximum
+absolute command change per window 0.000391–2.0). Shuffled RGB MSE equaled
+conditional MSE exactly on all 428 rows. The original metrics reproduced
+exactly. This does not test different actions from a restored simulator state.
+
 ## Independent Arena control
 
-Ran the exported joint policy in the shared interpreter without the
+Ran both exported policies in separate processes in the shared interpreter without the
 patched source directory, with `C` pointing at `configs/robotics/so101/cube_stack`:
 
 ```bash
 NEXUML_SO101_MODEL=lewam python -I -m nexuml evaluate world-policy --scenario-file "$C/evaluation.py" --device cuda:0
+NEXUML_SO101_MODEL=lewam python -I -m nexuml evaluate action-policy --scenario-file "$C/evaluation.py" --device cuda:0
 ```
 
-Newton stack benchmark seeds 10000–10049: **0/50 successes**, Wilson 95%
-0–7.13%, mean length 120. Rollouts took 88.47 s (67.82 steps/s excluding
-environment setup and teardown), decoded action p50/p95/p99 1.00/12.16/12.92 ms,
-peak Torch CUDA allocation 20,095,488 bytes (not total simulator VRAM).
+Newton stack benchmark seeds 10000–10049: **0/50 successes for each policy**,
+Wilson 95% 0–7.13% each, mean length 120. No observed success difference.
+
+| Objective | Rollout seconds | Steps/s | Decoded action p50/p95/p99 (ms) |
+|---|---:|---:|---|
+| Joint | 88.47 | 67.82 | 1.00/12.16/12.92 |
+| Action only | 87.90 | 68.26 | 1.03/12.15/12.72 |
+
+Rollout timing excludes environment setup and teardown. Each run reported
+peak Torch CUDA allocation of 20,095,488 bytes (not total simulator VRAM).
 No native truncation or violation counts were supplied. This closes the
 functional run only; control and forecast quality both failed.
+
+## Playback
+
+The original packages failed `play`: their history declared raw RGB despite
+receiving normalized CHW video. NexuML `036d9638` and NexuLibrary `471daf0`
+preserve the video modality without relaxing physical RGB validation.
+Re-exported both checkpoints; each matched its original package bitwise on
+ten seeded CPU ticks across two lanes with a selective reset after tick four.
+These new exports completed 32 Newton transitions each at seed 166, both
+headless and with `--viewer viser` (port 8081 released). The benchmark
+above belongs to the original packages. Re-export older checkpoints before
+using the updated scenario.
+
+```bash
+NEXUML_SO101_MODEL=lewam python -I -m nexuml play world-video --scenario-file "$C/evaluation.py" --device cuda:0 --seed 166 --steps 32 --viewer viser
+```
 
 SHA-256:
 
@@ -92,4 +125,7 @@ action checkpoint  7f153c6e7844860d1a457f039f1ae02d2021df51ce6d6b887a18693f80f6b
 joint package      01660848871bc8466895c443918627892f383d9b0fae670e2c40ac4bd6cdb97c
 action package     f90318e8afb2c182175bd9b78404f2e6d2eb39e3708a8cf818a717fb2aa4475e
 forecast JSON      acf54698f5689fbae09e4c46012597c9e74928b4542372960b739768e1cb73c0
+shuffled JSON      c1467ed37ac03e9e2f43902733e092f720c3e1892821655568c8f0062fc0f0c7
+world-video        0a2e534ee3ad92aaa04646a203cdc542e4427bb75b60b0a6885dc0ea03426f0b
+action-video       04e52830a746a31b13ddb45ce4f33e2c30f38a63521196c05b8eabb2b364db87
 ```

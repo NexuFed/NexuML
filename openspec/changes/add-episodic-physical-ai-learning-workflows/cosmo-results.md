@@ -26,6 +26,11 @@ on two lanes matched checkpoint actions bitwise, including a selective
 reset after tick four (final ticks 3 and 7). No Isaac import during fit
 or reload.
 
+The same package completed 32 native Newton transitions at seed 166
+headless and with Viser. Used `NEXUML_SO101_MODEL=cosmo` and the same
+`play` command as [LeWAM](lewam-results.md#playback). Port 8081 released.
+This was a playback check, not an Arena score.
+
 ```
 checkpoint SHA-256  fe95bb024b6fcfde37b432e760973417a44214ae506fced22a33e7a033f0d5df
 package SHA-256     1861df914b7971f565293877322497fc2f52592d186482ff769e70d34c059679
