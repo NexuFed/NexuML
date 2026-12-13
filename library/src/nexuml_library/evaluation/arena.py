@@ -7,12 +7,13 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError, distribution, version
 from importlib.util import find_spec
 import json
-from math import isclose
+from math import ceil, isclose
 import os
 from pathlib import Path
 import signal
 import subprocess
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -73,6 +74,7 @@ class ArenaPolicy:
         self.deterministic = deterministic
         self.state: TensorDict | None = None
         self.task_description: str | None = None
+        self.action_ms: list[float] = []
 
     def close(self) -> None:
         """Release the evaluation-local processing state."""
@@ -112,6 +114,7 @@ class ArenaPolicy:
         Raises:
             ValueError: If native observations, timing or actions violate the contract.
         """
+        started = perf_counter()
         native = env.unwrapped
         field = self.contract.actions[self.bindings.action]
         period = self.contract.control_period_s
@@ -165,7 +168,42 @@ class ArenaPolicy:
             or not torch.isfinite(output).all()
         ):
             raise ValueError("Arena policy returned an invalid native action")
+        # The finite check above waits for the decoded CUDA action.
+        self.action_ms.append((perf_counter() - started) * 1000)
         return output
+
+
+def _suite_metrics(rows, action_ms, rollout_seconds):
+    """Summarize observed native episodes and nearest-rank action latency.
+
+    Returns:
+        Suite metrics with an episode-level Wilson interval.
+
+    Raises:
+        ValueError: If the runner did not produce timed policy steps.
+    """
+    n = len(rows)
+    wins = sum(row["success"] for row in rows)
+    steps = sum(row["episode_length"] for row in rows)
+    rate = wins / n
+    z = 1.959963984540054
+    scale = 1 + z**2 / n
+    center = (rate + z**2 / (2 * n)) / scale
+    radius = z * (rate * (1 - rate) / n + z**2 / (4 * n**2)) ** 0.5 / scale
+    times = sorted(action_ms)
+    if not times or rollout_seconds <= 0:
+        raise ValueError("Arena produced no timed policy steps")
+    return {
+        "eval/rl/episodes": float(n),
+        "eval/rl/task_successes": float(wins),
+        "eval/rl/task_success_rate": rate,
+        "eval/rl/success_wilson95_low": center - radius if wins else 0.0,
+        "eval/rl/success_wilson95_high": center + radius if wins < n else 1.0,
+        "eval/rl/length_mean": steps / n,
+        "eval/rl/rollout_seconds": rollout_seconds,
+        "eval/rl/steps_per_second": steps / rollout_seconds,
+        **{f"eval/rl/action_p{p}_ms": times[ceil(p * len(times) / 100) - 1] for p in (50, 95, 99)},
+    }
 
 
 def run_arena_condition(
@@ -413,7 +451,8 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         rows: list[dict[str, Any]] = []
         selected_failure = None
         conditions = {}
-        run_metrics = {"eval/rl/episodes": float(spec.episodes)}
+        rollout_seconds = 0.0
+        torch.cuda.reset_peak_memory_stats(device)
         with TemporaryDirectory(prefix="nexuml-arena-") as directory:
             for index, (condition, seed) in enumerate(self.conditions.items()):
                 built: Any = self.factory.build(
@@ -427,6 +466,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                             raise RuntimeError("Arena did not retain the qualified spectator")
                     if self.contract != actual:
                         raise ValueError("Arena native condition contract differs from the suite")
+                    started = perf_counter()
                     trials = run_arena_condition(
                         env,
                         adapter,
@@ -435,6 +475,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                         episodes=count,
                         output=Path(directory) / str(index),
                     )
+                    rollout_seconds += perf_counter() - started
                 except BaseException as error:
                     try:
                         close_environment(env)
@@ -451,17 +492,13 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                     "success_rate": successes / count,
                 }
                 for row in trials:
-                    trace = row.pop("failure_trace", None)
+                    trace = row.get("failure_trace")
                     rows.append({**row, "condition": condition, "episode_id": len(rows)})
                     if not row["success"] and selected_failure is None:
                         selected_failure = {**rows[-1], "trace": trace}
-        successes = sum(row["success"] for row in rows)
-        run_metrics.update(
-            {
-                "eval/rl/task_successes": float(successes),
-                "eval/rl/task_success_rate": successes / len(rows),
-                "eval/rl/length_mean": sum(row["episode_length"] for row in rows) / len(rows),
-            }
+        run_metrics = _suite_metrics(rows, adapter.action_ms, rollout_seconds)
+        run_metrics["eval/rl/peak_torch_cuda_bytes"] = float(
+            torch.cuda.max_memory_allocated(device)
         )
         return run_metrics, {
             "schema_version": 1,

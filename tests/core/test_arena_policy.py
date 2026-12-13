@@ -61,6 +61,19 @@ def test_arena_bridge_decodes_the_synthetic_policy_without_remapping(sample):
     action = adapter.get_action(native(2), {"policy": observations})
     assert action.shape == (2, 5)
     assert torch.equal(action, expected)
+    assert len(adapter.action_ms) == 1 and adapter.action_ms[0] >= 0
+
+
+def test_arena_suite_timing_and_uncertainty():
+    rows = [{"success": i < 45, "episode_length": 2} for i in range(50)]
+    metrics = arena._suite_metrics(rows, list(reversed(range(1, 101))), 4)
+    assert metrics["eval/rl/steps_per_second"] == 25
+    assert metrics["eval/rl/action_p95_ms"] == 95
+    assert metrics["eval/rl/action_p99_ms"] == 99
+    assert metrics["eval/rl/success_wilson95_low"] == pytest.approx(0.7864, abs=1e-4)
+    assert metrics["eval/rl/success_wilson95_high"] == pytest.approx(0.9565, abs=1e-4)
+    assert arena._suite_metrics(rows[-3:], [1], 1)["eval/rl/success_wilson95_low"] == 0
+    assert arena._suite_metrics(rows[:3], [1], 1)["eval/rl/success_wilson95_high"] == 1
 
 
 @pytest.mark.parametrize("mismatch", ["joints", "mode", "period", "processing", "observation"])

@@ -29,6 +29,16 @@ can round the final frame count. Evaluation builds a fresh environment and repor
 return mean/std, mean length, termination and truncation counts. Set
 `interaction.evaluation_environment` to override the evaluation definition.
 
+## Reading Arena results
+
+`eval/rl/action_p50_ms`, `action_p95_ms` and `action_p99_ms` measure wall
+time from binding observations through decoded action validation, including
+first calls. `steps_per_second` includes resets and episode recording, but
+excludes condition construction and teardown. `peak_torch_cuda_bytes` is
+the peak allocated by PyTorch during the suite, not total simulator VRAM.
+The 95% Wilson bounds describe episode successes. Repeated starts are not
+independent evidence of generalization; compare policies on matched starts.
+
 ## Continuous control with replay
 
 Run `OMP_NUM_THREADS=1 nexuml train pendulum-td3 -O training.total_frames=8192`
