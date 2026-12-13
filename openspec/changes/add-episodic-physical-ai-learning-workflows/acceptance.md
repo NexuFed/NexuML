@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `3fd45b97`, NexuLibrary `1355b72`, NexuMLTutorial
+Snapshot: NexuML `f913b9e0`, NexuLibrary `1067fb6`, NexuMLTutorial
 `37938e8fc93c7820feea75e0e38e5ef7c6969cae`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -98,9 +98,9 @@ controller. A missing file has no runnable command or passing test. B checks
 include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 `test_g1_locomotion`, `test_forecast` and `test_ppo_bounded`.
 
-At this snapshot 30 of 58 target Python paths exist literally. The other
-28 comprise one differently named Diffusion scenario and 27 missing
-entries. Joint SAC is additional (32 files total). D passed 153 tests
+At this snapshot 34 of 58 target Python paths exist literally. The other
+24 comprise one differently named Diffusion scenario and 23 missing
+entries. Joint SAC is additional (36 files total). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
@@ -108,11 +108,12 @@ offline. The five recording digests above were checked against the files.
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
 | `joint_reach/{td3,sac}` | T/E, B, [off-policy runs](off-policy-results.md) | New; both continued 4,096→8,192 frames. TD3 transfer 0/3, 0/3, 1/3. SAC is additional joint-reach coverage. |
 | `end_effector_reach`, `object_reach`, `pick_lift`, `pick_place`: each `ppo,evaluation` | T/E, B; `tests/robotics/benchmarks/so101_scripted.py TASK development OUT.jsonl` in sibling | New; four 4,096-frame PPO checks 0/1 each. IK 50, 48, 32, 20 successes /50 respectively. Only first two met scripted benchmark and confirmation floors. Region is not a tray. |
-| `object_reach/ppo_vision`; `pick_lift/{td3,collect,act,smolvla,lewam_vae,lewam_world}`; `pick_place/{td3,collect,act,diffusion_policy,smolvla}` | Pending §§7–9 | Missing. No qualified lift/placement teacher, scaled cohort or visual transfer. |
+| `pick_lift/{collect,act,lewam_vae,lewam_world}` | Sibling README, `test_so101_curriculum.py`, [lift evidence](lewam-results.md#picklift-capacity-comparison) | New. Two successful scripted starts, 130 equivalent windows. ACT input and Arena contracts checked; tiny and native LeWAM each resumed 8→16 in both stages. No control pass. |
+| `object_reach/ppo_vision`; `pick_lift/{td3,smolvla}`; `pick_place/{td3,collect,act,diffusion_policy,smolvla}` | Pending §§7–9 | Missing. No qualified lift/placement teacher, scaled cohort or visual transfer. |
 | `cube_stack/{ppo,ppo_mixed,ppo_warmstart,ppo_vision,distillation,rsl_baseline,evaluation}` | T/E, B, historical [comparison](baseline.md#matched-so-101-control-comparison); native runner via sibling README | Migrated. Binary warmstart historically 25/50 and 26/50 confirmation. Mixed controller incompatible with that starter. No new teacher pass. |
 | `cube_stack/{collect,act}` | C/T/E/P, B/D, private `reports/robotics/so101/curriculum-controls.md` | Migrated. 212 matching windows; standard 24 updates, Lance 12→24, converted checkpoint reload, 0/50. |
 | `cube_stack/diffusion` | T/E/P, D, [viewing](viewing-results.md) | New; named `diffusion.py`, not catalogue `diffusion_policy.py`. 24 updates 0/1; resumed 36-step export played only. |
-| `cube_stack/smolvla`, `multi_object/smolvla` | T then `smolvla.py CHECKPOINT PACKAGE`, E/P; B, [native parity](smolvla-results.md) | Migrated, paired runtime added. Single 2→4, paired 12 updates; no adequate-budget quality pass. Paired stacking is not general multi-object control. |
+| `cube_stack/smolvla`, `multi_object/smolvla` | T then `smolvla.py CHECKPOINT PACKAGE`, E/P; B, [native parity](smolvla-results.md) | Migrated, paired runtime added. Single 2→4, paired 12 updates, 0/50 in each order; no adequate-budget quality pass. Paired stacking is not general multi-object control. |
 | `cube_stack/{lewam_vae,lewam_world,lewam_action_only}` | T, calibration and export via sibling README, E/P, B, [stage identities](lewam-results.md) | Migrated and recovered on patched sources. Each 12→24; both controllers 0/50, forecasts worse than persistence. |
 | `cube_stack/cosmo` | T, `cosmo.py CHECKPOINT PACKAGE`, E/P, B, [source, weights and parity](cosmo-results.md) | Migrated. Stack91 36→72; base and adapted 0/50. Original cubes release inaccessible. |
 | `cube_stack/{td3,sac,dagger,residual_rl,hil_serl}`, `multi_object/{collect,cosmo,evaluation}` | Pending §§7–11 | Missing. Joint replay smoke does not qualify stacking. Corrections, residual and asynchronous control require competent policies. |
