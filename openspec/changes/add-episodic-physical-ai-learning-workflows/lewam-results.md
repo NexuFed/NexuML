@@ -113,6 +113,26 @@ Joint and cube trajectories have copy-state errors only: this model has
 no future joint or object pose head. This is one diagnostic start, not a
 forecast quality pass or a pretrained Cosmo result.
 
+### Why identical predictions?
+
+Repeated those four branches on CPU, seed 7, instrumenting the first world
+noise prediction and toggling only `use_ema` and `clip_sample` in memory.
+Values are maximum absolute changes from the recorded-command branch.
+
+| Weights | Clip ±5 | First denoiser output | Final latent | Decoded RGB |
+|---|---|---:|---:|---:|
+| EMA (exported) | yes | 2.42e-10 | 0 | 0 |
+| EMA | no | 2.42e-10 | 4.58e-5 | 1.49e-7 |
+| Raw | yes | 3.53e-4 | 0.0451 | 4.50e-4 |
+| Raw | no | 3.53e-4 | 0.1092 | 3.59e-5 |
+
+The commands reached the model. The exported denoiser was already almost
+insensitive before sampling. At native EMA decay 0.9999, the initial
+weights retain a theoretical coefficient of 0.9999^24 ≈ 99.76% after 24
+updates. Disabling clipping yielded peak absolute standardized latent
+1119 on the recorded EMA branch without meaningful RGB sensitivity.
+Neither switch demonstrates better forecasts; no policy settings changed.
+
 ## Independent Arena control
 
 Ran both exported policies in separate processes in the shared interpreter without the
