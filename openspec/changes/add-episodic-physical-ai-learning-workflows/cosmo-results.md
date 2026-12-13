@@ -31,7 +31,29 @@ headless and with Viser. Used `NEXUML_SO101_MODEL=cosmo` and the same
 `play` command as [LeWAM](lewam-results.md#playback). Port 8081 released.
 This was a playback check, not an Arena score.
 
+Separately, on the same package, a single development Arena condition
+(seed 166) ran 120 steps, 0/1 successes, decoded p50/p95/p99 latency
+1.15/8.09/9.63 ms. This checks execution with diagnostic weights only.
+
 ```
 checkpoint SHA-256  fe95bb024b6fcfde37b432e760973417a44214ae506fced22a33e7a033f0d5df
 package SHA-256     1861df914b7971f565293877322497fc2f52592d186482ff769e70d34c059679
+```
+
+### Checkpoint identity
+
+Repeated the CPU probe with NexuLibrary `52c5875`. The training scenario
+records SHA-256 for both native artifacts. Mismatched model and dataset
+paths failed before model construction. Replacing either file at the
+same path failed before encoding and when restoring the four-step
+checkpoint for export. Restoring the original files reproduced all seven
+ticks exactly against the isolated package. Historical configurations
+without hashes do not establish this identity. External DINO and language
+model revisions remain outside this check.
+
+```
+VAE                 40fa06789b7206b228be233b237ff25c47ecba65e3345f540701573a0734afc2
+WAM                 81317ae2bb522e6cce33b75e33c4fd2c0ebff2c667d592200804c463eb82d55d
+checkpoint          1840f8dd77af4650ef78758cd3b2ef2be12bb51b61f3bc717140a8aba2998747
+package             8848dcc061f9ecaee05b94fa5aefc8b0856fd214b552b1de87f09d778bde07b4
 ```

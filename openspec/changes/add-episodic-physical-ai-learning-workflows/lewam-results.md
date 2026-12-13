@@ -112,6 +112,10 @@ headless and with `--viewer viser` (port 8081 released). The benchmark
 above belongs to the original packages. Re-export older checkpoints before
 using the updated scenario.
 
+The same two video packages separately ran the native Arena factory on
+development seed 166. Both scored 0/1 in 120 steps. Decoded action p95
+was 11.92 ms joint and 11.69 ms action-only.
+
 ```bash
 NEXUML_SO101_MODEL=lewam python -I -m nexuml play world-video --scenario-file "$C/evaluation.py" --device cuda:0 --seed 166 --steps 32 --viewer viser
 ```
