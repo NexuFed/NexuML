@@ -67,6 +67,22 @@ Failed predictive quality: copying the last frame wins throughout. No
 useful action dependence demonstrated. LeWAM supplies measured joint offsets
 and predicted commands in the panel, not predicted joint trajectories.
 
+## Independent Arena control
+
+Ran the exported joint policy in the shared interpreter without the
+patched source directory, with `C` pointing at `configs/robotics/so101/cube_stack`:
+
+```bash
+NEXUML_SO101_MODEL=lewam python -I -m nexuml evaluate world-policy --scenario-file "$C/evaluation.py" --device cuda:0
+```
+
+Newton stack benchmark seeds 10000–10049: **0/50 successes**, Wilson 95%
+0–7.13%, mean length 120. Rollouts took 88.47 s (67.82 steps/s excluding
+environment setup and teardown), decoded action p50/p95/p99 1.00/12.16/12.92 ms,
+peak Torch CUDA allocation 20,095,488 bytes (not total simulator VRAM).
+No native truncation or violation counts were supplied. This closes the
+functional run only; control and forecast quality both failed.
+
 SHA-256:
 
 ```
