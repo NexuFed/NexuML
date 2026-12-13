@@ -26,6 +26,10 @@ on CUDA in a fresh process, then fitted `lewam_world.py`. Each used
 `NexuSession.fit()` with one epoch then resumed to two, batch 8, seed 7.
 Both calibrations visited exactly 63 unique train frames (126 images),
 sequence digest `ecfcd0fed8d9dd824c1492aada42c79d1df4e2dd8d7c64a8f0841f0b1c30e46f`.
+For the native VAE, independently recomputed CPU posterior-mean statistics
+with the upstream resize, encoder and Welford accumulator on each video
+backend. Count (18,144 per channel), mean, M2, sample variance and
+standard deviation matched exactly across the two train streams.
 Native rejected a tiny calibration on the same stack dataset. The
 previous stack checkpoint still restored with width 96.
 
@@ -37,7 +41,10 @@ previous stack checkpoint still restored with width 96.
 | Native | Joint | 1.683191 → 1.528632 | 839972864 | 440 | 159 |
 
 Final stage tensors matched exactly, scheduler epoch 2, CPU/CUDA RNG
-saved. EMA changed and the frozen autoencoder stayed identical across
+saved. With CUDA initialized as at training start, the RNG callback
+restored both streams byte-for-byte after reseeding for all four final
+checkpoints. A standalone probe before CUDA initialization failed this
+check. EMA changed and the frozen autoencoder stayed identical across
 joint continuation. Both isolated CPU packages retained the lift task
 and matched checkpoint actions bitwise over seven seeded ticks, two
 lanes, resetting lane zero after three ticks (final cursors 4 and 3).
