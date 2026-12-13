@@ -120,6 +120,26 @@ def _runtime(contract=None):
     )
 
 
+def test_video_history_stacks_normalized_frames_without_rescaling():
+    field = TensorFieldContract(
+        shape=(6, 2, 2),
+        dtype="float32",
+        modality="video",
+        sensor=_sensor(raw_shape=(3, 2, 2), raw_layout="CHW", units="normalized", history_length=2),
+    )
+    runtime = _runtime(_contract({"camera": field}))
+    frame = torch.arange(12).reshape(3, 2, 2) / 12
+    _, state = runtime.step(TensorDict({"camera": frame}, []), runtime.initialize_state())
+    result, _ = runtime.step(TensorDict({"camera": 1 - frame}, []), state)
+    assert torch.equal(result["camera"], torch.cat([frame, 1 - frame]))
+    with pytest.raises(ValueError, match="normalized float32 CHW"):
+        _runtime(
+            _contract(
+                {"camera": _contract().observations["rgb"].model_copy(update={"modality": "video"})}
+            )
+        )
+
+
 def _observation(value=1, batch=()):
     leaves = {
         "state": torch.tensor([value, value + 1], dtype=torch.float32),
