@@ -181,3 +181,32 @@ scaled collection without approval. The local RTX 4080 SUPER (driver
 jobs serially here; measure peak usage before scaling camera counts, WAM
 training or concurrent scoring. With 25 GiB free, reuse the workspace;
 do not copy another 30 GiB environment. GR00T and SONIC remain historical.
+
+## 0.6 — shared interpreter probes, 2026-12-13
+
+At NexuML `bb532d34` (same runtime tree as `077e0b3c`), use the synced
+`.venv/bin/python` above with `NEXUML_RUN_SIMULATOR_TESTS=1`:
+
+- `tests/core/test_isaaclab_integration.py -k 'transition_oracle and
+  (newton_mjwarp or isaacsim_physx)'`: four manager/direct cases passed,
+  including masked reset, transition/GAE and lock identity checks.
+- With `NEXUML_TEST_RAY_NATIVE_SNAPSHOT=1`, the same file's
+  `native_snapshot_evaluator_runs_on_a_ray_gpu` (local Ray GPU) and
+  `native_recording_exports_frames_actions_and_outcomes` passed alongside
+  all 14 `tests/core/test_arena_policy.py` cases. These are bridge checks,
+  not a scored SO-101 Arena benchmark or cluster deployment.
+
+Offline **source probes only**, same interpreter, upstream revisions in
+0.2. Applied `patches/lewam-lerobot-0.7.patch` to a clean source archive;
+`HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' MUJOCO_GL=egl PYTHONPATH=$PWD/src
+python -m pytest -q tests` passed 85 tests, also after applying
+`patches/lewam-python-package.patch`. Applied `cosmo-native-objective.patch`
+to Cosmo. A CPU `WAMDiT` (seed 42, width 32, one block, two history and
+two predicted steps, six joints) with synthetic masked inputs returned
+loss 3.20657 and 58 finite parameter gradients, not all zero. Kit stayed
+unloaded. This is not a pretrained or decoded-video test.
+
+Neither patched tree is an installable dependency in this lock. Require
+reviewed Git revisions with compatible metadata, Cosmo packaging and
+the native API changes before repeating installed local and worker checks.
+Do not treat the scratch import path as an installation method.
