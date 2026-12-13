@@ -46,3 +46,33 @@ ACT uses native scratch weights without a pretrained visual backbone.
 denoising. [Cosmo](cosmo-results.md) trains WAMDiT and tracks EMA with
 frozen feature encoders. All use typed native stages in the same session
 and optimizer lifecycle; WAM imports still require the local source patches.
+
+## Paired instruction smoke
+
+The shared chunk runtime (`23f5ec75`) replans on a changed declared
+observation. `tests/core/test_arena_policy.py` (17 passed) checks selective
+queue replacement. `tests/core/test_lerobot_data.py` (73 passed) includes
+ACT and Diffusion native loss, partial resets, two sequential outputs and
+three-lane isolated package replay with the dataset moved and simulator
+imports forbidden. See the linked WAM results for latent and visual history
+and clean reload parity. The previous single-instruction SmolVLA package
+still initialized with no context field.
+
+Scripted reverse collection succeeded on 162, 165, 166; 163, 164 and 167
+failed or aborted. Exported the three successful reverse captures and
+original forward 162/166 to both readers. Lance: 331 training frames
+(162 both, 165 reverse), 232 test frames (166 both). GPU FP32 fit, batch
+two, seed 7, 12 updates. SHA-256:
+
+```text
+checkpoint 186df8bf49b024287630b9226f6ac73de9deb152ad89f6b1046b0dfbb3b22679
+package    e35c506666aaa12af4ed77d7494397d698afbd0b601e3ec03dd5f5367f2e36e7
+```
+
+Isolated CPU reload, four threads, seed 7. First frame of both test
+episodes: tokens and attention masks equal to the native processor,
+maximum postprocessed error zero across 600 sampled action values.
+With identical 0.25 inputs and fixed noise, changing only lane zero's
+order changed its first action by 0.0075 maximum, lane one by zero.
+Switching mid-chunk gave cursors `[1,2]` and preserved lane one's queued
+command. This checks conditioning, not task competence.
