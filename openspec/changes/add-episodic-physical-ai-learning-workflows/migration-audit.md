@@ -1,0 +1,119 @@
+# Pre-move inventory (0A.1, 2026-12-13)
+
+NexuML `rg/clean_robotics` and local `dev` both point to
+`9e0840863238a3659923f8139ef53c49108768ef`. Root `uv.lock` SHA-256:
+`97c8c31b0b95e9d7d4ca6e0b79e20313a3a40ba2de76108283d22da3aafacbe7`.
+Use the current `physical-ai` extra for qualification. The historical Ray
+command's `isaac` + `ray` selection is not evidence for this lock.
+
+NexuLibrary `cleanup/nex-212-library-configs`:
+`b3fd88e885395f13287a97e37166953bae6a5d60`. The exhaustive old path and
+blob inventory is reproducible with `git ls-tree -r b3fd88e -- configs/robotics
+src/nexulibrary/robotics tests/robotics reports/physical-ai` in that repo.
+Compare against these Git trees before removing any path:
+
+| Root | Files | Tree |
+|---|---:|---|
+| configs/robotics | 44 | `298c97dfd20bb9f71ec6fcc704bf5acf591737ee` |
+| src/nexulibrary/robotics | 13 | `4988b5ff5f3b53011130740c3686d2f63c41226d` |
+| tests/robotics | 13 | `9a5a50616fb37e96c05913b7f1c4d796aed8bcf6` |
+| reports/physical-ai | 10 | `73326984bd12f6091ce57ef225b78db854922f28` |
+
+[Layout §§3–4](robotics-layout.md) covers the original five config directories,
+source and package initializers, seven tests, four benchmark scripts, two
+fixtures and READMEs. The following differences from `7e24b45` matter:
+
+* `configs/robotics/so101_pick_place/pick_place_task.py` now only re-exports
+  `configure_task` and `environment` from `nexulibrary.robotics.so101.pick_place_task`.
+  Move the package implementation, not the shim. `test_so101_placement.py`
+  imports the package. The old README's shaping edit now targets the wrong file.
+* `ppo_bounded.py` in that config directory re-exports the new package
+  `so101/placement_ppo.py` (`isaac-so101-placement-ppo`, `configure_placement`).
+  Preserve `test_ppo_bounded.py` there too: unknown goal rejection, shared
+  actor manifest/action parity, selective seeded resets and history-based success.
+  This separate 20 Hz actor uses six affine absolute joint targets including
+  continuous gripper, plus eight goal features (XYZ, pick-place/push/stack
+  flags, raised/held history). Never initialize it with the binary-jaw actor.
+  The layout has no mixed-goal entry. Its `environment()` unconditionally
+  imports `SceneTaskContract`; the test imports `SceneTaskPlan`. Neither
+  `nexuml.interaction.task_sampling` nor the Isaac `scene_tasks` binding is
+  present at the audited `dev`. They were introduced on
+  `feature/nex-255-native-learning` in `3641a83a`. Resolve the dependency
+  and map this workflow explicitly before migration; dropping scheduling
+  would change behavior.
+
+NexuMLTutorial `rg/robotics` at `37938e8fc93c7820feea75e0e38e5ef7c6969cae`:
+`tutorials/08_write_a_library_component.md`, `09_cartpole_local_and_ray.md`,
+`10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py`
+have no tracked dependency on the old private paths. Check NexuML README
+and `docs/src/content/docs/how-to/{interactive-local-fit,isaac-native-configuration,reinforcement-learning,so101-local-fit,training-backends/ray}.mdx`,
+NexuLibrary README and `configs/README.md` for path updates. Preserve local
+README/editor changes in both siblings.
+
+## Frozen parity cases
+
+* `NexuML-SO101-Joint-Reach`, `isaacsim_physx`: 15 floats (position,
+  velocity, goal in shoulder_pan, shoulder_lift, elbow_flex, wrist_flex,
+  wrist_roll order). Five normalized commands × 0.5 rad, no offset,
+  gripper fixed at 0.2555162024919699 rad. Home `(0,-.25,.25,0,0)`,
+  three training goals in `task.GOALS`, 30 Hz, 120 ticks. Require all
+  errors within 0.05 rad for 0.25 s; timeout distinct. Preserve Arena
+  training ID `NexuML-Arena-SO101-Joint-Reach` and `so101-joint-reach`
+  rev `1`: near_home/left/right seeds 10000/10001/10002 with the separate
+  `arena._TARGETS_RAD` vectors, not training goals.
+* `IsaacContrib-Stack-Cube-SO101-v0`, `newton_mjwarp`: reset from home,
+  randomized cubes, 20 Hz, 120 ticks. State fields joint_pos/joint_vel/
+  object/clock widths 6/6/39/9. Five normalized arm commands plus binary
+  gripper. Preserve native `cubes_stacked` release/settle, xy_threshold
+  0.02 and atol 0.1, `task_outcomes.task_success` independent of transport
+  reward. `so101-cube-placement`, one fresh reset per seed 10000–10049:
+  red on blue (`1`), blue on red (`reverse-1`, swap predicate as well as
+  instruction), workspace prefix `workspace-`. Preserve state, front+wrist,
+  wrist-only and workspace+wrist views, 96 px capture, and paired language.
+  Keep benchmark recordings test-only. `capture.py` accepts recorded commands,
+  `scripted.py` or exported policy. `episodes.py` maps HDF5 to LeRobot/Lance;
+  retain synchronized RGB/calibration, measured pose relative to default,
+  raw command and `processed_action` absolute radians. Cosmo uses wrist,
+  absolute telemetry and causal 20→15 Hz conversion, not raw action minus pose.
+
+## Restore and staging inventory
+
+* Hatch packages `src/nexulibrary`; `nexuml.libraries` entry `nexulibrary`.
+  Keep `mujoco-humanoid-ppo`, `isaac-so101-joint-reach-ppo`,
+  `SO101JointReachEnvironment`, `SO101Demonstrations` v2 and the bounded
+  registration above. Gym config `nexulibrary.robotics.so101.task:make_so101_config`;
+  package `so101.arena` factories `make_reach_condition`, `make_reach_builder`.
+  Imitation hashes `_ROBOT_SOURCES` relative to its module; moving files
+  changes that provenance check even when behavior matches.
+* Legacy sibling factory names include `pick_place_task.configure_task`,
+  `capture.configure_capture`, `act.configure_act_task`, `rsl_baseline.configure_rsl_task`,
+  `arena_evaluation.build_condition`, `lewam_policy.build_lewam_condition`,
+  `cosmo_policy.configure_cosmo_task` and `cosmo_policy.build_cosmo_condition`.
+  Preserve factory kwargs and capture's task-config equality checks.
+  G1 `Isaac-Velocity-Flat-G1` needs `velocity_task.configure_task` and
+  `distillation_task.configure_distillation`, USD path and teacher package.
+* Preserve script-local `SO101SmolVLA`, `SO101LeWAMAutoencoder`,
+  `SO101CosmoWindows`, `SO101CosmoSmall`; check restore of
+  `smolvla.SmolVLAChunk`, `lewam_vae.LeWAMActionChunk`, EMA/RNG callbacks,
+  `cosmo_runtime.{CosmoActionChunk,CosmoPlacementPolicy}` and Cosmo's
+  included `dino`, `wam`, `vae_model` modules. Retain separate VAE,
+  calibration, joint and action-only stages and native processor artifacts.
+  External inputs: `NEXUML_SO101_{DATA,RUN,TEACHER,SMOLVLA,LEWAM_CALIBRATION,COSMO_MODELS,COSMO_VIEW}`
+  and `NEXUML_G1_{USD,TEACHER}`. No trainer checkpoint tracked in NexuLibrary;
+  [baseline receipts](baseline.md) identify earlier runs, not restored files.
+* `reports/physical-ai/so101-sdk-jobs-admission.md` and sibling evidence
+  directory retain job ID, pod, run root, logs, DOM and screenshots.
+  Warmstart `scenario.py` used `--stage pick_place_task.py`, NexuML
+  `configs/execution/ray.yaml`, `_nexuml_scenario/initial-actor.safetensors`,
+  two GPU workers, shared storage/log roots and rank-zero Viser 8081.
+  Staging the shim alone no longer supplies the implementation. Require
+  installed private package and explicit watch; local `ppo_local.py` resolves
+  the starter relative to its own file.
+
+| Asset | SHA-256 |
+|---|---|
+| `so101/policy-interface.json` | `8ed28cd4f60145daefbe0b91c3aa2e670e06738fdbe8e44460e6f3c4b5b00482` |
+| `so101/reference-asset.json` | `dde15c66a8470a0a7c6142d739bd31a9079bb55dae830f8acdfb7ff3bcd93fbd` |
+| `fixtures/seed162.npy` | `35c1e973187ffe743c40e5601accd7fbd76f037f4c1a3d6b4190800cfbce40b9` |
+| `so101_local_fit_contract.json` | `b9f02f813bb0763660e9265167b13c345e480e988f80effe20d984dcfc769352` |
+| `initial-actor.safetensors` | `c8fb58de9b186bae14649e14f133bdc781ec8d3656471738c2d4030c1bc5e47d` |
