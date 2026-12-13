@@ -232,3 +232,45 @@ together without Kit or top-level Cosmo modules. LeWAM's 85 tests passed
 against the unpacked package. Publication stays with the user. Once reviewed
 Git revisions are available, use them in the shared group and regenerate
 `uv.lock`; these local builds are not runtime dependencies.
+
+## Installed migration checks (2026-12-13)
+
+NexuML `2a3ded31`, NexuLibrary `5c8a227` → `d7ec25a`, existing shared
+workspace lock `461c8f59f5394822dc57d01bdfa15d0e8b16848a152c0ceb57a5fb77084d25db`.
+See NexuLibrary `configs/robotics/README.md` for the command map and
+`reports/robotics/{so101,unitree_g1}/layout-regression.md` for measurements.
+
+- `dd45f84`, `43b7ba7`, `c4db8a4`: installed reach, Arena, recording and
+  imitation. Six fresh trials passed after the 500-step local fit; the
+  two-step smoke failed both replays. Same three goals, not generalization.
+- `ddef5ef`, `01a80f9`, `1826b5f`: separate binary stacking and continuous
+  placement, camera capture, evaluation and private model implementations.
+  Model, policy and conversion code use subpackages for SmolVLA, LeWAM and
+  Cosmo. Their scenarios now share registrations in a single process.
+- `8583268`: G1 PPO/student configuration parity; original Newton repeats
+  also exceeded the attempted `1e-4` numerical threshold. No deterministic
+  replay claim. MuJoCo retains its registered implementation.
+- `d7ec25a`: headless shared warmstart preset, explicit viewer, exported
+  episode splits, command map and tests by ownership. Installed private wheel
+  with `uv pip install --python "$PWD/.venv/bin/python" --no-deps ../NexuLibrary`.
+  Native-enabled sibling tests passed 157/157 in isolated Python without
+  `PYTHONPATH`. Local Ray reconstructed the staged scenario, read wheel
+  resources and verified the starter digest. Not a cluster qualification.
+- NexuML `tests/data/test_smoke_scenarios.py` plus `tests/core/test_{post_train_layer,policy_playback,independent_policy_evaluation,hdf5_episodes,lerobot_data}.py`:
+  137 passed. `tests/core/test_{offline_policy_training,independent_policy_cli,policy_export_provenance,legacy_policy_provenance}.py`:
+  84 passed. The private wheel is a consumer install, not a public dependency.
+
+- `9a2785c`: layout v1 conversion resolves all 15 mapped factory pairs.
+  Generated an ACT checkpoint with the pre-move `5c8a227` scenario files,
+  restored identical seeded actions locally and resumed from step 12 to 24.
+  Local Ray restored the same actions within default Torch tolerances and
+  exactly with matching CPU thread counts. Tracked starter outputs matched
+  exactly on 32 seeded observations and after package reload.
+- Successful native commands (162) and IK (166) exported to both LeRobot
+  profiles. Lance ACT resumed 12→24 without Isaac. Independent evaluation
+  truncated at 0/1 successes; separate playback completed 32 transitions.
+  The cold 9104 starter camera capture also timed out and was excluded.
+
+No external historical WAM checkpoint was supplied. A scored Arena benchmark,
+supported Ray cluster and installed WAM qualification still require independent
+evidence.
