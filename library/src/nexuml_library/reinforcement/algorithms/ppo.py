@@ -59,7 +59,7 @@ class PPO(RLAlgorithmDefinition):
             GAE = import_module("torchrl.objectives.value").GAE
             from tensordict.nn import InteractionType
         except ImportError as error:
-            raise ImportError("PPO requires nexuml[reinforcement]") from error
+            raise ImportError("PPO requires nexuml-library[mujoco] or nexuml[robotics]") from error
 
         adapter: Any = context.policy.action_adapter
         if not hasattr(adapter, "distribution_class"):

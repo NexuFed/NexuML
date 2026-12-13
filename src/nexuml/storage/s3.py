@@ -77,7 +77,7 @@ class S3Client:
         try:
             boto3 = importlib.import_module("boto3")
         except ImportError as error:
-            raise RuntimeError("S3 support requires the nexuml[s3] extra") from error
+            raise RuntimeError("S3 support requires nexuml[classic] or nexuml[robotics]") from error
 
         session = (
             boto3.session.Session(profile_name=self.profile) if self.profile else boto3.Session()

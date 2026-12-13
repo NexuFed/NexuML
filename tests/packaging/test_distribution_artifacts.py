@@ -129,7 +129,7 @@ def test_distribution_artifacts() -> None:
     )
     for dependency in ("fastapi", "uvicorn", "websockets", "psutil"):
         assert any(
-            requirement.startswith(dependency) and "extra == 'api'" in requirement
+            requirement.startswith(dependency) and "extra == 'studio'" in requirement
             for requirement in BytesParser()
             .parsebytes(core_raw_metadata)
             .get_all("Requires-Dist", [])
@@ -167,7 +167,7 @@ def test_distribution_artifacts() -> None:
         requirement.startswith("nexuml-library")
         and ">=0.2" in requirement
         and "<0.3" in requirement
-        and "extra == 'library'" in requirement
+        and "extra == 'studio'" in requirement
         for requirement in core_requires
     )
     assert any(
@@ -189,48 +189,28 @@ def test_distribution_artifacts() -> None:
         for requirement in core_requires
     )
 
-    all_requires = [
-        Requirement(requirement) for requirement in core_requires if "extra == 'all'" in requirement
-    ]
-    core_extras = tomllib.loads(Path("pyproject.toml").read_text())["project"][
-        "optional-dependencies"
-    ]
-    all_extras = Requirement(core_extras["all"][0]).extras
-    expected_all = [
-        Requirement(requirement)
-        for extra in all_extras
-        for requirement in core_extras[extra]
-        if Requirement(requirement).name != "nexuml"
-    ]
-    # Hatch expands self-referencing extras into their concrete published requirements.
-    assert {
-        (canonicalize_name(req.name), frozenset(req.extras), req.specifier) for req in all_requires
-    } == {
-        (canonicalize_name(req.name), frozenset(req.extras), req.specifier) for req in expected_all
-    }
-    dali = next(req for req in all_requires if req.name == "nvidia-dali-cuda120")
-    assert dali.marker is not None
-    assert dali.marker.evaluate({"extra": "all", "sys_platform": "linux"})
-    assert not dali.marker.evaluate({"extra": "all", "sys_platform": "win32"})
+    def selected(requirements, extra, platform="linux"):
+        return {
+            (canonicalize_name(req.name), frozenset(req.extras), req.specifier)
+            for req in map(Requirement, requirements)
+            if req.marker is None or req.marker.evaluate({"extra": extra, "sys_platform": platform})
+        }
+
     for requirements in (core_requires, library_requires):
-        parsed = [Requirement(value) for value in requirements]
-        native = [req for req in parsed if req.name in {"isaaclab", "lerobot"}]
-        assert not any(
-            req.marker is None or req.marker.evaluate({"extra": "all"}) for req in native
+        assert selected(requirements, "all") == (
+            selected(requirements, "classic") | selected(requirements, "robotics")
         )
-    assert any(
-        req.name == "nexuml-library"
-        and req.extras == {"robots"}
-        and req.marker is not None
-        and req.marker.evaluate({"extra": "robots"})
-        for req in map(Requirement, core_requires)
-    )
-    for name, extra in (("isaaclab", "robots"), ("lerobot", "lerobot")):
-        assert any(
-            req.name == name and req.marker is not None and req.marker.evaluate({"extra": extra})
-            for req in map(Requirement, library_requires)
-        )
-    assert "ray[default,train]<2.59,>=2.57; extra == 'ray'" in core_requires
+    assert {
+        extras for name, extras, _ in selected(core_requires, "all") if name == "nexuml-library"
+    } == {frozenset(), frozenset({"classic"}), frozenset({"robotics"})}
+    assert "nvidia-dali-cuda120" in {name for name, _, _ in selected(core_requires, "all")}
+    assert "nvidia-dali-cuda120" not in {
+        name for name, _, _ in selected(core_requires, "all", platform="win32")
+    }
+    robotics = {"isaaclab", "gymnasium", "lerobot", "lerobot-lancedb", "h5py", "mcap-ros2-support"}
+    assert robotics <= {name for name, _, _ in selected(library_requires, "robotics")}
+    assert robotics.isdisjoint(name for name, _, _ in selected(library_requires, "classic"))
+    assert "ray[default,train]<2.59,>=2.57; extra == 'robotics'" in core_requires
 
 
 @pytest.mark.skipif(
@@ -252,7 +232,7 @@ def test_external_consumer_owns_backend_versions_and_overrides(tmp_path, source_
     manifest.write_text(
         '[project]\nname="external-consumer"\nversion="0.0.0"\n'
         'requires-python=">=3.12,<3.13"\n'
-        f'dependencies=["nexuml[library]=={CORE_VERSION}", "torch==2.10.0+cpu"]\n'
+        f'dependencies=["nexuml[studio]=={CORE_VERSION}", "nexuml-library", "torch==2.10.0+cpu"]\n'
         '[tool.uv]\noverride-dependencies=["numpy==2.4.6", "packaging==26.0"]\n'
         "[tool.uv.sources]\n"
         f"nexuml={{path={str(core_source)!r}{editable}}}\n"

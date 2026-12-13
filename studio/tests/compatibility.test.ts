@@ -8,6 +8,6 @@ test("Studio supports independent backend patch releases, not unknown interfaces
   }
   for(const version of [undefined,1,2,4])expect(compatibilityError({interface_version:version,nexuml_version:"0.2.1"})).toContain(`interface ${version ?? "unknown"}`);
   expect(compatibilityError({})).toContain("unknown");
-  expect(compatibilityError({})).toContain('uv tool install --reinstall "nexuml[api,library]>=0.2.1,<0.3.0"');
+  expect(compatibilityError({})).toContain('uv tool install --reinstall "nexuml[studio]>=0.2.1,<0.3.0"');
   expect(compatibilityError({})).toContain("--python /path/to/project/.venv/bin/python");
 });

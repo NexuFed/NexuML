@@ -181,15 +181,11 @@ class PhysicalAIDistributionTest(unittest.TestCase):
                 "--python",
                 sys.executable,
                 "--extra",
-                "library",
-                "--extra",
-                "ray",
+                "studio",
                 "--extra",
                 "dev",
-                "--extra",
-                "api",
-                "--extra",
-                "reinforcement",
+                "--group",
+                "rl-worker",
             ],
         )
         wheels = [

@@ -56,7 +56,7 @@ test("missing example, incompatible runtime and lost connection explain recovery
   await page.route("**/api/v1/registry",async route=>{const response=await route.fetch();const catalog=await response.json();catalog.scenarios=catalog.scenarios.filter((item:{name:string})=>item.name!=="synthetic-linear-ae-reconstruction");await route.fulfill({response,json:catalog});});
   await loadStudio(page);
   await expect(page.locator(".welcome").getByRole("button",{name:"Try an example",exact:true})).toBeDisabled();
-  await expect(page.locator(".welcome .field-error")).toContainText('uv tool install --reinstall "nexuml[api,library]"');
+  await expect(page.locator(".welcome .field-error")).toContainText('uv tool install --reinstall "nexuml[studio]"');
   await expect(page.locator(".welcome").getByRole("button",{name:"Open YAML",exact:true})).toBeEnabled();
   await page.unroute("**/api/v1/registry");
   await page.route("**/api/v1/runtime",async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),nexuml_version:"0.3.0",interface_version:3}});});

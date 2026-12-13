@@ -45,7 +45,9 @@ def _ray_strategy(config: str | StrategySpec) -> Any:
     try:
         from ray.train.lightning import RayDDPStrategy, RayDeepSpeedStrategy, RayFSDPStrategy
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     if config in {"auto", "ddp"}:
         return RayDDPStrategy()
@@ -75,7 +77,9 @@ def _prepare_session_trainer(session: Any) -> L.Trainer:
             prepare_trainer,
         )
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     training = session.scenario.training
     reinforcement = isinstance(training, ReinforcementLearningSpec)
@@ -153,7 +157,9 @@ def train_loop_per_worker(config: dict[str, Any]) -> None:
     try:
         import ray.train as train
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     from nexuml.training.lightning import NexuSession
 
@@ -240,7 +246,9 @@ def _scaling_config(execution: RayClusterExecution) -> Any:
     try:
         from ray.train import ScalingConfig
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     resources = dict(execution.resources_per_worker)
     return ScalingConfig(
@@ -267,7 +275,9 @@ def _run_config(
     try:
         from ray.train import RunConfig
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     storage_path = execution.storage_path
     endpoint = os.getenv("AWS_ENDPOINT_URL_S3") or os.getenv("AWS_ENDPOINT_URL")
@@ -314,7 +324,9 @@ def _connect(execution: RayClusterExecution) -> dict[str, Any]:
     try:
         import ray
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     if os.getenv("AWS_ENDPOINT_URL_S3") or os.getenv("AWS_ENDPOINT_URL"):
         os.environ.setdefault("AWS_REQUEST_CHECKSUM_CALCULATION", "WHEN_REQUIRED")
@@ -395,7 +407,9 @@ def run_ray(
     try:
         from ray.train.torch import TorchConfig, TorchTrainer
     except ImportError as error:
-        raise RayExecutionError("Ray execution requires the nexuml[ray] extra") from error
+        raise RayExecutionError(
+            "Ray execution requires nexuml[classic] or nexuml[robotics]"
+        ) from error
 
     run_name = f"{scenario.name}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
     worker_config: dict[str, Any] = {"scenario": lower_model(scenario)}

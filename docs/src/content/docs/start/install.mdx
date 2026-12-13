@@ -11,7 +11,7 @@ package installer), not a framework checkout or GPU.
 ```bash
 uv venv
 source .venv/bin/activate
-uv pip install "nexuml[library]"
+uv pip install nexuml-library
 ```
 
 On Windows, activate `.venv\Scripts\activate` with your shell's activation script.
@@ -37,37 +37,30 @@ has no built-in `nexuml_library` scenarios.
 
 ## Optional integrations
 
-Install only what you use: `tracking`, `tuning`, `export`, `ray`, `kubernetes`,
-`s3`, or `api`. Extras can be combined, for example:
+| Install | Includes |
+| --- | --- |
+| `nexuml` | Core runtime and CLI without the library. |
+| `nexuml[classic]` | General-purpose ML: library data, models and evaluation, plus training, tracking, tuning and export integrations. |
+| `nexuml[robotics]` | Isaac Lab and Sim, MuJoCo, LeRobot and LeRobot Lance including export, HDF5, ROS 2 MCAP, Viser, and reinforcement learning. |
+| `nexuml[all]` | Both `classic` and `robotics`. Add `dev` for test and lint tools. |
+
+Use `nexuml[studio]` for the local API and base library,
+`nexuml-library[robot-data]` for LeRobot, Lance, HDF5, and MCAP,
+or `nexuml-library[mujoco]` for MuJoCo, RL, and rendering without Isaac.
+
+From a source checkout, use the workspace lock. For the full install with dev tools:
 
 ```bash
-uv pip install "nexuml[tracking,tuning]"
+uv sync --locked --extra all --extra dev
 ```
 
-`nexuml[all]` includes general-purpose integrations, rendering/video, DALI on Linux
-and the base library. It excludes `dev` and native robotics selections (`isaac`,
-`lerobot`, `mujoco`, `robots`). This large platform-dependent install still needs
-a compatible DALI environment and does not enable the library's own extras.
-The library has separate extras such as
-`nexuml-library[audio]`, `[data]`, `[pretrained]`, and `[eval]`.
-
-Select robotics through `nexuml[isaac]`, `[lerobot]`, `[mujoco]`, or the matching
-library extras. `[robots]` combines Isaac Lab and MuJoCo. For Isaac data
-collection, offline LeRobot learning and Arena evaluation together, use the
-[locked Physical AI workspace group](/how-to/isaac-native-configuration/#install-from-the-workspace-lock).
-Extras do not download model weights or provision drivers, ROS or a CARLA server.
-Consumers own Python/CUDA, indexes and lockfiles;
-published metadata retains actual compatibility minimums. See
-[Physical AI support boundaries](/explanation/physical-ai-architecture/).
-
-For this source checkout's locked aggregate without development extras:
-
-```bash
-uv sync --locked --extra all
-```
-
-Use `--extra all` to select the general-purpose integrations. `--all-extras`
-would also install the large optional robotics dependencies.
+Use the workspace lock for the full robotics stack. It applies the overrides
+needed for the current Isaac Lab and Isaac Sim packages, which disagree on
+some dependency versions. A separate consumer lock must resolve those conflicts
+and select its own Python, CUDA, and vendor indexes. ROS 2/Gazebo and the CARLA
+server are installed separately. The
+[Physical AI workspace group](/how-to/isaac-native-configuration/#install-from-the-workspace-lock)
+adds the source-only Arena workflow.
 
 ## Container image
 
@@ -102,15 +95,17 @@ training; the standard GHCR images do not contain Isaac Sim.
 
 ## CUDA and PyTorch
 
-The default install resolves PyTorch from the public index. Install an appropriate
-PyTorch CUDA build first if you need a particular version.
+The checkout's `uv.lock` uses CUDA 13.0 PyTorch wheels. To use a different backend,
+install a compatible PyTorch build in your own environment first, then install
+NexuML there. When using a separate uv project, configure the PyTorch index in
+that project's manifest and use its lockfile for both wheel and editable installs.
 
 ## NVIDIA DALI
 
-On a compatible platform, install and check DALI separately:
+On a compatible platform, `classic` includes DALI. Check it with:
 
 ```bash
-uv pip install "nexuml[dali]" --index https://pypi.nvidia.com
+uv pip install "nexuml[classic]" --index https://pypi.nvidia.com
 python -c "import nvidia.dali"
 ```
 

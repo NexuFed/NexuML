@@ -54,7 +54,7 @@ def test_ray_job_roundtrip_keeps_ray_train_as_a_distinct_rl_backend():
     scenario.execution = RayJobsSDKExecution(
         address="https://jobs.example.test",
         verify="/certs/ca.pem",
-        setup_command=["uv", "sync", "--locked", "--extra", "isaac", "--extra", "ray"],
+        setup_command=["uv", "sync", "--locked", "--extra", "robotics"],
         py_executable=".venv/bin/python",
         runtime_env={"working_dir": ".", "env_vars": {"UV_CACHE_DIR": "/mnt/data/uv-cache"}},
         entrypoint_num_gpus=1,
@@ -401,7 +401,7 @@ def test_jobs_dependency_is_lazy_and_missing_extra_is_actionable(monkeypatch):
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", without_jobs)
-    with pytest.raises(RuntimeError, match=r"nexuml\[ray\]"):
+    with pytest.raises(RuntimeError, match=r"nexuml\[classic\] or nexuml\[robotics\]"):
         submit_ray_job(ScenarioSpec(name="missing-extra", execution=RayJobsSDKExecution()))
 
 

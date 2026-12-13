@@ -13,7 +13,7 @@ You need Python, Node.js/npm, a browser, and an existing writable directory.
 Activate your Python environment, then:
 
 ```sh
-pip install "nexuml[api,library]"
+pip install "nexuml[studio]"
 npm install -g @nexufed/nexuml-studio
 nexuml-studio .
 ```
@@ -77,7 +77,7 @@ nexuml-studio --nexuml /path/to/nexuml /project
 
 On Windows use `.venv\Scripts\python.exe`. Install `api` and libraries into
 that interpreter, not an unrelated shell Python. For an isolated tool,
-`uv tool install "nexuml[api,library]"`, then select its `nexuml` via
+`uv tool install "nexuml[studio]"`, then select its `nexuml` via
 `--nexuml`. For custom packages, install into that environment or use
 [**Libraries → Add root**](/how-to/custom-library/#local-library-roots)
 for trusted source (which does not install dependencies). Restart to switch runtimes.

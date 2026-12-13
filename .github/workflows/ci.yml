@@ -71,10 +71,10 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
           # Type checking needs Isaac Lab's Python modules, without the Isaac Sim runtime.
-          uv sync --locked --all-packages --all-extras --no-extra lerobot --no-extra lerobot-lance \
-            --no-extra isaac --no-extra robots --group isaac-kitless --python 3.12
-          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot" \
-            uv sync --locked --extra lerobot-lance --python 3.12 --no-build --no-install-workspace
+          uv sync --locked --all-packages --extra classic --extra dev --extra mujoco \
+            --group isaac-kitless --python 3.12
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-robot-data" \
+            uv sync --locked --all-packages --extra robot-data --python 3.12 --no-build --no-install-workspace
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
 
@@ -104,7 +104,7 @@ jobs:
       - name: Type check
         id: type
         continue-on-error: true
-        run: ty check --extra-search-path "$RUNNER_TEMP/nexuml-lerobot/lib/python3.12/site-packages"
+        run: ty check --extra-search-path "$RUNNER_TEMP/nexuml-robot-data/lib/python3.12/site-packages"
 
       - name: Verify static checks
         if: ${{ always() && (steps.lint.outcome != 'success' || steps.format.outcome != 'success' || steps.type.outcome != 'success') }}
@@ -143,7 +143,8 @@ jobs:
         run: |
           # The native workspace lock only covers Python 3.12.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
-            uv sync --locked --all-packages --extra all --extra dev --extra lerobot-lance --extra hdf5 --python 3.12
+            uv sync --locked --all-packages --extra classic --extra dev --extra robot-data \
+              --group rl-worker --python 3.12
             npp_lib="$UV_PROJECT_ENVIRONMENT/lib/python3.12/site-packages/nvidia/cu13/lib"
             echo "LD_LIBRARY_PATH=$npp_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           else
@@ -158,7 +159,7 @@ jobs:
           PY
             )
             uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
-              -e ".[dev,all]" -e "./library[all]" "torchrl==$torchrl_version"
+              -e ".[classic,dev]" -e ./library "torchrl==$torchrl_version" "gymnasium>=1"
           fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
@@ -295,13 +296,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
       - name: Train and evaluate with MuJoCo on CPU
         run: |
-          uv sync --locked --python 3.12 --extra dev --extra mujoco
+          uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco
           .venv/bin/python -c "import mujoco, torchrl"
           .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py::test_mujoco_policy_smoke
       - name: Run extended CPU simulator and media checks
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
         run: |
-          uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
+          uv sync --locked --python 3.12 --all-packages --extra classic --extra dev --extra mujoco
           .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py \
             tests/core/test_rl_evaluation.py tests/tracking/test_evaluation_media.py \
             'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' \

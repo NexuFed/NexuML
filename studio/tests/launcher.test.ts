@@ -17,7 +17,7 @@ test("explicit executable/interpreter/attach selection, spaced paths and invalid
     const file=join(directory,"fake nexuml");await writeFile(file,"fake executable");await chmod(file,0o700);
     expect(await executable(file)).toBe(file);
     await expect(executable("nonexistent-nexuml",{...process.env,PATH:directory})).rejects.toThrow("Executable not found");
-    await expect(executable("nonexistent-nexuml",{...process.env,PATH:directory})).rejects.toThrow('uv tool install "nexuml[api,library]"');
+    await expect(executable("nonexistent-nexuml",{...process.env,PATH:directory})).rejects.toThrow('uv tool install "nexuml[studio]"');
     await expect(launch({directory:join(directory,"missing")})).rejects.toThrow(`Select an existing directory: nexuml-studio /path/to/work`);
     await expect(launch({directory:file})).rejects.toThrow(file);
     expect(await freePort()).toBeGreaterThan(0);

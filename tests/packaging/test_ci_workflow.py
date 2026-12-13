@@ -61,9 +61,10 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     static, test = install("static"), install("test")
     for step in (static, test):
         assert step["env"]["UV_PROJECT_ENVIRONMENT"] == "${{ github.workspace }}/.venv"
-    assert "--all-extras --no-extra lerobot --no-extra lerobot-lance" in static["run"]
-    assert "--no-extra isaac --no-extra robots --group isaac-kitless" in static["run"]
-    assert 'UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-lerobot"' in static["run"]
+    assert "--all-packages --extra classic --extra dev --extra mujoco" in static["run"]
+    assert "--group isaac-kitless" in static["run"]
+    assert 'UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-robot-data"' in static["run"]
+    assert "--all-packages --extra robot-data" in static["run"]
     assert "uv pip install" not in static["run"]
     assert WORKFLOW["jobs"]["test"]["strategy"]["matrix"]["python-version"] == [
         "3.12",
@@ -72,11 +73,12 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
     ]
     locked, portable = test["run"].split("else\n", 1)
     assert 'if [ "${{ matrix.python-version }}" = "3.12" ]; then' in locked
-    assert "uv sync --locked --all-packages --extra all --extra dev" in locked
-    assert "--extra lerobot-lance --extra hdf5 --python 3.12" in locked
+    assert "--all-packages --extra classic --extra dev --extra robot-data" in locked
+    assert "--group rl-worker --python 3.12" in locked
     assert "uv sync" not in portable
     assert 'uv venv --python "${{ matrix.python-version }}"' in portable
-    assert '-e ".[dev,all]"' in portable and '-e "./library[all]"' in portable
+    assert '-e ".[classic,dev]"' in portable and "-e ./library" in portable
+    assert '"gymnasium>=1"' in portable
     assert '"torchrl==$torchrl_version"' in portable and "uv.lock" in portable
 
 

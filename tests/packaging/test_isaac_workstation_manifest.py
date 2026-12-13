@@ -187,4 +187,5 @@ def test_image_overlay_uses_hashed_registry_packages_without_a_second_kit(tmp_pa
         assert requirement.url is None
         names.add(requirement.name)
     assert {"isaaclab", "hydra-core", "omegaconf", "viser", "torchrl", "ray"} <= names
+    assert {"mujoco-usd-converter", "torchcodec", "nvidia-npp"} <= names
     assert "lerobot" not in names and not any(name.startswith("isaacsim") for name in names)

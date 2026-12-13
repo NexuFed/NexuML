@@ -249,9 +249,7 @@ class LeRobotLanceBackend(LeRobotBackend):
         try:
             converter = import_module("lerobot_lancedb.convert")
         except ImportError as exc:
-            raise ImportError(
-                "LeRobot Lance export requires the 'nexuml[lerobot-lance]' extra"
-            ) from exc
+            raise ImportError("LeRobot Lance export requires nexuml-library[robot-data]") from exc
         converter.convert(root=self.root, out_dir=self.output_root)
         return metadata
 
@@ -260,7 +258,7 @@ def _module(name: str):
     try:
         return import_module(name)
     except ImportError as exc:
-        raise ImportError("LeRobot export requires the 'nexuml[lerobot]' extra") from exc
+        raise ImportError("LeRobot export requires nexuml-library[robot-data]") from exc
 
 
 def _open_export(root: Path):
@@ -283,9 +281,7 @@ def _open_export(root: Path):
         try:
             lance = import_module("lerobot_lancedb")
         except ImportError as exc:
-            raise ImportError(
-                "LeRobot Lance data requires the 'nexuml[lerobot-lance]' extra"
-            ) from exc
+            raise ImportError("LeRobot Lance data requires nexuml-library[robot-data]") from exc
         dataset = lance.LanceDBDataset(root=root)
         read_frame = dataset.__getitem__
         video_keys = set(dataset.meta.video_keys)

@@ -61,7 +61,7 @@ than assuming every installed package exposes the same interface.
   local root is an alternative, not an extra step required after installation.
   `library add` does not install dependencies and modifies user-level discovery
   configuration. Avoid duplicate imports under different package names.
-- `nexuml[library]` includes the base library; core-only installs are legitimate.
+- `nexuml-library` includes the core framework; core-only `nexuml` installs are also supported.
   Add only required extras, with platform-specific CUDA/DALI instructions verified
   against the selected release. Do not require `api` for ordinary agent workflows.
 

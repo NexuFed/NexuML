@@ -1676,7 +1676,7 @@ def library_list():
     console.print(table)
 
 
-@app.command(name="serve", help="Serve the protected local Studio API (requires nexuml[api])")
+@app.command(name="serve", help="Serve the protected local Studio API (requires nexuml[studio])")
 def serve_cmd(
     directory: Path = typer.Option(
         Path("."),
@@ -1703,8 +1703,8 @@ def serve_cmd(
         from nexuml.api.security import Settings, read_token
     except ImportError as exc:
         console.print(
-            "Server dependencies missing. Install nexuml[api] in this same environment "
-            "(uv tool install 'nexuml[api]' or uv add 'nexuml[api]').",
+            "Server dependencies missing. Install nexuml[studio] in this same environment "
+            "(uv tool install 'nexuml[studio]' or uv add 'nexuml[studio]').",
             style="red",
             markup=False,
         )

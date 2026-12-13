@@ -8,10 +8,10 @@ reachable Ray cluster, compatible driver/worker environments, data/output access
 optional dependencies installed where used. NexuML does not create a parallel training loop.
 
 ```bash
-uv pip install "nexuml[ray]"
+uv pip install "nexuml[classic]"
 ```
 
-Add `nexuml[s3]` for S3 run storage/data and install DALI separately when selected.
+The `classic` and `robotics` bundles both include Ray and S3 support.
 Keep exact Python/Ray/image/CUDA choices in the consuming project/cluster configuration,
 not a compatibility table in the scenario.
 
@@ -133,7 +133,7 @@ defaults. If you override the venv path, keep setup and Python paths aligned.
 ### Reuse a project execution profile
 
 For repeated CLI submissions, `configs/execution/ray.yaml` selects this
-checkout's Python 3.12 and `library`, `ray`, and `reinforcement` extras.
+checkout's Python 3.12 and the `rl-worker` group.
 It does not set a site resource tag or duplicate the cache, venv or GPU defaults.
 From the repo root:
 
@@ -149,7 +149,7 @@ Profiles use the same registered representation as persisted execution:
 type: ray-jobs-sdk
 version: "1"
 params:
-  setup_command: [uv, sync, --locked, --python, "3.12", --extra, library, --extra, ray, --extra, reinforcement]
+  setup_command: [uv, sync, --locked, --python, "3.12", --group, rl-worker]
   project_files: [README.md, LICENSE, src/nexuml, library/pyproject.toml, library/README.md, library/LICENSE, library/src]
 ```
 
@@ -165,7 +165,7 @@ extras or pools, or override fields per run. For example:
 
 - `-O 'execution.entrypoint_resources={"pool_gpu_workers":1}'` sets the pool reservation.
 - `-O execution.verify=/path/to/ca-bundle.pem` selects a private CA.
-- `-O 'execution.setup_command=["uv","sync","--locked","--extra","isaac","--extra","ray"]'`
+- `-O 'execution.setup_command=["uv","sync","--locked","--extra","robotics"]'`
   selects Isaac dependencies. Extras are project-owned, not inferred from components.
 
 Field overrides address Python model attributes (`execution.entrypoint_resources`),
@@ -262,8 +262,8 @@ If a remote training spectator finished and produced a policy, the separate
 to a trusted Ray Jobs config with a compatible environment, private viewer port,
 and nonzero evaluation episode budget. The exported policy must be on storage the
 next worker can access. The completed job's viewer is no longer available.
-Add `--watch 8081` to `train` to open a live, read-only view. Install the
-`spectator` extra on Gymnasium/MuJoCo workers, or `isaac` for Isaac Lab.
+Add `--watch 8081` to `train` to open a live, read-only view. Install
+`nexuml-library[mujoco]` on Gymnasium/MuJoCo workers, or `nexuml[robotics]` for Isaac Lab.
 Wait for `Viser host:` in the worker logs; that process owns the listener.
 If you have approved SSH access to the named worker, forward its loopback
 port with `ssh -N -L 8081:127.0.0.1:8081 <worker>` and open
@@ -316,8 +316,8 @@ For a vector-only CPU control, keep `training.accelerator=cpu`, CPU collector
 devices and recording disabled. The qualification campaign still reserves **one
 whole GPU on `pool_gpu_workers`**, including CPU controls; generic zero-GPU examples
 above are not permitted for that campaign. Run dependent stages serially. Locked
-worker setup needs `library`, `ray` and `reinforcement`; test-owned profiles may also
-require `dev` and `api`. No display/graphics extras are required by the vector task.
+worker setup uses `rl-worker`; test-owned profiles may also select `dev` and `studio`.
+The vector task can run without a display.
 
 Use separate trusted execution configs for each job's private guard/log root while
 keeping saved training, policy and evaluation semantics identical for resume.
@@ -503,10 +503,9 @@ interpreter at `collector.ray.py_executable` lets the rollout worker import
 Isaac without installing it in the learner environment. Use the same
 Python, Ray, PyTorch, TensorDict and TorchRL versions across that transport.
 
-For a simulator-free learner, select `library`, `reinforcement` and `ray`
-from the workspace lock and exclude the default dependency groups. The
-default `native-sources` group includes MuJoCo tooling. The opt-in Isaac CI
-job installs the selected dependencies with `uv sync --locked --no-build`,
+For a simulator-free learner, select `--group rl-worker`
+from the workspace lock. The opt-in Isaac CI job installs the selected
+dependencies with `uv sync --locked --no-build`,
 adds the workspace wheels, and verifies a CUDA fit, export and resume
 without simulator packages. This smoke uses direct PPO; the workspace lock
 also selects the TorchRL version required by Ray collection.
@@ -584,7 +583,7 @@ options, never persisted secrets.
 
 ## Troubleshooting and next steps
 
-- **Imports:** install `nexuml[ray]` in driver/workers and required third-party strategies.
+- **Imports:** install `nexuml[classic]` or `nexuml[robotics]` in driver/workers, along with any required third-party strategies.
 - **Environment mismatch:** align project/cluster Python and Ray environments.
 - **Stateful-work rejection:** run locally until global-finalization semantics are supported.
 - **S3:** verify credential chains, endpoint/region, and worker access.

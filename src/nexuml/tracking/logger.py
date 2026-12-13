@@ -701,7 +701,7 @@ def _evaluation_pillow() -> Any:
         from PIL import Image
     except ImportError as exc:
         raise RuntimeError(
-            "Evaluation recording requires Pillow; install nexuml[rendering]."
+            "Evaluation recording requires Pillow; install nexuml[classic] or nexuml[robotics]."
         ) from exc
     return Image
 
@@ -713,7 +713,8 @@ def _evaluation_mp4_info() -> dict[str, Any]:
         import imageio_ffmpeg
     except ImportError as exc:
         raise RuntimeError(
-            "MP4 evaluation recording requires ImageIO and imageio-ffmpeg; install nexuml[video]."
+            "MP4 evaluation recording requires ImageIO and imageio-ffmpeg; "
+            "install nexuml[classic] or nexuml[robotics]."
         ) from exc
     try:
         # This resolver uses installed executables only, never ImageIO's download API.
@@ -731,7 +732,8 @@ def _evaluation_mp4_info() -> dict[str, Any]:
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         raise RuntimeError(
             "MP4 recording requires an installed FFmpeg executable with libx264 support; "
-            "install nexuml[video] or set IMAGEIO_FFMPEG_EXE to a compatible executable."
+            "install nexuml[classic] or nexuml[robotics], or set IMAGEIO_FFMPEG_EXE "
+            "to a compatible executable."
         ) from exc
     return {
         "library": "imageio",

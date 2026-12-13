@@ -12,17 +12,17 @@ Normal users should use [package installation](/start/install/).
 ```bash
 git clone https://github.com/NexuFed/NexuML.git
 cd NexuML
-uv sync --extra all --extra dev
+uv sync --locked --extra classic --extra dev
 source .venv/bin/activate
-uv pip install --link-mode=copy -e "./library"
 nexuml --help
 nexuml registry list scenarios
 ```
 
-This editable contributor environment excludes DALI unless separately requested.
-Expect CLI help and base-library scenarios. Documentation has its own isolated dependency
-environment; use [documentation setup](/development/documentation/) rather than installing
-the ML stack for an editorial-only change.
+This installs the classic ML stack and test tools. Use `--extra all --extra dev`
+for both ML and robotics, or use `--all-packages --extra mujoco --extra dev`
+for a focused MuJoCo test environment. The workspace lock targets Linux x86-64
+with Python 3.12 and CUDA PyTorch wheels. For docs-only changes, use the isolated
+[documentation setup](/development/documentation/).
 
 Keep the top-level `scripts/` for repository maintenance, such as releases, lock
 updates, and CI setup. Put runnable scenarios in `configs/` and test fixtures in `tests/`.
@@ -93,7 +93,7 @@ headless GIF/MP4 checks. These need no tracking server, GPU renderer or
 stochastic reward threshold:
 
 ```bash
-uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco --extra video --extra tracking
+uv sync --locked --python 3.12 --all-packages --extra classic --extra dev --extra mujoco
 NEXUML_RUN_SIMULATOR_TESTS=1 SDL_VIDEODRIVER=dummy CUDA_VISIBLE_DEVICES='' \
   OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python -m pytest \
   tests/core/test_simulation_scenarios.py tests/core/test_rl_evaluation.py \
@@ -103,7 +103,7 @@ gh workflow run ci.yml --ref <branch> -f rl-simulators=true
 ```
 
 Optional MLflow tests use temporary local stores and skip when absent; install
-`nexuml[tracking]` to run them. Ordinary CPU/config tests use fake RGB without
+`nexuml[classic]` to run them. Ordinary CPU/config tests use fake RGB without
 graphics/codecs. See [system prerequisites](/how-to/reinforcement-learning/).
 
 ## Studio and skills
@@ -146,9 +146,9 @@ during local checks. See [release](/development/release/) for authorized publish
 ## OpenChamber worktrees
 
 After trusting [repository setup](https://docs.openchamber.dev/repository-config/),
-OpenChamber waits for an editable worktree-local `.venv` with `all`/`dev` plus base library,
-and Studio's locked Node dependencies. It needs uv/Python/Node/npm, excludes DALI and
-Playwright browser downloads, and does not replace terminal activation.
+OpenChamber waits for an editable worktree-local `.venv` with `classic` and `dev`
+and Studio's locked Node dependencies. It needs uv/Python/Node/npm,
+does not download Playwright browsers, and does not replace terminal activation.
 
 Project actions appear in Work Status/command palette. **Format Python** writes; checks
 do not. Start **Dev backend**, then **Dev UI** at `http://127.0.0.1:3200`.
@@ -159,8 +159,8 @@ Ports 8000/3200 permit one pair; adjust actions for parallel worktrees.
 ```bash
 uv add <package>
 uv add --optional dev <package>
-uv sync --extra all --extra dev
 uv lock
+uv sync --locked --extra classic --extra dev
 # Only when an intentional dependency update is part of the change:
 uv lock --upgrade
 ```

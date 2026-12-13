@@ -19,7 +19,9 @@ def _gym():
     try:
         import gymnasium
     except ImportError as error:
-        raise ImportError("Gymnasium environments require nexuml[reinforcement]") from error
+        raise ImportError(
+            "Gymnasium environments require nexuml-library[mujoco] or nexuml[robotics]"
+        ) from error
     return gymnasium
 
 
@@ -190,7 +192,7 @@ class _GymnasiumRuntime:
                 image = env.render()
             except ImportError as error:
                 raise ImportError(
-                    "Visual Gymnasium environments require nexuml-library[rendering]"
+                    "Gymnasium visualization requires nexuml-library[mujoco] or nexuml[robotics]"
                 ) from error
             _, height, width = self.definition.image_shape
             rows = np.linspace(0, image.shape[0] - 1, height, dtype=int)
@@ -294,5 +296,5 @@ class _GymnasiumRuntime:
             return self.envs[0].render()
         except ImportError as error:
             raise ImportError(
-                "Gymnasium RGB rendering requires nexuml-library[rendering]"
+                "Gymnasium RGB rendering requires nexuml-library[mujoco] or nexuml[robotics]"
             ) from error

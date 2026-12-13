@@ -145,9 +145,9 @@ def test_generator_is_binary_only_scoped_and_sanitized(checkout, monkeypatch):
         assert env["UV_CACHE_DIR"].startswith(env["TMPDIR"])
         assert command[:3] == ["uv", "pip", "compile"]
         assert command[3:6] == ["pyproject.toml", "library/pyproject.toml", "containers/cuda128.in"]
-        assert command[6:10] == ["--extra", "all", "--extra", "dev"]
+        assert command[6:12] == ["--extra", "classic", "--extra", "dev", "--group", "rl-worker"]
         assert "--all-extras" not in command
-        for flag in ("--generate-hashes", "--only-binary=:all:", "--no-annotate"):
+        for flag in ("--generate-hashes", "--only-binary=:all:", "--no-annotate", "--no-sources"):
             assert flag in command
         assert "--emit-index-annotation" in command
         for flag, value in (

@@ -19,7 +19,7 @@ def _connect(root: Path):
     try:
         lancedb = import_module("lancedb")
     except ImportError as exc:
-        raise ImportError("Lance dataset storage requires the 'nexuml[lance]' extra") from exc
+        raise ImportError("Lance dataset storage requires nexuml-library[robot-data]") from exc
     return lancedb.connect(root)
 
 

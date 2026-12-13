@@ -12,7 +12,7 @@ the recipe. The recipe enables MLflow and TensorBoard and uses classification vi
 install their optional integrations before running:
 
 ```bash
-uv pip install "nexuml[library,tracking]" "nexuml-library[eval]"
+uv pip install "nexuml[classic]"
 nexuml registry list scenarios
 nexuml resolve cifar-resnet --output configs/cifar-resnet.yaml
 nexuml build configs/cifar-resnet.yaml

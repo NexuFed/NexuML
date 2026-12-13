@@ -156,7 +156,7 @@ class WebDatasetBackend(ExportBackend):
         if tool is None:
             raise RuntimeError(
                 "WebDataset index generation requires DALI's wds2idx utility; "
-                "install the nexuml[dali] extra or set create_index=False"
+                "install nexuml[classic] or set create_index=False"
             )
         subprocess.run(
             [tool, str(tar_path), str(index_path)],

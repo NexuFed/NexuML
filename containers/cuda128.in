@@ -1,5 +1,5 @@
 # Container-only backend pins; public package bounds stay in the workspace manifests.
-# Both manifests are inputs; the standard all/dev extras exclude native robotics.
+# Both manifests are inputs; this image uses classic ML and reinforcement without native simulators.
 torch==2.11.0+cu128
 torchaudio==2.11.0+cu128
 torchvision==0.26.0+cu128
