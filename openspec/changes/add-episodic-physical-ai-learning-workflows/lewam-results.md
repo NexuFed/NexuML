@@ -51,6 +51,13 @@ lanes, resetting lane zero after three ticks (final cursors 4 and 3).
 One validation episode and different image resolutions do not establish
 better control or forecasting.
 
+The matching front+wrist ACT baseline (`1067fb6`) read all 130 Lance
+windows, including seven padded targets at both terminal frames, and
+rejected the stack pair. Ran `nexuml train --scenario-file
+so101/pick_lift/act.py -O training.accelerator=cpu` from the robotics
+scenario directory with the shared interpreter. Two epochs, 16 updates,
+validation ACT loss 5.477392. This objective differs from both WAM losses.
+
 ```text
 SHA-256
 1000 HDF5     20af1f9109eeff21f8917c3e4e107cd3b008d7e7799188ef7dd857f3ba8fdb0b
@@ -61,6 +68,8 @@ tiny package  0a4d2bcd525253a039a89999c4ff601f102863c0ceef58c88eb7f4568e1eca47
 native VAE    9481b0a7014c64a9a0593d16eda8d64193a3bbebe44ec43093e1fd4ca86de93a
 native joint  afb414547d3674c9a986e08c197e5f36d468aef711661a5c0a663123d64a6ece
 native package af57b2b9ea0fd224829189460692684094e09ea806c5e44e09f1105fcce00eaa
+lift ACT      f76f740843172c8bcebbd1a5432eff6befce599b2bce40194f8c5e1adcd15b01
+ACT package   55a474526609ada218e2ad1a4ace8e6ca932431d1b7dfa591b7e59a9f84fa8e4
 ```
 
 ## Calibration and continuation
@@ -106,6 +115,39 @@ matched checkpoint inference exactly (seed 7). The joint package also
 matched latents and decoded RGB for two constant 0.25 histories and zero
 actions (seed 19). Selectively resetting lane 0 restored its complete
 initial state and preserved lane 1, cursors `[4, 1]`.
+
+## Native stack continuation
+
+After the lift comparison, repeated the stack sequence on NexuML
+`edc900c7`, installed NexuLibrary `1067fb6` and the patched LeWAM source
+above. Same 162/166 Lance recordings, seed 7, batch 8, 12→24 steps per
+stage, `NEXUML_SO101_LEWAM_CAPACITY=native`. VAE test loss fell from
+0.567535 to 0.488559; joint test loss from 1.641548 to 1.493650 versus
+1.740588 to 1.723723 for tiny. Native has 58,088,943 total parameters
+versus 1,831,167 tiny, including frozen weights. Peak Torch CUDA
+allocation was 3,165,729,280 bytes (VAE) and 839,972,864 (joint).
+These are short functional comparisons, not evidence of policy quality.
+
+CUDA calibration visited 96 train frames. On CPU the two video backends
+matched exactly on count (27,648 per channel), mean, M2, variance and
+standard deviation. Full continuation changed 115 VAE-stage entries and
+318 joint-stage entries including EMA, with frozen VAE unchanged. All
+438/440 stage tensors matched after restore, all 112/159 optimizer
+entries reached step 24, scheduler epoch 2. Both callbacks restored
+CPU and initialized CUDA streams after reseeding. An isolated two-thread
+CPU interpreter without either source path reproduced seven checkpoint
+actions per lane exactly after resetting only lane zero at tick three
+(cursors 4 and 3). No simulator imports. Native package control and
+forecast quality are unscored; the Arena results below belong to tiny.
+
+```text
+SHA-256
+VAE 12     8657cc3cb44a0716aeea27d5b6b5b1b316b03b7b08e2e4b3810f068c7538677a
+VAE 24     709abbea918daa274b3c300d4e0bc853d0360651dedb36b2247ddb8709a74571
+joint 12   0a6b794dbe673e0fb83dde9d6323365b11f7930c5c69859074a25e549e20980c
+joint 24   6a5432fe76b0c7e4675e7cf673b648be9afb11dc0c693f352fd07a8b2dd89cdc
+package    fd796c06316d08465f8b86b10d124fd06ae2988997d91b7a8cd7285df6cc5687
+```
 
 ## Predictive quality
 
