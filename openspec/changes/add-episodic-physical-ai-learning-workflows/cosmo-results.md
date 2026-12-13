@@ -57,3 +57,34 @@ WAM                 81317ae2bb522e6cce33b75e33c4fd2c0ebff2c667d592200804c463eb82
 checkpoint          1840f8dd77af4650ef78758cd3b2ef2be12bb51b61f3bc717140a8aba2998747
 package             8848dcc061f9ecaee05b94fa5aefc8b0856fd214b552b1de87f09d778bde07b4
 ```
+
+### Optional DINO path
+
+NexuLibrary `c6fdd45` moved the policy contract checks ahead of training
+and verified DINO width and grid. A second randomly initialized encoder
+of identical shape still passed restore. `ab81bac` records local encoder
+and tokenizer digests at scenario creation and checks them when used.
+The same substitution now fails checkpoint restore. The standalone
+package still ran with the substituted directory, and matched restored
+checkpoint actions exactly after the original encoder was put back.
+
+Repeated the CPU probe on the same Lance episodes with 64 px VAE input,
+64 frame tokens and a local, randomly initialized one-layer DINOv2
+(width 16, two heads). Both checkpoints restored all 133 stage tensors
+exactly, including EMA and diffusion schedule. All 62 optimizer entries
+advanced from step 2 to 4. The callback restored the saved CPU RNG after
+deliberate reseeding. The resume was mid-epoch; exact batch order was
+not verified. Isolated package parity covered seven ticks and two lanes,
+resetting only lane zero after tick four. No released weights or Qwen
+inference were involved. The placement suite passed 40 tests with three
+skips using patched sources, 38 with five skips without them.
+
+The DINO package completed 32 native Newton transitions at seed 166
+both headless and with Viser. Port 8081 was available after both runs.
+Both stopped at the step limit before an episode ended.
+
+```
+DINO weights        43e992454d2182b08339dc5b47449d1161eecb51a151e8550c79015c9238183f
+checkpoint          22a3653a56e4067f89ef66eb9e62deb8a552ded0c577b96ee5347997172e7da7
+package             57bc970f4c33e765bf5f878809e51115f7ee8f7f09df7776b00682c7b8250b7f
+```
