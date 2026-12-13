@@ -1,0 +1,164 @@
+# Episodic learning acceptance ledger
+
+Snapshot: NexuML `3fd45b97`, NexuLibrary `1355b72`, NexuMLTutorial
+`37938e8fc93c7820feea75e0e38e5ef7c6969cae`. This supersedes the
+status table in [baseline](baseline.md), not its original observations.
+The [migration audit](migration-audit.md) identifies the pre-move trees,
+original commands, patch order, package revisions, licenses and regression
+selections. Results below retain their run revisions in the linked reports;
+the snapshot is not a claim that every job was rerun on these heads.
+
+## Reproduce the environment
+
+Linux x86-64, Python 3.12, local RTX 4080 SUPER (16 GiB).
+`uv.lock` SHA-256 `461c8f59f5394822dc57d01bdfa15d0e8b16848a152c0ceb57a5fb77084d25db`.
+From NexuML with the sibling checkout at the stated revision:
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+uv lock --check
+python scripts/sync_physical_ai.py "$UV_PROJECT_ENVIRONMENT" --dev
+P="$UV_PROJECT_ENVIRONMENT/bin/python"
+uv pip install --python "$P" --no-deps ../NexuLibrary
+uv pip check --python "$P"
+```
+
+`pip check` is **not clean**: 11 metadata conflicts in the shared probe.
+Review the root `override-dependencies` on upgrades: Sim core/filelock,
+Lab/Transformers, kernel/Click and WebSockets, robot/CPU ONNX Runtime,
+LeRobot/single OpenCV provider, TorchCodec/NPP, Hydra, packaging, urllib3
+and requests. No global NumPy override. Remove a workaround only after
+checking upstream metadata, regenerating the lock, syncing a fresh target
+and repeating native transitions, video decode, learner update/resume,
+package replay, independent scoring and worker tests. Do not edit the lock
+by hand. The two WAM sources are **not installed by this lock**. The
+[patch handoff](migration-audit.md#local-patch-handoff-unpublished) is for
+local verification only. User-published reviewed Git revisions and an
+installed Ray worker run remain necessary. No second runtime qualified.
+
+## Commands and checks
+
+Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**
+use the listed training and evaluation files under `$R`; **P** uses the
+playable evaluation file. Set model, data, asset and execution variables
+as in NexuLibrary `configs/robotics/README.md`. **B** is the installed
+private suite; **D** exercises public policy/data behavior.
+
+```bash
+L=../NexuLibrary
+R=$L/configs/robotics
+C=$R/so101/cube_stack
+# T / E / P
+"$P" -I -m nexuml train --scenario-file "$R/$TRAIN"
+"$P" -I -m nexuml evaluate "$POLICY" --scenario-file "$R/$EVAL" --device cuda:0
+"$P" -I -m nexuml play "$POLICY" --scenario-file "$R/$EVAL" --device cuda:0 --steps 32 --seed 166
+# C: scripted capture and dual export; use separate, disjoint test starts
+"$P" -I "$C/collect.py" "$RUN/train" --commands "$L/tests/robotics/fixtures/seed162.npy" --seed 162
+"$P" -I "$C/collect.py" "$RUN/test" --scripted --seed 166
+"$P" -I -m nexulibrary.robotics.data.export "$RUN/data" --train "$RUN/train/dataset.hdf5" --test "$RUN/test/dataset.hdf5"
+# B / D
+HF_HUB_OFFLINE=1 NEXUML_RUN_SIMULATOR_TESTS=1 "$P" -I -m pytest -q "$L/tests/robotics"
+"$P" -I -m pytest -q tests/core/test_{arena_policy,lerobot_data,hdf5_episodes,policy_playback,independent_policy_evaluation}.py
+```
+
+The 162 command uses the retained fixture identified in the migration
+audit. Do not assume a rerun is byte-identical. Verify native success before
+selecting imitation data. Six-action Newton, 20 Hz, front/wrist 96² RGB.
+Forward train/test are the ACT, Diffusion, single-order SmolVLA and WAM
+pair. The paired SmolVLA smoke adds reverse 162/165 train and 166 test.
+HDF5 SHA-256:
+
+```text
+forward 162 e9b6ed6eda32b8594c00eea419929032d283f41f0fb42a92aea21dcec907581e
+forward 166 eb1f0d63e4886144913936ae3a0d4ac2cadefda19f8c05b414e70a2413ab6e30
+reverse 162 03147c6320d3c1aa4863d3f4ab9bb2d90bcfc2eb1b8631b9c2f1d35d908446c6
+reverse 165 deed4feedf6922daf46ecdd3fd43525d9352b1869924c2d772d0222d2e2abfe0
+reverse 166 7d9e0555abb207fa5a82c4d072a4ea74a74dccd3ba79c954d43f12baeff2f7ee
+```
+
+## Storage rerun
+
+`NEXUML_STORAGE_BENCH_ROOT="$RUN/storage" HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 "$P" -I scripts/benchmark_episode_storage.py`
+with a fresh directory, LeRobot 0.7.1, seed 42. CPU only, one run, same
+synthetic design as the historical benchmark; rates are zero / one worker.
+These are not training speeds or a matched GPU comparison.
+
+| Backend | Bytes | Write seconds | Samples/s | Windows/s |
+|---|---:|---:|---:|---:|
+| NumPy mmap | 5890709 | 0.048 | 30266 / 67129 | — |
+| Lance | 6363389 | 0.559 | 951 / 1270 | — |
+| LeRobot | 1463106 | 1.529 | 459 / 557 | 318 / 321 |
+| LeRobot Lance | 1485584 | 1.058 | 902 / 1278 | 619 / 812 |
+
+## Scenario inventory and outcomes
+
+Compared with [the exact catalogue](robotics-layout.md). Names below omit
+`.py`. “Migrated” describes preserved functionality, not a competent
+controller. A missing file has no runnable command or passing test. B checks
+include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
+`test_g1_locomotion`, `test_forecast` and `test_ppo_bounded`.
+
+| SO-101 directory and files | Command / evidence | Status |
+|---|---|---|
+| `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
+| `joint_reach/{td3,sac}` | T/E, B, [off-policy runs](off-policy-results.md) | New; both continued 4,096→8,192 frames. TD3 transfer 0/3, 0/3, 1/3. SAC is additional joint-reach coverage. |
+| `end_effector_reach`, `object_reach`, `pick_lift`, `pick_place`: each `ppo,evaluation` | T/E, B; `tests/robotics/benchmarks/so101_scripted.py TASK development OUT.jsonl` in sibling | New; four 4,096-frame PPO checks 0/1 each. IK 50, 48, 32, 20 successes /50 respectively. Only first two met scripted benchmark and confirmation floors. Region is not a tray. |
+| `object_reach/ppo_vision`; `pick_lift/{td3,collect,act,smolvla,lewam_vae,lewam_world}`; `pick_place/{td3,collect,act,diffusion_policy,smolvla}` | Pending §§7–9 | Missing. No qualified lift/placement teacher, scaled cohort or visual transfer. |
+| `cube_stack/{ppo,ppo_mixed,ppo_warmstart,ppo_vision,distillation,rsl_baseline,evaluation}` | T/E, B, historical [comparison](baseline.md#matched-so-101-control-comparison); native runner via sibling README | Migrated. Binary warmstart historically 25/50 and 26/50 confirmation. Mixed controller incompatible with that starter. No new teacher pass. |
+| `cube_stack/{collect,act}` | C/T/E/P, B/D, private `reports/robotics/so101/curriculum-controls.md` | Migrated. 212 matching windows; standard 24 updates, Lance 12→24, converted checkpoint reload, 0/50. |
+| `cube_stack/diffusion` | T/E/P, D, [viewing](viewing-results.md) | New; named `diffusion.py`, not catalogue `diffusion_policy.py`. 24 updates 0/1; resumed 36-step export played only. |
+| `cube_stack/smolvla`, `multi_object/smolvla` | T then `smolvla.py CHECKPOINT PACKAGE`, E/P; B, [native parity](smolvla-results.md) | Migrated, paired runtime added. Single 2→4, paired 12 updates; no adequate-budget quality pass. Paired stacking is not general multi-object control. |
+| `cube_stack/{lewam_vae,lewam_world,lewam_action_only}` | T, calibration and export via sibling README, E/P, B, [stage identities](lewam-results.md) | Migrated and recovered on patched sources. Each 12→24; both controllers 0/50, forecasts worse than persistence. |
+| `cube_stack/cosmo` | T, `cosmo.py CHECKPOINT PACKAGE`, E/P, B, [source, weights and parity](cosmo-results.md) | Migrated. Stack91 36→72; base and adapted 0/50. Original cubes release inaccessible. |
+| `cube_stack/{td3,sac,dagger,residual_rl,hil_serl}`, `multi_object/{collect,cosmo,evaluation}` | Pending §§7–11 | Missing. Joint replay smoke does not qualify stacking. Corrections, residual and asynchronous control require competent policies. |
+
+| Other workflow | Command / evidence | Status |
+|---|---|---|
+| `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Historical student 49/50 falls. |
+| `unitree_g1/motion_tracking/{ppo,evaluation}` | Missing; [native audit](baseline.md#g1-native-flat-velocity-tracking) | Pinned Lab lacks MotionLoader and separately qualified tracking asset. |
+| `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
+| Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. No live input device, compatible AutoData or optional Cosmos Transfer qualification. |
+| Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray functional checks, historical remote CartPole only. `/tmp/ray` overlay blocks ext4 CLI fixture. Parallel Arena and full cluster qualification open. |
+
+## Source catalogue reconciliation
+
+Relative to NexuLibrary `src/nexulibrary/robotics` at `1355b72`:
+
+- `robots/so101/{robot,actions,sensors,reference}.py` and reference JSON
+  installed; `robots/unitree_g1/robot.py` owns the current joint contract.
+  Separate G1 `actions,sensors,controllers` modules are absent. `tasks/`
+  has all listed modules except `motion_tracking`. `mujoco_humanoid.py`
+  remains; `legacy.py` and `so101/` preserve old factory resolution.
+- `models/{visual_actor,act}.py`, `models/{smolvla,lewam,cosmo}/` and
+  `models/checkpoint.py` implement models and restoration. MLP and Diffusion
+  use existing typed/public components, not private `mlp,diffusion_policy`
+  files. `residual_policy` is gated. `training/{ppo,imitation,distillation,
+  world_action,rsl_baseline}.py` are present. TD3/SAC use public objectives;
+  no duplicate private trainers or `dagger,hil_serl,residual_rl` modules.
+- `data/{recording,scripted,datasets,export}.py` handle capture including
+  policy sources; no standalone `teacher`. Curation and augmentation use
+  public data paths. Private `teleoperation,autodata` missing.
+  `evaluation/{reaching,manipulation,locomotion,conditions,forecast}.py`
+  cover the current catalogue; conditions, public metrics and forecast
+  replace separate `robustness,metrics,world_prediction` filenames.
+  See the sibling README migration map for legacy entry points.
+
+The private suite keeps `robots/test_so101_{identity,native}.py` and
+`integration/test_{isaaclab_so101,mujoco_humanoid,so101_imitation}.py`.
+Model and data checks are in placement, forecast and imitation tests,
+not separate `models/` and `data/` directories. All four original benchmark
+scripts and both fixtures remain under `tests/robotics`; the scripted and
+counterfactual runners are additional. Historical `reports/physical-ai`
+and both robot-specific report directories remain distinct.
+
+Public ownership follows §1 of the catalogue: `library/src/nexuml_library`
+contains the algorithms, native environment bindings, Arena and LeRobot
+adapters. The shared policy, learner, evaluator and playback entry points
+are in `src/nexuml`. See [replay checks](off-policy-results.md) for
+Pendulum, single-learner Ray and unsupported distributed configurations;
+[viewing checks](viewing-results.md) cover train/evaluate spectators,
+offline snapshots and separate playback. Native asynchronous execution
+and multi-rate policy composition remain conditional on control quality.
+
+Keep the remaining quality, delivery and hardware tasks open. Validate with
+`openspec validate add-episodic-physical-ai-learning-workflows --strict`.
