@@ -137,8 +137,8 @@ entries reached step 24, scheduler epoch 2. Both callbacks restored
 CPU and initialized CUDA streams after reseeding. An isolated two-thread
 CPU interpreter without either source path reproduced seven checkpoint
 actions per lane exactly after resetting only lane zero at tick three
-(cursors 4 and 3). No simulator imports. Native package control and
-forecast quality are unscored; the Arena results below belong to tiny.
+(cursors 4 and 3). No simulator imports. The stack Arena results below
+belong to tiny.
 
 ```text
 SHA-256
@@ -149,10 +149,39 @@ joint 24   6a5432fe76b0c7e4675e7cf673b648be9afb11dc0c693f352fd07a8b2dd89cdc
 package    fd796c06316d08465f8b86b10d124fd06ae2988997d91b7a8cd7285df6cc5687
 ```
 
+### Native forecast checks
+
+Ran the CPU forecast command below on both native joint checkpoints,
+seed 7, three threads. Each split has one test trajectory. Across 107
+stack and 58 lift windows, copy-last beat the conditional forecast in
+all 660 camera/horizon comparisons. Ignoring or shuffling commands gave
+the same mean errors to seven decimal places. These are overlapping
+windows, not independent trials.
+
+| Task | Camera | Conditional RGB MSE, 350 / 400 ms | Copy last, 350 / 400 ms |
+|---|---|---:|---:|
+| Stack | Front | 0.202228 / 0.204245 | 0.001444 / 0.001569 |
+| Stack | Wrist | 0.188092 / 0.187729 | 0.002214 / 0.002313 |
+| Lift | Front | 0.208630 / 0.209036 | 0.001876 / 0.002002 |
+| Lift | Wrist | 0.219090 / 0.219570 | 0.024802 / 0.025337 |
+
+Rescored the same restored stack trace described below with native
+weights and two threads. Maximum absolute differences from the recorded
+branch were 5.36e-7 RGB and 1.91e-6 latent. Copy-last won all 16
+comparisons on each metric. Increased capacity did not establish
+useful action dependence at this budget.
+
+```text
+SHA-256
+stack forecast   b77c6e784f2cf1de63efb0d76f1b35c6709840bd308a2b18146cb339ec5a6e7a
+lift forecast    21243463aa76f4e9075fe14ce8f82e0145e92ea25facfce19a922d94c7f7a1b1
+stack branches   7e5568c5c6607616d5efbfc722bdaa849f117c20af4f1db7c6fa8f918c18c1fa
+```
+
 ## Predictive quality
 
 `python -m nexulibrary.robotics.evaluation.forecast world2.ckpt forecast.json`
-on CPU, seed 7. The 107 complete overlapping windows of episode 1 are one
+on the tiny stack checkpoint, CPU, seed 7. The 107 complete overlapping windows of episode 1 are one
 trajectory. Conditional and action-marginalized samples used identical
 world noise. `--watch 18383` rendered a loopback Viser diagnostic panel,
 released the port and produced byte-identical JSON (428 rows).

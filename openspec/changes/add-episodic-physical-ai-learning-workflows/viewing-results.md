@@ -36,6 +36,16 @@ storage preflight: `/tmp/ray` is overlay here, not the required local
 ext4 mount. Its storage assertion was retained. No private Kit display,
 WebRTC session, remote cluster or per-model parity is claimed here.
 
+## Staged manipulation playback
+
+NexuLibrary `375c0ec`, NexuML `a35eb918`. Used `nexuml play PACKAGE
+--scenario-file so101/pick_lift/evaluation.py --device cuda:0 --steps 32
+--seed 166` headless and with `--viewer viser`. Selected
+`NEXUML_SO101_MODEL=act` for ACT and `lewam` for the tiny and native
+[lift exports](lewam-results.md#picklift-capacity-comparison). All six
+Newton runs completed 32 transitions, reaching the step limit before
+episode completion. All three Viser servers stopped. No task score.
+
 ## Independent offline snapshots
 
 Set `training.snapshot_every_n_steps` on a complete offline policy and
