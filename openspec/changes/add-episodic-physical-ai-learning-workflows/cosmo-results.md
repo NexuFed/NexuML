@@ -51,6 +51,28 @@ against the two-thread export. Combined with the synthetic mismatch tests
 below and [LeWAM results](lewam-results.md), this verifies packaging and
 resume, not a clean installed WAM lock, worker support or successful control.
 
+### Held-out objective and control
+
+With the same 86 seed-166 test windows (43 ordered batches of two, seed
+7 reset per model), `denoising_losses(training=False)` averaged 5.401238
+for published weights versus 5.396219 for step-72 EMA. Frame/action/state
+components were 0.708539/4.451603/0.241096 versus
+0.707433/4.448322/0.240464. One episode with overlapping windows cannot
+establish generalization.
+
+```bash
+NEXUML_SO101_MODEL=cosmo OMP_NUM_THREADS=2 HF_HUB_OFFLINE=1 .venv/bin/python -I -m nexuml evaluate "$RUN/policy" --scenario-file ../NexuLibrary/configs/robotics/so101/cube_stack/evaluation.py --device cuda:0
+```
+
+Independent Newton Arena, starts 10000–10049: **0/50** (Wilson 95%
+0–7.13%), mean length 120. Rollouts 116.765 s, 51.39 steps/s; decoded
+action p50/p95/p99 3.55/28.30/29.49 ms; peak Torch CUDA allocation
+9,249,591,808 bytes. No native return, truncation or violation counts
+reported. The runtime samples ten DDIM steps, replans every three model
+ticks and holds absolute targets on intervening 20 Hz ticks. This is
+the functional fine-tuning check with the maintained public alternative;
+neither the inaccessible cubes release nor learned control passed.
+
 ## Initial diagnostic
 
 On the successful 162/166 stack pair, native `encode_episode` with a
