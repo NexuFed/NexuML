@@ -199,6 +199,7 @@ NexuLibrary/configs/robotics/
       evaluation.py
     cube_stack/
       ppo.py
+      ppo_mixed.py
       ppo_warmstart.py
       ppo_vision.py
       td3.py
@@ -281,6 +282,7 @@ For SmolVLA use the SAME task with native VLA model/processor and selected camer
 | configs/robotics/so101_imitation/so101_imitation.py, so101_local_fit.py | so101/joint_reach/imitation.py plus shared collection/model/data components (retain original collection workflow) |
 | configs/robotics/so101_arena/so101_arena.py, so101_arena_train.py | so101/joint_reach/evaluation.py and ppo.py (Arena training variant selectable; retain separate goal conditions) |
 | configs/robotics/so101_pick_place/pick_place_task.py | tasks/cube_stack.py, robots/so101/actions.py and sensors.py |
+| src/nexulibrary/robotics/so101/pick_place_task.py, placement_ppo.py | tasks/cube_stack.py (shared scene), tasks/multi_object.py (pick-place/push/stack goals), robots/so101/actions.py and training/ppo.py; expose `isaac-so101-placement-ppo` via so101/cube_stack/ppo_mixed.py. Keep continuous gripper separate from binary-gripper starter weights. |
 | configs/robotics/so101_pick_place/scenario.py | so101/cube_stack/ppo_warmstart.py, existing Ray execution profile |
 | configs/robotics/so101_pick_place/ppo_local.py | same ppo_warmstart.py with local execution preset/overrides |
 | configs/robotics/so101_pick_place/initial-actor.safetensors | explicit warmstart artifact, same bytes and provenance |

@@ -154,3 +154,30 @@ discrepancies. The above 443 tests plus `tests/packaging/test_robot_dependencies
 and `tests/core/test_lerobot_data.py` passed (522 total). The historical
 LeWAM and Cosmo `<2.3` source requirements still need compatibility testing
 before claiming unified WAM support. Native Isaac/Arena and Ray remain open.
+
+## 0.2 — dependency and resource audit, 2026-12-13
+
+NexuLibrary `5c8a227` has identical robotics source, configs, tests and
+reports to `b3fd88e` (`git diff --exit-code` on those four trees).
+For the lock above, checked installed metadata, license files and module
+locations in `.venv` and the upstream source revisions below. In one offline
+process ACT, SmolVLA, `lerobot_lancedb`, Arena, Mimic, Teleop, TorchRL
+objectives and TorchCodec imported without loading `omni.kit.app`.
+
+| Component | Available path and constraints |
+| --- | --- |
+| Isaac Lab 3.0.0 (BSD-3-Clause), Sim 6.2.0.0 (NVIDIA proprietary) | Use the registered five-joint PhysX and six-action Newton contracts above. Kit requires accepted terms and process-local runtime setup. Validate assets separately from package licensing; use the reference JSON and native joint checks before rollout. |
+| Arena 0.4.0 (Apache-2.0), locked Git `e03955f8` | Preserve native scenario runner, benchmark seeds and package loading. Import does not prove scene construction, controller compatibility or independent scoring. |
+| Lab Mimic and Teleop, IsaacTeleop 1.4.145 (Apache-2.0) | Lab ships `isaaclab_mimic.datagen`, `ManagerBasedRLMimicEnv` and `isaaclab_teleop/isaac_teleop_device.py`. Keep legacy recordings. No standalone AutoData package found in this install; verify native backend, task-space targets and annotations before new generation. No `/dev/input`, hidraw or USB bus mapped; human capture unverified. |
+| TorchRL 0.15.0 (MIT), Torch 2.11.0+cu130 | Native objectives import; TorchRL warns of future removal of this Torch combination. Recheck before upgrading. Keep terminal observations and truncation distinct. |
+| LeRobot 0.7.1, lerobot-lancedb 0.3.1, LanceDB 0.42.1 (Apache-2.0) | Use native ACT/SmolVLA processors and `LanceDBDataset`, not a standalone `lance` import. Reuse the pinned local SmolVLA and backbone revisions in baseline.md; verify safetensors before use. |
+| [LeWAM](https://github.com/lukehollis/lerobot-lewam/tree/5639900ea73b9fd4c684eb7dd84c9af23bf3be5d) (Apache-2.0) | HEAD still requires LeRobot 0.6.1 and NumPy below 2.3. The reviewed processor/calibration patch addresses LeRobot but retains that NumPy bound. Scratch VAE, calibration and world stages need a compatible installable source. |
+| [Cosmo Small](https://github.com/Mandred009/Cosmo_Small_WAM/tree/7756096d0d7f794dc062d0f67a6ae3fb8d0e9180) (MIT) | HEAD has loose `train_wam`, `wam`, `dino`, `vae_model` modules without a build manifest. Requirements specify LeRobot 0.7.0 and NumPy below 2.3. Preserve the reviewed objective patch and the MIT stack91 EMA/VAE, DINO and Qwen revisions in baseline.md. EMA is not optimizer state. |
+
+Use local-only encoder loading, restricted tensor loads and the recorded
+asset hashes. No automatic remote code, new large downloads, rental or
+scaled collection without approval. The local RTX 4080 SUPER (driver
+610.43.03) reported 15,926 of 16,376 MiB free before probes. Run native GPU
+jobs serially here; measure peak usage before scaling camera counts, WAM
+training or concurrent scoring. With 25 GiB free, reuse the workspace;
+do not copy another 30 GiB environment. GR00T and SONIC remain historical.
