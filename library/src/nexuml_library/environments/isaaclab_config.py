@@ -78,6 +78,7 @@ class IsaacTaskConfigSpec(FactorySpec):
         Raises:
             TypeError: If execution does not supply exactly one configuration.
         """
+        plan = runtime_kwargs.pop("scene_task_plan", None)
         if len(runtime_args) == 1 and not runtime_kwargs:
             cfg = runtime_args[0]
         elif not runtime_args and set(runtime_kwargs) == {"cfg"}:
@@ -86,8 +87,9 @@ class IsaacTaskConfigSpec(FactorySpec):
             raise TypeError("Isaac task customization requires exactly one config")
         fn = self.resolve()
         factory_target(fn, label=type(self).__name__)
-        _validate_signature(fn, self.kwargs)
-        result = fn(cfg, **self.kwargs)
+        kwargs = self.kwargs if plan is None else {**self.kwargs, "scene_task_plan": plan}
+        _validate_signature(fn, kwargs)
+        result = fn(cfg, **kwargs)
         return cfg if result is None else result
 
 

@@ -3,7 +3,7 @@
 NexuML `rg/clean_robotics` and local `dev` both point to
 `9e0840863238a3659923f8139ef53c49108768ef`. Root `uv.lock` SHA-256:
 `97c8c31b0b95e9d7d4ca6e0b79e20313a3a40ba2de76108283d22da3aafacbe7`.
-Use the current `physical-ai` extra for qualification. The historical Ray
+Use the current `physical-ai` dependency group for qualification. The historical Ray
 command's `isaac` + `ray` selection is not evidence for this lock.
 
 NexuLibrary `cleanup/nex-212-library-configs`:
@@ -117,3 +117,32 @@ README/editor changes in both siblings.
 | `fixtures/seed162.npy` | `35c1e973187ffe743c40e5601accd7fbd76f037f4c1a3d6b4190800cfbce40b9` |
 | `so101_local_fit_contract.json` | `b9f02f813bb0763660e9265167b13c345e480e988f80effe20d984dcfc769352` |
 | `initial-actor.safetensors` | `c8fb58de9b186bae14649e14f133bdc781ec8d3656471738c2d4030c1bc5e47d` |
+
+## Scheduler port and first 0.6 check
+
+Live remote `dev` matched the audited NexuML base. `c186fee1` has the
+same tree as the NEX-212 tip `a9959980`. Keep the December 13 updates on
+`dev`; port the environment scheduling changes from `96e19fba`, `3641a83a`
+and portable export fix `ce390247`, not unrelated sample fits or image work.
+NexuLibrary's remote cleanup branch ends at `7e24b45`; its local commits
+`d177a1e` and `b3fd88e` are required. The separate remote
+`feature/nex-255-learning-references` at `298d576` records the qualification
+in `openspec/changes/qualify-so101-multitask-ppo/tasks.md` and points back
+to `b3fd88e` for implementation. Its two-episode probes per goal timed out.
+Retain the mixed-goal variant as a separate registered scenario when moving
+the placement bindings; this is not a successful stack teacher.
+
+`/env/bin/python scripts/sync_physical_ai.py "$PWD/.venv" --dev` installed
+411 packages. With `.venv/bin/python -m pytest -q`, 437 passed in
+`tests/core/test_{scene_task_sampling,local_fit,isaaclab_config,isaaclab_definition,isaaclab_runtime,isaaclab_bundle,policy_export_provenance}.py`.
+Six more passed in the sibling `configs/robotics/so101_pick_place/test_ppo_bounded.py`
+with `PYTHONPATH=/workspaces/NexuLibrary/src` for source testing only.
+These do not prove installed wheel, simulator or Ray parity.
+
+`uv pip check --python .venv/bin/python` reported 14 metadata mismatches,
+including Numba requiring NumPy below 2.5 and cmeel-boost requiring
+2.3.x. `.venv/bin/python -c 'import numba'` actually failed:
+`Numba needs NumPy 2.4 or less. Got NumPy 2.5.` The global consumer
+override allows 2.5.5, unlike the historical 2.2.6 receipt. Reconcile
+the override with native dependencies and regenerate the one lock before
+requalification. The copy-mode sync consumed 30 GiB; check capacity first.
