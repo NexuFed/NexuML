@@ -3,7 +3,55 @@
 NexuML `53723157`, NexuLibrary `13a3102`, same interpreter and lock as the
 [LeWAM probe](lewam-results.md). Used the local patched `cosmo_small_wam`
 source at upstream `7756096d0d7f794dc062d0f67a6ae3fb8d0e9180`.
-No released weights, DINO or language encoder were exercised.
+The initial diagnostic used no released weights, DINO or language encoder.
+
+## Released stack91 checkpoint and continuation
+
+NexuML `3002ce16`, NexuLibrary `21bd68d` (fit began during the partition
+guard change), shared `.venv` and local patched source as above. The
+original `Mandred009/cosmo-wam-so101-cubes` metadata still returned HTTP
+401. After basic no-DINO and DINO probes, used the public MIT stack91
+alternative allowed by the design. Pinned Hub revisions in `baseline.md`;
+all six downloaded weights including SmolVLA matched Hub SHA-256:
+
+```text
+stack91 wam.pt      2b1725855ff21ad605f9fe599744541f14f4db5dd8618cce57a0889ccd108355
+stack91 vae.pt      99fd9702316e537a64394a38e16115bbc74adaa294d056870f5a9b5059d7852f
+DINOv2-small        ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1
+Qwen2.5-0.5B        fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe
+SmolVLA base        7cd549ac2351fb069c0ddb3c34ad2d09cfc92b56a15dccdfc2e41467aaca01eb
+SmolVLM2 backbone   b9bfd456c9472c0acd5719d6e514c4b859891af205ee1a736552fd3497b8b0c3
+36.ckpt             86985ed2603b231beb15971310c8952a3ce6a96a9a71030c99775346f56b6740
+72.ckpt             b4c412d3b81c136b38ac8f8f5c2d8dbdfa7d322ff7bfca5ab32b38b44a6d9b34
+pipeline.package    6fa7edb82113f302ccd56b7bb8227cc10b248facdda302532ac1ce7f32ee1289
+```
+
+`HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2`, `NEXUML_SO101_DATA` pointing to the
+162/166 Lance pair and `NEXUML_SO101_COSMO_MODELS` containing `cosmo/`,
+`dino/`, `qwen/`. Called `cosmo.model.scenario()` as `cosmo-native-probe`,
+`NexuSession.fit()` and `trainer.save_checkpoint()` on CUDA, seed 7,
+batch 2, LR 1e-5. The release initializes both raw and EMA from the same
+inference weights, with frozen statistics, 10 blocks of width 512, eight
+history, action and future ticks, 384-wide DINO and 896-wide Qwen.
+No Isaac import. Peak Torch allocation 2,465,626,624 bytes.
+
+First `max_steps=36,max_epochs=2`; requesting 72 with the same epoch cap
+stopped at 36 with identical tensors. Excluded that export. Retried from
+the original 36 with total limits 72/4. All 188 optimizer slots advanced
+36→72, all 188 raw and 188 EMA tensors changed, scheduler reached epoch
+2 and both checkpoints contained CPU and CUDA diffusion RNG. This proves
+state continuation, not batch-order equivalence to uninterrupted training.
+
+Exported with `cosmo.policy.main()` and loaded in an isolated interpreter
+without patched imports. Seed 7, two lanes, constant 0.25 inputs with arm
+lower limits −1 rad, reset lane zero after tick four. All seven CPU actions
+matched checkpoint inference bitwise with matching thread counts; final
+ticks `[3,7]`. Three threads during reconstruction failed exact equality
+against the two-thread export. Combined with the synthetic mismatch tests
+below and [LeWAM results](lewam-results.md), this verifies packaging and
+resume, not a clean installed WAM lock, worker support or successful control.
+
+## Initial diagnostic
 
 On the successful 162/166 stack pair, native `encode_episode` with a
 diagnostic downsampler gave identical fields for standard LeRobot and
