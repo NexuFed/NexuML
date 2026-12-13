@@ -73,6 +73,14 @@ ticks and holds absolute targets on intervening 20 Hz ticks. This is
 the functional fine-tuning check with the maintained public alternative;
 neither the inaccessible cubes release nor learned control passed.
 
+Matched base control: rebuilt the same pipeline, strictly replaced the
+188 differing WAM entries with the original published weights and checked
+every entry before export. Package SHA-256
+`5db564bf2df69a2afd18701f0eca1ca3672dc042088b2bdea2189d3c5054ee22`.
+Identical command with `$RUN/base`: **0/50**, same interval and length,
+121.058 s, 49.56 steps/s, p50/p95/p99 3.71/30.41/33.46 ms and
+9,249,591,808 peak Torch CUDA bytes. No observed success gain.
+
 ### Native adapter parity
 
 CPU, two threads, offline, seed 7 reset before each call. Restored
