@@ -197,7 +197,10 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
-def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network):
+@pytest.mark.parametrize("diffusion", [False, True], ids=["act", "diffusion"])
+def test_native_chunk_fit_resume_and_export(
+    local_video_dataset, tmp_path, forbid_network, diffusion
+):
     from lerobot.processor import TransitionKey
     from lightning.pytorch import Callback
 
@@ -218,11 +221,15 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-    from nexuml_library.layers.model.lerobot_act import LeRobotACT, _LeRobotACTRuntime
+    from nexuml_library.layers.model.lerobot_act import LeRobotACT
+    from nexuml_library.layers.model.lerobot_diffusion import LeRobotDiffusion
 
     inputs = ("observation.state", "observation.images.wrist")
+    horizon = 4 if diffusion else 2
     source = _source(
-        local_video_dataset, input_keys=inputs, delta_timestamps={"action": (0.0, 0.1)}
+        local_video_dataset,
+        input_keys=inputs,
+        delta_timestamps={"action": tuple(i / 10 for i in range(horizon))},
     )
     shapes = {inputs[0]: (2,), inputs[1]: (3, 32, 32)}
     contract = InteractionContract(
@@ -234,39 +241,43 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         control_period_s=0.1,
     )
     scenario = ScenarioSpec(
-        name="native_act_smoke",
+        name="native_chunk_smoke",
         data=DataSpec(
             datasets=[DatasetSpec(source=source, split_type="keep")],
             input_shapes=shapes,
         ),
         interaction=InteractionSpec(
             environment=IsaacLabEnvironment(
-                task="Synthetic-ACT",
+                task="Synthetic-Chunk",
                 contract=contract,
                 bindings=IsaacBindings(observations={key: (key,) for key in inputs}),
             )
         ),
         policy=PolicySpec(
             action_adapter=DirectActionAdapter(source_key="action_chunk"),
-            action_chunk=ActionChunkSpec(output_key="action_chunk", horizon=2, replan_stride=2),
+            action_chunk=ActionChunkSpec(
+                output_key="action_chunk", horizon=horizon, replan_stride=2
+            ),
         ),
         pipeline=PipelineSpec(
             stages={
                 "model": [
                     LayerSpec(
-                        component=LeRobotACT(
+                        component=LeRobotDiffusion(down_dims=(16, 32), num_inference_steps=2)
+                        if diffusion
+                        else LeRobotACT(
                             dim_model=32,
                             dim_feedforward=64,
                             n_encoder_layers=1,
                             n_vae_encoder_layers=1,
                         ),
                         keys_in=list(inputs),
-                        keys_out=["action_chunk", "act_loss"],
+                        keys_out=["action_chunk", "native_loss"],
                     )
                 ]
             }
         ),
-        training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"act_loss": 1}),
+        training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"native_loss": 1}),
     )
     settings: dict[str, Any] = dict(
         accelerator=os.environ.get("NEXUML_TEST_ACT_ACCELERATOR", "cpu"),
@@ -283,11 +294,13 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
 
     getattr(session.trainer, "callbacks").append(StopAfterFirstEpoch())
     weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
+    if diffusion:
+        weight_name = "stages.model.00_LeRobotDiffusion.policy.diffusion.unet.final_conv.1.weight"
     initial = session.pipeline.state_dict()[weight_name].clone()
     session.fit()
     after_fit = session.pipeline.state_dict()[weight_name].cpu().clone()
     assert not torch.equal(initial, after_fit)
-    saved = tmp_path / "act.ckpt"
+    saved = tmp_path / "chunk.ckpt"
     session.trainer.save_checkpoint(saved)
     resumed = NexuSession.from_trainer_checkpoint(saved, **settings)
     resumed.fit()
@@ -298,17 +311,22 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     resumed.pipeline.cpu().eval()
     frames = source.build().get_split("test")
     observation, targets = frames[2]
-    assert targets is not None and targets["action_is_pad"].tolist() == [False, True]
+    assert targets is not None and targets["action_is_pad"].tolist() == [False] + [True] * (
+        horizon - 1
+    )
     x, y = observation.unsqueeze(0), targets.unsqueeze(0)
     with torch.no_grad():
         ((_, _, act),) = resumed.pipeline.iter_layers()
-        assert isinstance(act, _LeRobotACTRuntime)
+        if diffusion:
+            assert act.policy.config.do_mask_loss_for_padding
+        observations = {key: x[key].unsqueeze(1) if diffusion else x[key] for key in inputs}
         processed = act.normalizer(
             {
-                TransitionKey.OBSERVATION: {key: x[key] for key in inputs},
+                TransitionKey.OBSERVATION: observations,
                 TransitionKey.ACTION: y["action"],
             }
         )
+        rng = torch.get_rng_state()
         native_loss, _ = act.policy(
             {
                 **processed[TransitionKey.OBSERVATION],
@@ -316,10 +334,14 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
                 "action_is_pad": y["action_is_pad"],
             }
         )
-        expected_loss = resumed.pipeline(x.clone(), y)[0]["act_loss"]
+        torch.set_rng_state(rng)
+        expected_loss = resumed.pipeline(x.clone(), y)[0]["native_loss"]
         torch.testing.assert_close(expected_loss, native_loss.expand_as(expected_loss))
-        y["action"][0, 1] = -999.0
-        torch.testing.assert_close(resumed.pipeline(x.clone(), y)[0]["act_loss"], expected_loss)
+        if not diffusion:
+            y["action"][0, 1] = -999.0
+            torch.testing.assert_close(
+                resumed.pipeline(x.clone(), y)[0]["native_loss"], expected_loss
+            )
         expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
         policy = resumed.runtime.policy
         assert policy is not None
@@ -329,7 +351,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         keep = state.clone()
         state = policy.reset_state(state, torch.tensor([True, False]))
         second, _ = policy.step(batch, state)
-        torch.testing.assert_close(second["action"], expected[0])
+        torch.testing.assert_close(second["action"], expected[0, :2])
         torch.testing.assert_close(keep["cursor"], torch.ones(2, dtype=torch.int64))
     example = tmp_path / "recorded-input.pt"
     torch.save((x.to_dict(), expected), example)
@@ -354,7 +376,9 @@ from nexuml.core.export import load_inference_package
 
 class InferenceOnly(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni', 'lerobot'}:
+        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni'} or (
+            sys.argv[4] == 'act' and fullname.split('.')[0] == 'lerobot'
+        ):
             raise AssertionError(fullname)
 
 sys.meta_path.insert(0, InferenceOnly())
@@ -363,7 +387,7 @@ policy, _, _ = load_inference_package(sys.argv[2])
 observation = TensorDict(inputs, [1])[0]
 state = policy.initialize_state()
 with torch.inference_mode():
-    for action in expected[0]:
+    for action in expected[0, :2]:
         output, state = policy.step(observation, state)
         torch.testing.assert_close(output['action'], action)
     batched = torch.stack([observation] * 3)
@@ -380,6 +404,7 @@ with torch.inference_mode():
             str(example),
             str(output / "pipeline.package"),
             settings["accelerator"],
+            "diffusion" if diffusion else "act",
         ],
         capture_output=True,
         text=True,

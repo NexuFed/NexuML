@@ -81,10 +81,21 @@ zero and spaced at the recorded rate. Declare layer outputs
 `{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
 Lightning checkpoints. The exported ACT inference graph includes the
 train-only normalization and returns a full chunk in the recording's
-original action units. It runs in the separate Isaac profile without
-importing LeRobot or opening the training dataset. Re-export a trainer
+original action units. It runs without importing LeRobot or opening
+the training dataset. Re-export a trainer
 checkpoint if an older ACT package requires the training version of
 LeRobot in the simulator environment.
+
+For Diffusion Policy, use `LeRobotDiffusion` from
+`nexuml_library.layers.model.lerobot_diffusion` with the same window and
+loss wiring. Include `observation.state` and at least one camera or
+`observation.environment_state`. The default three U-Net stages require
+a horizon divisible by eight. The layer uses one current observation,
+training-split min/max for state and actions, and mean/std for RGB.
+Training samples noise and masks padded loss terms. Inference uses ten
+DDIM steps from the same seeded noise per lane for repeatable replanning.
+The package needs LeRobot and Diffusers, but no recording or simulator.
+
 To execute one action per simulator step, set `PolicySpec.action_chunk` to
 `ActionChunkSpec(output_key="action_chunk", horizon=..., replan_stride=...)`
 and point `DirectActionAdapter.source_key` at the same output. The horizon

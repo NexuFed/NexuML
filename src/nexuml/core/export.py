@@ -96,6 +96,7 @@ _RUNTIME_EXTERN_PATTERNS = [
     "huggingface_hub.**",
     "datasets.**",
     "lerobot.**",
+    "diffusers.**",
     "nvidia.**",
     "onnxscript.**",
     "optuna.**",
