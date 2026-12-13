@@ -222,10 +222,18 @@ class NexuRLLightningModule(L.LightningModule):
                 )
             with self._rank_guard("collector setup"):
                 factory = self._bounded_collector_factory or build_collector
+                algorithm = self.training_spec.algorithm
+                if getattr(algorithm, "warmup_frames", 0):
+                    algorithm = algorithm.model_copy(
+                        update={"warmup_frames": max(0, algorithm.warmup_frames - int(self.frames))}
+                    )
                 self._collector = factory(
                     self.scenario.interaction.environment,
                     self._fit_training(
-                        total_frames=remaining // world_size, frames_per_batch=rank_batch, seed=seed
+                        total_frames=remaining // world_size,
+                        frames_per_batch=rank_batch,
+                        seed=seed,
+                        algorithm=algorithm,
                     ),
                     self.algorithm.rollout_policy,
                     self.device,

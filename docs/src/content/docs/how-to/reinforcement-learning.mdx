@@ -29,6 +29,32 @@ can round the final frame count. Evaluation builds a fresh environment and repor
 return mean/std, mean length, termination and truncation counts. Set
 `interaction.evaluation_environment` to override the evaluation definition.
 
+## Continuous control with replay
+
+Run `OMP_NUM_THREADS=1 nexuml train pendulum-td3 -O training.total_frames=8192`
+or substitute `pendulum-sac`. Both use one direct collector and one learner.
+The first 1,024 frames use random actions. Each subsequent 64-frame batch
+triggers 64 updates from a 100,000-transition CPU replay buffer. Set
+`training.algorithm.updates_per_batch` to change this ratio. Warm-up must
+cover whole batches. Replay must fit both a collection batch and a sampled
+minibatch. Samples move to the learner device for optimization.
+
+TD3 uses the bounded policy mode with additive exploration during collection.
+It updates the actor and targets every second critic step. SAC learns a
+temperature with the stochastic policy. Both use the pre-reset observation
+and bootstrap time limits, but not true terminations. Export the actor for
+deterministic evaluation. Resume with
+`nexuml train --trainer-checkpoint "$CHECKPOINT" -O training.total_frames=16384`.
+The budget is cumulative. Replay contents, optimizer state, targets and
+update counters resume; simulator and random streams restart, so continuation
+is not bitwise exact. Distributed replay is unsupported.
+
+For Ray Train, use `RayClusterExecution(workers=1, resources_per_worker={"CPU": 1})`
+with `training.strategy="auto"` and a direct collector. Ray places the
+process; its trainer owns replay. Additional learners and explicit DDP are
+rejected. For CUDA, reserve one whole GPU and select GPU training and
+collector devices on that worker.
+
 ## Fast CPU round trip
 
 From the repository root, with Python 3.12 or newer:

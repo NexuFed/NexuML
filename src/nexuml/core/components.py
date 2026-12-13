@@ -344,6 +344,7 @@ class RLAlgorithmDefinition(ComponentDefinition):
 
     kind = "rl_algorithm"
     supports_bounded_local_fit: ClassVar[bool] = False
+    requires_single_learner: ClassVar[bool] = False
 
     def validate_distributed_training(self, frames_per_batch: int, world_size: int) -> None:
         """Require an algorithm that preserves its update semantics under DDP.

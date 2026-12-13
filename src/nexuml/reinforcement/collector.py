@@ -219,6 +219,9 @@ def build_collector(
             # Native CUDA simulators share the default stream. Fence the batch before IPC.
             topology.update(no_cuda_sync=True, post_collect_hook=_finish_cuda_batch)
     collector = None
+    warmup = getattr(training.algorithm, "warmup_frames", 0)
+    if warmup:
+        topology["init_random_frames"] = warmup
     try:
         collector = constructor(
             direct_environment if direct_environment is not None else factories,

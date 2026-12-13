@@ -24,6 +24,8 @@ def preflight_rl_training(
     """
     training.validate_learner_devices(training.devices, training.accelerator)
     collector = training.collector
+    if training.algorithm.requires_single_learner and training.strategy != "auto":
+        raise ValueError("Single-learner training requires strategy='auto' without DDP")
     collector.check_topology()
     if training.frames_per_batch < 1 or training.total_frames < 1:
         raise ValueError("frames_per_batch and total_frames must be positive")
