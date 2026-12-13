@@ -107,9 +107,11 @@ def _ray_job_argv(
     if playback is not None and operation != "play":
         raise ValueError(f"{operation} does not accept playback")
     if spectator_port is not None and (
-        operation != "train" or type(spectator_port) is not int or not 1 <= spectator_port <= 64535
+        operation not in ("train", "evaluate")
+        or type(spectator_port) is not int
+        or not 1 <= spectator_port <= 64535
     ):
-        raise ValueError("Training Viser requires a port from 1 to 64535 and operation=train")
+        raise ValueError("Viser requires a port from 1 to 64535 and operation=train or evaluate")
     if export_kind != "train_package":
         raise ValueError("Ray Jobs SDK checkpoint export supports complete train_package only")
     inputs = {
@@ -178,6 +180,8 @@ def _ray_job_argv(
             if _kwargs.keys() - {"review"}:
                 raise ValueError("play accepts only fixed inputs and playback options")
             return argv + _playback_argv(playback)
+        if spectator_port is not None:
+            argv += ["--watch", str(spectator_port)]
         for value in overrides:
             argv += ["-O", value]
         return argv

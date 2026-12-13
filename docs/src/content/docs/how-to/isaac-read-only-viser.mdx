@@ -45,16 +45,21 @@ remains available.
 The configured purpose defaults to `("train",)`. A saved training spectator does
 **not** enable viewing when the policy is evaluated in a fresh process.
 
-For separately enabled CLI replay, use the same trusted scenario file to select
-the environment, then explicitly enable its evaluation viewer:
+To watch a fresh evaluation, pass the loopback port at launch:
 
 ```bash
-nexuml evaluate /approved/run/policy --scenario-file cartpole_live.py --device cuda:0 \
-  -O policy_evaluation.episodes=10 \
-  -O 'interaction.evaluation_environment.viewer.purposes=["eval"]'
+nexuml evaluate /approved/run/policy --device cuda:0 --watch 8081 \
+  -O policy_evaluation.episodes=10
 ```
 
-For direct Python replay, explicitly replace the selected evaluation environment's viewer:
+Open `http://127.0.0.1:8081` on the worker or use a private port forward.
+`--watch` selects environment zero without playback controls. It does not
+save a video or change the packaged configuration. Arena still scores with
+its native runner; the condition factory must apply `configure_viewer(cfg)`
+before creating each environment. Do not combine this with `kit_viewer`.
+
+In Python, pass `spectator_port=8081` to `evaluate_policy` for the same
+launch-only selection. For a custom camera, configure the evaluation viewer:
 
 ```python
 from nexuml.evaluation.policy import evaluate_policy

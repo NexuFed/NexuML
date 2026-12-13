@@ -40,6 +40,7 @@ class LocalExecution(ExecutionBackendDefinition):
                 trainer_checkpoint=Path(checkpoint) if checkpoint is not None else None,
                 supplied=scenario if kwargs.get("evaluation_inputs", True) else None,
                 scenario_file=kwargs.get("evaluation_scenario_file"),
+                spectator_port=kwargs.get("spectator_port"),
                 device=kwargs.get("device"),
                 override=list(kwargs.get("overrides", ())),
             )

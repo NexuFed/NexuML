@@ -686,6 +686,9 @@ def evaluate_cmd(
         "--device",
         help="Explicit evaluation device; defaults to CPU.",
     ),
+    watch: Optional[int] = typer.Option(
+        None, "--watch", min=1, max=64535, help="Watch live policy evaluation on loopback."
+    ),
     override: Optional[list[str]] = typer.Option(
         None,
         "--override",
@@ -719,6 +722,7 @@ def evaluate_cmd(
         overrides=tuple(override or ()),
         evaluation_inputs=supplied is not None,
         evaluation_scenario_file=scenario_file,
+        **({"spectator_port": watch} if watch is not None else {}),
     )
     if isinstance(result, str):
         _print_job_submission(
@@ -799,6 +803,7 @@ def _print_worker_identity(operation: Literal["train", "evaluate", "export", "pl
 def _evaluate_local(
     model_package: Path | None,
     *,
+    spectator_port: int | None = None,
     trainer_checkpoint: Path | None = None,
     supplied: Any = None,
     scenario_file: Optional[Path] = None,
@@ -833,6 +838,8 @@ def _evaluate_local(
             assert model_package is not None
             model, config, metadata = load_inference_package(model_package)
             is_policy = metadata.get("artifact_kind") == "policy"
+            if spectator_port is not None and not is_policy:
+                raise ValueError("--watch requires policy evaluation")
             scenario = config.to_scenario()
             if supplied is not None:
                 scenario.logging = supplied.logging
@@ -939,6 +946,7 @@ def _evaluate_local(
                     episode_report_sink=episode_report_sink,
                     frame_step=frame_step,
                     provenance=provenance,
+                    spectator_port=spectator_port,
                 )
             else:
                 from nexuml.evaluation.dataset import evaluate_model

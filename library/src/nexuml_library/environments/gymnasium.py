@@ -81,6 +81,9 @@ class GymnasiumEnvironment(EnvironmentDefinition):
     def validate_training_spectator(self, *, ray_train: bool, collector_backend: str) -> None:
         """Allow the first collecting slot to publish native RGB frames."""
 
+    def validate_evaluation_spectator(self) -> None:
+        """Publish native RGB frames during scalar evaluation."""
+
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Allow simulated Gymnasium environments to use their ordinary runtime.
 
@@ -178,7 +181,7 @@ class _GymnasiumRuntime:
             self.contract = contract.model_copy(update={"num_envs": context.num_envs})
             if watch:
                 if self.envs[0].render_mode != "rgb_array":
-                    raise ValueError("Training Viser requires native RGB-array rendering")
+                    raise ValueError("Viser requires native RGB-array rendering")
                 # Spectator code is not part of the portable inference package.
                 spectator = import_module("nexuml_library.environments._rgb_spectator")
                 self._spectator = spectator.RgbSpectator(context.spectator_port)

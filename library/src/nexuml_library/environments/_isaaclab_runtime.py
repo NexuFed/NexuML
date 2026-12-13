@@ -76,8 +76,8 @@ def _runtime_viser(viewer, context):
         return viewer
     return (viewer or ViserSpec()).model_copy(
         update={
-            "purposes": ("train",),
-            "train_rank": 0,
+            "purposes": (context.purpose,),
+            "train_rank": 0 if context.purpose == "train" else None,
             "port": context.spectator_port,
             "bind_address": "127.0.0.1",
             "visible_env_indices": (0,),

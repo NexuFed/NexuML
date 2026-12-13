@@ -206,11 +206,11 @@ class EnvironmentBuildContext:
         ):
             raise ValueError("An explicit playback viewer requires purpose='play' and a known mode")
         if self.spectator_port is not None and (
-            self.purpose != "train"
+            self.purpose not in ("train", "eval")
             or type(self.spectator_port) is not int
             or not 1 <= self.spectator_port <= 64535
         ):
-            raise ValueError("Training Viser requires purpose='train' and a port from 1 to 64535")
+            raise ValueError("Viser requires training or evaluation and a port from 1 to 64535")
         if self.scene_sampling is not None and (
             self.purpose != "train" or self.spectator_port is not None
         ):
@@ -276,6 +276,14 @@ class EnvironmentDefinition(ComponentDefinition):
         """
         raise ValueError("This environment does not support a live training spectator")
 
+    def validate_evaluation_spectator(self) -> None:
+        """Require provider opt-in for read-only evaluation viewing.
+
+        Raises:
+            ValueError: If the provider cannot serve a spectator.
+        """
+        raise ValueError("This environment does not support a live evaluation spectator")
+
     def validate_local_fit(self) -> None:
         """Require explicit provider support for bounded simulated online learning.
 
@@ -317,7 +325,11 @@ class BenchmarkEnvironmentDefinition(EnvironmentDefinition):
 
     @abstractmethod
     def run_benchmark(
-        self, policy: "CompiledPolicy", spec: "PolicyEvaluationSpec"
+        self,
+        policy: "CompiledPolicy",
+        spec: "PolicyEvaluationSpec",
+        *,
+        spectator_port: int | None = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
         """Return the suite's scalar metrics and native per-episode report."""
 

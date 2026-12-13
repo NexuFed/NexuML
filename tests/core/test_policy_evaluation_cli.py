@@ -263,6 +263,47 @@ def test_checkpoint_replay_rejects_model_before_data_build(monkeypatch, tmp_path
     assert "--trainer-checkpoint requires a complete policy checkpoint" in result.output
 
 
+def test_watch_preserves_episode_results(policy_packages, native_logging, monkeypatch):
+    pytest.importorskip("pygame")
+    from nexuml_library.environments import _rgb_spectator
+
+    frames, closed = [], []
+
+    class Viewer:
+        def __init__(self, port):
+            assert port == 8081
+
+        def publish(self, render):
+            frames.append(render().tobytes())
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(_rgb_spectator, "RgbSpectator", Viewer)
+    command = [
+        "evaluate",
+        str(policy_packages["cartpole-ppo"]),
+        "-O",
+        "logging.mlflow={}",
+        "-O",
+        "policy_evaluation.episodes=2",
+        "-O",
+        "policy_evaluation.seed=17",
+    ]
+    for options in ([], ["--watch", "8081"]):
+        result = runner.invoke(app, command + options)
+        assert result.exit_code == 0, (result.output, result.exception)
+        if not options:
+            assert not frames and not closed
+    reports = [
+        json.loads(text)["episodes"]
+        for _, text, name in native_logging.artifacts
+        if name == "evaluation-episodes.json"
+    ]
+    assert len(reports) == 2 and reports[0] == reports[1]
+    assert len(set(frames)) > 1 and closed == [True]
+
+
 def test_mlflow_policy_replay_publishes_episode_results(policy_packages, native_logging):
     result = runner.invoke(
         app,

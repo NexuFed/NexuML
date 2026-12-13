@@ -278,6 +278,10 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
     conditions: dict[str, int] = Field(min_length=1)
     kit_viewer: bool = False
 
+    def validate_evaluation_spectator(self) -> None:
+        if self.kit_viewer:
+            raise ValueError("Arena --watch cannot be combined with the Kit viewer")
+
     def describe(self) -> InteractionContract:
         return self.contract
 
@@ -302,13 +306,18 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
             signal.signal(signal.SIGTERM, previous_sigterm)
 
     def run_benchmark(
-        self, policy: CompiledPolicy, spec: PolicyEvaluationSpec
+        self,
+        policy: CompiledPolicy,
+        spec: PolicyEvaluationSpec,
+        *,
+        spectator_port: int | None = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
         """Compose and score each declared condition with the maintained runner.
 
         The trusted factory receives condition, seed and device and returns
         ``(env, native_contract)``. It owns native semantics and must check the
-        actual instantiated task before declaring that contract.
+        actual instantiated task before declaring that contract. Watched
+        factories apply ``configure_viewer(cfg)`` before native construction.
 
         Returns:
             Aggregate and per-condition metrics, plus native episode records.
@@ -351,6 +360,29 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
             raise RuntimeError(
                 "Arena must use the prepared private display; implicit streaming is disabled"
             )
+        viewer_options = {}
+        spectator_type = None
+        if spectator_port is not None:
+            from nexuml_library.environments.isaaclab_config import ViserSpec
+
+            self.validate_evaluation_spectator()
+            viewer = ViserSpec(
+                purposes=("eval",),
+                port=spectator_port,
+                bind_address="127.0.0.1",
+                visible_env_indices=(0,),
+                camera_env_index=0,
+            )
+
+            def configure_viewer(cfg):
+                nonlocal spectator_type
+                # Native viewer dependencies stay outside portable policy packages.
+                import_module("nexuml_library.environments._isaaclab_viser").configure_spectator(
+                    cfg, viewer, 1
+                )
+                spectator_type = cfg.sim.visualizer_cfgs[0].class_type
+
+            viewer_options["configure_viewer"] = configure_viewer
         job.enter_context(
             app.launch_simulation(
                 None,
@@ -358,7 +390,9 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                     "device": str(device),
                     "require_kit": True,
                     "headless": not self.kit_viewer,
-                    "visualizer": ["kit"] if self.kit_viewer else ["none"],
+                    "visualizer": [
+                        "kit" if self.kit_viewer else "viser" if viewer_options else "none"
+                    ],
                     "visualizer_explicit": True,
                     "fast_shutdown": True,
                     "livestream": 0,
@@ -382,9 +416,15 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         run_metrics = {"eval/rl/episodes": float(spec.episodes)}
         with TemporaryDirectory(prefix="nexuml-arena-") as directory:
             for index, (condition, seed) in enumerate(self.conditions.items()):
-                built: Any = self.factory.build(condition=condition, seed=seed, device=str(device))
+                built: Any = self.factory.build(
+                    condition=condition, seed=seed, device=str(device), **viewer_options
+                )
                 env, actual = built
                 try:
+                    if viewer_options:
+                        visualizers = env.unwrapped.sim.visualizers
+                        if len(visualizers) != 1 or type(visualizers[0]) is not spectator_type:
+                            raise RuntimeError("Arena did not retain the qualified spectator")
                     if self.contract != actual:
                         raise ValueError("Arena native condition contract differs from the suite")
                     trials = run_arena_condition(

@@ -146,6 +146,7 @@ def evaluate_policy(
     episode_report_sink: Callable[[dict], None] | None = None,
     frame_step: int = 0,
     provenance: dict | None = None,
+    spectator_port: int | None = None,
 ) -> dict[str, float]:
     """Evaluate the complete deployable mapping using a fresh environment.
 
@@ -156,6 +157,10 @@ def evaluate_policy(
         ValueError: If generic video is requested for a benchmark that owns its rollout.
     """
     definition, spec, seed = resolve_policy_evaluation(scenario)
+    if spectator_port is not None:
+        if not spec.episodes:
+            raise ValueError("--watch requires at least one evaluation episode")
+        definition.validate_evaluation_spectator()
     if spec.episodes == 0:
         return {}
     evaluation_context = {}
@@ -172,7 +177,11 @@ def evaluate_policy(
     if isinstance(definition, BenchmarkEnvironmentDefinition):
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
-        metrics, report = definition.run_benchmark(policy, spec)
+        metrics, report = definition.run_benchmark(
+            policy,
+            spec,
+            **({"spectator_port": spectator_port} if spectator_port is not None else {}),
+        )
         if episode_report_sink is not None:
             episode_report_sink({**evaluation_context, **_report_provenance(provenance), **report})
         return metrics
@@ -187,6 +196,7 @@ def evaluate_policy(
         provenance=provenance,
         evaluation_context=evaluation_context,
         require_reward=isinstance(scenario.training, ReinforcementLearningSpec),
+        spectator_port=spectator_port,
     )
 
 
@@ -202,6 +212,7 @@ def _evaluate_episodes(
     provenance,
     evaluation_context,
     require_reward,
+    spectator_port,
 ) -> dict[str, float]:
     """Execute scalar episodes and bounded media independently of training.
 
@@ -241,6 +252,7 @@ def _evaluate_episodes(
                     device=str(device),
                     num_envs=1,
                     render_mode="rgb_array" if spec.video.enabled else None,
+                    spectator_port=spectator_port,
                 )
             )
             _validate_evaluation_contract(policy.contract, runtime.contract)

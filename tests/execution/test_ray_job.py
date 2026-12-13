@@ -1130,11 +1130,14 @@ def test_normal_evaluate_cli_dispatches_through_sdk(jobs_client, tmp_path):
     scenario = ScenarioSpec(name="eval", execution=RayJobsSDKExecution(setup_command=None))
     config = tmp_path / "eval.yaml"
     config.write_text(ResolvedConfig.from_scenario(scenario).to_yaml())
-    result = CliRunner().invoke(app, ["evaluate", "/worker/policy", "--config", str(config)])
+    result = CliRunner().invoke(
+        app, ["evaluate", "/worker/policy", "--config", str(config), "--watch", "8081"]
+    )
     assert result.exit_code == 0, (result.output, result.exception)
     assert jobs_client.count == 1
     entrypoint = shlex.split(jobs_client.submission["entrypoint"])[-1]
     assert "['evaluate', '/worker/policy', '--config'" in entrypoint
+    assert "'--watch', '8081'" in entrypoint
 
 
 def test_live_training_port_crosses_jobs_boundary_only_as_a_launch_argument(jobs_client):
