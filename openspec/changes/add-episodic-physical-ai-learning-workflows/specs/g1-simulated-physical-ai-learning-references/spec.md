@@ -17,7 +17,7 @@ NexuLibrary SHALL provide a distillation reference with privileged teacher and d
 - **THEN** actual trainable changes, tracking/stability outcomes, reference parity and resource use are measured.
 
 ### Requirement: G1 teleoperation and dataset creation is simulation-only
-NexuLibrary SHALL provide native Isaac Lab/Arena G1 teleoperation and Mimic where supported, using a simulated controller and documented supported input devices. Local recipes SHALL record to HDF5 or directly, validate LeRobot and Lance exports, and explicitly map teleoperation IK and controller commands to trainable policy targets. No physical G1 SHALL be required.
+NexuLibrary SHALL provide native Isaac Lab/Arena G1 teleoperation and AutoData where supported (retain legacy Mimic compatibility), using a simulated controller and documented supported input devices. Local recipes SHALL record to HDF5 or directly, validate LeRobot and Lance exports, and explicitly map teleoperation IK and controller commands to trainable policy targets. No physical G1 SHALL be required.
 
 #### Scenario: A simulated G1 demonstration is exported
 - **WHEN** A G1 simulated loco-manipulation task is demonstrated and recorded
@@ -44,3 +44,10 @@ NexuLibrary SHALL assess LeWAM and Cosmo (or a justified maintained small WAM) f
 #### Scenario: Lightweight G1 WAM feasibility is exercised
 - **WHEN** A candidate cannot fit approved compute or lacks a compatible action model
 - **THEN** the feasibility report identifies missing prerequisite, affected trial stays conditional and other G1 workflows can complete; no isolated environment or tiny unrelated substitute counts as humanoid WAM capability.
+
+### Requirement: Transfer only verified reusable arm workflows
+NexuLibrary SHALL reuse the composable robot/task/model/training/data/evaluation organization and compatible manipulation curriculum for G1 while retaining exact embodiment and qualified WBC/action contracts. Separate locomotion and motion tracking from manipulation. Additional G1 VLA and WAM training and corrective learning remain feasibility-/quality-/resource-gated; do not assume SO-101 controls or equal action/state dimensions.
+
+#### Scenario: A qualified arm workflow is selected for G1
+- **WHEN** The model and task are composed using the G1 embodiment
+- **THEN** verified native hand/controller, action mapping, observation contract and timing are required; stationary upper-body or partial transfer is labeled separately, and unsupported combinations fail clearly without separate runtime or new GR00T/SONIC integration.

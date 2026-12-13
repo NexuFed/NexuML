@@ -24,10 +24,10 @@ Native Isaac teleoperation SHALL capture SO-101 and exact G1 simulated embodimen
 - **THEN** episode start/stop/reset, controller targets, actual actions, cameras, instructions and outcomes are recorded and exported to both backends; physical actuation remains disabled. If no compatible device is available, human teleop acceptance stays blocked with evidence.
 
 ### Requirement: Synthetic trajectories and cheap augmentation
-Native domain randomization, camera/state replay, Isaac Lab-Mimic and inexpensive torchvision/Kornia-style augmentation SHALL be reusable through existing processing or environment seams. Differentiate on-the-fly transforms, offline visual variants and new physical trajectories; preserve labels, multiview/temporal consistency, valid depth/segmentation representation and parent provenance.
+Native domain randomization, camera/state replay, native AutoData for new synthetic trajectory generation (retain legacy Isaac Lab-Mimic import/replay and evidence), and inexpensive torchvision/Kornia-style augmentation SHALL be reusable through existing processing or environment seams. Differentiate on-the-fly transforms, offline visual variants and new physical trajectories; preserve labels, multiview/temporal consistency, valid depth/segmentation representation and parent provenance.
 
 #### Scenario: Synthetic trajectories and cheap augmentation is exercised
-- **WHEN** A seed demonstration is randomized or expanded with Mimic and transformed during training
+- **WHEN** A seed demonstration is randomized or expanded with AutoData and transformed during training
 - **THEN** new trajectories pass native success checks, visual derivatives retain aligned action labels and source-group split membership, and invalid augmentations are rejected.
 
 ### Requirement: Optional Cosmos visual augmentation
@@ -50,3 +50,14 @@ For supported WAM forward prediction evaluation and optional training variants, 
 #### Scenario: Two command sequences start from equivalent simulation states
 - **WHEN** The evaluator records actual outcomes and compares them with action-conditioned predictions
 - **THEN** each future target retains its corresponding command and initial-state identity, differences remain observable, and separately generated training variants preserve source-group splits.
+
+### Requirement: Native AutoData and diverse successful demonstrations
+New synthetic generation SHALL prefer maintained AutoData with verified task-space/end-effector targets, subtask annotations, physically valid native rollouts and explicit backend/dependency compatibility. Preserve legacy Mimic recordings and qualified paths; do not build a parallel generator. A primary teacher SHALL be independently evaluated for capability before scaling collection. Progressively target 50, 200 and 1,000+ diverse successful demonstrations where quality and approved resources permit; retain failures for eligible learning and preserve reset/parent split identity. All models SHALL use shared canonical dataset manifests and native views, not hardcoded episode cohorts.
+
+#### Scenario: An existing SO-101 joint-target demonstration is selected
+- **WHEN** AutoData requires a task-space control interface
+- **THEN** a verified native Cartesian/IK or validated conversion preserves named joint/gripper commands, subtask semantics, actual outcome and synchronized sensors; unsupported physics/controller/dependency configurations fail explicitly rather than silently converting normalized joint commands into Cartesian targets.
+
+#### Scenario: Demonstration scale increases
+- **WHEN** A qualified expert produces new valid trajectories across collection seeds
+- **THEN** the report records success rate, diversity, grasp timing, provenance and throughput; standard LeRobot and compatible Lance views match, and benchmark conditions and parent derivatives are excluded from training.

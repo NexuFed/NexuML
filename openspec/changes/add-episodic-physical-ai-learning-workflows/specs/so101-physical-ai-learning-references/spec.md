@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Shared SO-101 task and state PPO baseline
-NexuLibrary SHALL reuse the existing SO-101 native task, embodiment, action adapters, physical contact/release success and Arena configurations. Provide a reproducible state-based PPO-from-scratch baseline (separate Gaussian MLP actor/critic, starting widths 256/256/128 ELU or documented native equivalent) and preserve the existing imitation-initialized pick-and-place scenario. Explicitly identify privileged observations, joint targets and the six-action interface.
+NexuLibrary SHALL reuse the existing SO-101 native task, embodiment, action adapters, physical contact/release success and Arena configurations. Provide a reproducible state-based PPO-from-scratch baseline (separate Gaussian MLP actor/critic, starting widths 256/256/128 ELU or documented native equivalent) and preserve the existing imitation-initialized six-action cube-stacking scenario (formerly pick_place). Explicitly identify privileged observations, joint targets and the six-action interface.
 
 #### Scenario: Shared SO-101 task and state PPO baseline is exercised
 - **WHEN** The state teacher trains on a native SO-101 manipulation task
@@ -17,7 +17,7 @@ NexuLibrary SHALL provide separately runnable camera/proprioception PPO-from-scr
 - **THEN** their deployed actor cannot access object ground truth and the report separately records task success, compute, inference rate and any underperformance.
 
 ### Requirement: One simulated SO-101 dataset pipeline
-NexuLibrary SHALL provide runnable dataset configurations for simulated teleop, scripted/IK expert, state PPO rollout, Mimic, conversion and augmentation using Workstream 2. At least one successful entirely synthetic native dataset with synchronized front/wrist RGB, joint states, commanded actions, language/task, timestamps and outcomes SHALL be created in both LeRobot and Lance. Include deterministic light augmentation and source-aware splits.
+NexuLibrary SHALL provide runnable dataset configurations for simulated teleop, scripted/IK expert, qualified state PPO/TD3 rollout, native AutoData, legacy Mimic import, conversion and augmentation using Workstream 2. At least one successful entirely synthetic native dataset with synchronized front/wrist RGB, joint states, commanded actions, language/task, timestamps and outcomes SHALL be created in both LeRobot and Lance. Include deterministic light augmentation and source-aware splits.
 
 #### Scenario: One simulated SO-101 dataset pipeline is exercised
 - **WHEN** The same generated dataset is opened from both storage backends
@@ -50,3 +50,14 @@ NexuLibrary SHALL compare ACT, SmolVLA, LeWAM action-only and joint objectives, 
 - **WHEN** The same initial state is restored and different bounded command sequences are predicted and replayed in Isaac
 - **THEN** each prediction is compared against actual corresponding outcome, differences and failures are reported, and visual plausibility or finite losses alone do not establish closed-loop control or useful action-conditioned dynamics.
 - **AND** measure predicted and actual scene, object and state effects over horizons with copy-last-frame and shuffled or ignored-action controls
+
+### Requirement: Task curriculum and learning quality
+NexuLibrary SHALL provide native joint reach, end-effector reach, object reach, pick-and-lift, tray pick-and-place, cube stacking and language-conditioned/multi-object tasks through the exact composable inventory in robotics-layout.md. Preserve the original five-action PhysX reach and six-action Newton stacking protocols and native success, with separately versioned task/horizon variations. Qualify a strong privileged expert (target at least 90% independent success before using as primary demonstration teacher) and progressively more difficult deployable policies with predeclared task-specific quality and robustness targets. Zero success cannot pass policy quality even if native updates, resume/export/reload and benchmark execution pass.
+
+#### Scenario: A learner fails stacking
+- **WHEN** A state or visual policy achieves finite losses but zero placements
+- **THEN** the report separates functional and quality status, diagnoses reach/grasp/lift/transport/release, uses the simpler curriculum and compares data/budgets/exploration without moving the frozen benchmark or claiming successful learning.
+
+#### Scenario: A dataset-trained policy is qualified
+- **WHEN** ACT, Diffusion Policy, SmolVLA or a WAM is evaluated on compatible held-out tasks
+- **THEN** actual closed-loop success and robustness, uncertainty, compute and matched policy-specific inputs are measured; action-conditioned prediction has a separate baseline and quality gate.
