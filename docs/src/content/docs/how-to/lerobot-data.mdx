@@ -109,6 +109,25 @@ matches the action window; the stride is how many actions to use before
 replanning. Evaluation and playback reset pending actions with each
 environment episode.
 
+For occasional independent rollouts during an offline fit, set
+`training.snapshot_every_n_steps` to an optimizer-step interval. For
+example, on a machine with room for both training and simulation:
+
+```bash
+nexuml train --scenario-file "$SCENARIO" --watch 8081 \
+  -O training.snapshot_every_n_steps=500 \
+  -O 'policy_evaluation={"episodes":1,"seed":166,"max_steps_per_episode":120,"process":{"device":"cuda:0","timeout_s":180,"scheduling":"skip_if_busy"}}'
+```
+
+Only the evaluator opens the simulator and optional loopback viewer.
+The default schedule waits for each result. `skip_if_busy` keeps at
+most one snapshot running, skips overlapping intervals and drains the
+last accepted job at fit end. Reports identify the source update and
+package digest; offline training has no physical frame count. To reserve
+a separate GPU on an already connected Ray runtime, replace `process`
+with `"ray":{"num_gpus":1,"timeout_s":180}` and omit `--watch`.
+Use `play` separately for recordings.
+
 Export the complete policy from the fitted `NexuSession`. In the consumer,
 load the package and pass one unbatched TensorDict with the same observation
 keys, dtypes and physical units:

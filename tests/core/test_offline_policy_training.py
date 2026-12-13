@@ -20,7 +20,9 @@ from nexuml.core.types import (
     LayerSpec,
     PhysicalTensorContract,
     PipelineSpec,
+    PolicyEvaluationSpec,
     PolicySpec,
+    ProcessEvaluationSpec,
     ScenarioSpec,
     TensorFieldContract,
     TrainingSpec,
@@ -153,6 +155,53 @@ def test_supervised_policy_optimizes_same_pipeline_with_seeded_step_budget(tmp_p
     assert len(gradients) == 2 * 8 * 2
     assert all(torch.isfinite(gradient).all() for gradient in gradients)
     assert any(gradient.count_nonzero() for gradient in gradients)
+
+
+def test_offline_snapshots_require_independent_placement_and_opt_in():
+    scenario = _scenario()
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    with pytest.raises(ValueError, match="scheduled process snapshots"):
+        NexuSession(scenario, spectator_port=8081)
+    scenario.training.snapshot_every_n_steps = 1
+    with pytest.raises(ValueError, match="process or Ray"):
+        ScenarioSpec.model_validate(scenario)
+
+
+def test_offline_snapshot_uses_fresh_process_and_optimizer_step(tmp_path, monkeypatch):
+    import os
+
+    scenario = _scenario(steps=3)
+    scenario.training.snapshot_every_n_steps = 2
+    scenario.policy_evaluation = PolicyEvaluationSpec(
+        episodes=1,
+        seed=7,
+        max_steps_per_episode=3,
+        process=ProcessEvaluationSpec(scheduling="skip_if_busy"),
+    )
+    scenario.interaction.environment.contract.actions["action"] = TensorFieldContract(
+        shape=(1,), dtype="float32", low=-2, high=2
+    )
+    scenario.pipeline.stages["actor"].append(
+        LayerSpec(component=nn_module(nn.Linear, 3, 1), keys_in=["command"], keys_out=["torque"])
+    )
+    scenario.policy = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="torque", clip_to_bounds=True)
+    )
+    reports = []
+
+    def capture(loggers, text, name):
+        if name.startswith("evaluation-step-"):
+            reports.append(json.loads(text))
+
+    monkeypatch.setattr("nexuml.tracking.logger.log_text_artifact", capture)
+    session = _session(scenario, tmp_path)
+    session.fit()
+    (report,) = reports
+    assert report["source_training_frames"] is None
+    assert report["source_training_batches"] == 2
+    assert report["evaluator_pid"] != os.getpid()
+    assert report["metrics"]["eval/rl/length_mean"] == 3
+    assert session.trainer.global_step == 3
 
 
 def test_ordinary_supervised_training_retains_defaults_and_no_policy(tmp_path):

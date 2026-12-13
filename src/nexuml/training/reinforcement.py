@@ -544,21 +544,9 @@ class NexuRLLightningModule(L.LightningModule):
             {name: value.detach().to("cpu", copy=True) for name, value in state.items()},
         )
         if independent:
-            if spec.ray is not None:
-                from nexuml.evaluation._ray import RayEvaluation
+            from nexuml.evaluation._process import launch_snapshot
 
-                pending = RayEvaluation(self.policy, self.scenario, owner=self, spec=spec.ray)
-            else:
-                from nexuml.evaluation._process import ProcessEvaluation
-
-                assert spec.process is not None
-                pending = ProcessEvaluation(
-                    self.policy,
-                    self.scenario,
-                    owner=self,
-                    timeout_s=spec.process.timeout_s,
-                    device=spec.process.device,
-                )
+            pending = launch_snapshot(self.policy, self.scenario, owner=self)
             self._pending_evaluation = (request, pending)
             if allow_skip:
                 return {}

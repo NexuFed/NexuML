@@ -47,6 +47,10 @@ if torch.cuda.is_available():
 class NexuLightningModule(L.LightningModule):
     """Lightning module wrapping a CompiledPipeline."""
 
+    snapshot_port: int | None = None
+    _pending_snapshot = None
+    _last_snapshot_step = 0
+
     def __init__(
         self,
         pipeline: CompiledPipeline | None = None,
@@ -192,11 +196,75 @@ class NexuLightningModule(L.LightningModule):
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
 
     def on_fit_start(self):
+        if self.scenario is not None:
+            self.scenario.validate_offline_snapshots()
         self.fit_device = str(self.device)
         self.pipeline.call_layer_hook("on_fit_start")
 
     def on_fit_end(self):
+        self._finish_snapshot(wait=True)
         self.pipeline.call_layer_hook("on_fit_end")
+
+    def on_train_batch_end(self, outputs, batch, batch_idx):
+        if self.scenario is None or not isinstance(self.scenario.training, TrainingSpec):
+            return
+        interval = self.scenario.training.snapshot_every_n_steps
+        if not interval or not self.trainer.is_global_zero:
+            return
+        self._finish_snapshot(wait=False)
+        step = self.global_step
+        if step <= self._last_snapshot_step or step % interval:
+            return
+        self._last_snapshot_step = step
+        spec = self.scenario.policy_evaluation
+        assert spec is not None
+        placement = spec.process or spec.ray
+        assert placement is not None
+        blocking = placement.scheduling == "blocking"
+        if self._pending_snapshot is not None:
+            logger.info("Skipped offline snapshot at step %d: evaluator busy", step)
+            return
+        from nexuml.evaluation._process import launch_snapshot
+
+        self._pending_snapshot = launch_snapshot(
+            _offline_policy(self.pipeline),
+            self.scenario,
+            owner=self,
+            spectator_port=self.snapshot_port,
+        )
+        if blocking:
+            self._finish_snapshot(wait=True)
+
+    def _finish_snapshot(self, *, wait):
+        if self._pending_snapshot is None:
+            return
+        from lightning.pytorch.utilities.exceptions import SIGTERMException
+        from nexuml.tracking.logger import log_text_artifact
+        import json
+
+        def check_cancelled():
+            if self.trainer.received_sigterm:
+                raise SIGTERMException
+
+        report = self._pending_snapshot.result(wait=wait, check_cancelled=check_cancelled)
+        if report is None:
+            return
+        self.close_snapshot()
+        step = report["source_training_batches"]
+        logger.info("Offline policy snapshot step %d: %s", step, report["metrics"])
+        if self.trainer.loggers:
+            log_text_artifact(
+                self.trainer.loggers,
+                json.dumps(report, allow_nan=False),
+                f"evaluation-step-{step:012d}.json",
+            )
+            for sink in self.trainer.loggers:
+                sink.log_metrics(report["metrics"], step=step)
+
+    def close_snapshot(self):
+        if self._pending_snapshot is not None:
+            pending, self._pending_snapshot = self._pending_snapshot, None
+            pending.close()
 
     def on_train_epoch_end(self):
         self.pipeline.call_layer_hook("on_train_epoch_end")
@@ -637,14 +705,25 @@ class NexuSession:
             from nexuml.execution.definitions import RayClusterExecution
 
             EnvironmentBuildContext("train", spectator_port=spectator_port)
-            if not isinstance(self.scenario.training, ReinforcementLearningSpec):
-                raise ValueError("Watching requires a reinforcement-learning scenario")
             if self.scenario.interaction is None:
                 raise ValueError("Watching requires a training environment")
-            self.scenario.interaction.environment.validate_training_spectator(
-                ray_train=isinstance(self.scenario.execution, RayClusterExecution),
-                collector_backend=self.scenario.training.collector.backend,
-            )
+            if isinstance(self.scenario.training, ReinforcementLearningSpec):
+                self.scenario.interaction.environment.validate_training_spectator(
+                    ray_train=isinstance(self.scenario.execution, RayClusterExecution),
+                    collector_backend=self.scenario.training.collector.backend,
+                )
+            else:
+                spec = self.scenario.policy_evaluation
+                if (
+                    not self.scenario.training.snapshot_every_n_steps
+                    or not spec
+                    or not spec.process
+                ):
+                    raise ValueError("Offline --watch requires scheduled process snapshots")
+                interaction = self.scenario.interaction
+                (
+                    interaction.evaluation_environment or interaction.environment
+                ).validate_evaluation_spectator()
 
         self._runtime: RuntimeArtifacts | None = None
         self._trainer: L.Trainer | None = None
@@ -743,8 +822,10 @@ class NexuSession:
                 self._runtime = create_runtime_artifacts(self.scenario)
             if self.spectator_port is not None:
                 module = self._runtime.lightning_module
-                assert isinstance(module, NexuRLLightningModule)
-                module.spectator_port = self.spectator_port
+                if isinstance(module, NexuRLLightningModule):
+                    module.spectator_port = self.spectator_port
+                else:
+                    module.snapshot_port = self.spectator_port
         return self._runtime
 
     def build_trainer(self) -> L.Trainer:
@@ -855,11 +936,13 @@ class NexuSession:
         except BaseException as error:
             if isinstance(error, SIGTERMException) and error.code is None:
                 error.code = 143
-            if isinstance(module, NexuRLLightningModule):
-                try:
+            try:
+                if isinstance(module, NexuRLLightningModule):
                     module.close_fit_resources()
-                except BaseException as cleanup_error:
-                    error.add_note(f"RL cleanup also failed: {cleanup_error!r}")
+                else:
+                    module.close_snapshot()
+            except BaseException as cleanup_error:
+                error.add_note(f"Fit cleanup also failed: {cleanup_error!r}")
             raise
         if isinstance(module, NexuRLLightningModule):
             module.close_fit_resources()
@@ -1526,6 +1609,12 @@ def load_scenario_from_trainer_checkpoint(
 
 def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
     if requested is None or saved.policy is None or not isinstance(saved.training, TrainingSpec):
+        return saved
+    # An unextended resume uses the checkpoint's own job scope and exports.
+    if isinstance(requested.training, TrainingSpec) and (
+        requested.training.max_steps,
+        requested.training.max_epochs,
+    ) == (saved.training.max_steps, saved.training.max_epochs):
         return saved
     for name in ("pipeline", "interaction", "policy"):
         if getattr(requested, name) != getattr(saved, name):

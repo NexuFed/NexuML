@@ -35,3 +35,31 @@ The separate prepared-worker public CLI browser test stopped at its
 storage preflight: `/tmp/ray` is overlay here, not the required local
 ext4 mount. Its storage assertion was retained. No private Kit display,
 WebRTC session, remote cluster or per-model parity is claimed here.
+
+## Independent offline snapshots
+
+Set `training.snapshot_every_n_steps` on a complete offline policy and
+select `policy_evaluation.process` or `policy_evaluation.ray`. See
+`docs/src/content/docs/how-to/lerobot-data.mdx` for the CLI example.
+The rank-zero learner exports an inference-only package. The existing
+worker verifies its digest and returns source counters; physical frames
+are null for offline training. Only a local process snapshot accepts
+`train --watch`. Ray uses the connected runtime and reserved resources.
+No evaluation video or additional learner is requested.
+
+Used NexuLibrary `40fcf17`, two Lance episodes (162/166) and bounded
+Newton evaluation at 166. Each worker ran separately from the learner.
+
+- CLI ACT: three optimizer steps, watched process evaluation of step 2
+  for eight ticks. ACT CPU learner with a blocking local Ray snapshot:
+  three updates, one CPU and one GPU assigned to the evaluator, eight
+  ticks, digest `5b4c12ed27d93ad79207fdef535f1c37ead18da8282c6b87c1346ab56f0f264c`.
+- CUDA Diffusion: four updates. Step 2 ran for 12 ticks; step 4 was
+  skipped while busy. Fit drained exactly one result, digest
+  `70fa6c810dc36e58e7f88e501f2a7be4b64567ef1d453be48e02289ff42daf7f`.
+  The worker reported `127.0.0.1:18371`; the port was reusable after fit.
+- The Ray ACT and process Diffusion probes checked that the learner did
+  not import `isaaclab`. Both hit the requested evaluation limit without
+  task success. This qualifies scheduling, not grasp quality. Unpublished
+  WAM dependencies and unqualified pretrained assets prevent full VLA/WAM
+  runs. An autoencoder or other training-only stage cannot supply a policy.

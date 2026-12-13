@@ -629,6 +629,9 @@ class TrainingSpec(SpecModel):
     progress_bar_keys: list[str] | Literal["all", "none"] = Field(default_factory=lambda: ["loss"])
     max_epochs: int = 10
     max_steps: int | None = Field(default=None, gt=0)
+    snapshot_every_n_steps: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda value: value is None
+    )
     seed: int | None = None
     deterministic: bool = False
     batch_size: BatchSizeSpec = 64
@@ -1188,6 +1191,20 @@ class ScenarioSpec(SpecModel):
     checkpoint: CheckpointLoadSpec | None = None
     exports: list[ExportSpec] = Field(default_factory=list)
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
+
+    @model_validator(mode="after")
+    def validate_offline_snapshots(self) -> Self:
+        if isinstance(self.training, TrainingSpec) and self.training.snapshot_every_n_steps:
+            spec = self.policy_evaluation
+            if not spec or not spec.episodes or not (spec.process or spec.ray):
+                raise ValueError(
+                    "Offline snapshots require positive episodes and process or Ray evaluation"
+                )
+            if spec.video.enabled:
+                raise ValueError("Use play for offline policy recordings")
+            if spec.ray and spec.ray.py_executable:
+                raise ValueError("Offline snapshots use the existing Ray Python environment")
+        return self
 
     @model_validator(mode="after")
     def validate_reinforcement(self) -> Self:

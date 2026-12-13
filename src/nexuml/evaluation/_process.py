@@ -28,7 +28,13 @@ def _digest(path: Path) -> str:
 
 
 def evaluate_snapshot(
-    root: Path, digest: str, *, device: str = "cpu", media_sink=None, receipt_sink=None
+    root: Path,
+    digest: str,
+    *,
+    device: str = "cpu",
+    media_sink=None,
+    receipt_sink=None,
+    spectator_port: int | None = None,
 ) -> dict:
     """Evaluate a verified actor using prepared inputs.
 
@@ -54,7 +60,8 @@ def evaluate_snapshot(
         metrics = evaluate_policy(
             actor.to(device),
             scenario,
-            frame_step=frame,
+            frame_step=frame if frame is not None else version,
+            spectator_port=spectator_port,
             media_sink=media_sink,
             episode_report_sink=reports.append,
             provenance={
@@ -77,7 +84,7 @@ def evaluate_snapshot(
         return receipt
 
 
-def _worker(root: Path, digest: str, device: str) -> None:
+def _worker(root: Path, digest: str, device: str, spectator_port: int | None = None) -> None:
     def cancel(signum, _frame):
         raise SystemExit(128 + signum)
 
@@ -93,16 +100,28 @@ def _worker(root: Path, digest: str, device: str) -> None:
         (root / "result.json").write_text(json.dumps(receipt, allow_nan=False))
 
     # Kit's standard fast shutdown may exit the process on leaving its scope.
-    evaluate_snapshot(root, digest, device=device, media_sink=capture, receipt_sink=write_receipt)
+    evaluate_snapshot(
+        root,
+        digest,
+        device=device,
+        media_sink=capture,
+        receipt_sink=write_receipt,
+        spectator_port=spectator_port,
+    )
 
 
-def prepare_snapshot(root: Path, policy, scenario, owner) -> tuple[Path, str, int, int]:
+def prepare_snapshot(root: Path, policy, scenario, owner) -> tuple[Path, str, int | None, int]:
     """Capture independent evaluation inputs on the learner's update boundary.
 
     Returns:
         Actor package path, digest, source frame, and source update.
     """
-    frame, version = int(owner.frames), int(owner.batches)
+    from nexuml.core.types import TrainingSpec
+
+    if isinstance(scenario.training, TrainingSpec):
+        frame, version = None, int(owner.global_step)
+    else:
+        frame, version = int(owner.frames), int(owner.batches)
     package = export_package(
         policy, root / "policy", metadata={"training_batches": version}, lightning_module=owner
     )
@@ -111,7 +130,7 @@ def prepare_snapshot(root: Path, policy, scenario, owner) -> tuple[Path, str, in
     return artifact, _digest(artifact), frame, version
 
 
-def validate_receipt(result: dict, sha256: str, frame: int, version: int) -> None:
+def validate_receipt(result: dict, sha256: str, frame: int | None, version: int) -> None:
     if (
         result["snapshot_sha256"] != sha256
         or result["source_training_frames"] != frame
@@ -132,10 +151,18 @@ def _terminate(worker: subprocess.Popen) -> None:
 
 
 @contextmanager
-def _snapshot_process(root, digest, device):
+def _snapshot_process(root, digest, device, spectator_port=None):
     with (root / "worker.log").open("w+b") as log:
         worker = subprocess.Popen(
-            [sys.executable, "-m", __name__, str(root), digest, device],
+            [
+                sys.executable,
+                "-m",
+                __name__,
+                str(root),
+                digest,
+                device,
+                *([] if spectator_port is None else [str(spectator_port)]),
+            ],
             env={**os.environ, "CUDA_VISIBLE_DEVICES": ""} if device == "cpu" else None,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -157,10 +184,40 @@ def _read_result(root, worker, log, device):
     return json.loads(result_path.read_text())
 
 
+def launch_snapshot(policy, scenario, *, owner, spectator_port=None):
+    """Start one evaluator using the scenario's independent placement.
+
+    Returns:
+        The pending evaluation, owned and closed by the learner.
+    """
+    spec = scenario.policy_evaluation
+    if spec.ray is not None:
+        from nexuml.evaluation._ray import RayEvaluation
+
+        return RayEvaluation(policy, scenario, owner=owner, spec=spec.ray)
+    return ProcessEvaluation(
+        policy,
+        scenario,
+        owner=owner,
+        timeout_s=spec.process.timeout_s,
+        device=spec.process.device,
+        spectator_port=spectator_port,
+    )
+
+
 class ProcessEvaluation:
     """One immutable snapshot and its evaluator; caller owns close on every path."""
 
-    def __init__(self, policy, scenario, *, owner, timeout_s: float, device: str = "cpu"):
+    def __init__(
+        self,
+        policy,
+        scenario,
+        *,
+        owner,
+        timeout_s: float,
+        device: str = "cpu",
+        spectator_port: int | None = None,
+    ):
         self.timeout_s = timeout_s
         self.device = device
         _, spec, _ = resolve_policy_evaluation(scenario)
@@ -171,7 +228,7 @@ class ProcessEvaluation:
                 self.root, policy, scenario, owner
             )
             self.worker, self.log = stack.enter_context(
-                _snapshot_process(self.root, self.sha256, device)
+                _snapshot_process(self.root, self.sha256, device, spectator_port)
             )
             self.deadline = monotonic() + timeout_s
             self.resources = stack.pop_all()
@@ -233,4 +290,6 @@ class ProcessEvaluation:
 
 
 if __name__ == "__main__":
-    _worker(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    _worker(
+        Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else None
+    )
