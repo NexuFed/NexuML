@@ -107,7 +107,9 @@ To execute one action per simulator step, set `PolicySpec.action_chunk` to
 and point `DirectActionAdapter.source_key` at the same output. The horizon
 matches the action window; the stride is how many actions to use before
 replanning. Evaluation and playback reset pending actions with each
-environment episode.
+environment episode. For a changing task, set `replan_on_change="task_id"`
+on the chunk spec and declare `task_id` in the observation contract. A new
+value discards pending commands only for the affected environments.
 
 For occasional independent rollouts during an offline fit, set
 `training.snapshot_every_n_steps` to an optimizer-step interval. For

@@ -246,6 +246,46 @@ def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample
     step((1, 2), (0.5, 0.75))
 
 
+def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
+    _, contract, _ = sample
+    contract = contract.model_copy(
+        update={"observations": {"goal": TensorFieldContract(shape=(10,), dtype="float32")}}
+    )
+    spec = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="chunk"),
+        action_chunk=ActionChunkSpec(
+            output_key="chunk", horizon=2, replan_stride=2, replan_on_change="goal"
+        ),
+    )
+    stages = PipelineSpec(
+        stages={
+            "model": [
+                LayerSpec(
+                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(2, 5)),
+                    keys_in=["goal"],
+                    keys_out=["chunk"],
+                )
+            ]
+        }
+    )
+    config = ResolvedConfig.from_scenario(physical_ppo()).model_copy(
+        update={"pipeline": stages, "policy": spec}
+    )
+    pipeline = compile_pipeline(
+        stages, context=compile_context_from_interaction(contract), resolved_config=config
+    )
+    policy = CompiledPolicy.from_pipeline(pipeline, contract).eval()
+    goal = torch.zeros(2, 10)
+    goal[:, 5:] = 0.5
+    obs = TensorDict({"goal": goal}, batch_size=(2,))
+    _, state = policy.step(obs, policy.initialize_state((2,)))
+    goal[1, 0] = 0.75
+    actions, updated = policy.step(obs, state)
+    assert actions["action"][:, 0].tolist() == [0.5, 0.75]
+    assert updated["cursor"].tolist() == [2, 1]
+    assert state["context"][1, 0] == 0
+
+
 def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):
     versions = {
         "isaaclab-arena": "0.4.1",

@@ -49,6 +49,8 @@ class CompiledPolicy(nn.Module):
         if (chunk := self.action_chunk) is not None:
             if contract.groups or len(contract.actions) != 1:
                 raise ValueError("Action chunks require one flat action field")
+            if (key := chunk.replan_on_change) is not None and key not in contract.observations:
+                raise ValueError("Chunk replanning requires a declared observation")
             field = next(iter(contract.actions.values()))
             if pipeline.input_sizes.get(chunk.output_key) != (chunk.horizon, *field.shape):
                 raise ValueError(
@@ -218,6 +220,13 @@ class CompiledPolicy(nn.Module):
                 batch_size=batch_size,
                 device=device or "cpu",
             )
+            if (key := chunk.replan_on_change) is not None:
+                context = self.contract.observations[key]
+                state["context"] = torch.zeros(
+                    (*batch_size, *context.shape),
+                    device=device,
+                    dtype=getattr(torch, context.dtype),
+                )
             if self.processor is not None:
                 state["processor"] = cast(Any, self.processor).initialize_state(
                     batch_size, device=state.device
@@ -278,6 +287,13 @@ class CompiledPolicy(nn.Module):
             flat = result.reshape(-1)
             cursor = cast(torch.Tensor, flat["cursor"])
             replan = cursor >= chunk.replan_stride
+            if (key := chunk.replan_on_change) is not None:
+                current = observation.reshape(-1)[key]
+                previous = flat["context"]
+                if current.shape != previous.shape or current.dtype != previous.dtype:
+                    raise ValueError("Chunk context must match its declared shape and dtype")
+                replan |= (current != previous).reshape(len(flat), -1).any(dim=1)
+                previous.copy_(current)
             pending = cast(torch.Tensor, flat["pending"])
             if replan.any():
                 needing_plan = cast(TensorDict, observation.reshape(-1)[replan])
@@ -358,6 +374,8 @@ class CompiledPolicy(nn.Module):
             mask_shape = (*mask.shape, *(1,) * (pending.ndim - mask.ndim))
             pending.masked_fill_(mask.reshape(mask_shape), 0)
             result["cursor"].masked_fill_(mask, chunk.replan_stride)
+            if chunk.replan_on_change is not None:
+                result["context"][mask] = 0
             if self.processor is not None:
                 result["processor"] = cast(Any, self.processor).reset_state(
                     state["processor"], mask

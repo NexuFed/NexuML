@@ -511,6 +511,9 @@ class ActionChunkSpec(SpecModel):
     output_key: str = Field(pattern=r"\S")
     horizon: int = Field(gt=0)
     replan_stride: int = Field(gt=0)
+    replan_on_change: str | None = Field(
+        default=None, pattern=r"\S", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_stride(self) -> Self:
