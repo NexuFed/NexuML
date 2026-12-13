@@ -73,6 +73,22 @@ ticks and holds absolute targets on intervening 20 Hz ticks. This is
 the functional fine-tuning check with the maintained public alternative;
 neither the inaccessible cubes release nor learned control passed.
 
+### Native adapter parity
+
+CPU, two threads, offline, seed 7 reset before each call. Restored
+`72.ckpt` and compared its EMA to every WAM state entry in the export.
+On seed-166 test windows 7 and 85 (full history and a terminal masked
+target), native `denoising_losses(training=False)` and both expanded
+Lightning loss entries agreed exactly (4.9546 rounded). On window 7,
+encoded the first eight wrist images through the exported VAE and used
+the first seven raw deltas and current measured state. Maximum difference
+from native normalized history and instruction was zero. Sampling the
+export versus `wam_sample` on native `WAMDataset` inputs including DINO
+gave zero maximum difference over all 48 denormalized action values.
+Both used ten DDIM steps; this does not assert equality with a 50-step
+sampler. `test_cosmo_package_clock_and_relative_target` separately checks
+15/20 Hz holds, bounded arm deltas, jaw commands, invalid limits and reset.
+
 ### Independent forecast viewer
 
 NexuLibrary `5a01d39`, label spacing `40bf814`. With patched source
