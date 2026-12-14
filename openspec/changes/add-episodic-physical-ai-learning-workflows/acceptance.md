@@ -89,6 +89,22 @@ on the JuiceFS claim before training. Use the existing profile settings
 (`UV_CACHE_DIR=/tmp/ray/uv-cache`, hardlinks, four downloads, 600 s
 HTTP timeout) for the install, reserving `/mnt/data` for durable outputs.
 
+With those settings, `raysubmit_gp2UR3K5aEjFUwpX` prepared 411 packages
+in 16m39s and installed them in 698 ms on worker-local ext4. Confirmed
+`13417fe7…`, timm 1.0.32 and Torch 2.11.0+cu130. A fresh `nexuml evaluate`
+on `cuda:0` read the earlier job's step-16 package from the shared claim.
+Both episodes truncated natively at four steps. Mean return 0.05427443
+matched the [local step-16 check](viewing-results.md#public-cartpole-tutorial)
+to the reported precision. This verifies cross-job reload, not balance.
+The job then **failed**: evaluation had already created the new log
+directory, so the harness's `mkdir` of its parent stopped collection.
+
+```text
+Earlier worker artifacts, SHA-256
+step 16 ckpt 7b031e461248f8290f586d34371fb3e0b91dc0a5b809ab890b74c73932321878
+step 16 pkg  2ef1a170c05a57d8b64e3203a16bd756f64baaa2e5caa499dd4a1486c2cd4b1d
+```
+
 ## Commands and checks
 
 Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**
