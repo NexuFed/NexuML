@@ -562,6 +562,16 @@ counters and moments, selective resets, package hashes, 150 outcomes
 and 2,375 failure ticks. End this budget series. Seed 17 missed the
 40/50 minimum; the reserved suites stay closed for these models.
 
+NexuLibrary `52278b9`: averaging 105 parameters within each seed across
+the three budgets, with 89 identical buffers, scored 38/41/41 of 50.
+Mean 80%, paired −6 points [−14, 2.67] versus final parents. Verified
+150 outcomes and 3,600 failure ticks. Seed 17 still missed 40/50.
+
+NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
+219/224 collection starts and 8/8 validation starts. Verified all 8,869
+raw ticks and both readers on 8,269 eligible windows. The five failed
+attempts remain in raw storage only.
+
 ## Independent G1 manipulation scoring (6.1)
 
 NexuLibrary `cd1fd35` extends the same Arena evaluator used for SO-101.

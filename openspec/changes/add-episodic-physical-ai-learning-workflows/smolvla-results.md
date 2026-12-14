@@ -128,6 +128,20 @@ Report SHA-256, original and instrumented
 eabefc982bbb34c45608c3e3ff093598a4577703895576d23c062de429145ba7
 ```
 
+NexuLibrary `e38ef74`: ordinary headless `nexuml play` completed eight
+ticks at seed 166 for each of the four orders using package `9b9e5e6d…`.
+With paraphrases enabled, policy capture at 2530 still used only the
+canonical labels (forward via the existing export default, reverse via
+the recorded task). Both files matched the package digest and reset
+group, with identical initial cube poses and different command streams.
+Verified all 240 applied targets and transitions. Both attempts failed.
+
+```text
+HDF5 SHA-256
+forward 34492339428b131e3e027d206e0dd354ebe4f828b18cf9cd0997063e7513d3bf
+reverse be37f284806595fd2cc374f0f2dcfe6f6862c741ada6782e3b828846e5022d34
+```
+
 NexuLibrary `159e6b5` defines the prospective paired 20,000-update
 comparison. It requires a qualified stack teacher; the smoke checkpoint
 cannot establish physical instruction following.
