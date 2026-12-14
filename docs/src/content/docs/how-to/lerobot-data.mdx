@@ -270,8 +270,14 @@ To create that HDF5 file in an Isaac Lab manager task, call
 observation paths. For example, `observations={"rgb": ("images", "rgb")}`
 with `channels_last=("rgb",)` writes CHW camera frames under
 `frames/observations/rgb`. `frames/timestamp` carries the episode clock;
-`actions` carries commands and `processed_actions` carries native control
-targets. `transitions` keeps reward and termination flags. Set the episode
+`actions` carries commands and `processed_actions` carries native action
+term outputs, which can still be Cartesian poses rather than joint targets.
+For diagnostic ground truth, map a native observation such as
+`"object_position": ("policy", "object_pos")` and pass
+`privileged=("object_position",)`. The recorder writes that tensor under
+`frames/privileged/object_position` instead of `frames/observations`.
+Keep it out of deployable policy inputs. `transitions` keeps reward and
+termination flags. Set the episode
 budget in the evaluation scenario and use a separate collection run from
 your held-out benchmark. Read `output/dataset.hdf5` in the data consumer.
 

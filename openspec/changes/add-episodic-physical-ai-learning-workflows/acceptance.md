@@ -201,6 +201,21 @@ through two separate local Ray GPU workers at 262,144 frames / 64 batches.
 9000 and 9001 both failed with complete 120-tick traces. One GPU serialized
 the workers; supported cluster concurrency remains open.
 
+## Native recording coverage
+
+Task 2.1 concerns capture, not teacher selection. The same manager recorder
+uses the native step clock, bounded episodes and named sensor paths. See
+the [diagnostic PPO teacher](baseline.md) (20 successful, 12 failed stack
+attempts), v2 IK cohort and autonomous PPO/TD3/ACT feedback above. The
+PPO-17 seed 2200 recording was rechecked against the package digest and all
+120 transitions using `tests/robotics/benchmarks/so101_capture_alignment.py`.
+It timed out. `test_native_recording_exports_frames_actions_and_outcomes`
+passed including camera replay, invalid clock rejection and dual export.
+
+NexuLibrary `566f0a7` repeated the four controller checks below with
+`frames/privileged/object_positions` separated from the measured state
+and camera inputs on both robots. These tensors remain in raw HDF5 only.
+
 ## Simulated controller capture
 
 NexuLibrary `5fc8b47`, source checkout on the shared interpreter:
