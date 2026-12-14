@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `3d164393`, NexuLibrary `001843f`, NexuMLTutorial
+Snapshot: NexuML `dcb59514`, NexuLibrary `240acaf`, NexuMLTutorial
 `88746c5a19a3ad30f570da057c77b576ff04a16b`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -118,7 +118,7 @@ offline. The five recording digests above were checked against the files.
 | `end_effector_reach`, `object_reach`, `pick_lift`, `pick_place`: each `ppo,evaluation` | T/E, B; `tests/robotics/benchmarks/so101_scripted.py TASK development OUT.jsonl` in sibling | New; four 4,096-frame PPO checks 0/1 each. Original IK 50, 48, 32, 20 successes /50 respectively. Level-wrist lift 47/50 development, 44/50 benchmark, 45/50 confirmation and 44/50 shifted. Reset contact audit flagged overlaps; see private `reports/robotics/so101/curriculum-controls.md`. No teacher qualification. Region is not a tray. |
 | `pick_lift/{collect,act,lewam_vae,lewam_world}` | Sibling README, `test_so101_curriculum.py`, [lift evidence](lewam-results.md#picklift-capacity-comparison) | New. Two successful original scripted starts, 130 equivalent windows. ACT 16 updates; tiny and native LeWAM each resumed 8→16 in both stages. All three played headless and with Viser; [each scored 0/50](lewam-results.md#independent-lift-control) on v1. |
 | `object_reach/ppo_vision`; `pick_lift/td3`; `pick_place/td3`; `cube_stack/{td3,sac}` | T/E/P, private `reports/robotics/so101/scripted/curriculum-smoke.jsonl` | 4,096 frames each, all failed development 166. Both playback modes passed. |
-| `pick_lift_spaced/{ppo,td3,collect,evaluation}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{spaced,cohort,state-validation,low-validation}.jsonl` | v2 IK qualified at 48/50 benchmark, 48/50 confirmation and 46/50 shifted. Training successes 54/55→208/215, 8/8 validation. Readers matched 3,719→12,698 windows; first cohort with training brightness derivatives 6,971. PPO/TD3 at 262,144 frames: 0/50 each for seeds 17/42/73, also 0/50 each with reduced exploration at seed 17. Four autonomous failures at collection seed 2200 stayed test-only; both readers matched 1,064 feedback dataset windows. |
+| `pick_lift_spaced/{ppo,td3,collect,evaluation}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{spaced,cohort,state-validation,low-validation}.jsonl` | v2 IK qualified at 48/50 benchmark, 48/50 confirmation and 46/50 shifted. Scripted training successes 54/55→208/215→1,039/1,065, 8/8 validation. Readers matched 3,719→12,698→61,897 windows; first cohort with training brightness derivatives 6,971. All 26 failures excluded; six corrected ledger labels did not affect either expanded export. PPO/TD3 at 262,144 frames: 0/50 each for seeds 17/42/73, also 0/50 each with reduced exploration at seed 17. Four autonomous failures at collection seed 2200 stayed test-only; both readers matched 1,064 feedback dataset windows. |
 | `pick_lift_spaced/{act,diffusion}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{act-validation,visual-validation,perturbation-check}.jsonl` | Seed 17, 54 demonstrations, 814 updates: front+wrist ACT 4/50, wrist ACT 1/50, front+wrist DDIM 0/50. At 4,070 updates ACT improved from 1/50 on 54 demonstrations to 12/50 on 208 (paired +22 points, 95% bootstrap +10 to +36). Below deployment target. All five exports matched CPU checkpoint actions after selective reset; DDIM required CPU storage remapping at load. Workspace and 224² configs verified. Six native development resets verified lateral/brightness transforms and failure traces, not learned robustness. |
 | `pick_lift/smolvla`, `pick_lift_spaced/smolvla` | T, `smolvla.py CHECKPOINT PACKAGE`, E/P; private `scripted/lift-smolvla-validation.jsonl` | Both contracts tested. Released v2 base 0/50, p95 92.49 ms. All 155 optimizer counters advanced 2,000→19,512 before the epoch cap. CPU restore and isolated base package used identical lift tokens, masks and normalization on first/last validation frames. Maximum action difference 1.85445 across seven seeded ticks with selective reset. No adapted control claim until 20,000-step export and evaluation. |
 | `pick_place_tray/{ppo,evaluation}` | Native tray, development 200–249, `scripted/tray-dev.jsonl` | IK 22/50. Separate from historical region. PPO smoke 0/1. |
@@ -137,12 +137,12 @@ offline. The five recording digests above were checked against the files.
 | `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Historical student 49/50 falls. |
 | `unitree_g1/motion_tracking/{ppo,evaluation}` | Missing; [native audit](baseline.md#g1-native-flat-velocity-tracking) | Pinned Lab lacks MotionLoader and separately qualified tracking asset. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
-| Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. No live input device, compatible AutoData or optional Cosmos Transfer qualification. |
+| Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. No live input device, [AutoData generation](#autodata-generation) or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray functional checks, historical remote CartPole only. `/tmp/ray` overlay blocks ext4 CLI fixture. Parallel Arena and full cluster qualification open. |
 
 ## Source catalogue reconciliation
 
-Relative to NexuLibrary `src/nexulibrary/robotics` at `001843f`:
+Relative to NexuLibrary `src/nexulibrary/robotics` at `240acaf`:
 
 - `robots/so101/{robot,actions,sensors,reference}.py` and reference JSON
   installed; `robots/unitree_g1/robot.py` owns the current joint contract.
@@ -182,3 +182,41 @@ and multi-rate policy composition remain conditional on control quality.
 
 Keep the remaining quality, delivery and hardware tasks open. Validate with
 `openspec validate add-episodic-physical-ai-learning-workflows --strict`.
+
+## AutoData generation
+
+Tested unmodified [AutoData 0.2.0](https://github.com/isaac-sim/AutoData/tree/d2ac720d909690956ac4f6aeb6b24fdc48555500)
+from source with the shared interpreter. This was a compatibility probe,
+not an installed dependency. Upstream `autodata_tests/interfaces` passed
+86 embodiment and 126 task/datastream tests. The upstream annotated G1
+DexMimicGen fixture (SHA-256 `c6fe0cea6e240ed0deb952378265d3d5bbe2ed92808a1120a51c47bd0cd0b04d`)
+has five successful source episodes, 1,244 finite 32-value commands and
+one `idle_right` transition per episode. Using `g1_ik_abs.yaml`, both
+absolute wrist targets matched recorded matrices within 1e-6. Converting
+back preserved the 14 interleaved hand and four base commands exactly;
+maximum pose matrix round-trip error was 5.97e-7 or less. These are IK
+inputs, not measured joint motion, AGILE targets or new human demonstrations.
+
+From that source root with the Kit launch environment and source root on
+`PYTHONPATH`, the upstream single-environment CPU case failed before reset:
+
+```bash
+python scripts/generate_dataset.py --env_name IsaacContrib-PickPlace-Locomanipulation-G1-Abs \
+  --alg dexmimicgen --task_descriptor autodata_examples/tasks/g1_pick_place.yaml \
+  --embodiment autodata_examples/embodiments/g1_ik_abs.yaml \
+  --input_file autodata_tests/test_data/annotated_dataset_g1_pick_place_dexmimicgen.hdf5 \
+  --output_file "$OUTPUT/generated.hdf5" --generation_num_trials 1 --num_envs 1 --device cpu --viz none
+```
+
+`register_environment_for_run` imports the Franka rope example even for
+this registered Lab task. Locked Arena `e03955f8` rejects it:
+`AssertionError: FrankaRopeIKEmbodiment must set registry_name in its class body`.
+AutoData references Arena `c7edf3a9`; its release/0.2.0 `4cdb6501` has
+the same generator and environment registration sources as the tested main.
+Need compatible upstream registration before validating generated success,
+replay, annotations, camera alignment and dual export in the shared lock.
+
+The [compatibility matrix](https://isaac-sim.github.io/AutoData/main/pages/quickstart/compatibility_matrix.html)
+does not validate single-arm rigid MimicGen on Newton. SO-101 additionally
+needs a checked pose-to-joint adapter and task-specific subtask annotations.
+The six normalized commands and scripted successes do not satisfy that gate.
