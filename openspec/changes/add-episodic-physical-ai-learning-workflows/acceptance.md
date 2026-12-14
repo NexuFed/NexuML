@@ -627,7 +627,41 @@ contains 18 training and two test successes with 12 failures retained
 separately. Training-only brightness derivatives, [virtual controller
 capture](#simulated-controller-capture) and [native AutoData](#autodata-generation)
 are separate cohorts, not additional independent lift demonstrations.
-No human demonstration or capable learned teacher is claimed for 8.1.
+The later [qualified teacher](#lift-expert-selection-and-independent-conditions)
+is a privileged state PPO on separated lift. Its support does not extend
+to stacking. Human demonstration evidence remains outstanding under 5.4.
+
+`raysubmit_yb72RFX7yxwuWzCE` captured 16/16 successful independent
+collection starts, 2210–2221 train (433 ticks), 2222–2225 test (145).
+`raysubmit_hMSkw8dPXXcph2cN` checked all 16 raw digests and 578 windows
+against both readers including calibration, command provenance, rewards,
+outcomes and padding. The earlier mismatch was source ordering (`#10`
+before `#2`), resolved by matching seed and frame, without changing
+the data. See NexuLibrary `reports/robotics/so101/curriculum-controls.md`
+and `scripted/lift-feedback.sha256` beside it.
+
+For scheduled corrections, `raysubmit_XDaBynw3EesaVXqz` evaluated the
+earlier seed-17 state PPO and the qualified teacher on identical pre-step
+observations. The teacher took over at ticks 5/15/25/40, twice each on
+2230–2237. Seven native successes and one timeout were retained. Raw HDF5
+SHA-256 `09219479eec4b27abcaa5f187d0ca1add5e0d63e250c0df213d0272005bd1c26`.
+The first scratch exporter attempted to mutate a frozen source. Rebuilding
+it with validated curation in `raysubmit_zBWaR6tyq92JnCJ3` preserved all
+415 two-command windows across LeRobot and Lance. Of 245 teacher ticks,
+165 were on successful episodes. All rows remained test-only, including
+the 80 teacher ticks on the timeout. `raysubmit_wpyW3fDsCLLtZGWY` checked
+processed joint targets, pre/post measurements and calibrated RGB against
+the same raw file. These scheduled policy interventions do not establish
+human input, correction benefit or DAgger training.
+
+NexuLibrary `22cacab`, `raysubmit_6vdYHe2JCP2ccYrf`: installed
+`python -I -m nexulibrary.robotics.data.export OUTPUT --test RAW`
+reproduced the 415/245/165 counts from the original verified HDF5.
+Both readers preserved the proposal, correction, exact executed action,
+per-tick eligibility, reset identity and final padding. All transitions
+remain eligible for dynamics and reward analysis. CPU curriculum,
+placement and HDF5 regression: 93 passed, 13 skipped. Task 8.1 covers
+available simulated sources; live input is unavailable as detailed below.
 
 Task 2.1 concerns capture, not teacher selection. The same manager recorder
 uses the native step clock, bounded episodes and named sensor paths. See

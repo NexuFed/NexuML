@@ -102,6 +102,13 @@ diffusion DDIM, 4070 updates   2bc8da0842bdf844aca95b7954b3be75be19a18b243957e3f
 smolvla   20000 updates        21f27495b17f2c1d71f79f2305f8327fbfce36f1e900c17a1b5881838cba4eed
 ```
 
+The qualified privileged PPO teacher also ran from its unchanged seed-17
+package `f4248630d81b54c5cab54d6e727779c59476d5c928be0730401f7314016511c7`
+on `raysubmit_wpyW3fDsCLLtZGWY`. The same command with `state` and
+`--steps 120` completed 120 transitions and three episodes in both modes.
+The worker checked the package before each launch and stopped Viser.
+The evaluation scenario matched the checkout (`8f3eb8d7…`).
+
 ## Stack visual PPO and language playback
 
 Lock `13417fe7…`, `cube_stack/evaluation.py`, `--device cuda:0 --steps 32
