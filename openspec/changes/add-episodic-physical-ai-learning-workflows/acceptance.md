@@ -634,8 +634,8 @@ returned 401. Neither the listing nor the converted target format proves
 access to aligned Pink supervision. LeWAM's two SO-101 cameras and
 Cosmo's wrist and absolute arm targets cannot directly drive this head
 camera and pelvis-frame wrist interface. No compatible asynchronous WAM
-producer was identified; the measured synchronous hold does not qualify
-stale-output rejection, cancellation or multi-rate inference.
+producer was identified. The separate asynchronous probe exercised
+freshness and cancellation only with a constant hold.
 
 ## Native recording coverage
 
@@ -659,6 +659,11 @@ lateral 46/50 paired. All 400 reserved attempts had matched starts and
 no initial cube–robot or cube–cube penetration. Do not scale paired
 supervision: both nominal results missed 45/50. See the private
 `reports/robotics/so101/scripted/stack-spaced-reserved.jsonl`.
+
+NexuLibrary `cc57070`: on 400–449, unchanged paired stacking scored
+47/50, measured grip correction and extra settling each 46/50. Neither
+improved on unchanged, so neither advanced to qualification. See the
+300 matched attempts in `scripted/stack-servo.jsonl`.
 
 `raysubmit_yb72RFX7yxwuWzCE` captured 16/16 successful independent
 collection starts, 2210–2221 train (433 ticks), 2222–2225 test (145).

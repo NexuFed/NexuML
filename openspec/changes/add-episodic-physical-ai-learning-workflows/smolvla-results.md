@@ -97,6 +97,41 @@ exceeded the 50 ms control period. The 12-update smoke failed both goals;
 neither an adequate-budget fit nor generalization to unseen instructions
 is established.
 
+## Held-out wording diagnostic
+
+Recompiled the paired 12-update policy above with its own normalization
+and native processor. Preserved both original token/mask rows and added
+“Stack the red cube on top of the blue cube” and its reverse as rows 2/3.
+All four rows matched native per-text preprocessing. Of 506 state entries,
+only tokens and attention masks changed. CPU first commands matched the
+native sampler on all four lanes. Changing lane zero's wording produced
+cursors `[1,2,2,2]`; all three unaffected second commands matched exactly.
+Four-prompt package SHA-256
+`9b9e5e6d74f7e2f4cda6ed423ddec8c17b3b86e9134bbbbdac0be87a2b4d45cb`.
+
+Separately restored the archived checkpoint and both released weight
+files after verifying their SHA-256 digests. The ordinary `--paraphrases`
+export (`c2dae893110208a6301727832f616147fad8e1fa884de88d042705135ea8d8f2`)
+matched all 506 state entries exactly on isolated CPU reload without Isaac.
+
+Two development passes at seed 166 used one package, four conditions
+and identical initial joints and cube poses within each pass. Verified
+the Arena instruction against the observation index and chunk context
+at every tick of the second pass. Both reverse prompts reached the
+approach and grasp proxy at 0.45 s; neither forward prompt reached
+approach. No lift in either pass. Reconstructed all eight 120-tick
+failure traces. This is one repeated layout, not eight independent starts.
+
+```text
+Report SHA-256, original and instrumented
+0f0a73c92b26c24999e5c9f78581307483ce6e72f0f947010ee2a3f79200a33b
+eabefc982bbb34c45608c3e3ff093598a4577703895576d23c062de429145ba7
+```
+
+NexuLibrary `159e6b5` defines the prospective paired 20,000-update
+comparison. It requires a qualified stack teacher; the smoke checkpoint
+cannot establish physical instruction following.
+
 ## Autonomous capture and playback
 
 NexuML `708942c0`, NexuLibrary `8335f5c`. The paired package omitted
