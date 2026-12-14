@@ -96,3 +96,30 @@ Both reported 970,407,936 bytes peak Torch CUDA allocation. Tail latency
 exceeded the 50 ms control period. The 12-update smoke failed both goals;
 neither an adequate-budget fit nor generalization to unseen instructions
 is established.
+
+## Autonomous capture and playback
+
+NexuML `708942c0`, NexuLibrary `8335f5c`. The paired package omitted
+evaluation options. Collection previously failed before launch; it now
+supplies its own single-episode settings before resolving the environment.
+Placement tests: 46 passed, three simulator cases skipped.
+
+Ran `python collect.py OUTPUT --policy PACKAGE --seed 166` in
+`so101/cube_stack` once per order, adding `--reverse` for blue on red.
+Both produced 120 finite six-axis commands, native truncation and no
+success. Both retained the same package SHA-256 and reset group. With
+`NEXUML_SO101_MODEL=smolvla` and the matching `NEXUML_SO101_ORDER`,
+`nexuml play PACKAGE --scenario-file evaluation.py --device cuda:0
+--steps 32 --seed 166` finished headless forward and with `--viewer
+viser` reverse. These were unscored playback runs.
+
+Exported both failures as test only, with the original 96-frame seed
+162 capture as train. Standard LeRobot and Lance matched exactly on
+metadata, instructions, provenance, both truncations and all 336 ACT
+windows including padding. No policy trained on this diagnostic export.
+
+```text
+HDF5 SHA-256
+forward 6f4952b361385ab67ef74ab3e8007bdb62d8aad43e2f4066312d2d13dc1688f4
+reverse c3b9f81e64bf7f2f5ebf452e021c6c7ea836d2331fc2045cd44558dfaf3c95ec
+```
