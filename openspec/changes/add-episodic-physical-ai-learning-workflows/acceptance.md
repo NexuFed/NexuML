@@ -309,13 +309,14 @@ include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 
 At this snapshot 44 of 58 target Python paths exist literally. The other
 14 comprise one differently named Diffusion scenario and 13 missing
-entries. Fourteen additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (59 files total including NexuLibrary
-`80cfd8b`). D passed 153 tests
+entries. Fifteen additional paths cover joint SAC, separated lift, physical
+tray and continuous sequencing (60 files total including NexuLibrary
+`7d7ec54`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
+| `pick_lift_spaced/distillation` | T, `NEXUML_SO101_TEACHER`; evaluation uses `vision` | Same actor, task and bindings as scratch visual PPO. Verified the learner freezes an actual converted state package and the rollout takes only joints, velocities and front RGB. Curriculum selection 34 passed, eight skipped. Training awaits the teacher floors. |
 | `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. At 262,144 frames, seeds 17/42/73: original clone → PPO 2/50, 1/50, 1/50; ±0.1 jaw clone → PPO 37/50, 8/50, 16/50 (mean 40.67%, range 16–74%). None met the 45/50 teacher screen. |
 | `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `611d4ae`; front RGB and joint actor, object and clock critic-only. Seed 17, 262,144 frames, 13 approaches, eight grasp proxies, no lifts on 50 validation starts. All 6,000 failure ticks verified. The separate privileged clone matched its PPO initialization on 61,897 commands; this does not qualify a teacher. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
@@ -341,10 +342,22 @@ offline. The five recording digests above were checked against the files.
 | Other workflow | Command / evidence | Status |
 |---|---|---|
 | `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` and `velocity-trajectory.jsonl` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Replayed original weights on the AutoData lock: 48/50 vs 50/50 falls, mean trajectory planar errors 0.931 vs 0.929 m/s and yaw errors 2.886 vs 3.734 rad/s. Same seeds, not new independent trials or whole-body motion tracking. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
-| `unitree_g1/motion_tracking/{ppo,evaluation}` | NexuLibrary `80cfd8b`, `tests/robotics/benchmarks/stage_g1_tracking.sh`, `reports/robotics/unitree_g1/motion-tracking.md` | Native CPU check passed on Lab 3.0 with the maintained task, loader and self-collision reward staged from `dadafc68`. Verified handless USD, all 464 reference frames, 29 default-relative joint targets in radians (scale = 0.25 × effort limit / stiffness), seeded phase and joint reset, native termination flags and pre-reset errors. G1 selection 3 passed, 1 skipped (GPU velocity). Matched GPU fits and independent comparison pending. |
+| `unitree_g1/motion_tracking/{ppo,evaluation}` | NexuLibrary `80cfd8b`, `tests/robotics/benchmarks/stage_g1_tracking.sh`, `reports/robotics/unitree_g1/motion-tracking.md` | Native CPU check passed on Lab 3.0 with the maintained task, loader and self-collision reward staged from `dadafc68`. Verified handless USD, all 464 reference frames, 29 default-relative joint targets in radians (scale = 0.25 × effort limit / stiffness), seeded phase and joint reset, native termination flags and pre-reset errors. G1 selection 3 passed, 1 skipped (GPU velocity). First GPU comparison below. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray checks, full worker CartPole cycle and eight CLI spectator tests passed on worker ext4. Independent Arena jobs ran on different workers without time overlap. Distributed Ray Train remains open. |
+
+### G1 tracking comparison
+
+NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
+`raysubmit_P8rRjKurc2TBy7SH` used the pre-split tracking factory and the
+same handless asset. At 262,144 transitions, NexuML PPO lost tracking on
+39/50 vs RSL-RL 38/50 (paired +2 points, 95% interval 0 to 6). All
+losses were extremity height violations, not counted as falls. All 50
+phases and 71-value initial states paired exactly. The 11 NexuML and
+12 RSL-RL truncations started near clip end; neither proves a complete
+spin-kick. Both playback modes reached 32 steps at 11100 and Viser
+stopped. Separate continuation reached 266,240 frames and 4,160 updates.
 
 ## Source catalogue reconciliation
 
@@ -516,6 +529,18 @@ stack (676 eight-command rows) and G1 AutoData training capture (1,036
 Width alone cannot establish compatible command semantics. Upstream
 `test_arena_{episode_boundaries,locomotion_path,recording_validation}.py`:
 48 passed, including wrong rank and quaternion convention checks.
+
+The [pinned workflow's embodiment table](https://github.com/nvidia-isaac/GR00T-E2E-Reference-Workflow/blob/eb48c112abbf712b8fc6046e750effe24361528e/docs/reference/development.md)
+distinguishes 23-value Pink recording commands from 43 converted joint
+targets and 50-value joint-mode evaluation actions. The published model
+groups are 31 state / 35 action values. The dataset listing at `36234f4b`
+contains converted LeRobot metadata; unauthenticated `meta/modality.json`
+returned 401. Neither the listing nor the converted target format proves
+access to aligned Pink supervision. LeWAM's two SO-101 cameras and
+Cosmo's wrist and absolute arm targets cannot directly drive this head
+camera and pelvis-frame wrist interface. No compatible asynchronous WAM
+producer was identified; the measured synchronous hold does not qualify
+stale-output rejection, cancellation or multi-rate inference.
 
 ## Native recording coverage
 
