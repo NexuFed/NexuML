@@ -550,6 +550,11 @@ reduced validation success from 71.33% to 56% (27, 36, 21 of 50),
 paired −15.33 points [−23.33, −8]. Verified first-two-command parity,
 changed replanning, all 150 outcomes and 7,920 failure ticks.
 
+NexuLibrary `21c5f12`: stride 4 → 8 at the same weights preserved the
+first four commands and changed the fifth. Sustained 36/38/33 of 50
+respectively, mean 71.33%, paired 0 points [−10.67, 10.67]. Verified
+150 outcomes and 5,110 failure ticks. End the stride screen; retain four.
+
 NexuLibrary `777c1c0`: the final stride-four continuation to 69,111
 updates scored 37, 45 and 47 of 50 on validation, mean 86% (74–94%),
 paired +14.67 points [6, 23.33] versus 46,074. Verified all optimizer
@@ -593,8 +598,16 @@ processed targets equaled joint targets and were within named limits.
 Measured pre/post positions aligned exactly across ticks; maximum finger
 limit overshoot 1.09e−7 rad rounded up. HDF5 SHA-256
 `3fafd4e4226fda6b5bc5208eb6433f5b5b2ade30c699c01282ce75cdba523e6d`.
-Unsuccessful hold, 16.26 wall ticks/s. No learned high-level commands,
-freshness or cancellation proof, or real-time end-to-end pass.
+Unsuccessful hold, 16.26 wall ticks/s.
+
+Separate asynchronous hold probe (NexuLibrary `da49089`, `apple.md`
+and `apple-hold-timing.json`): CPU policy every five simulated ticks,
+50 Hz Pink/AGILE. Verified queued cancellation, rejection of an in-flight
+pre-reset result, cleared recurrent state, tick and wall expiry, and all
+4,300 applied targets. Of 100 ticks, 58 used fresh results and 42 used
+the identical recorded hold. Controller p95 2.681 ms (one miss), full
+tick p95 33.846 ms (100 misses against 20 ms). No real-time pass or
+compatible learned G1 WAM producer; 3.6 stays open.
 
 On the synced `13417fe7…` interpreter, the pinned workflow's unmodified
 `tools/simulation/check_arena_recording.py --dataset g1_wbc_agile_pink=hold.hdf5`
