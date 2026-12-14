@@ -316,7 +316,7 @@ offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
-| `pick_lift_spaced/distillation` | T, `NEXUML_SO101_TEACHER`; evaluation uses `vision` | Same actor, task and bindings as scratch visual PPO. Verified the learner freezes an actual converted state package and the rollout takes only joints, velocities and front RGB. Curriculum selection 34 passed, eight skipped. Training awaits the teacher floors. |
+| `pick_lift_spaced/distillation` | T, `NEXUML_SO101_TEACHER`; evaluation uses `vision` | Same actor, task and bindings as scratch visual PPO. Verified the learner freezes an actual converted state package and the rollout takes only joints, velocities and front RGB. Curriculum selection 34 passed, eight skipped. The reserved teacher comparison below qualifies seed 17 for supervision. |
 | `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. At 262,144 frames, seeds 17/42/73: original clone → PPO 2/50, 1/50, 1/50; ±0.1 jaw clone → PPO 37/50, 8/50, 16/50 (mean 40.67%, range 16–74%). None met the 45/50 teacher screen. |
 | `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `611d4ae`; front RGB and joint actor, object and clock critic-only. Seed 17, 262,144 frames, 13 approaches, eight grasp proxies, no lifts on 50 validation starts. All 6,000 failure ticks verified. The separate privileged clone matched its PPO initialization on 61,897 commands; this does not qualify a teacher. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
@@ -507,7 +507,21 @@ per seed yielded 50/50, 49/50 and 49/50 on validation. Mean 98.67%,
 paired gain +18.67 points [11.33, 27.33] vs the million-frame runs.
 Verified 39,072 updates per optimizer, eight changed actor tensors per
 fit, three ledger digests and 240 failed ticks. All three passed the
-validation screen; teacher qualification requires reserved scores.
+validation screen.
+
+NexuLibrary `83ebe10`, `scripted/lift-teacher.jsonl`: the same three
+privileged PPO exports passed the reserved v2 benchmark (50, 49, 50),
+confirmation (49, 50, 50) and signed lateral shift (47, 50, 49), each
+out of 50. Control scores were 49, 50, 45. Paired lateral effect +1.33
+points [−2.67, 5.33]. Checked all 600 starts against the contact-audited
+reference, all 1,365 failure ticks and separation from the 1,073 recorded
+cohort. This qualifies state teachers for lift, not visual deployment.
+
+Stack development (`9720d3b`) compared four scripted variants on
+the same 50 starts in both orders. Only 6–11 starts succeeded in both
+orders per variant. With a short level carry, 42/44 attempts succeeded
+below 20° jaw-to-face mismatch and 0/45 at ≥25°. These 400 attempts
+are diagnostic only.
 
 NexuLibrary `9f13549`, `scripted/lift-paired-development.jsonl`: matched
 250 development trials at 250–299, seed 17. PPO-262144 control/lateral
