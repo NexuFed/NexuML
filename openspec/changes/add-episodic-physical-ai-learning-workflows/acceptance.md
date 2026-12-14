@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `5d9650ac`, NexuLibrary `49c8e10`, NexuMLTutorial
+Snapshot: NexuML `36ed0b7a`, NexuLibrary `1ea53ec`, NexuMLTutorial
 `dc49539`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -38,9 +38,14 @@ uv pip install --python "$P" --no-deps ../NexuLibrary
 uv pip check --python "$P"
 ```
 
-`pip check` is **not clean**: 12 findings across 414 installed packages.
+On `2d6921c2…`, `pip check` is **not clean**: 12 findings across 414 installed packages.
 In addition to the prior 11, the sibling installed with `--no-deps`
 requires `timm>=1.0`, locked for classic but absent in this profile.
+Lock `13417fe7bcbb59b4e92db72b3424ca14eec9d2b46d2b505e42d4e363b1975b3c`
+adds the existing timm 1.0.32 resolution to `physical-ai`. No package
+versions changed. Lock check and sync dry run passed; local installation
+waits for the active qualification processes. Regenerating the CUDA 12.8
+container lock changed only the input fingerprint. Packaging checks: 37 passed.
 Review the root `override-dependencies` on upgrades: Sim core/filelock,
 Lab/Transformers, kernel/Click and WebSockets, robot/CPU ONNX Runtime,
 LeRobot/single OpenCV provider, TorchCodec/NPP, Hydra, packaging, urllib3
@@ -67,6 +72,15 @@ whole subprocess tree. Local packaging tests verify URL expansion,
 inherited settings and cleanup. This is a Ray Jobs entrypoint with local
 execution inside the job; distributed Ray Train also needs a compatible
 cluster version (dashboard 2.57.0 versus locked 2.58.1).
+
+Retry `raysubmit_s8zkbYqeiqYkSpE6` **succeeded** with the same resources
+and `2d6921c2…` lock. Stock worker Python 3.12.13, uv 0.12.1, Git 2.34.1.
+The per-run sync prepared 410 packages in 31m42s, including the locked
+Arena and AutoData Git revisions, Isaac Lab 3.0.0, Sim 6.2.0.0, LeRobot
+0.7.1, LanceDB 0.42.1 and Torch 2.11.0+cu130. Ordinary LeRobot offline fit
+on `cuda:0` completed 16 optimizer steps; test action MSE 1.065914. The
+worker reported the step-16 checkpoint and inference package. No simulator
+startup appeared in logs; that alone does not establish import isolation.
 
 ## Commands and checks
 
@@ -164,7 +178,7 @@ offline. The five recording digests above were checked against the files.
 | `unitree_g1/motion_tracking/{ppo,evaluation}` | Missing; [native audit](baseline.md#g1-native-flat-velocity-tracking) | Pinned Lab lacks MotionLoader and separately qualified tracking asset. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
-| Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray functional checks, historical remote CartPole only. `/tmp/ray` overlay blocks ext4 CLI fixture. Parallel Arena and full cluster qualification open. |
+| Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray functional checks and stock-worker unified CartPole fit above. `/tmp/ray` overlay blocks ext4 CLI fixture. Parallel Arena and full cluster qualification open. |
 
 ## Source catalogue reconciliation
 
@@ -360,6 +374,17 @@ eight-attempt rerun. After disk exhaustion during conversion, the installed
 environment exported the preserved HDF5 files. Both readers matched all
 2,160 rows; the 43 applied targets matched processed targets after joint-name
 reordering. Success counts were again 4/4 and 1/4.
+
+Fresh generation and conversion using installed AutoData (`1ea53ec` in
+NexuLibrary) reproduced the counts and both readers matched 2,160 rows.
+Independently checked eight distinct starts, attempt labels, moving camera
+poses and all 43 applied channels. SHA-256:
+
+```
+train/generated.hdf5       a129d61d3a362e6a45ece58332346d48dac5ac2d8bd91b8d5565a3e63fee3141
+test/generated.hdf5        7d7e077687f455fa2e0f006c3d7cbc7ecee402ab22cdcd4414e75a75adab1a63
+test/generated_failed.hdf5 95d151e5ef3a72bcc4c7d7a2daa5ee014d48804c0540881a5969a9635d6bc4c1
+```
 
 The [compatibility matrix](https://isaac-sim.github.io/AutoData/main/pages/quickstart/compatibility_matrix.html)
 does not validate single-arm rigid MimicGen on Newton. On CPU PhysX,

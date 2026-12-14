@@ -89,7 +89,7 @@ studio = [
 # Gives the workspace lock one PyTorch wheel family without pinning editable consumers.
 workspace-cuda130 = ["torch", "torchaudio", "torchvision", "torchcodec"]
 # Primary Physical AI workspace; use scripts/sync_physical_ai.py for its source-build allowlist.
-physical-ai = ["nexuml[robotics]", "isaaclab-arena", "autodata"]
+physical-ai = ["nexuml[robotics]", "isaaclab-arena", "autodata", "timm>=1.0"]
 # Learners and test jobs that need reinforcement without a native simulator.
 rl-worker = ["nexuml-library>=0.2,<0.3", "torchrl>=0.14", "gymnasium>=1", "ray[default,train]>=2.57,<2.59"]
 # Newton/MJWarp headless workers use Lab without the Isaac Sim/Kit extra.

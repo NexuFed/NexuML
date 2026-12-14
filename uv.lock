@@ -3574,6 +3574,7 @@ physical-ai = [
     { name = "autodata" },
     { name = "isaaclab-arena" },
     { name = "nexuml", extra = ["robotics"] },
+    { name = "timm" },
 ]
 rl-worker = [
     { name = "gymnasium" },
@@ -3655,6 +3656,7 @@ physical-ai = [
     { name = "autodata", git = "https://github.com/isaac-sim/AutoData.git?branch=main" },
     { name = "isaaclab-arena", git = "https://github.com/isaac-sim/IsaacLab-Arena.git?branch=main" },
     { name = "nexuml", extras = ["robotics"], editable = "." },
+    { name = "timm", specifier = ">=1.0" },
 ]
 rl-worker = [
     { name = "gymnasium", specifier = ">=1" },
