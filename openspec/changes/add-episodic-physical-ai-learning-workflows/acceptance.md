@@ -82,6 +82,13 @@ on `cuda:0` completed 16 optimizer steps; test action MSE 1.065914. The
 worker reported the step-16 checkpoint and inference package. No simulator
 startup appeared in logs; that alone does not establish import isolation.
 
+The separate end-to-end harness `raysubmit_Cy3sL82HtzhvpM5e` used
+`13417fe7…` but omitted the SDK profile's worker-local cache variables.
+Extraction of `py-spy` failed with errno 5 flushing `/mnt/data/uv-cache`
+on the JuiceFS claim before training. Use the existing profile settings
+(`UV_CACHE_DIR=/tmp/ray/uv-cache`, hardlinks, four downloads, 600 s
+HTTP timeout) for the install, reserving `/mnt/data` for durable outputs.
+
 ## Commands and checks
 
 Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**
@@ -146,12 +153,14 @@ include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 
 At this snapshot 42 of 58 target Python paths exist literally. The other
 16 comprise one differently named Diffusion scenario and 15 missing
-entries. Twelve additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (55 files total). D passed 153 tests
+entries. Thirteen additional paths cover joint SAC, separated lift, physical
+tray and continuous sequencing (56 files total including NexuLibrary
+`90b7711`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
+| `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `90b7711`; matching Arena contract, RGB and joint actor, object and clock critic-only. Curriculum selection 31 passed, 8 skipped. Native score pending. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
 | `joint_reach/{td3,sac}` | T/E, B, [off-policy runs](off-policy-results.md) | New; both continued 4,096→8,192 frames. TD3 transfer 0/3, 0/3, 1/3. SAC is additional joint-reach coverage. |
 | `end_effector_reach`, `object_reach`, `pick_lift`, `pick_place`: each `ppo,evaluation` | T/E, B; `tests/robotics/benchmarks/so101_scripted.py TASK development OUT.jsonl` in sibling | New; four 4,096-frame PPO checks 0/1 each. Original IK 50, 48, 32, 20 successes /50 respectively. Level-wrist lift 47/50 development, 44/50 benchmark, 45/50 confirmation and 44/50 shifted. Reset contact audit flagged overlaps; see private `reports/robotics/so101/curriculum-controls.md`. No teacher qualification. Region is not a tray. |
@@ -240,6 +249,18 @@ the independent teacher floor on both reserved suites and the shifted set.
 through two separate local Ray GPU workers at 262,144 frames / 64 batches.
 9000 and 9001 both failed with complete 120-tick traces. One GPU serialized
 the workers; supported cluster concurrency remains open.
+
+### ACT repeats on validation, not the reserved suites
+
+NexuLibrary `d24fcca`, `scripted/lift-repeat-validation.jsonl` and
+`curriculum-controls.md`. On 208 demonstrations, 4,070 updates, seed
+17/42/73 scored 12/50, 20/50 and 14/50. Same 50 validation starts,
+unweighted mean **30.67%**, range 24–40%. Four starts succeeded with
+all three policies, 18 with none. No seed selected. Verified matching
+resolved configurations except seed/output, actual optimizer LR 0.0001,
+105 optimizer counters per repeat, exact selective-reset export parity,
+both repeat state hashes and 66 complete repeat failure traces. The
+80% nominal lift target remains unmet.
 
 ## Native recording coverage
 
@@ -394,6 +415,35 @@ The stock world-frame gripper observations are not base-frame IK commands.
 The reconstructed gripper world position matched within 1e-6 m. Across
 eight virtual commands the maximum component error was 5.97e-8, applied
 joint-target error 4.06e-6 rad and measured position error 4.77e-7 rad.
-Neither attempt activated `grasp_1`, `stack_1` or `grasp_2`. Successful
-IK-Abs sources with valid ordered boundaries and generated trajectories
-are still needed. Six-command Newton scripted successes cannot substitute.
+Neither virtual attempt activated `grasp_1`, `stack_1` or `grasp_2`.
+
+### Native automatic annotation on CPU PhysX
+
+The separate three-cube IK-Abs source uses a common tool point 100 mm
+along local −Z for the gripper IK and measured frame. Five attempts at
+166–170 lasted 338/354/338/248/354 ticks. Only 166 and 168 succeeded,
+both at zero-based frame 337. AutoData replay accepted those two and
+rejected all three failures. Commands and every recorded initial state
+field matched exactly. `grasp_1 → stack_1 → grasp_2` boundaries were
+42/171/220 and 42/161/220. Source SHA-256
+`707b33fdd82964f5d6a48e8e49ee24290c1d65813f15e435432870e84864ef2b`;
+annotated `1bca7266bb020f9bbb12052f8abf7698c919a711cd33e8675a999247d9560345`.
+Broad reset MimicGen failed 4/4. Local independent ±2 mm XY variation
+around each parent yielded 1/4 train and 1/4 test successes in a
+low-dimensional probe. This does not qualify a stacking teacher.
+The low-dimensional probes used annotated input `92232cbc96a36c489231311a585212a3db40e8435825649b97adfa3be607b6f2`;
+all datasets matched the later `1bca7266…` input, which also records seeds.
+
+On G1 the separate `object_lifted` signal uses Isaac's `object_is_lifted`
+at 0.7996 m, 100 mm above nominal start. It does not claim to reconstruct
+`idle_right`. Native replay accepted original demos 0, 1, 2 and 4 and
+rejected 3 for missing final success. The first crossings at 84, 84, 84
+and 109 matched the exported signals; all four ended in success and
+preserved every command. Original demo 4 became replay demo 3. Match
+by command bytes, not renumbered IDs.
+
+Checked both target and measured end-effector matrices on all five
+original G1 episodes and all six accepted G1/SO-101 replays. Position
+columns matched exactly and rotation errors were below 1e-6. Original
+G1 wrist observations use WXYZ, commands use XYZW; both use XYZW on
+fresh Lab 3.0 replay. The original matrix representation is unchanged.
