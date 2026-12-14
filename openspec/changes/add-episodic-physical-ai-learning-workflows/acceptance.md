@@ -550,6 +550,13 @@ reduced validation success from 71.33% to 56% (27, 36, 21 of 50),
 paired −15.33 points [−23.33, −8]. Verified first-two-command parity,
 changed replanning, all 150 outcomes and 7,920 failure ticks.
 
+NexuLibrary `777c1c0`: the final stride-four continuation to 69,111
+updates scored 37, 45 and 47 of 50 on validation, mean 86% (74–94%),
+paired +14.67 points [6, 23.33] versus 46,074. Verified all optimizer
+counters and moments, selective resets, package hashes, 150 outcomes
+and 2,375 failure ticks. End this budget series. Seed 17 missed the
+40/50 minimum; the reserved suites stay closed for these models.
+
 ## Independent G1 manipulation scoring (6.1)
 
 NexuLibrary `cd1fd35` extends the same Arena evaluator used for SO-101.
