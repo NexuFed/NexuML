@@ -475,6 +475,13 @@ actor tensors per fit, three worker ledger digests and 3,600 failure
 ticks. No seed reached the 45/50 teacher screen. See also [stack visual
 PPO and language playback](viewing-results.md#stack-visual-ppo-and-language-playback).
 
+NexuLibrary `f4f0aa0`, `scripted/lift-jaw-five.jsonl`: 5,001,216 frames
+per seed yielded 50/50, 49/50 and 49/50 on validation. Mean 98.67%,
+paired gain +18.67 points [11.33, 27.33] vs the million-frame runs.
+Verified 39,072 updates per optimizer, eight changed actor tensors per
+fit, three ledger digests and 240 failed ticks. All three passed the
+validation screen; teacher qualification requires reserved scores.
+
 NexuLibrary `9f13549`, `scripted/lift-paired-development.jsonl`: matched
 250 development trials at 250–299, seed 17. PPO-262144 control/lateral
 37/50 each (five gains, five losses); ACT-23037 control 27/50, lateral

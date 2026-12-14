@@ -69,6 +69,19 @@ PPO     5b78194b92a63dc7d7b7c28da17538723f35bfe71e09fec86de0b1fb3043d2bf
 student d8f13ce5dc1bcfe5e8391ffaf60891fb01872b690e6051a04d154920c35d5396
 ```
 
+For the handless motion reference, use the staged task and environment
+variables in NexuLibrary's `configs/robotics/README.md` and run:
+
+```bash
+"$P" -m nexuml play "$PACKAGE" --scenario-file "$R/unitree_g1/motion_tracking/evaluation.py" \
+  --device cuda:0 --steps 32 --seed 11100 --viewer viser
+```
+
+Stock job `raysubmit_5eWigbUH1fe16bnZ` used package SHA-256
+`c033e768ca249bf717f95433e96a3c0f49152f09ee67940957e51efb65e00275`
+for `headless` and `viser`. Both ended at 32 transitions, two episodes,
+and Viser stopped. See [independent tracking scores](acceptance.md#g1-tracking-comparison).
+
 ## Separated lift package playback
 
 Ran `nexuml play PACKAGE --scenario-file so101/pick_lift_spaced/evaluation.py
