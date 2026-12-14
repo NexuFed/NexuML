@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `dcb59514`, NexuLibrary `240acaf`, NexuMLTutorial
+Snapshot: NexuML `69896914`, NexuLibrary `d397cbc`, NexuMLTutorial
 `88746c5a19a3ad30f570da057c77b576ff04a16b`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -182,6 +182,23 @@ and multi-rate policy composition remain conditional on control quality.
 
 Keep the remaining quality, delivery and hardware tasks open. Validate with
 `openspec validate add-episodic-physical-ai-learning-workflows --strict`.
+
+## Lift expert selection and independent conditions
+
+Task 7.4 qualifies the separated lift **IK collection expert only**.
+The three baseline seeds and four single-factor screens per state method
+produced zero successful lifts in 700 validation attempts (50 per run).
+See private `scripted/lift-variants-validation.jsonl` for the six new
+arm-range, horizon and reward runs. Even nine seconds yielded no lift.
+Per `curriculum-v1.md`, no variant passed the nonzero validation criterion
+for repeats or 1M/5M/10M frames. No larger-budget result or progression
+to harder learned control is claimed. The revised scripted task exceeded
+the independent teacher floor on both reserved suites and the shifted set.
+
+`scripted/lift-ray-conditions.jsonl` records baseline PPO-17 dispatched
+through two separate local Ray GPU workers at 262,144 frames / 64 batches.
+9000 and 9001 both failed with complete 120-tick traces. One GPU serialized
+the workers; supported cluster concurrency remains open.
 
 ## AutoData generation
 
