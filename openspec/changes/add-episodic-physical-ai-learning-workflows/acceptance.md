@@ -47,6 +47,21 @@ by hand. The two WAM sources are **not installed by this lock**. The
 local verification only. User-published reviewed Git revisions and an
 installed Ray worker run remain necessary. No second runtime qualified.
 
+### Stock worker: unified CartPole submission
+
+Job `raysubmit_GhpDvHmW9h2W9F6c` requested one CPU, one GPU and
+`pool_gpu_workers:0.01` with the candidate lock above. Staged six local
+CartPole episodes and the ordinary LeRobot reader. The dashboard log
+WebSocket disconnected (1006); the HTTP job record and logs subsequently
+confirmed failure **before training**. During `git submodule update
+--recursive --init`, AutoData → Arena → Isaac-GR00T and IsaacLab used
+SSH and failed host-key verification despite the command-scope HTTPS
+rewrite. The sync helper now supplies a temporary Git config for the
+whole subprocess tree. Local packaging tests verify URL expansion,
+inherited settings and cleanup. This is a Ray Jobs entrypoint with local
+execution inside the job; distributed Ray Train also needs a compatible
+cluster version (dashboard 2.57.0 versus locked 2.58.1).
+
 ## Commands and checks
 
 Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**

@@ -1,11 +1,43 @@
 """Robotics opt-in metadata stays separate from consumer environment selection."""
 
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tomllib
 
 from packaging.requirements import Requirement
 from packaging.version import Version
+
+
+def test_sync_rewrites_nested_git_urls_without_mutating_user_config(tmp_path):
+    config = tmp_path / "existing config"
+    original = "[user]\n\tname = Existing\n"
+    config.write_text(original)
+    uv = tmp_path / "uv"
+    uv.write_text(
+        """#!/bin/sh
+set -eu
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+cd "$(dirname "$UV_PROJECT_ENVIRONMENT")"
+test "$(git config --get user.name)" = Existing
+git ls-remote --get-url git@github.com:NVIDIA/Isaac-GR00T.git
+echo "$GIT_CONFIG_GLOBAL"
+"""
+    )
+    uv.chmod(0o700)
+    url, overlay = subprocess.check_output(
+        [sys.executable, "scripts/sync_physical_ai.py", tmp_path / "env"],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GIT_CONFIG_GLOBAL": str(config),
+        },
+        text=True,
+    ).splitlines()
+    assert url == "https://github.com/NVIDIA/Isaac-GR00T.git"
+    assert not Path(overlay).exists()
+    assert config.read_text() == original
 
 
 def test_install_tiers_compose_library_features():
