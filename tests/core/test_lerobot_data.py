@@ -623,6 +623,7 @@ class TestLocalLeRobot:
         dataset = module.dataset
         assert isinstance(dataset, SuperDataset)
         assert len(dataset) == 12
+        assert dataset.modality == "robot"
         assert dataset.label_names == []
         assert dataset.meta is not None
         assert set(dataset.meta["index"]) == set(range(3, 9))
