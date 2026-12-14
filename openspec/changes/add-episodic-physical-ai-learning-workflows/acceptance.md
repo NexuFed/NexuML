@@ -166,7 +166,29 @@ Viser stopped. Independent Arena startup failed because the submission
 did not propagate the Kit license setting. Checkpoint SHA-256
 `efd1f182c69bb657dc3e5dd7153367650746d0711025463f034d6e8ff2bb493d`.
 
-### Completed local and Ray Jobs command checks (10.6)
+### Completed local and Ray Jobs command checks (6.3, 10.6)
+
+Repeated the integrated cycle locally using the synced `.venv`, identical
+lock and tutorial scripts. The six-episode native HDF5 matched the worker
+byte-for-byte (`a95f415a…`). Both local CUDA fits imported none of
+`isaaclab`, `isaacsim`, `omni.kit.app`. Four optimizer slots and four
+weights advanced 16→24. MSE, both evaluation returns, playback lengths,
+port reuse and all 96 reader comparisons matched the worker results below.
+Local step 24 SHA-256:
+
+```text
+ckpt 61bad5627589acb6ea14bc10a360b9aa62be75d0e159cfd7b7fe5e841aa666cf
+pkg  7decd849bd2fa23a60aa4b7b16ebd946084e0a2950df05c777c31a3d3da72376
+```
+
+The native runtime keeps actions and observations on the simulation
+device. `_isaaclab_viser.py` uses the simulation device and selected
+lanes without adding a host copy of the training batch. CPU-only RGB,
+Viser, runtime, definition, training spectator and playback regression:
+285 passed, 21 skipped. See [browser isolation](viewing-results.md#live-runs)
+and [bounded recording](viewing-results.md#bounded-joint-reach-media)
+for live checks. This qualifies the execution paths, not connected
+Ray Train or installation of the two unpublished WAM packages (0.6).
 
 `raysubmit_X8RzuWNMU9Y7xKz3` completed the entire public cycle in
 `/mnt/data/nexuml-runs/episodic-cycle-c112da429213` using `13417fe7…`
