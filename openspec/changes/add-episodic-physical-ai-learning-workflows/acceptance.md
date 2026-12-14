@@ -456,3 +456,27 @@ two-command windows. The lift cohort, not these fixed-length derivatives,
 provides timing and grasp variation. No reserved scoring seeds entered
 either training set. `f204236` also fixes brightness suite selection for
 visual PPO by checking video modality. Curriculum: 32 passed, 8 skipped.
+
+### Shared AutoData qualification
+
+NexuLibrary `ac548ed`, `tests/robotics/benchmarks/run_autodata.sh`;
+see `reports/robotics/unitree_g1/autodata.md` and the SO-101 report
+above. Tested installed lock `2d6921c2…`, one CPU PhysX environment
+and RTX cameras. The maintained APIs, not the broken stock CLI, ran
+all three paths. No conversion of joint policies to Cartesian commands.
+
+| Mode | Train / test native successes | Matched LeRobot/Lance windows |
+|---|---|---:|
+| SO-101 20 Hz stack | 1/4, 1/4 | 1,795 |
+| G1 50 Hz original `idle_right` | 4/4, 1/4 | 2,160 |
+| G1 50 Hz automatic `object_lifted` | 2/4, 2/4 | 1,642 |
+
+Verified original and annotated file hashes, action bytes, disjoint
+parent groups, all attempts, measured joint paths, calibrated images,
+current/next command windows and terminal padding. The G1 variants
+shared both parent digests and all eight initial object positions by
+attempt. Count neither as additional independent starts. Deliberately
+duplicating a parent, action digest or generation seed or changing the
+annotated digest failed before export. HDF5 and LeRobot regression:
+81 passed. This qualifies native generation and annotation, not human
+teleoperation, Newton MimicGen or Apple-to-Plate controller transfer.
