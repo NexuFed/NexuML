@@ -466,6 +466,16 @@ freshness or cancellation proof, or real-time end-to-end pass.
 
 ## Native recording coverage
 
+For 4.3, the [separate feedback run](#act-repeats-on-validation-not-the-reserved-suites)
+combines scripted IK and trained PPO in one fully simulated dual export.
+The 580-window check covers every frame of all nine episodes. Only IK
+supplies supervision there. The earlier diagnostic PPO stack export
+contains 18 training and two test successes with 12 failures retained
+separately. Training-only brightness derivatives, [virtual controller
+capture](#simulated-controller-capture) and [native AutoData](#autodata-generation)
+are separate cohorts, not additional independent lift demonstrations.
+No human demonstration or capable learned teacher is claimed for 8.1.
+
 Task 2.1 concerns capture, not teacher selection. The same manager recorder
 uses the native step clock, bounded episodes and named sensor paths. See
 the [diagnostic PPO teacher](baseline.md) (20 successful, 12 failed stack
