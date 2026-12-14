@@ -43,8 +43,13 @@ In addition to the prior 11, the sibling installed with `--no-deps`
 requires `timm>=1.0`, locked for classic but absent in this profile.
 Lock `13417fe7bcbb59b4e92db72b3424ca14eec9d2b46d2b505e42d4e363b1975b3c`
 adds the existing timm 1.0.32 resolution to `physical-ai`. No package
-versions changed. Lock check and sync dry run passed; local installation
-waits for the active qualification processes. Regenerating the CUDA 12.8
+versions changed. Lock check and local `--dev` sync passed. Reinstalled
+NexuLibrary without dependencies. `uv pip check` now reports 11 findings
+across 415 packages; timm is resolved. In one isolated process, imported
+timm, NexuLibrary, LeRobot, TorchRL, LanceDB, ACT, Diffusion and SmolVLA
+without loading Isaac Lab, Isaac Sim or Kit, then imported AutoData,
+Isaac Lab and Arena. Installed curriculum tests: 33 passed, eight skipped.
+Regenerating the CUDA 12.8
 container lock changed only the input fingerprint. Packaging checks: 37 passed.
 Review the root `override-dependencies` on upgrades: Sim core/filelock,
 Lab/Transformers, kernel/Click and WebSockets, robot/CPU ONNX Runtime,
@@ -202,6 +207,20 @@ Raw reports remain under `/mnt/data/nexuml-runs/`:
 ```text
 raysubmit_JYspWsw1SSCvFLS7 episodic-condition-9000-469dee852911/report.json ca75e7e7c08eff38299cc23c16e2cb25493835f9327f576f59e4aada27d60d44
 raysubmit_mUCLhU1rYFpFgeTm episodic-condition-9001-30123284b3aa/report.json 7950486620125f057d185c8f13148da98a955f421a409d24955160159f400f59
+```
+
+Two larger shards reloaded the same seed-17 jaw-balanced PPO package
+`d179f365…` under `13417fe7…`. Verified identical actor and adapter
+digests, ordered disjoint coverage, both report hashes and milestones
+from all 1,680 failure ticks. Validation 9000–9024 scored 15/25 and
+9025–9049 scored 21/25. Compared with the original 37/50, only 9039
+changed success (to failure); 9033 and 9039 changed length. These are
+replays, not additional trials. Both ran on worker `46lnv` with a
+29.598 s gap between scoring intervals, so no concurrent speedup claim.
+
+```text
+raysubmit_Z65SGVTAcUTdZLnP episodic-shard-9000-29e8ba220e6a/report.json 5e5842d303ccd0ed43e9958cc519d8f4f5eb7851b09f545c4d04acce18e01ac0
+raysubmit_h6fn2Pa4Jt1Z2njq episodic-shard-9025-7dc58140ad23/report.json 92c92aa2a975eeb2fbec1fe119aa81cb5102dd5b8b886bdde1a88386dab85681
 ```
 
 ## Commands and checks
@@ -392,6 +411,12 @@ count) improved seed 17 from 9/50 to 22/50 on the same starts. Paired
 difference +26 points [12, 40]. Of 28 failures, 15 reached the grasp
 proxy without lifting. All 3,360 failure ticks and CPU selective-reset
 checkpoint/package parity verified. This is validation, not qualification.
+
+NexuLibrary `ac8f4d8`: seeds 42 and 73 reached 39/50 and 40/50.
+Three-seed mean 67.33%, range 44–80%. Rechecked all 150 outcomes,
+5,880 failure ticks, 105 optimizer slots per run, matching configs
+except seed/output and selective-reset parity. Continue all three per
+`b6a00d7`; two missed the validation floor. Reserved starts remain unused.
 
 NexuLibrary `8379498` and `e51ca1b`: reran `so101_lift_clone.py` on
 the recorded cohort in original HDF5 iteration order. Both jaw label

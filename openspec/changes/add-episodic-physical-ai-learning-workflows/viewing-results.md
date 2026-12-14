@@ -36,6 +36,18 @@ passed 96 tests, including viewer admission, cancellation, selective
 reset, bounded recording and cleanup. This does not establish a live
 WebRTC connection.
 
+Stock worker `raysubmit_VTQths1ZZr7pvZRe` verified the same package
+digest under `13417fe7…`, then repeated the EGL episode-limit command.
+Two episodes again ended at 36 transitions. Verified both 12-frame
+256² decodes, changing nonuniform RGB, ticks, times and source digest.
+Media bytes differed from local. Under `/mnt/data/nexuml-runs/episodic-humanoid-c0179e94e84f4b5eaab461d299cf1098/media/`:
+
+```text
+playback.gif  6c75c2fa16f33c43892f63e6ba9d9cde33ffece3ed4d5d69b9e88dbab5eb1cc9
+playback.json bd42dda61be894ac9a592ba93c9c592e0f729836758b27252287f5397309d380
+playback.mp4  e00bd95a96387ad5b4ac062966130663091faba885f82af59ac538077c382d06
+```
+
 ## G1 playback
 
 NexuLibrary `997fdae` added teacher-free student selection. With the
