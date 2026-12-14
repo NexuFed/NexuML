@@ -307,11 +307,11 @@ controller. A missing file has no runnable command or passing test. B checks
 include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 `test_g1_locomotion`, `test_forecast` and `test_ppo_bounded`.
 
-At this snapshot 44 of 58 target Python paths exist literally. The other
-14 comprise one differently named Diffusion scenario and 13 missing
+At this snapshot 45 of 58 target Python paths exist literally. The other
+13 comprise one differently named Diffusion scenario and 12 missing
 entries. Fifteen additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (60 files total including NexuLibrary
-`7d7ec54`). D passed 153 tests
+tray and continuous sequencing (61 files total including NexuLibrary
+`cd1fd35`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
@@ -343,7 +343,8 @@ offline. The five recording digests above were checked against the files.
 |---|---|---|
 | `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` and `velocity-trajectory.jsonl` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Replayed original weights on the AutoData lock: 48/50 vs 50/50 falls, mean trajectory planar errors 0.931 vs 0.929 m/s and yaw errors 2.886 vs 3.734 rad/s. Same seeds, not new independent trials or whole-body motion tracking. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
 | `unitree_g1/motion_tracking/{ppo,evaluation}` | NexuLibrary `80cfd8b`, `tests/robotics/benchmarks/stage_g1_tracking.sh`, `reports/robotics/unitree_g1/motion-tracking.md` | Native CPU check passed on Lab 3.0 with the maintained task, loader and self-collision reward staged from `dadafc68`. Verified handless USD, all 464 reference frames, 29 default-relative joint targets in radians (scale = 0.25 × effort limit / stiffness), seeded phase and joint reset, native termination flags and pre-reset errors. G1 selection 3 passed, 1 skipped (GPU velocity). First GPU comparison below. |
-| `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
+| `unitree_g1/pick_place/evaluation` | E, sibling `reports/robotics/unitree_g1/apple.md` | Native Pink/AGILE negative control, see below. |
+| `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Successful arm transfer pending. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray checks, full worker CartPole cycle and eight CLI spectator tests passed on worker ext4. Independent Arena jobs ran on different workers without time overlap. Distributed Ray Train remains open. |
 
@@ -543,6 +544,24 @@ Compared each valid eight-command window prefix, state, velocity,
 calibration, targets, timing, instruction, provenance and outcomes with
 the raw captures. See sibling `curriculum-controls.md` for source hashes.
 These collection starts do not replace the validation or benchmark suites.
+
+NexuLibrary `3d9a10f`: ACT stride 4 → 2 at fixed 46,074-update weights
+reduced validation success from 71.33% to 56% (27, 36, 21 of 50),
+paired −15.33 points [−23.33, −8]. Verified first-two-command parity,
+changed replanning, all 150 outcomes and 7,920 failure ticks.
+
+## Independent G1 manipulation scoring (6.1)
+
+NexuLibrary `cd1fd35` extends the same Arena evaluator used for SO-101.
+The exported hold reproduced 100 × 23 recorded commands from 43 measured
+joints. Two fresh processes at seeds 250/251 gave identical seeded
+300-tick apple/plate trajectories and native timeouts; CLI confirmed
+0/2. Separate reset fixtures verified native placement at tick 5 and
+drop below −0.25 m at tick 1. Floor contact alone was a timeout. No
+fixture counts as learned success. See sibling `reports/robotics/unitree_g1/apple.md`
+for commands and hashes. The native head recording below remains separate
+from scoring, as do [playback and media](viewing-results.md). G1 velocity
+and tracking use their native Isaac metrics, not invented Arena tasks.
 
 ## G1 Pink/AGILE timing
 
