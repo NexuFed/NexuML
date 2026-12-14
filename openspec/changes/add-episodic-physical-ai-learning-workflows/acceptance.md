@@ -159,6 +159,49 @@ Viser stopped. Independent Arena startup failed because the submission
 did not propagate the Kit license setting. Checkpoint SHA-256
 `efd1f182c69bb657dc3e5dd7153367650746d0711025463f034d6e8ff2bb493d`.
 
+### Completed local and Ray Jobs command checks (10.6)
+
+`raysubmit_X8RzuWNMU9Y7xKz3` completed the entire public cycle in
+`/mnt/data/nexuml-runs/episodic-cycle-c112da429213` using `13417fe7…`
+and `scripts/physical_ai_video.sh`. The native HDF5 digest matched the
+previous cycle. Both CUDA fits left simulator imports empty. All four
+optimizer slots and weights advanced 16→24; MSE 1.065914→1.023915.
+Headless and watched evaluation each returned 0.05439246. Both playback
+modes reached 32 transitions/eight episodes; port 18371 rebound. Both
+readers matched all 64 training and 32 test windows in this same job.
+
+```text
+step 16 ckpt 6f8d315daf7a47568076ed9bc88e4b382680f2afe080988a717f0b6122659b37
+step 16 pkg  46b7532dc363af0f950aa2b99bfb1e12de496046c2acef73b83126938cdb4c0d
+step 24 ckpt 7bd1444f269196c6ce9a74e5ef94a567c9152a0e850d0aa2e025db3acba2d77a
+step 24 pkg  1918bed263371cf29203c9f3c4bc90555a3934ba99d92c36f05dc585a28b3a94
+```
+
+`raysubmit_GNHQwmAPgX5aCpf7` propagated the existing Kit license
+setting, verified the watched PPO checkpoint above and ran independent
+`evaluate --trainer-checkpoint` twice on `cuda:0`. The development
+scenario used `stage_evaluation(state_task(), 'so101-pick-lift-spaced-v2-development',
+suites={'benchmark': range(166, 168)})`. Headless and `--watch 18372`
+both scored 0/2 at frame 4096, 120 ticks per start. Throughput was
+11.60 and 96.52 ticks/s respectively; sequential runs do not isolate
+viewer overhead. Separate Viser checkpoint play stopped at 32 steps,
+seed 166. See [local checks](viewing-results.md), tutorial `34cd7fb`
+and NexuLibrary `3f96140`. This covers CLI execution, not distributed
+Ray Train, worker RTX recording, installed WAMs or policy quality.
+
+Independent conditions used the same `f7b97467…` PPO package in two
+Ray Jobs on different GPU workers. Their evaluation intervals did not
+overlap. Verified both returned report digests, state and adapter hashes,
+and reconstructed milestones from both complete 120-tick failures.
+Seed 9000 reached approach and grasp proxy at 0.30 s; 9001 reached
+neither. Both failed locally too, but tick traces were not bit-identical.
+Raw reports remain under `/mnt/data/nexuml-runs/`:
+
+```text
+raysubmit_JYspWsw1SSCvFLS7 episodic-condition-9000-469dee852911/report.json ca75e7e7c08eff38299cc23c16e2cb25493835f9327f576f59e4aada27d60d44
+raysubmit_mUCLhU1rYFpFgeTm episodic-condition-9001-30123284b3aa/report.json 7950486620125f057d185c8f13148da98a955f421a409d24955160159f400f59
+```
+
 ## Commands and checks
 
 Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**

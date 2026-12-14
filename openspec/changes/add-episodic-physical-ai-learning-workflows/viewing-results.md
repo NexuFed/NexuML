@@ -79,6 +79,27 @@ WebRTC session, remote cluster or per-model parity is claimed here.
 
 ## Staged manipulation playback
 
+Six additional `cube_stack` smoke fits used 4,096 CUDA frames each:
+asymmetric PPO, binary warmstart, visual distillation from the smoke PPO
+and continuous stack, push and pick-place. Checked checkpoint counters
+(64 optimizer steps each except one for distillation) and exported actor
+tensors. All twelve package runs reached 32 transitions, zero endings
+at seed 166 on Newton MJWarp `cuda:0`, headless and Viser. All six
+servers stopped. Student playback had the teacher variable unset.
+The continuous runs used a temporary play camera; NexuLibrary `3f96140`
+exposes the goal selector and play camera in `ppo_mixed.py`. These are
+playback checks, not successful-teacher evidence.
+
+```text
+pipeline.package SHA-256
+ppo          e7fd069603bd39f3cb29fa87b3a467ff34ed4df887ea349997e2fa10cb1aaf42
+warmstart    1d8e57b099841a8f187c062482c57a1a972d4245ba67a2405cb382ff43592180
+distillation d6c7adffcf5c175c695c2dd510c2369d41ba331bc08f2894bfb0c3881c25c4b0
+stack        fe70da033a411fdfdbcc08d8055f4af75ff1c79577ec63e6886dd28d1126f7e6
+push         3cf00e5962221aec8be4a5033c346b8c3dc63bb7185f3920ae4bf11e499b7104
+pick-place   c753077cc20b244be97df414efda512265579d8a61ff5e7c5368968340481026
+```
+
 NexuLibrary `375c0ec`, NexuML `a35eb918`. Used `nexuml play PACKAGE
 --scenario-file so101/pick_lift/evaluation.py --device cuda:0 --steps 32
 --seed 166` headless and with `--viewer viser`. Selected
