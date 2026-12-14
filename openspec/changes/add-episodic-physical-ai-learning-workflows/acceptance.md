@@ -359,6 +359,14 @@ phases and 71-value initial states paired exactly. The 11 NexuML and
 spin-kick. Both playback modes reached 32 steps at 11100 and Viser
 stopped. Separate continuation reached 266,240 frames and 4,160 updates.
 
+Final job `raysubmit_5eWigbUH1fe16bnZ` used the committed scenarios
+and shared lock `13417fe7…`. NexuLibrary `cd712e2` records the new fits,
+optimizer checks, exact checkpoint/package action parity, changed resume
+weights, both playback modes, timings and 100 rows. All initial states
+and termination causes matched the first comparison. Mean duration was
+21.42 vs 23.72 ticks (paired difference −2.30 [−4.14, −0.64]).
+These repeated starts do not increase the independent sample size.
+
 ## Source catalogue reconciliation
 
 Relative to NexuLibrary `src/nexulibrary/robotics` at `5fc8b47`:
