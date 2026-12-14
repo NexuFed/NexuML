@@ -228,7 +228,7 @@ def _evaluate_episodes(
     returns, lengths = [], []
     grouped_returns = {}
     successes = []
-    task_errors, violations = {}, {}
+    task_errors, trajectory_errors, violations = {}, {}, {}
     outcome_signature = None
     reward_signature = None
     terminated = truncated = 0
@@ -306,6 +306,8 @@ def _evaluate_episodes(
                 }
                 episode_success = False
                 episode_errors = {}
+                error_sums = {}
+                episode_counts = {}
                 trace = (
                     deque(maxlen=trace_limit)
                     if episode_report_sink is not None and failure_trace is None
@@ -411,9 +413,12 @@ def _evaluate_episodes(
                                 "Task outcomes require finite nonnegative scalar metrics"
                             )
                         if name in counters:
-                            violations[name] = violations.get(name, 0.0) + float(value.item())
+                            episode_counts[name] = episode_counts.get(name, 0.0) + float(
+                                value.item()
+                            )
                         else:
                             episode_errors[name] = float(value.item())
+                            error_sums[name] = error_sums.get(name, 0.0) + episode_errors[name]
                     if reward is not None:
                         total += float(reward.item())
                     steps += 1
@@ -448,6 +453,9 @@ def _evaluate_episodes(
                     ):
                         grouped_returns.setdefault((group, agent), []).append(float(value))
                 lengths.append(steps)
+                means = {name: value / steps for name, value in error_sums.items()}
+                for name, count in episode_counts.items():
+                    violations[name] = violations.get(name, 0.0) + count
                 if episode_report_sink is not None:
                     episode_rows.append(
                         {
@@ -457,6 +465,8 @@ def _evaluate_episodes(
                             "return": total if reward_signature else None,
                             "task_success": episode_success if outcome_signature[0] else None,
                             "task_errors": episode_errors,
+                            "mean_task_errors": means,
+                            "task_counts": episode_counts,
                             "termination_reason": (
                                 "native_terminated"
                                 if term
@@ -478,6 +488,7 @@ def _evaluate_episodes(
                     successes.append(episode_success)
                 for name, value in episode_errors.items():
                     task_errors.setdefault(name, []).append(value)
+                    trajectory_errors.setdefault(name, []).append(means[name])
         finally:
             primary = sys.exception()
             if runtime is not None:
@@ -506,6 +517,8 @@ def _evaluate_episodes(
         metrics[f"eval/rl/{group}/{agent}/return_mean"] = sum(values) / len(values)
     for name, values in task_errors.items():
         metrics[f"eval/rl/final_{name}_mean"] = sum(values) / len(values)
+        # Give each reset equal weight even when failures shorten a rollout.
+        metrics[f"eval/rl/trajectory_{name}_mean"] = sum(trajectory_errors[name]) / len(values)
     for name, value in violations.items():
         key = f"eval/rl/{name}"
         if key in metrics:
