@@ -116,6 +116,12 @@ package. Rechecked both archive targets against SHA-256 receipts.
 With training paths unset and offline mode enabled, none of six `strace`
 open traces contained dataset HDF5, Parquet, Lance or chunk video reads.
 
+The original `pick_lift/evaluation.py` also played the separated-lift
+20,000-update SmolVLA package (`21f27495…`) at seed 166. Both headless
+and Viser stopped after 32 transitions, zero episodes. Verified archive
+and package digests, no dataset reads in either trace and server shutdown.
+This tests the common observation/action layout, not transfer success.
+
 Stock worker `raysubmit_UN6JJMnqipvMU7p6` trained `cube_stack/ppo_vision.py`
 from scratch for 4,096 transitions (64 optimizer steps) with a policy
 export. `NEXUML_SO101_MODEL=vision` selected its evaluation layout.

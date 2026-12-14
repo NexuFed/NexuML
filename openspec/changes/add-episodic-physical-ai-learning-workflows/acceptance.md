@@ -458,8 +458,15 @@ checkpoint/package parity verified. This is validation, not qualification.
 NexuLibrary `ac8f4d8`: seeds 42 and 73 reached 39/50 and 40/50.
 Three-seed mean 67.33%, range 44–80%. Rechecked all 150 outcomes,
 5,880 failure ticks, 105 optimizer slots per run, matching configs
-except seed/output and selective-reset parity. Continue all three per
-`b6a00d7`; two missed the validation floor. Reserved starts remain unused.
+except seed/output and selective-reset parity. Two missed the validation floor.
+
+NexuLibrary `ab7fb61`, `scripted/lift-46074.jsonl`: continued all three
+from their 23,037-step parents to 46,074 updates per `b6a00d7`. Verified
+105 changed tensors and finite optimizer states each, selective-reset
+parity and 5,160 failure ticks. Validation 33/50, 44/50, 30/50; mean
+71.33%, paired change +4 points [−6, 14]. Eleven lifts failed the dwell
+requirement. Two seeds missed 40/50, so reserved ACT suites remain closed.
+Excluded the incomplete 38,395-step seed-17 continuation.
 
 NexuLibrary `8379498` and `e51ca1b`: reran `so101_lift_clone.py` on
 the recorded cohort in original HDF5 iteration order. Both jaw label
