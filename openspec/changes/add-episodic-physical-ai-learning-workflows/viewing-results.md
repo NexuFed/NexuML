@@ -6,6 +6,36 @@ interpreter. NexuML `1882d9ed` added evaluation launch options;
 Arena outputs. NexuLibrary `40fcf17` includes the explicit play camera
 and the native results in `reports/robotics/so101/curriculum-controls.md`.
 
+## MuJoCo Humanoid playback
+
+The installed `nexulibrary.robotics.mujoco_humanoid.mujoco_humanoid_ppo`
+factory ran one CPU batch (`total_frames=2048`, seed 0, 160 optimizer
+steps) with a policy export. With the same explicit scenario, both
+`play PACKAGE` and `play --trainer-checkpoint CKPT` at `--device cpu
+--viewer headless --steps 32 --seed 11000` completed 32 transitions
+and one episode. The Gymnasium provider rejected `local`, `webrtc`
+and `viser` with `Gymnasium playback only supports headless mode`.
+
+With `MUJOCO_GL=egl`, replacing `--steps 32` with `--episodes 2
+--record NEW_DIR --record-frames 12 --record-format both` stopped
+capture at tick 12 and playback at tick 36. Verified source hash,
+ticks 1–12, increasing capture times and 12 decoded nonuniform 256²
+frames in each file, with distinct first and last frames. No locomotion
+score inferred. SHA-256:
+
+```text
+checkpoint       daceb0e4526bb948c000bfdef57d71a050b74c2c9405645f816c65cbfce8a5c5
+pipeline.package f54d09c9e64e85d8cc74330470a4eef8f677bc1cc1ddb027c08a5beb0353b62a
+playback.gif     7ce4ffa638559b0a8f9c2ba8df101ff267ee6a2478e50efc48a099b0706c6136
+playback.json    1fd7fc2e74281480b92a745642b00a8fd26e05a58c2b998eeea2d5e22a11c9cf
+playback.mp4     5860af316e12b85d5febe25e72bd829aef237d3981a7d02972c3b1f448eba449
+```
+
+In the shared checkout, `tests/core/test_{policy_playback,isaac_webrtc,isaaclab_definition}.py`
+passed 96 tests, including viewer admission, cancellation, selective
+reset, bounded recording and cleanup. This does not establish a live
+WebRTC connection.
+
 ## G1 playback
 
 NexuLibrary `997fdae` added teacher-free student selection. With the
@@ -224,6 +254,24 @@ PPO     4e795e15d85faaccff6d653c178a6c28a5fa311ffe5d48761722e92841f14021
 TD3     9c1b0edb9117d60cfb933aaaddfebc8a1622fa6821ddbce788a6608d79609852
 fit-500 bdd5f1fa476178be68cb801c4d2e53c61643a363b47a444a0fe327d8e10801ec
 fit-2   7b37d86ddea34b2a1f9cd36044f15b27a604c9fd7f32ab7f951d81cf74df7c0d
+```
+
+Stock RTX 4000 Ada worker `raysubmit_XVRMKMx1AGMiJXMf` replayed the same
+`fit-500` package at seed 166 under lock `13417fe7…`. After the per-job
+sync, run `tests/fixtures/physical_ai_native_setup.py` with the job's
+Python and prepend `$UV_PROJECT_ENVIRONMENT/native-runtime/usr/lib/x86_64-linux-gnu`
+to `LD_LIBRARY_PATH` before applying the Kit USD/plugin launch settings.
+Kit already shipped `libvulkan.so.1.4.313`. No driver or image change.
+Playback reached 32 steps, three episodes. Verified package digest,
+increasing timestamps, native ticks 1–12, `capture_limit` and both
+12-frame 256×192 decodes with PyAV.
+
+`/mnt/data/nexuml-runs/episodic-media-1fd4037302354e77aaf335a757aa5644/media/`:
+
+```text
+playback.gif  f8f903e7416d374dba6af3d48860f5aeb1c4965eea7b61d0d2dd5a13ff7124e7
+playback.json e1dea239a408e5763ffaf73a85a2b1fc21656a6ba41f02026aea6690c8f8448e
+playback.mp4  1147e8e2e0692fca0f960758674790ed0749633540e7fb3d53958a84e63cddab
 ```
 
 ## Independent offline snapshots

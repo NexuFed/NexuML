@@ -151,7 +151,9 @@ at seed 11000: 32 transitions, eight episodes, Viser stopped on loopback
 
 Separate Kit PhysX recording `raysubmit_He3MQvj6HVsmrknL` failed:
 `vkCreateInstance` failed twice, GPU Foundation could not create a device
-and the RGB reader rejected an all-black frame. No valid worker media.
+and the RGB reader rejected an all-black frame. With the existing private
+native setup, `raysubmit_XVRMKMx1AGMiJXMf` passed [bounded worker
+recording](viewing-results.md#bounded-joint-reach-media) under `13417fe7…`.
 
 Stock worker `raysubmit_DnTc2Xgji7DkNQYd` also trained separated-lift
 PPO with `--watch 18372` on `cuda:0` (4,096 frames, 64 optimizer steps).
@@ -187,7 +189,7 @@ both scored 0/2 at frame 4096, 120 ticks per start. Throughput was
 viewer overhead. Separate Viser checkpoint play stopped at 32 steps,
 seed 166. See [local checks](viewing-results.md), tutorial `34cd7fb`
 and NexuLibrary `3f96140`. This covers CLI execution, not distributed
-Ray Train, worker RTX recording, installed WAMs or policy quality.
+Ray Train, installed WAMs or policy quality.
 
 Independent conditions used the same `f7b97467…` PPO package in two
 Ray Jobs on different GPU workers. Their evaluation intervals did not
@@ -401,7 +403,14 @@ Separate feedback job `raysubmit_5GKtDw3jeWZkM7T8` reloaded the seed-17
 privileged PPO package. All six policy attempts (2204–2209, five lifts
 and one timeout, 405 rows) stayed test-only. Three scripted successes
 (2201–2203, 175 rows) supplied training data. Both readers matched all
-580 ACT windows. See sibling `curriculum-controls.md` for source hashes.
+580 ACT windows. Independent `raysubmit_z5AyUBZQjXjjJqrA` verified all
+six policy HDF5 digests, processed targets against the joint-limit and
+binary-jaw mappings, pre-step observations against initial and previous
+post-step measurements, and calibration for both cameras. Both readers
+agreed exactly on decoded RGB, actions, padding and all other tensors.
+Compared each valid eight-command window prefix, state, velocity,
+calibration, targets, timing, instruction, provenance and outcomes with
+the raw captures. See sibling `curriculum-controls.md` for source hashes.
 These collection starts do not replace the validation or benchmark suites.
 
 ## G1 Pink/AGILE timing
