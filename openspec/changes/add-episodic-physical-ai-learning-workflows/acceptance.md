@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `380bf9e3`, NexuLibrary `be44a3a`, NexuMLTutorial
+Snapshot: NexuML `3d164393`, NexuLibrary `001843f`, NexuMLTutorial
 `88746c5a19a3ad30f570da057c77b576ff04a16b`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -119,8 +119,8 @@ offline. The five recording digests above were checked against the files.
 | `pick_lift/{collect,act,lewam_vae,lewam_world}` | Sibling README, `test_so101_curriculum.py`, [lift evidence](lewam-results.md#picklift-capacity-comparison) | New. Two successful original scripted starts, 130 equivalent windows. ACT 16 updates; tiny and native LeWAM each resumed 8→16 in both stages. All three played headless and with Viser; [each scored 0/50](lewam-results.md#independent-lift-control) on v1. |
 | `object_reach/ppo_vision`; `pick_lift/td3`; `pick_place/td3`; `cube_stack/{td3,sac}` | T/E/P, private `reports/robotics/so101/scripted/curriculum-smoke.jsonl` | 4,096 frames each, all failed development 166. Both playback modes passed. |
 | `pick_lift_spaced/{ppo,td3,collect,evaluation}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{spaced,cohort,state-validation,low-validation}.jsonl` | v2 IK qualified at 48/50 benchmark, 48/50 confirmation and 46/50 shifted. Training successes 54/55→208/215, 8/8 validation. Readers matched 3,719→12,698 windows; first cohort with training brightness derivatives 6,971. PPO/TD3 at 262,144 frames: 0/50 each for seeds 17/42/73, also 0/50 each with reduced exploration at seed 17. Four autonomous failures at collection seed 2200 stayed test-only; both readers matched 1,064 feedback dataset windows. |
-| `pick_lift_spaced/{act,diffusion}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{act,visual}-validation.jsonl` | Seed 17, 54 demonstrations, 814 updates: front+wrist ACT 4/50, wrist ACT 1/50, front+wrist DDIM 0/50. At 4,070 updates ACT improved from 1/50 on 54 demonstrations to 12/50 on 208 (paired +22 points, 95% bootstrap +10 to +36). Below deployment target. All five exports matched CPU checkpoint actions after selective reset; DDIM required CPU storage remapping at load. Workspace and 224² camera configs verified; native comparisons and perturbation check pending. |
-| `pick_lift/smolvla`, `pick_lift_spaced/smolvla` | T, `smolvla.py CHECKPOINT PACKAGE`, E/P; `test_smolvla_lift_export_keeps_training_task` | Both task contracts tested. Released base on v2 Lance data, CPU seed 17, first and last validation windows: finite actions with lift tokens and no Isaac import. No lift adaptation or control claim. |
+| `pick_lift_spaced/{act,diffusion}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-{act-validation,visual-validation,perturbation-check}.jsonl` | Seed 17, 54 demonstrations, 814 updates: front+wrist ACT 4/50, wrist ACT 1/50, front+wrist DDIM 0/50. At 4,070 updates ACT improved from 1/50 on 54 demonstrations to 12/50 on 208 (paired +22 points, 95% bootstrap +10 to +36). Below deployment target. All five exports matched CPU checkpoint actions after selective reset; DDIM required CPU storage remapping at load. Workspace and 224² configs verified. Six native development resets verified lateral/brightness transforms and failure traces, not learned robustness. |
+| `pick_lift/smolvla`, `pick_lift_spaced/smolvla` | T, `smolvla.py CHECKPOINT PACKAGE`, E/P; private `scripted/lift-smolvla-validation.jsonl` | Both contracts tested. Released v2 base 0/50, p95 92.49 ms. All 155 optimizer counters advanced 2,000→19,512 before the epoch cap. CPU restore and isolated base package used identical lift tokens, masks and normalization on first/last validation frames. Maximum action difference 1.85445 across seven seeded ticks with selective reset. No adapted control claim until 20,000-step export and evaluation. |
 | `pick_place_tray/{ppo,evaluation}` | Native tray, development 200–249, `scripted/tray-dev.jsonl` | IK 22/50. Separate from historical region. PPO smoke 0/1. |
 | `pick_place/{collect,act,diffusion_policy,smolvla}` | Pending §§7–9 | Missing. No qualified placement teacher or visual transfer. |
 | `cube_stack/{ppo,ppo_mixed,ppo_warmstart,ppo_vision,distillation,rsl_baseline,evaluation}` | T/E, B, historical [comparison](baseline.md#matched-so-101-control-comparison); native runner via sibling README | Migrated. Binary warmstart historically 25/50 and 26/50 confirmation. Mixed controller incompatible with that starter. No new teacher pass. |
@@ -142,7 +142,7 @@ offline. The five recording digests above were checked against the files.
 
 ## Source catalogue reconciliation
 
-Relative to NexuLibrary `src/nexulibrary/robotics` at `be44a3a`:
+Relative to NexuLibrary `src/nexulibrary/robotics` at `001843f`:
 
 - `robots/so101/{robot,actions,sensors,reference}.py` and reference JSON
   installed; `robots/unitree_g1/robot.py` owns the current joint contract.
