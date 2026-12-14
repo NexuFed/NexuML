@@ -307,11 +307,11 @@ controller. A missing file has no runnable command or passing test. B checks
 include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 `test_g1_locomotion`, `test_forecast` and `test_ppo_bounded`.
 
-At this snapshot 42 of 58 target Python paths exist literally. The other
-16 comprise one differently named Diffusion scenario and 15 missing
+At this snapshot 44 of 58 target Python paths exist literally. The other
+14 comprise one differently named Diffusion scenario and 13 missing
 entries. Fourteen additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (57 files total including NexuLibrary
-`e4ad656`). D passed 153 tests
+tray and continuous sequencing (59 files total including NexuLibrary
+`80cfd8b`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
@@ -341,7 +341,7 @@ offline. The five recording digests above were checked against the files.
 | Other workflow | Command / evidence | Status |
 |---|---|---|
 | `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` and `velocity-trajectory.jsonl` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Replayed original weights on the AutoData lock: 48/50 vs 50/50 falls, mean trajectory planar errors 0.931 vs 0.929 m/s and yaw errors 2.886 vs 3.734 rad/s. Same seeds, not new independent trials or whole-body motion tracking. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
-| `unitree_g1/motion_tracking/{ppo,evaluation}` | Missing; [native audit](baseline.md#g1-native-flat-velocity-tracking) | Pinned Lab lacks MotionLoader and separately qualified tracking asset. |
+| `unitree_g1/motion_tracking/{ppo,evaluation}` | NexuLibrary `80cfd8b`, `tests/robotics/benchmarks/stage_g1_tracking.sh`, `reports/robotics/unitree_g1/motion-tracking.md` | Native CPU check passed on Lab 3.0 with the maintained task, loader and self-collision reward staged from `dadafc68`. Verified handless USD, all 464 reference frames, 29 default-relative joint targets in radians (scale = 0.25 × effort limit / stiffness), seeded phase and joint reset, native termination flags and pre-reset errors. G1 selection 3 passed, 1 skipped (GPU velocity). Matched GPU fits and independent comparison pending. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray checks, full worker CartPole cycle and eight CLI spectator tests passed on worker ext4. Independent Arena jobs ran on different workers without time overlap. Distributed Ray Train remains open. |
@@ -353,7 +353,7 @@ Relative to NexuLibrary `src/nexulibrary/robotics` at `5fc8b47`:
 - `robots/so101/{robot,actions,sensors,reference}.py` and reference JSON
   installed; `robots/unitree_g1/robot.py` owns the current joint contract.
   Separate G1 `actions,sensors,controllers` modules are absent. `tasks/`
-  has all listed modules except `motion_tracking`. `mujoco_humanoid.py`
+  has all listed modules including `motion_tracking`. `mujoco_humanoid.py`
   remains; `legacy.py` and `so101/` preserve old factory resolution.
 - `models/{visual_actor,act}.py`, `models/{smolvla,lewam,cosmo}/` and
   `models/checkpoint.py` implement models and restoration. MLP and Diffusion
