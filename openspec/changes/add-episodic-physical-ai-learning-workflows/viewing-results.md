@@ -182,6 +182,31 @@ step 24 ckpt 752b6a5115c787e7bcc699dac91f443353252f25c7a4643495e59fe105cecf66
 step 24 pkg  1135dcc0f2ddf7f84692da99833561fe1b490f04e6d642059583f234a762c775
 ```
 
+## Worker playback: joint reach and continuous gripper
+
+Stock GPU job `raysubmit_dXsLpCxsa9ymy7f6` used the explicit
+`joint_reach/evaluation.py` from NexuLibrary `d09e92a` with Kit PhysX.
+Each checkpoint (seed 166) and the imitation package (seed 10000) ran
+32 transitions in both Viser and headless modes. Completed episodes
+matched by mode: PPO 3, TD3 0, SAC 0, imitation 3. All four loopback
+servers stopped. The play-only viewer preserves the three Arena goals.
+
+`raysubmit_QmuvMTwUvrvixRMr` used `ppo_mixed.py` from `3f96140` with
+the same goal at fit and play. Each 4,096-frame smoke fit produced one
+package for both modes. All six runs reached 32 transitions at seed 166
+without episode completion. All three Viser servers stopped. These
+are playback checks, not success scores.
+
+```text
+ppo.ckpt    4e795e15d85faaccff6d653c178a6c28a5fa311ffe5d48761722e92841f14021
+td3.ckpt    9c1b0edb9117d60cfb933aaaddfebc8a1622fa6821ddbce788a6608d79609852
+sac.ckpt    d59e3573ad67cc08481cfb16bac03626d3372a69a9783c77b300c123408a70c0
+imitation   bdd5f1fa476178be68cb801c4d2e53c61643a363b47a444a0fe327d8e10801ec
+stack       2976895a22e444432f3fdb828e42af458aa14de8f59f4f104e66c4618ce37d08
+push        f00c4374a88bf3a8798005b9a37603182a6a08ed4c8592e003e5766722f69bf3
+pick-place  eaac5e694f53d822606dd88cd4ad472d3877fa57b5e747c8e00b02b48302cf84
+```
+
 ## Bounded joint-reach media
 
 Local Kit PhysX, one environment. Ran `play --trainer-checkpoint CKPT`

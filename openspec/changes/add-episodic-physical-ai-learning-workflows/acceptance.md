@@ -266,13 +266,14 @@ include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 
 At this snapshot 42 of 58 target Python paths exist literally. The other
 16 comprise one differently named Diffusion scenario and 15 missing
-entries. Thirteen additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (56 files total including NexuLibrary
-`90b7711`). D passed 153 tests
+entries. Fourteen additional paths cover joint SAC, separated lift, physical
+tray and continuous sequencing (57 files total including NexuLibrary
+`e4ad656`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
+| `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. Original clone → PPO at seeds 17/42/73: 2/50, 1/50, 1/50. With ±0.1 jaw labels at seed 17: 1/50 → 37/50 on validation. No teacher qualification. |
 | `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `611d4ae`; front RGB and joint actor, object and clock critic-only. Seed 17, 262,144 frames, 13 approaches, eight grasp proxies, no lifts on 50 validation starts. All 6,000 failure ticks verified. The separate privileged clone matched its PPO initialization on 61,897 commands; this does not qualify a teacher. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
 | `joint_reach/{td3,sac}` | T/E, B, [off-policy runs](off-policy-results.md) | New; both continued 4,096→8,192 frames. TD3 transfer 0/3, 0/3, 1/3. SAC is additional joint-reach coverage. |
