@@ -1,7 +1,7 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `9f4ba0fc`, NexuLibrary `1a88e6a`, NexuMLTutorial
-`37938e8fc93c7820feea75e0e38e5ef7c6969cae`. This supersedes the
+Snapshot: NexuML `f78e3a45`, NexuLibrary `1a88e6a`, NexuMLTutorial
+`78a90cc20103a32a190088bbb82d4368ef669957`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
 original commands, patch order, package revisions, licenses and regression

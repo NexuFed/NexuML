@@ -69,6 +69,38 @@ pick_lift          85988492b375897c2fe5fc1beac6280d36314a0c596e8cd7655b91d9cb8de
 pick_place         c91693976b2312e94fa01fbebbfd655b1c60f4e23dd042c5afc47797a6bdf56a
 ```
 
+## Public CartPole tutorial
+
+NexuML `a4773484`, NexuMLTutorial `37938e8` examples, commands in
+`78a90cc` tutorial 10. Local shared environment, one CUDA device.
+Collection with and without Kit launch variables produced identical RGB,
+state, action and timestamp arrays for all six 16-frame sweeps. Converted
+the first recording to standard LeRobot and Lance. All 64 two-command
+training windows matched exactly; frame 15 mask `[False, True]`.
+
+Two epochs gave 16 updates and test action MSE 1.065914. Preserved the
+first export, resumed with the explicit scenario and `-O training.max_epochs=3`.
+Every optimizer slot advanced to 24 and both weights and biases of both
+linear layers changed. Test MSE 1.023915. Step 16 headless and watched
+evaluation matched (mean return 0.05427443); step 24 watched returned
+0.05439246. Each ran two native four-tick truncations, no evaluator limit.
+These are execution checks, not evidence of balance.
+
+Without Kit settings, step 24 checkpoint headless and package Viser
+playback each ran 32 steps, eight episodes, seed 11000. Loopback servers
+on 18371 (evaluation) and 8080 (play) stopped. Step 16 checkpoint playback
+with `--record DIR --record-frames 12` rejected Newton before recording:
+Isaac playback media requires headless single-environment Kit PhysX.
+
+```text
+SHA-256
+first HDF5  a95f415aa409c7c3f06257d9be2d49f6c87747af38e8f8ead0345a9f9aac1b57
+step 16 ckpt b0ceaddf66dab4b4078d6ad62f756c5869e24df214a87433e1ff63cefc99515d
+step 16 pkg  6a7d2289b10281180d90f3965bf91637c4b8a6f73a358f2f8291dcfb280287ca
+step 24 ckpt 752b6a5115c787e7bcc699dac91f443353252f25c7a4643495e59fe105cecf66
+step 24 pkg  1135dcc0f2ddf7f84692da99833561fe1b490f04e6d642059583f234a762c775
+```
+
 ## Independent offline snapshots
 
 Set `training.snapshot_every_n_steps` on a complete offline policy and
