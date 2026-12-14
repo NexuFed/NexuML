@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `69896914`, NexuLibrary `d397cbc`, NexuMLTutorial
+Snapshot: NexuML `f37bb92c`, NexuLibrary `5fc8b47`, NexuMLTutorial
 `88746c5a19a3ad30f570da057c77b576ff04a16b`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -142,7 +142,7 @@ offline. The five recording digests above were checked against the files.
 
 ## Source catalogue reconciliation
 
-Relative to NexuLibrary `src/nexulibrary/robotics` at `240acaf`:
+Relative to NexuLibrary `src/nexulibrary/robotics` at `5fc8b47`:
 
 - `robots/so101/{robot,actions,sensors,reference}.py` and reference JSON
   installed; `robots/unitree_g1/robot.py` owns the current joint contract.
@@ -157,7 +157,8 @@ Relative to NexuLibrary `src/nexulibrary/robotics` at `240acaf`:
   no duplicate private trainers or `dagger,hil_serl,residual_rl` modules.
 - `data/{recording,scripted,datasets,export}.py` handle capture including
   policy sources; no standalone `teacher`. Curation and augmentation use
-  public data paths. Private `teleoperation,autodata` missing.
+  public data paths. [Teleoperation](#simulated-controller-capture) uses
+  `data/teleoperation.py`; private `autodata` is missing.
   `evaluation/{reaching,manipulation,progress,locomotion,conditions,forecast}.py`
   cover the current catalogue; conditions, public metrics and forecast
   replace separate `robustness,metrics,world_prediction` filenames.
@@ -199,6 +200,38 @@ the independent teacher floor on both reserved suites and the shifted set.
 through two separate local Ray GPU workers at 262,144 frames / 64 batches.
 9000 and 9001 both failed with complete 120-tick traces. One GPU serialized
 the workers; supported cluster concurrency remains open.
+
+## Simulated controller capture
+
+NexuLibrary `5fc8b47`, source checkout on the shared interpreter:
+
+```bash
+PYTHONPATH="$L/src" HF_HUB_OFFLINE=1 NEXUML_RUN_SIMULATOR_TESTS=1 OMP_NUM_THREADS=2 \
+  "$P" -m pytest -q "$L/tests/robotics/integration/test_simulated_controllers.py"
+```
+
+Four passed. Isaac Capture retargeted virtual tracked controller snapshots
+with an identity anchor, including tracking loss and reset. PhysX ran
+two failed attempts per robot at seeds 166/167. Four active ticks per
+attempt, excluding paused frames. Native pre-reset finalized both outcomes.
+Fresh processes restored the relative initial states and replayed all 16
+commands, matching joint targets, measured positions, rewards and end flags.
+Standard LeRobot and Lance matched all test-only rows, including calibrated
+RGB, actions, processed commands, joint targets, pre/post positions and
+metadata. See `configs/robotics/README.md` for the operator entry point.
+
+- SO-101 IK-Abs: 20 Hz, front/wrist 96², base-frame pose and proportional
+  jaw. Eight processed values retain the pose and convert jaw to radians;
+  six applied targets. Capture uses absolute joint angles, not policy offsets.
+- G1 locomanipulation: 50 Hz, head 640×480, 32 commands (two wrist poses,
+  14 hand and four base controls). Reordering the 43 processed Pink/hand/AGILE
+  targets by native joint name matched all 43 articulation targets exactly.
+  These commands are not motion tokens or direct locomotion policy actions.
+
+No robot or external actuator connection. No mapped `/dev/input` or USB bus,
+`XR_RUNTIME_JSON` or active OpenXR manifest here. Task 2.4 covers virtual
+integration; **human demonstration proof remains blocked** under 5.4.
+Neither replay nor virtual input establishes manipulation success.
 
 ## AutoData generation
 
