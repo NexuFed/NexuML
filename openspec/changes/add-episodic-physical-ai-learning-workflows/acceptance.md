@@ -472,6 +472,22 @@ limit overshoot 1.09e−7 rad rounded up. HDF5 SHA-256
 Unsuccessful hold, 16.26 wall ticks/s. No learned high-level commands,
 freshness or cancellation proof, or real-time end-to-end pass.
 
+On the synced `13417fe7…` interpreter, the pinned workflow's unmodified
+`tools/simulation/check_arena_recording.py --dataset g1_wbc_agile_pink=hold.hdf5`
+accepted the 100×23 commands and 100 head frames (640×480). Both initial
+wrist targets matched the measured poses exactly. Against recorded target
+poses, maximum position error was zero and rotation matrix error was
+5.96e−8. Receipt SHA-256 `aa64295e3917ee796a511dc86a6e2d5b96fa2eb588a3ff46d93f0f3b59442f4a`.
+
+Before any simulator import, `arena.mimic_actions.require_action_width`
+with `rank=2` accepted the hold and rejected every episode in the
+SO-101 lift training capture (3,372 six-command rows), SO-101 annotated
+stack (676 eight-command rows) and G1 AutoData training capture (1,036
+32-command rows). This checks the upstream Pink input boundary only.
+Width alone cannot establish compatible command semantics. Upstream
+`test_arena_{episode_boundaries,locomotion_path,recording_validation}.py`:
+48 passed, including wrong rank and quaternion convention checks.
+
 ## Native recording coverage
 
 For 4.3, the [separate feedback run](#act-repeats-on-validation-not-the-reserved-suites)
