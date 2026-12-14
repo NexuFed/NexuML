@@ -315,6 +315,14 @@ for repeats or 1M/5M/10M frames. No larger-budget result or progression
 to harder learned control is claimed. The revised scripted task exceeded
 the independent teacher floor on both reserved suites and the shifted set.
 
+Separate demonstration initialization (NexuLibrary `ad183c8`) produced
+0/50 as a clone and 2/50 after 262,144 PPO frames on the same validation
+starts. The paired change was +4 points [0, 10]. All 11,760 failure ticks
+were checked. This triggers repeats, not teacher qualification. See
+`scripted/lift-warm-ppo.jsonl` for the individual outcomes. For scratch
+state versus visual PPO see `scripted/lift-paired-ppo.jsonl` (`56176c8`):
+24 versus eight grasp proxies, but neither achieved a single lift.
+
 `scripted/lift-ray-conditions.jsonl` records baseline PPO-17 dispatched
 through two separate local Ray GPU workers at 262,144 frames / 64 batches.
 9000 and 9001 both failed with complete 120-tick traces. One GPU serialized
