@@ -3748,7 +3748,7 @@ requires-dist = [
     { name = "imageio-ffmpeg", marker = "extra == 'mujoco'", specifier = ">=0.6" },
     { name = "isaaclab", extras = ["isaacsim", "ov", "viser"], marker = "extra == 'robotics'", specifier = ">=3.0,<3.1", index = "https://pypi.nvidia.com/" },
     { name = "lancedb", marker = "extra == 'robot-data'", specifier = ">=0.42.1" },
-    { name = "lerobot", extras = ["dataset", "diffusion"], marker = "extra == 'robot-data'", specifier = ">=0.7,<0.8" },
+    { name = "lerobot", extras = ["dataset", "diffusion"], marker = "extra == 'robot-data'", specifier = ">=0.7.1,<0.8" },
     { name = "lerobot", extras = ["smolvla"], marker = "extra == 'robotics'" },
     { name = "lerobot-lancedb", marker = "extra == 'robot-data'", specifier = ">=0.3.1" },
     { name = "librosa", marker = "extra == 'classic'", specifier = ">=0.10" },

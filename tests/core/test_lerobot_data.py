@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pickle
+import queue
 import socket
 import subprocess
 import sys
@@ -880,7 +881,9 @@ class TestLocalLeRobot:
         torch.testing.assert_close(y["action_is_pad"][2], converted[5][1]["action_is_pad"])
 
     @pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
-    def test_native_lerobot_export_orders_raw_episodes_and_reopens(self, tmp_path, backend):
+    def test_native_lerobot_export_orders_raw_episodes_and_reopens(
+        self, tmp_path, backend, monkeypatch
+    ):
         if backend == "lerobot_lance":
             pytest.importorskip("lerobot_lancedb")
         from nexuml.data.export import export_data_module
@@ -948,7 +951,21 @@ class TestLocalLeRobot:
             assert result.returncode == 0, result.stdout + result.stderr
         else:
             module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
-            export_data_module(module, output, backend=backend, splits=["train", "val"])
+            # Simulate one stalled video encoder; the first RGB frame must survive.
+            put = queue.Queue.put
+            stalled = False
+
+            def put_frame(q, item, *args, **kwargs):
+                nonlocal stalled
+                if not stalled and isinstance(item, np.ndarray) and item.ndim == 3:
+                    stalled = True
+                    raise queue.Full
+                return put(q, item, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(queue.Queue, "put", put_frame)
+                export_data_module(module, output, backend=backend, splits=["train", "val"])
+            assert stalled
         native = _source(
             output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
         ).build()

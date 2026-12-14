@@ -121,6 +121,8 @@ class LeRobotBackend(ExportBackend):
             video_backend="pyav",
             rgb_encoder=_module("lerobot.configs").RGBEncoderConfig(vcodec="h264"),
             streaming_encoding=any(feature["dtype"] == "video" for feature in features.values()),
+            # Offline export must wait for every frame or later commands lose RGB alignment.
+            encoder_drop_on_full=False,
             encoder_threads=1,
         )
 
