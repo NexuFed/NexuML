@@ -6,6 +6,27 @@ interpreter. NexuML `1882d9ed` added evaluation launch options;
 Arena outputs. NexuLibrary `40fcf17` includes the explicit play camera
 and the native results in `reports/robotics/so101/curriculum-controls.md`.
 
+## G1 playback
+
+NexuLibrary `997fdae` added teacher-free student selection. With the
+pinned hand USD in `NEXUML_G1_USD` and `NEXUML_G1_TEACHER` unset,
+set `NEXUML_G1_MODEL=ppo` or `student` to match the package:
+
+```bash
+"$P" -m nexuml play "$PACKAGE" --scenario-file "$R/unitree_g1/locomotion/evaluation.py" \
+  --device cuda:0 --steps 32 --seed 11000 --viewer viser
+```
+
+Both packages completed 32 transitions in both `headless` and `viser`.
+Both viewer logs reported `127.0.0.1:8081` and `Server stopped`; a fresh
+socket bound the same address afterward. Zero completed episodes, so these
+checks do not measure falls. SHA-256 of each `pipeline.package`:
+
+```
+PPO     5b78194b92a63dc7d7b7c28da17538723f35bfe71e09fec86de0b1fb3043d2bf
+student d8f13ce5dc1bcfe5e8391ffaf60891fb01872b690e6051a04d154920c35d5396
+```
+
 ## Live runs
 
 - With both `NEXUML_RUN_SYSTEM_TESTS=1` and
