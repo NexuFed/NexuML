@@ -273,7 +273,7 @@ offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
-| `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. Original clone → PPO at seeds 17/42/73: 2/50, 1/50, 1/50. With ±0.1 jaw labels at seed 17: 1/50 → 37/50 on validation. No teacher qualification. |
+| `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. At 262,144 frames, seeds 17/42/73: original clone → PPO 2/50, 1/50, 1/50; ±0.1 jaw clone → PPO 37/50, 8/50, 16/50 (mean 40.67%, range 16–74%). None met the 45/50 teacher screen. |
 | `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `611d4ae`; front RGB and joint actor, object and clock critic-only. Seed 17, 262,144 frames, 13 approaches, eight grasp proxies, no lifts on 50 validation starts. All 6,000 failure ticks verified. The separate privileged clone matched its PPO initialization on 61,897 commands; this does not qualify a teacher. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
 | `joint_reach/{td3,sac}` | T/E, B, [off-policy runs](off-policy-results.md) | New; both continued 4,096→8,192 frames. TD3 transfer 0/3, 0/3, 1/3. SAC is additional joint-reach coverage. |
@@ -390,6 +390,19 @@ count) improved seed 17 from 9/50 to 22/50 on the same starts. Paired
 difference +26 points [12, 40]. Of 28 failures, 15 reached the grasp
 proxy without lifting. All 3,360 failure ticks and CPU selective-reset
 checkpoint/package parity verified. This is validation, not qualification.
+
+NexuLibrary `8379498` and `e51ca1b`: reran `so101_lift_clone.py` on
+the recorded cohort in original HDF5 iteration order. Both jaw label
+scales reproduced all 61,897 normalized states and labels, then the
+clone and converted initialization byte-for-byte after 4,800 CPU updates.
+Initial SHA-256: `83887a12…` (±1) and `7230f3e6…` (±0.1).
+
+Separate feedback job `raysubmit_5GKtDw3jeWZkM7T8` reloaded the seed-17
+privileged PPO package. All six policy attempts (2204–2209, five lifts
+and one timeout, 405 rows) stayed test-only. Three scripted successes
+(2201–2203, 175 rows) supplied training data. Both readers matched all
+580 ACT windows. See sibling `curriculum-controls.md` for source hashes.
+These collection starts do not replace the validation or benchmark suites.
 
 ## G1 Pink/AGILE timing
 
