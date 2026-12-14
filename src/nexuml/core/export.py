@@ -826,12 +826,13 @@ def export_package(
 def _load_packaged_payload(package_path: Path) -> dict[str, Any]:
     importer = PackageImporter(str(package_path))
     try:
-        return importer.load_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME)
+        return importer.load_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME, map_location="cpu")
     except Exception:
         # Legacy fallback used by older NexuFL adapters.
         legacy_pipeline = importer.load_pickle(
             LEGACY_PACKAGE_PICKLE_PACKAGE,
             LEGACY_PACKAGE_PICKLE_NAME,
+            map_location="cpu",
         )
         resolved_config = _normalize_config(getattr(legacy_pipeline, "resolved_config", None))
         if resolved_config is not None:

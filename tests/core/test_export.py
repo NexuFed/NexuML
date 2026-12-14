@@ -71,6 +71,15 @@ def test_export_package_and_reload(compiled_pipeline, tmp_path):
     assert metadata.get("schema_version") == 2
 
 
+def test_load_package_remaps_unavailable_cuda_storage(compiled_pipeline, tmp_path, monkeypatch):
+    # Simulate tensors outside module parameters/buffers retaining the training device.
+    monkeypatch.setattr("torch.package.package_exporter.location_tag", lambda _: "cuda:999")
+    export_package(compiled_pipeline, tmp_path)
+    loaded, _, _ = load_package(tmp_path / "pipeline.package")
+    assert next(loaded.parameters()).device.type == "cpu"
+    torch.testing.assert_close(loaded.state_dict(), compiled_pipeline.state_dict())
+
+
 def test_export_safetensors(compiled_pipeline, tmp_path):
     path = tmp_path / "model.safetensors"
     export_safetensors(compiled_pipeline, path)
