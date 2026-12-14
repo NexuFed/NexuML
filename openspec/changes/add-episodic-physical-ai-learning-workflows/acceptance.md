@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `3e740386`, NexuLibrary `0221308`, NexuMLTutorial
+Snapshot: NexuML `5d9650ac`, NexuLibrary `49c8e10`, NexuMLTutorial
 `dc49539`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -13,8 +13,12 @@ the snapshot is not a claim that every job was rerun on these heads.
 Linux x86-64, Python 3.12, local RTX 4080 SUPER (16 GiB).
 Candidate `uv.lock` SHA-256 `2d6921c280d26cf7908031cb3d155370d0df42226cd736e0b3115caab949fe9f`
 adds official AutoData `d2ac720d` and pyzmq 27.3.0. Lock check and
-Physical AI sync dry run passed; installed checks pending. The generation
-probe below used the same AutoData revision from source on the preceding
+Physical AI sync passed. After reinstalling the sibling wheel, isolated
+Python resolved NexuLibrary and AutoData core/interfaces inside `.venv`;
+AutoData's installed Git commit matched the lock. TorchRL, LeRobot, LanceDB,
+ACT, Diffusion and SmolVLA imported without loading Isaac Lab, Isaac Sim
+or Kit, then AutoData, Isaac Lab and Arena imported in the same process.
+The original generation probe used AutoData from source on the preceding
 lock `ce715c6d60480bf7d562673ad7e18da3ae027666fc7820c9704f128868b27ddf`.
 The previous `461c8f59…` lock selected the same packages. Only the
 `robot-data` lower bound changed: LeRobot 0.7.1 provides
@@ -34,7 +38,9 @@ uv pip install --python "$P" --no-deps ../NexuLibrary
 uv pip check --python "$P"
 ```
 
-`pip check` is **not clean**: 11 metadata conflicts in the shared probe.
+`pip check` is **not clean**: 12 findings across 414 installed packages.
+In addition to the prior 11, the sibling installed with `--no-deps`
+requires `timm>=1.0`, locked for classic but absent in this profile.
 Review the root `override-dependencies` on upgrades: Sim core/filelock,
 Lab/Transformers, kernel/Click and WebSockets, robot/CPU ONNX Runtime,
 LeRobot/single OpenCV provider, TorchCodec/NPP, Hydra, packaging, urllib3
@@ -154,7 +160,7 @@ offline. The five recording digests above were checked against the files.
 
 | Other workflow | Command / evidence | Status |
 |---|---|---|
-| `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
+| `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` and `velocity-trajectory.jsonl` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Replayed original weights on the AutoData lock: 48/50 vs 50/50 falls, mean trajectory planar errors 0.931 vs 0.929 m/s and yaw errors 2.886 vs 3.734 rad/s. Same seeds, not new independent trials or whole-body motion tracking. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
 | `unitree_g1/motion_tracking/{ppo,evaluation}` | Missing; [native audit](baseline.md#g1-native-flat-velocity-tracking) | Pinned Lab lacks MotionLoader and separately qualified tracking asset. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world,evaluation}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Controller compatibility and successful arm transfer pending. Apple-to-Plate evidence is historical. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
@@ -277,8 +283,8 @@ Neither replay nor virtual input establishes manipulation success.
 ## AutoData generation
 
 Tested unmodified [AutoData 0.2.0](https://github.com/isaac-sim/AutoData/tree/d2ac720d909690956ac4f6aeb6b24fdc48555500)
-from source with the shared interpreter. This was a compatibility probe,
-not an installed dependency. Upstream `autodata_tests/interfaces` passed
+first from source with the shared interpreter, then installed from the
+candidate lock. Upstream `autodata_tests/interfaces` passed
 86 embodiment and 126 task/datastream tests. The upstream annotated G1
 DexMimicGen fixture (SHA-256 `c6fe0cea6e240ed0deb952378265d3d5bbe2ed92808a1120a51c47bd0cd0b04d`)
 has five successful source episodes, 1,244 finite 32-value commands and
@@ -348,8 +354,12 @@ test/generated_failed.hdf5 88c4a5e138dbe891e909059201ed289dca15712ddc6cef3f8fd6a
 
 The fixture was already annotated. The Lab 3.0 G1 task exposes policy
 observations but no `subtask_terms.idle_right` for upstream automatic
-annotation. The generated recorder omits camera calibration and applied
-articulation targets. Do not infer either from the processed action.
+annotation. The stock generated recorder omits camera calibration and applied
+articulation targets. The extended recorder captured both on a separate
+eight-attempt rerun. After disk exhaustion during conversion, the installed
+environment exported the preserved HDF5 files. Both readers matched all
+2,160 rows; the 43 applied targets matched processed targets after joint-name
+reordering. Success counts were again 4/4 and 1/4.
 
 The [compatibility matrix](https://isaac-sim.github.io/AutoData/main/pages/quickstart/compatibility_matrix.html)
 does not validate single-arm rigid MimicGen on Newton. On CPU PhysX,
