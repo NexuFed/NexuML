@@ -1,4 +1,4 @@
-# Local viewing qualification
+# Local and worker viewing qualification
 
 Shared checkout `.venv`, local RTX 4080 SUPER, no separate simulator
 interpreter. NexuML `1882d9ed` added evaluation launch options;
@@ -73,9 +73,24 @@ smolvla   20000 updates        21f27495b17f2c1d71f79f2305f8327fbfce36f1e900c17a1
   negative tests do not establish Kit display or Newton recording support.
 
 The separate prepared-worker public CLI browser test stopped at its
-storage preflight: `/tmp/ray` is overlay here, not the required local
-ext4 mount. Its storage assertion was retained. No private Kit display,
-WebRTC session, remote cluster or per-model parity is claimed here.
+storage preflight locally: `/tmp/ray` is overlay here, not the required
+ext4 mount. The unchanged fixture passed on a stock GPU worker with
+ext4 `/tmp/ray` (`raysubmit_LY7YzHJ8P62RUkzF`, lock `13417fe7…`).
+Ran `physical_ai_native_setup.py` before `physical_ai_browser_setup.py`.
+After an archive URL returned 404, supplied the 27 digest-checked Debian
+archives via `NEXUML_BROWSER_DEB_CACHE`. `physical_ai_cli_viewer.py`
+validated the exact eight JUnit cases with no skips (359.35 s). These
+cover Chromium CLI train/replay lifecycle, isolated sensor trajectories,
+partial startup failures and owned cleanup. The receipt marks the broader
+visual/private-route review unverified. No Kit display or WebRTC claim.
+
+Worker directory `/mnt/data/nexuml-runs/episodic-viewer-bfe8b1936e394264a1f9795b705ebdd4`:
+
+```text
+browser-setup.json       86f860ea893a64986db5367d7dc7c7907de649b037150049663f0396bd11b6b9
+native-viewer-junit.xml  39d8ed7379cb345e6a73c41ca964a8bfbf7288132dd3277afaed30c035c5cc04
+receipt.json             c775e11f5d742b10cbba01692ec9704b44e2555042561f2d9e0041356542b332
+```
 
 ## Staged manipulation playback
 
