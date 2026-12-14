@@ -447,3 +447,12 @@ original G1 episodes and all six accepted G1/SO-101 replays. Position
 columns matched exactly and rotation errors were below 1e-6. Original
 G1 wrist observations use WXYZ, commands use XYZW; both use XYZW on
 fresh Lab 3.0 replay. The original matrix representation is unchanged.
+
+NexuLibrary `0edf9a5` compares the calibrated generation run to cheap
+brightness augmentation and the qualified scripted lift cohorts. Eight
+distinct 359-tick stack trajectories from two parents, 1/4 success per
+split. Checked all 2,872 raw ticks and both readers on 1,795 eligible
+two-command windows. The lift cohort, not these fixed-length derivatives,
+provides timing and grasp variation. No reserved scoring seeds entered
+either training set. `f204236` also fixes brightness suite selection for
+visual PPO by checking video modality. Curriculum: 32 passed, 8 skipped.
