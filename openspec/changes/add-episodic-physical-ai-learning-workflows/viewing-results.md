@@ -60,12 +60,16 @@ completed episode. Each Viser server stopped on loopback port 8081.
 The original lift checkpoint rejected the changed task module after the
 camera factory was added. Kept the identity guard and trained a fresh
 4,096-frame checkpoint with `pick_lift/ppo.py -O training.total_frames=4096`.
+Separately, with NexuLibrary `ef18e08` source and its matching evaluation
+scenario, the original lift checkpoint completed 32 headless transitions
+at the same seed. No checkpoint metadata was edited.
 
 ```text
 Trainer checkpoint SHA-256
 end_effector_reach b0fd8ba19a304700cd743442fec960a4d484a609cf0454fbce64e982c8caaa3a
 object_reach       702e7073a4eecd893c99ea8ff3cd2be76ebce6cfd38e216298718c4d0c5f4199
 pick_lift          85988492b375897c2fe5fc1beac6280d36314a0c596e8cd7655b91d9cb8de336
+pick_lift original af9cf59666e0607eacc5e0341faf4761c74d7f3c0b9d5c82fee74fe20b2e3203
 pick_place         c91693976b2312e94fa01fbebbfd655b1c60f4e23dd042c5afc47797a6bdf56a
 ```
 
