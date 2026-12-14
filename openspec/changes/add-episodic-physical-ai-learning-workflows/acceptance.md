@@ -1,6 +1,6 @@
 # Episodic learning acceptance ledger
 
-Snapshot: NexuML `88cbd847`, NexuLibrary `d67af90`, NexuMLTutorial
+Snapshot: NexuML `be46a74b`, NexuLibrary `843ece9`, NexuMLTutorial
 `88746c5a19a3ad30f570da057c77b576ff04a16b`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
 The [migration audit](migration-audit.md) identifies the pre-move trees,
@@ -111,7 +111,7 @@ offline. The five recording digests above were checked against the files.
 | `end_effector_reach`, `object_reach`, `pick_lift`, `pick_place`: each `ppo,evaluation` | T/E, B; `tests/robotics/benchmarks/so101_scripted.py TASK development OUT.jsonl` in sibling | New; four 4,096-frame PPO checks 0/1 each. Original IK 50, 48, 32, 20 successes /50 respectively. Level-wrist lift 47/50 development, 44/50 benchmark, 45/50 confirmation and 44/50 shifted. Reset contact audit flagged overlaps; see private `reports/robotics/so101/curriculum-controls.md`. No teacher qualification. Region is not a tray. |
 | `pick_lift/{collect,act,lewam_vae,lewam_world}` | Sibling README, `test_so101_curriculum.py`, [lift evidence](lewam-results.md#picklift-capacity-comparison) | New. Two successful original scripted starts, 130 equivalent windows. ACT 16 updates; tiny and native LeWAM each resumed 8→16 in both stages. All three played headless and with Viser; [each scored 0/50](lewam-results.md#independent-lift-control) on v1. |
 | `object_reach/ppo_vision`; `pick_lift/td3`; `pick_place/td3`; `cube_stack/{td3,sac}` | T/E/P, private `reports/robotics/so101/scripted/curriculum-smoke.jsonl` | 4,096 frames each, all failed development 166. Both playback modes passed. |
-| `pick_lift_spaced/{ppo,td3,act,collect,evaluation}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-spaced.jsonl`, `scripted/lift-cohort.jsonl` | v2 IK qualified at 48/50 benchmark, 48/50 confirmation and 46/50 shifted. 54/55 training successes (timeout 1148 retained), 8/8 validation. Both readers matched 3,719 windows, 6,971 including train-only brightness variants. PPO smoke failed. |
+| `pick_lift_spaced/{ppo,td3,act,collect,evaluation}` | Private `reports/robotics/so101/curriculum-controls.md`, `scripted/lift-spaced.jsonl`, `scripted/lift-cohort.jsonl`, `scripted/lift-state-validation.jsonl` | v2 IK qualified at 48/50 benchmark, 48/50 confirmation and 46/50 shifted. 54/55 training successes (timeout 1148 retained), 8/8 validation. Both readers matched 3,719 windows, 6,971 including train-only brightness variants. PPO and TD3 at 262,144 frames each scored 0/50 on validation 9000–9049 for each seed (17, 42, 73). Neither is a qualified teacher. |
 | `pick_lift/smolvla`, `pick_lift_spaced/smolvla` | T, `smolvla.py CHECKPOINT PACKAGE`, E/P; `test_smolvla_lift_export_keeps_training_task` | Both task contracts tested. Released base on v2 Lance data, CPU seed 17, first and last validation windows: finite actions with lift tokens and no Isaac import. No lift adaptation or control claim. |
 | `pick_place_tray/{ppo,evaluation}` | Native tray, development 200–249, `scripted/tray-dev.jsonl` | IK 22/50. Separate from historical region. PPO smoke 0/1. |
 | `pick_place/{collect,act,diffusion_policy,smolvla}` | Pending §§7–9 | Missing. No qualified placement teacher or visual transfer. |
