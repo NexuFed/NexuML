@@ -367,6 +367,26 @@ and termination causes matched the first comparison. Mean duration was
 21.42 vs 23.72 ticks (paired difference −2.30 [−4.14, −0.64]).
 These repeated starts do not increase the independent sample size.
 
+### Matched comparisons and feedback isolation (6.2)
+
+NexuLibrary `c334f0c` measured both G1 tracking exports on the same
+50 verified native reset observations, 20 timed CUDA calls per start.
+RSL-RL JIT + clamp p50/p95/p99 .051/.063/.073 ms; NexuML policy +
+adapter .240/.272/.294 ms. Neither exceeded 20 ms. These are warmed
+action calls, not end-to-end loop measurements. The paired tracking
+and velocity comparisons above report independent native failures,
+not inferred competence. See also the [historical matched stack
+comparison](baseline.md#matched-so-101-control-comparison) and private
+`reports/robotics/so101/curriculum-v1.md` for goal and split definitions.
+
+Rechecked all 1,300 unmarked SO-101 validation and scoring seeds:
+`source(..., "train", successful_only=True)` rejected each before
+success filtering. All 1,073 distinct lift cohort IDs (1100–2164,
+9100–9107) were disjoint from the 300 scoring IDs and 2200–2225.
+The [separate feedback run](#lift-expert-selection-and-independent-conditions)
+retained the failed trajectory and kept all six policy attempts test-only.
+New controller quality and WAM prediction remain separate tasks.
+
 ## Source catalogue reconciliation
 
 Relative to NexuLibrary `src/nexulibrary/robotics` at `5fc8b47`:
