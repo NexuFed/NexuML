@@ -239,6 +239,12 @@ Standard LeRobot and Lance matched all test-only rows, including calibrated
 RGB, actions, processed commands, joint targets, pre/post positions and
 metadata. See `configs/robotics/README.md` for the operator entry point.
 
+Device correction: setting `cfg.sim.device` alone did not constrain Kit.
+A replay probe logged `cuda:0` and missed a joint-target check by reaching
+1.19e-5 rad error. NexuLibrary `12c35fc` explicitly passes `device=cpu`
+to the launcher. All four fresh capture/replay processes logged CPU
+physics; all four tests passed again with rendering enabled.
+
 - SO-101 IK-Abs: 20 Hz, front/wrist 96², base-frame pose and proportional
   jaw. Eight processed values retain the pose and convert jaw to radians;
   six applied targets. Capture uses absolute joint angles, not policy offsets.
@@ -330,6 +336,13 @@ annotation. The generated recorder omits camera calibration and applied
 articulation targets. Do not infer either from the processed action.
 
 The [compatibility matrix](https://isaac-sim.github.io/AutoData/main/pages/quickstart/compatibility_matrix.html)
-does not validate single-arm rigid MimicGen on Newton. SO-101 additionally
-needs a checked pose-to-joint adapter and task-specific subtask annotations.
-The six normalized commands and scripted successes do not satisfy that gate.
+does not validate single-arm rigid MimicGen on Newton. On CPU PhysX,
+`tests/robotics/benchmarks/so101_autodata.py` exercised the upstream
+`absolute_pose` adapter with native `ee_frame_pose_in_base_frame` terms.
+The stock world-frame gripper observations are not base-frame IK commands.
+The reconstructed gripper world position matched within 1e-6 m. Across
+eight virtual commands the maximum component error was 5.97e-8, applied
+joint-target error 4.06e-6 rad and measured position error 4.77e-7 rad.
+Neither attempt activated `grasp_1`, `stack_1` or `grasp_2`. Successful
+IK-Abs sources with valid ordered boundaries and generated trajectories
+are still needed. Six-command Newton scripted successes cannot substitute.
