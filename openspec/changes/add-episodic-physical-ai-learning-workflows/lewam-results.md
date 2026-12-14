@@ -72,6 +72,22 @@ lift ACT      f76f740843172c8bcebbd1a5432eff6befce599b2bce40194f8c5e1adcd15b01
 ACT package   55a474526609ada218e2ad1a4ace8e6ca932431d1b7dfa591b7e59a9f84fa8e4
 ```
 
+### Independent lift control
+
+On NexuML `6f99b757` with NexuLibrary `1a88e6a`, ran each package above
+with `NEXUML_SO101_MODEL=act` or `lewam` and `nexuml evaluate PACKAGE
+--scenario-file so101/pick_lift/evaluation.py --device cuda:0`. All three
+failed all 50 Newton Arena starts (10000–10049), Wilson 95% 0–7.13%
+each, mean length 120 ticks. These are original v1 starts, not the
+separated v2 revision. One training demonstration and 16 policy updates
+did not establish control or a capacity advantage.
+
+| Policy | Rollout s | Ticks/s | Decoded action p50/p95/p99 ms | Peak Torch CUDA bytes |
+|---|---:|---:|---|---:|
+| ACT | 72.377 | 82.90 | 0.274 / 4.637 / 5.189 | 1,221,866,496 |
+| Tiny joint | 88.938 | 67.46 | 1.008 / 12.311 / 13.004 | 20,097,536 |
+| Native joint | 105.517 | 56.86 | 1.018 / 23.135 / 24.049 | 536,952,320 |
+
 ## Calibration and continuation
 
 Used the two successful stack recordings (162 train, 166 test), H.264
