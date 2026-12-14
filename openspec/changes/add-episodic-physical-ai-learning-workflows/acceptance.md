@@ -131,6 +131,14 @@ step 24 ckpt 483c88f27c01175af4f9ccc2118c4a4523a3b645961c5a05cface41a30b1fd91
 step 24 pkg  a555b20dab71e7178a0ddac84bba1f8dc3a9ec736b0ebf118b08423a1ea99ee3
 ```
 
+`raysubmit_xAbic5AczcDxhbLs` verified that lock and all five artifacts
+above, then read the same export in a new job. Job-local FFmpeg major
+names exposed the locked PyAV libraries to TorchCodec without changing
+the image (see `scripts/physical_ai_video.sh`). Process maps confirmed
+`av.libs/libavutil-…so.59.39.100` and `libtorchcodec_core7.so`. Both
+readers returned identical inputs, targets and two-step padding for 64
+training and 32 test windows, without importing Isaac Lab.
+
 Stock worker `raysubmit_DnTc2Xgji7DkNQYd` also trained separated-lift
 PPO with `--watch 18372` on `cuda:0` (4,096 frames, 64 optimizer steps).
 Viser stopped. Independent Arena startup failed because the submission
