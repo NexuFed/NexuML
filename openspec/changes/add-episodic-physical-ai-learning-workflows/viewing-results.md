@@ -105,6 +105,25 @@ step 24 ckpt 752b6a5115c787e7bcc699dac91f443353252f25c7a4643495e59fe105cecf66
 step 24 pkg  1135dcc0f2ddf7f84692da99833561fe1b490f04e6d642059583f234a762c775
 ```
 
+## Bounded joint-reach media
+
+Local Kit PhysX, one environment. Ran `play --trainer-checkpoint CKPT`
+or `play PACKAGE` with `--viewer headless --device cuda:0 --steps 32
+--seed SEED --record DIR --record-frames 12 --record-format both`.
+PPO and TD3 checkpoints at 166 and the 500-update imitation package at
+10000 reached 32 transitions (3, 0 and 3 episodes). Each manifest matched
+its input bytes, ticks 1–12, increasing capture timestamps and `capture_limit`.
+`ffprobe -count_frames` decoded all six GIF/MP4 files at 256×192, 12 frames
+each. Separate two-update imitation playback failed the action lower bound
+at 166 and 10000. No clipping or successful recording claimed for that model.
+
+```
+PPO     4e795e15d85faaccff6d653c178a6c28a5fa311ffe5d48761722e92841f14021
+TD3     9c1b0edb9117d60cfb933aaaddfebc8a1622fa6821ddbce788a6608d79609852
+fit-500 bdd5f1fa476178be68cb801c4d2e53c61643a363b47a444a0fe327d8e10801ec
+fit-2   7b37d86ddea34b2a1f9cd36044f15b27a604c9fd7f32ab7f951d81cf74df7c0d
+```
+
 ## Independent offline snapshots
 
 Set `training.snapshot_every_n_steps` on a complete offline policy and
