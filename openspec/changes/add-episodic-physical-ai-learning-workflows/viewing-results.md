@@ -27,6 +27,26 @@ PPO     5b78194b92a63dc7d7b7c28da17538723f35bfe71e09fec86de0b1fb3043d2bf
 student d8f13ce5dc1bcfe5e8391ffaf60891fb01872b690e6051a04d154920c35d5396
 ```
 
+## Separated lift package playback
+
+Ran `nexuml play PACKAGE --scenario-file so101/pick_lift_spaced/evaluation.py
+--device cuda:0 --steps 32 --seed 166 --viewer VIEWER` with the matching
+`NEXUML_SO101_MODEL` below. All ten Newton MJWarp processes reached 32
+transitions, zero episode endings. Each Viser server stopped. With data
+selectors unset, `strace -f` of open/openat/openat2 found no opens matching
+the lift export roots, frames/videos/meta Lance directories or dataset.hdf5.
+DDIM and SmolVLA packages came from checksum-verified archives.
+These are playback checks, not success scores.
+
+```text
+selector  model                pipeline.package SHA-256
+state     PPO                  f7b97467f274c75e90cda11b90cec3e31ce5156fc23ec237cdb717ef2814d93f
+state     TD3                  fdd4a6f5f4a7d6cd8e5536a0d7f46fadffa1006f0c8a82ece23058cfdbf717d8
+act       208 demos            8722c0934862103fb68a0aea4f4fbf4c1b45570e95515cca15c62763d1780257
+diffusion DDIM, 4070 updates   2bc8da0842bdf844aca95b7954b3be75be19a18b243957e3ffe204997ba217f5
+smolvla   20000 updates        21f27495b17f2c1d71f79f2305f8327fbfce36f1e900c17a1b5881838cba4eed
+```
+
 ## Live runs
 
 - With both `NEXUML_RUN_SYSTEM_TESTS=1` and

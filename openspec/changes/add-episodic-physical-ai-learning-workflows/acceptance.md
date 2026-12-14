@@ -139,6 +139,20 @@ the image (see `scripts/physical_ai_video.sh`). Process maps confirmed
 readers returned identical inputs, targets and two-step padding for 64
 training and 32 test windows, without importing Isaac Lab.
 
+Separate public CLI submissions exercised `ray-jobs-sdk` with one CPU,
+one GPU and `pool_gpu_workers: 0.01`. `raysubmit_bwnSugyDaSYAi3dM`
+linked the earlier LeRobot export into a fresh output root and trained
+16 steps on `cuda:0` (test action MSE 1.065913677). It wrote a checkpoint
+and package under `/mnt/data/nexuml-runs/episodic-sdk-fit-LsnQoDTT`.
+`raysubmit_tH3kDZ1nMguVfen6` verified the lock and earlier step-24 package
+hashes above, then played that package with the explicit tutorial scenario
+at seed 11000: 32 transitions, eight episodes, Viser stopped on loopback
+18371. These jobs used a local learner inside the worker, not Ray Train.
+
+Separate Kit PhysX recording `raysubmit_He3MQvj6HVsmrknL` failed:
+`vkCreateInstance` failed twice, GPU Foundation could not create a device
+and the RGB reader rejected an all-black frame. No valid worker media.
+
 Stock worker `raysubmit_DnTc2Xgji7DkNQYd` also trained separated-lift
 PPO with `--watch 18372` on `cuda:0` (4,096 frames, 64 optimizer steps).
 Viser stopped. Independent Arena startup failed because the submission
