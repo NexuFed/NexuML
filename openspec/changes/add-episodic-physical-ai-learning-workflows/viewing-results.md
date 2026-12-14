@@ -46,6 +46,29 @@ NexuLibrary `375c0ec`, NexuML `a35eb918`. Used `nexuml play PACKAGE
 Newton runs completed 32 transitions, reaching the step limit before
 episode completion. All three Viser servers stopped. No task score.
 
+State PPO, NexuML `a4773484`, NexuLibrary `8335f5c` (reach) and
+`1a88e6a` (placement and lift). Ran each stage twice at seed 166:
+
+```bash
+.venv/bin/python -I -m nexuml play --trainer-checkpoint "$CHECKPOINT" \
+  --scenario-file "../NexuLibrary/configs/robotics/so101/$STAGE/evaluation.py" \
+  --device cuda:0 --steps 32 --seed 166 --viewer "$VIEW"
+```
+
+Both `headless` and `viser` reached 32 transitions per stage without a
+completed episode. Each Viser server stopped on loopback port 8081.
+The original lift checkpoint rejected the changed task module after the
+camera factory was added. Kept the identity guard and trained a fresh
+4,096-frame checkpoint with `pick_lift/ppo.py -O training.total_frames=4096`.
+
+```text
+Trainer checkpoint SHA-256
+end_effector_reach b0fd8ba19a304700cd743442fec960a4d484a609cf0454fbce64e982c8caaa3a
+object_reach       702e7073a4eecd893c99ea8ff3cd2be76ebce6cfd38e216298718c4d0c5f4199
+pick_lift          85988492b375897c2fe5fc1beac6280d36314a0c596e8cd7655b91d9cb8de336
+pick_place         c91693976b2312e94fa01fbebbfd655b1c60f4e23dd042c5afc47797a6bdf56a
+```
+
 ## Independent offline snapshots
 
 Set `training.snapshot_every_n_steps` on a complete offline policy and
