@@ -105,6 +105,38 @@ step 16 ckpt 7b031e461248f8290f586d34371fb3e0b91dc0a5b809ab890b74c73932321878
 step 16 pkg  2ef1a170c05a57d8b64e3203a16bd756f64baaa2e5caa499dd4a1486c2cd4b1d
 ```
 
+### Stock worker: collection through resumed playback
+
+With `13417fe7…`, `raysubmit_8qVHXzE1npkLe6Ar` completed capture,
+dual export, ordinary LeRobot fit/resume, both evaluations and headless
+playback. Viser playback failed on occupied port 8080. Tutorial `0ca48c1`
+uses the released evaluation port 18371. `raysubmit_CUPs5ZL1GzT3MFFZ`
+verified all five earlier artifact hashes, then repeated the cycle in
+`/mnt/data/nexuml-runs/episodic-cycle-6e5841864e82`:
+
+- Both CUDA fits left `isaaclab`, `isaacsim` and `omni.kit.app` unloaded.
+  Four optimizer entries advanced 16→24 with finite second moments, all
+  four weights changed, test action MSE 1.065914→1.023915.
+- Step-24 headless and watched evaluation returned 0.05439246 each
+  (two episodes). Headless and Viser play each reached 32 transitions,
+  eight episodes, seed 11000. Both servers stopped and a fresh bind passed.
+- The job **failed after playback** on the additional Lance comparison:
+  TorchCodec could not find shared FFmpeg libraries on the stock image.
+
+```text
+native HDF5  a95f415aa409c7c3f06257d9be2d49f6c87747af38e8f8ead0345a9f9aac1b57
+step 16 ckpt db94301c5f9d5f0801a76fff5f80cc298a77071a044a4c7d42abf9a6ae3327c1
+step 16 pkg  0ab7cef3987af4add6ca50de32401e2356f51c3388e53f4c8ab3a861372e2a6f
+step 24 ckpt 483c88f27c01175af4f9ccc2118c4a4523a3b645961c5a05cface41a30b1fd91
+step 24 pkg  a555b20dab71e7178a0ddac84bba1f8dc3a9ec736b0ebf118b08423a1ea99ee3
+```
+
+Stock worker `raysubmit_DnTc2Xgji7DkNQYd` also trained separated-lift
+PPO with `--watch 18372` on `cuda:0` (4,096 frames, 64 optimizer steps).
+Viser stopped. Independent Arena startup failed because the submission
+did not propagate the Kit license setting. Checkpoint SHA-256
+`efd1f182c69bb657dc3e5dd7153367650746d0711025463f034d6e8ff2bb493d`.
+
 ## Commands and checks
 
 Use an absolute `RUN` on writable storage. In the matrices, **T** and **E**
@@ -277,6 +309,39 @@ resolved configurations except seed/output, actual optimizer LR 0.0001,
 105 optimizer counters per repeat, exact selective-reset export parity,
 both repeat state hashes and 66 complete repeat failure traces. The
 80% nominal lift target remains unmet.
+
+NexuLibrary `bef2c01`, `scripted/lift-three-epochs.jsonl`: three full
+epochs on 1,039 demonstrations (23,037 updates, 5.66× compute by step
+count) improved seed 17 from 9/50 to 22/50 on the same starts. Paired
+difference +26 points [12, 40]. Of 28 failures, 15 reached the grasp
+proxy without lifting. All 3,360 failure ticks and CPU selective-reset
+checkpoint/package parity verified. This is validation, not qualification.
+
+## G1 Pink/AGILE timing
+
+Repeated the [pinned recorder](baseline.md) with Arena `e03955f8`, 30
+warmup ticks, native reset and 100 fixed hold commands. CPU ONNX model
+SHA-256 `c8e30ec353bbba464298aeb051963cee17e1f1a484081c726ebb1d7513570da6`;
+simulation `cuda:0`, 200 Hz physics, 50 Hz commands and head RGB.
+Instrumented nested calls, synchronizing CUDA around action processing
+and at step completion. Times include instrumentation; do not add rows.
+
+| Scope | p50 / p95 / p99 ms | Above 20 ms |
+|---|---|---:|
+| AGILE session.run | 0.131 / 0.147 / 0.215 | 0/100 |
+| Pink + WBC process_actions | 2.397 / 3.208 / 5.334 | 1/100 |
+| Recorded env.step | 58.200 / 73.247 / 79.306 | 100/100 |
+
+Native reset called AGILE once. Hidden, cell and last-action norms
+changed from 1.0435/3.2343/0.9016 to zero without explicit intervention.
+Pink returned to warmup, both navigation flags false. The 23 commands
+per tick were constant; AGILE clips latent actions at ±6. All 4,300
+processed targets equaled joint targets and were within named limits.
+Measured pre/post positions aligned exactly across ticks; maximum finger
+limit overshoot 1.09e−7 rad rounded up. HDF5 SHA-256
+`3fafd4e4226fda6b5bc5208eb6433f5b5b2ade30c699c01282ce75cdba523e6d`.
+Unsuccessful hold, 16.26 wall ticks/s. No learned high-level commands,
+freshness or cancellation proof, or real-time end-to-end pass.
 
 ## Native recording coverage
 
