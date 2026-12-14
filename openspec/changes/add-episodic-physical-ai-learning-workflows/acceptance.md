@@ -316,7 +316,7 @@ offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
 |---|---|---|
-| `pick_lift_spaced/distillation` | T, `NEXUML_SO101_TEACHER`; evaluation uses `vision` | Same actor, task and bindings as scratch visual PPO. Verified the learner freezes an actual converted state package and the rollout takes only joints, velocities and front RGB. Curriculum selection 34 passed, eight skipped. The reserved teacher comparison below qualifies seed 17 for supervision. |
+| `pick_lift_spaced/distillation` | T, `NEXUML_SO101_TEACHER`; E/P uses `vision` | Qualified seed-17 state teacher frozen (eight tensors identical); all eight student tensors changed after 262,144 frames, 32 lanes, 64 updates. Joints, velocities and front RGB only. [Teacher-free playback](viewing-results.md#separated-lift-package-playback) passed. Validation: three approaches and grasp proxies, no lifts, 0/50. All 6,000 failure ticks verified. Curriculum selection 34 passed, eight skipped. |
 | `pick_lift_spaced/ppo_warmstart` | T/E, `NEXUML_SO101_CHECKPOINT` and `NEXUML_SO101_RUN`; sibling `scripted/lift-{warm,jaw}-ppo.jsonl` | Resolved scenario matched the experiment and loaded all eight converted tensors exactly. At 262,144 frames, seeds 17/42/73: original clone → PPO 2/50, 1/50, 1/50; ±0.1 jaw clone → PPO 37/50, 8/50, 16/50 (mean 40.67%, range 16–74%). None met the 45/50 teacher screen. |
 | `pick_lift_spaced/ppo_vision` | T/E, `NEXUML_SO101_MODEL=vision` for scoring | NexuLibrary `611d4ae`; front RGB and joint actor, object and clock critic-only. Seed 17, 262,144 frames, 13 approaches, eight grasp proxies, no lifts on 50 validation starts. All 6,000 failure ticks verified. The separate privileged clone matched its PPO initialization on 61,897 commands; this does not qualify a teacher. |
 | `joint_reach/{ppo,imitation,evaluation}` | T/E, B; `imitation.py collect`, `fit`, `evaluate`; private `reports/robotics/so101/layout-regression.md` | Migrated; imitation 500 steps, 6/6 replay. PPO 262,144 frames per seed: 3/3, 3/3, 1/3 on three distinct transfer goals. |
@@ -630,6 +630,15 @@ are separate cohorts, not additional independent lift demonstrations.
 The later [qualified teacher](#lift-expert-selection-and-independent-conditions)
 is a privileged state PPO on separated lift. Its support does not extend
 to stacking. Human demonstration evidence remains outstanding under 5.4.
+
+NexuLibrary `16d7fcd` and `91901aa`: the face-aligned stack controller
+scored 45/50 paired development starts, 44/50 on repeat. On separated
+benchmark/confirmation it achieved 47/47 and 45/49 forward/reverse
+successes respectively, but only 44/50 **both** on each. Control 47/50,
+lateral 46/50 paired. All 400 reserved attempts had matched starts and
+no initial cube–robot or cube–cube penetration. Do not scale paired
+supervision: both nominal results missed 45/50. See the private
+`reports/robotics/so101/scripted/stack-spaced-reserved.jsonl`.
 
 `raysubmit_yb72RFX7yxwuWzCE` captured 16/16 successful independent
 collection starts, 2210–2221 train (433 ticks), 2222–2225 test (145).

@@ -109,6 +109,12 @@ on `raysubmit_wpyW3fDsCLLtZGWY`. The same command with `state` and
 The worker checked the package before each launch and stopped Viser.
 The evaluation scenario matched the checkout (`8f3eb8d7…`).
 
+Worker `raysubmit_5hABXSQJfbfAzCK9` moved the training teacher away and
+unset `NEXUML_SO101_TEACHER` before running the student with `vision`.
+The same package (`dce61be7937bb22574190940455081ee6fad882f60e60ef2257f22fe4eac7f88`)
+passed both 32-step runs at 166, zero episodes, Viser stopped. Independent
+Arena scoring subsequently measured 0/50. Playback does not imply competence.
+
 ## Stack visual PPO and language playback
 
 Lock `13417fe7…`, `cube_stack/evaluation.py`, `--device cuda:0 --steps 32
@@ -142,6 +148,20 @@ package    764c3275207b124c4d51213073dd6f83b110ffdfc6a2f4d354f361eaa3116fff
 
 ## ACT playback variants
 
+Worker `raysubmit_LUWFqfLFnvH3j8qh` checked the historical **stack**
+workspace+wrist configuration (24 commands, stride eight). Recorded
+166 (success) and 167 (failure), trained 12 steps on 166 only, then moved
+the dataset and unset data/run selectors. `NEXUML_SO101_VIEW=workspace`
+and `NEXUML_SO101_MODEL=act` selected `cube_stack/evaluation.py`. Both
+32-step runs at 166 reached the step limit with zero completed episodes.
+Verified all three scenario hashes, checkpoint chunk settings, unchanged
+package before each launch, Viser shutdown and loopback 8081 reuse.
+
+```text
+checkpoint 24bcd1f2c7090e394593a21a26b5e28f5b1216b6d68a37f38ab914c3f542bb1e
+package    09bc6cd0957018c958f2734e69ff85e3bfc30bbfca1de9350cea4bcc01d9c4b7
+```
+
 Used the same 32-step command and seed as stack visual playback above,
 `NEXUML_SO101_MODEL=act`, and the matching task's `evaluation.py`.
 Verified the five separated-lift archives before extracting just `policy/`.
@@ -159,6 +179,18 @@ lift 224²       832df9268e4d95512083e4ce807ef15f8fb3959c852802ce53c97bff2cb19e1
 lift 16/4       e26e1cee2e920f3b04f0fda37a497e3c8bb2a58928813bab81fd4e50027ece75
 lift 8/2        8fc153717aaeca2d5b6d816968aae2e35407eff75d5a081957663fabdb5cefe1
 ```
+
+## Playback boundaries
+
+`play` uses the scenario's playable environment. Arena scores and
+recordings remain separate. The G1 Apple hold (`c2338264…`) with
+`unitree_g1/pick_place/evaluation.py` rejected both headless and Viser
+as unsupported simulated playback. The separated ACT package (`115052d1…`)
+rejected local Kit (requires single-agent PhysX state) and WebRTC
+(missing explicit private network settings). All four CLI checks failed
+before simulation with CUDA hidden. Playback and Isaac definition tests:
+82 passed, including unsupported recording. See also the separate
+[LeWAM](lewam-results.md#playback) and [Cosmo](cosmo-results.md) checks.
 
 ## Live runs
 
