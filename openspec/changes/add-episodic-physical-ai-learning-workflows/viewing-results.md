@@ -89,6 +89,31 @@ diffusion DDIM, 4070 updates   2bc8da0842bdf844aca95b7954b3be75be19a18b243957e3f
 smolvla   20000 updates        21f27495b17f2c1d71f79f2305f8327fbfce36f1e900c17a1b5881838cba4eed
 ```
 
+## Stack visual PPO and language playback
+
+Lock `13417fe7…`, `cube_stack/evaluation.py`, `--device cuda:0 --steps 32
+--seed 166`. Each package ran with `--viewer headless` and `--viewer viser`.
+All eight runs reached the step limit with zero completed episodes. All
+four loopback servers stopped. These checks do not measure stack success.
+
+Local [SmolVLA packages](smolvla-results.md): used the default front+wrist
+layout for fixed-language `9afe76c4…`. Set `NEXUML_SO101_MODEL=smolvla`
+and `NEXUML_SO101_ORDER=forward` then `reverse` for the same `e35c5066…`
+package. Rechecked both archive targets against SHA-256 receipts.
+With training paths unset and offline mode enabled, none of six `strace`
+open traces contained dataset HDF5, Parquet, Lance or chunk video reads.
+
+Stock worker `raysubmit_UN6JJMnqipvMU7p6` trained `cube_stack/ppo_vision.py`
+from scratch for 4,096 transitions (64 optimizer steps) with a policy
+export. `NEXUML_SO101_MODEL=vision` selected its evaluation layout.
+Verified all eight exported tensors against the checkpoint, package
+digest before both runs and port 8081 reuse.
+
+```text
+checkpoint 6978a4583f5b33287512181a78ab6244aa69e33fb82d74d23c65c3f93cf00e18
+package    764c3275207b124c4d51213073dd6f83b110ffdfc6a2f4d354f361eaa3116fff
+```
+
 ## Live runs
 
 - With both `NEXUML_RUN_SYSTEM_TESTS=1` and

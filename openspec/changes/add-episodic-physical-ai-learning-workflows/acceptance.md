@@ -424,6 +424,14 @@ scales reproduced all 61,897 normalized states and labels, then the
 clone and converted initialization byte-for-byte after 4,800 CPU updates.
 Initial SHA-256: `83887a12…` (±1) and `7230f3e6…` (±0.1).
 
+NexuLibrary `67d1dd6`, `scripted/lift-jaw-million.jsonl`: three fresh
+jaw-balanced fits at 1,048,576 frames reached 42/50, 35/50 and 43/50
+on validation. Mean 80% versus 40.67%, paired change +39.33 points
+[30.67, 47.33]. Verified 8,192 updates per optimizer, eight changed
+actor tensors per fit, three worker ledger digests and 3,600 failure
+ticks. No seed reached the 45/50 teacher screen. See also [stack visual
+PPO and language playback](viewing-results.md#stack-visual-ppo-and-language-playback).
+
 Separate feedback job `raysubmit_5GKtDw3jeWZkM7T8` reloaded the seed-17
 privileged PPO package. All six policy attempts (2204–2209, five lifts
 and one timeout, 405 rows) stayed test-only. Three scripted successes
