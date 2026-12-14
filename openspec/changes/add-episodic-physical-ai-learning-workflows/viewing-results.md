@@ -114,6 +114,26 @@ checkpoint 6978a4583f5b33287512181a78ab6244aa69e33fb82d74d23c65c3f93cf00e18
 package    764c3275207b124c4d51213073dd6f83b110ffdfc6a2f4d354f361eaa3116fff
 ```
 
+## ACT playback variants
+
+Used the same 32-step command and seed as stack visual playback above,
+`NEXUML_SO101_MODEL=act`, and the matching task's `evaluation.py`.
+Verified the five separated-lift archives before extracting just `policy/`.
+All twelve headless/Viser runs completed 32 transitions without an episode
+ending. Six loopback servers stopped. Each package digest matched before
+and after both modes. With training paths unset, all twelve open traces
+were free of HDF5 dataset, Parquet, Lance and chunk video reads.
+
+```text
+pipeline.package SHA-256
+stack wrist     302b220fdc34ab303adcedaffa585ba55ecf2f0fb07e698518ee2ad9f7a43002
+lift wrist      981a99300e25aedf2b3dabaf4fc44100441fbc623912836479cbd94e3f99a2f7
+lift workspace  d8d4b69052bb16d22b717f42d17ebd72f04246c61c818102037e783c30556e68
+lift 224²       832df9268e4d95512083e4ce807ef15f8fb3959c852802ce53c97bff2cb19e1e
+lift 16/4       e26e1cee2e920f3b04f0fda37a497e3c8bb2a58928813bab81fd4e50027ece75
+lift 8/2        8fc153717aaeca2d5b6d816968aae2e35407eff75d5a081957663fabdb5cefe1
+```
+
 ## Live runs
 
 - With both `NEXUML_RUN_SYSTEM_TESTS=1` and
@@ -160,6 +180,26 @@ receipt.json             c775e11f5d742b10cbba01692ec9704b44e2555042561f2d9e00413
 ```
 
 ## Staged manipulation playback
+
+Rechecked all nine 4,096-frame curriculum smoke checkpoints below.
+Both modes finished 32 transitions at seed 166 for each checkpoint;
+all nine Viser servers stopped. Used `--trainer-checkpoint` and the
+matching `evaluation.py`, except `multi_object/sequence_evaluation.py`
+for continuous sequencing. Selected `NEXUML_SO101_MODEL=vision` for visual
+PPO and `NEXUML_SO101_VIEW=asymmetric` for stack TD3/SAC.
+
+```text
+checkpoint SHA-256
+cube_stack-ppo_vision 643a4bb11a0c7bfcb41ea029d354ff4223341fb7662618594dbdc968ff2aacd8
+cube_stack-sac f78d944f35a17534c8e63654c31b35364157201f83d70516d061c31b332cdb61
+cube_stack-td3 5a071cd4423a731e4b6da033d4665dcf24a0657dd66dd91b50e9146c4d261d1c
+multi_object-ppo 64973455847c1ad9d80340e00e404a3b28f34636b19fdea50a08de86e1a3eeba
+object_reach-ppo_vision e1300024459c0c291f9464ba706b227cac1265feafacc176983afb84fde389d3
+pick_lift-td3 e691efd0303cf84a371c7e3100a5fa6cddae4c1715da5dbb1883d6586e3c7b6e
+pick_lift_spaced-ppo d27643621b86dd17219d80d7071e8a9aff0f47876cd341252f48cac687fa268b
+pick_place-td3 4e2960ba5f0504a438ecaf369af8a26daed689124af0d721b6088084d51d87e7
+pick_place_tray-ppo 090d00eee55432cafa94f96ac94fa956ef7f9c780d71cd6033f3eae5c022fc1c
+```
 
 Six additional `cube_stack` smoke fits used 4,096 CUDA frames each:
 asymmetric PPO, binary warmstart, visual distillation from the smoke PPO

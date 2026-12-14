@@ -454,6 +454,13 @@ actor tensors per fit, three worker ledger digests and 3,600 failure
 ticks. No seed reached the 45/50 teacher screen. See also [stack visual
 PPO and language playback](viewing-results.md#stack-visual-ppo-and-language-playback).
 
+NexuLibrary `9f13549`, `scripted/lift-paired-development.jsonl`: matched
+250 development trials at 250–299, seed 17. PPO-262144 control/lateral
+37/50 each (five gains, five losses); ACT-23037 control 27/50, lateral
+and brightness 28/50 each (five gains, four losses each). Verified
+initial-state pairing, package digests and 11,160 failure ticks. All
+paired intervals included zero. No held-out robustness claim.
+
 Separate feedback job `raysubmit_5GKtDw3jeWZkM7T8` reloaded the seed-17
 privileged PPO package. All six policy attempts (2204–2209, five lifts
 and one timeout, 405 rows) stayed test-only. Three scripted successes
