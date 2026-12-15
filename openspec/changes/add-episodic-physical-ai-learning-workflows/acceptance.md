@@ -494,6 +494,12 @@ on matched validation starts at 4,096 → 12,288 updates. Paired change
 −2 points [−18, 14]. Checked optimizer and export parity, 9,720 failure
 ticks and separate playback. Below 35/50; 12.4 remains open.
 
+Larger push ACT (`scripted/push-large-act-17.jsonl`): 519 eligible
+demonstrations from 1,024 attempts. At 12,288 updates, 18/50 versus
+9/50 with 125 demonstrations (+18 points [2, 34]). After resume to
+52,620, 23/50. Verified 47,700 windows and 7,080 failed ticks. Still
+below 35/50; no repeats or reserved scoring.
+
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
 111,934 updates. More lifts than scratch (38 vs 26), fewer settled
@@ -963,7 +969,9 @@ Second-round corrected lift ACT transferred to object reach without
 further fitting (`scripted/corrected-object-validation.jsonl`). All
 three passed validation (46/50, 50/50, 50/50) and separate playback.
 Against the original lift actors, +3.33 points [−0.67, 7.33] over
-50 shared layouts. Verified all 480 failure ticks. Task 12.3 still
+50 shared layouts. Verified all 480 failure ticks. Independent jaw-center
+replay checked 2,348 ticks and reproduced all 50 seed-17 outcomes;
+four completion times differed by up to seven ticks. Task 12.3 still
 requires independent scoring.
 
 Forward stacking `5721b7d` adds a
