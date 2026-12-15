@@ -634,6 +634,13 @@ ACT sustained 47 lifts versus 41 original and 46 IK-only. Verified all
 so repeat both rounds separately for seeds 42 and 73. The IK-only
 interval includes zero. Human interventions remain unverified.
 
+NexuLibrary `8817623`: seed 42 supplied 62 then 60 successful teacher
+suffixes. Both readers matched 64,505 cumulative training windows and
+467 validation windows after round two. On the same 50 fresh layouts
+as seed 17, corrected ACT scored 47 vs 46 original (+2 points [−4, 10])
+and 44 IK-only (+6 [0, 14]). Neither comparison establishes improvement.
+The three-seed comparison and human intervention evidence remain open.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
