@@ -2,6 +2,17 @@
 
 ## ADDED Requirements
 
+### Requirement: Learned SO-101 task completion
+NexuLibrary SHALL provide runnable learned scenarios passing design D9 for joint reach, Cartesian pre-grasp, object reach, push, lift, region and tray placement, both stacking orders, instruction swaps, and continuous sequencing with recovery. Each goal SHALL pass separately with deployment observations.
+
+#### Scenario: An expert succeeds but the exported learner fails
+- **WHEN** a scripted or privileged teacher completes a goal but the independently reloaded learner misses any required floor
+- **THEN** the expert result remains attributable and the learned goal stays open.
+
+#### Scenario: Order, phrasing and sequence are evaluated
+- **WHEN** the same stacking package receives opposite instructions on matched starts
+- **THEN** both orders must succeed as a pair for each wording set, and separate resets cannot satisfy the continuous red-placement then blue-lift goal or its recovery test.
+
 ### Requirement: Shared SO-101 task and state PPO baseline
 NexuLibrary SHALL reuse the native SO-101 task, embodiment, action adapters, physical contact/release success and Arena configs. Provide reproducible state PPO from scratch and preserve imitation-initialized six-action cube stacking (formerly pick_place). Identify privileged observations, joint targets and the six-action interface.
 

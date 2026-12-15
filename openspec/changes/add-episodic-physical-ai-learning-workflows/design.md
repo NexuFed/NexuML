@@ -87,6 +87,48 @@ Use NexuFL main's packages/methods/src/nexufl_methods/_pfedmarl_reference_runtim
 
 Retain existing train/play/evaluate and native recorder. Play runs a fixed policy in the playable InteractionSpec.environment; evaluate runs the separate benchmark definition with packaged weights and official metrics. Use a single compatible scenario and execution profile for headless and watched jobs. Training --watch PORT and playback --viewer already exist; Arena evaluation --watch PORT and optional watched collection/offline snapshot evaluation require integration and tests. Current Isaac Viser play requires explicit play-purpose config; local/webrtc and generic media have PhysX-only restrictions, Arena Kit viewing uses a private DISPLAY. Qualify Newton/camera/Arena native viewer/media rather than claim parity. Default headless without listeners, viewer is trusted runtime choice, read-only on train/eval. Offline fit stays simulator-free; independent immutable snapshot evaluation/play can be scheduled in same uv environment. WAM diagnostic visualization is optional and compares predictions to actual aligned subsequent observations/actions. No new viewer framework or execution orchestrator.
 
+### D9. What counts as a working scenario
+
+This extends D6 and the learning roadmap. A scenario is a small, editable NexuLibrary configuration using ordinary NexuML components. Document the exact data or online collection inputs, train/resume and export invocation, `nexuml evaluate` and `nexuml play` commands for its saved policy. A second operator must be able to reproduce the score from the package and watch the same behavior on separate development starts. Keep run-specific receipts outside authoring code. Reuse one scenario across rows where the task, observation contract and evidence actually match.
+
+**Task coverage.** Each row needs a learned policy with observations available at deployment. Joint feedback and explicit goals are allowed; hidden simulator object poses, teacher actions and critic-only state are not. Percentages are minimum episode success **nominal / perturbed**, separately per training seed. Preserve the SO-101 curriculum minima. New targets below apply prospectively, not as retrospective passes.
+
+| Robot and goal | An episode passes when | Minimum |
+|---|---|---|
+| SO-101 joint reach | All five errors ≤0.05 rad for 0.25 s within 4 s; also pass all three legacy goals separately | 95% / 90% |
+| SO-101 Cartesian reach / pre-grasp | Hold the native pose 75 mm above the target within 2 cm and 10° for 0.25 s | 90% / 80% |
+| SO-101 object reach | Hold the correct grasp frame within 2 cm for 0.25 s | 85% / 75% |
+| SO-101 push | Move the requested cube into the native goal by pushing, without picking it up | 70% / 60% |
+| SO-101 lift | Grasp and sustain ≥5 cm rise for 0.5 s on valid separated starts | 80% / 70% |
+| SO-101 region placement and physical tray | Lift, transport, release and settle inside the destination for 0.5 s; pass each destination separately | 70% / 60% |
+| SO-101 stacking | Native stable released stack within 120 ticks at 20 Hz, separately red on blue and blue on red | 60% / 50% |
+| SO-101 instruction swap | Same package completes both orders from the same reset; score canonical and held-out paraphrase pairs separately | 60% / 50% |
+| SO-101 continuous multi-object | Settle red, then sustain blue lift within 280 ticks without reset; green displacement ≤2 cm. Also pass a separate recovery suite after a bounded disturbance | 50% / 40% |
+| G1 velocity following | Finish the full native episode without falling and with trajectory mean planar error ≤0.30 m/s and yaw error ≤0.50 rad/s on changing nonzero commands | 90% / 80% |
+| G1 motion tracking | Track the entire spin-kick from frame zero through clip end without native anchor, orientation or extremity failure or fall | 80% / 70% |
+| G1 stationary manipulation | Complete the native pick/lift and placement goal with the stationary base and matching hand/IK targets, not just an annotation edge | 70% / 60% |
+| G1 Apple-to-Plate | Under Pink/AGILE whole-body control, pick, transport and release the apple onto the plate with native success, no drop or fall | 70% / 60% |
+
+Use the existing native goal where defined; add missing predicates and tests before training. Keep legacy tasks and negative controls independently identifiable. New placement and push thresholds use the tray target; G1 thresholds distinguish sustained walking, full-motion completion and placement. Validate reachability, timing, action limits and positive/negative controls first. A hold, arranged final state, late clip start or evaluator intervention cannot count. Never send incompatible or unvalidated G1 predictions to the simulator.
+
+**Model coverage.** In addition to task coverage, require these named successes. One family's result cannot substitute for another. These are minimum assignments, not permission to drop existing comparisons or stronger requirements.
+
+| Required learned reference | Outcome required |
+|---|---|
+| State PPO | Qualified separated-lift teacher at expert floors; distinguish privileged inputs. G1 velocity and tracking PPO must also pass their rows |
+| TD3 and SAC | Each passes distinct-goal joint reach with its own exported actor |
+| Visual PPO and distilled visual student | Each passes separated lift without teacher access; G1 distilled student separately passes velocity following |
+| ACT | Pass separated lift and forward stacking; retain independent lift evidence where compatible |
+| Diffusion Policy | Pass separated lift |
+| SmolVLA | Pass lift and paired instruction swap including both paraphrases with one switchable stacking package |
+| Scratch LeWAM and pretrained Cosmo | Each passes lift and useful forecasts on that task. Retain the native stacking comparisons and camera, action and rate differences |
+
+For **each WAM**, compare matched restored states and noise across recorded lift, open/miss, push and hold. On held-out parents at both 350 and 400 ms, require lower mean future RGB error than copy-last, shuffled and ignored commands for each required camera, and lower predicted object displacement error than persistence and both action controls. Use the nearest supported model timestamp with matched simulated ground truth, publish the actual offsets, and fix the error metric and independently validated object readout before scoring. No future ground truth as input. Require positive lower 95% paired bounds on error reductions, resampling parent starts, not pixels or frames. Retain latent, joint, branch and action-only diagnostics. If a valid readout or aligned comparison is missing, prediction remains open.
+
+**Qualification protocol.** Use training seeds 17/42/73 and 50 distinct valid starts per independent benchmark, confirmation and perturbation suite. Require the nominal floor on benchmark and confirmation and the perturbed floor on each variant, per seed (round required counts up). Teachers require at least 45/50 nominal and 40/50 perturbed. Pair perturbations with unchanged controls. Use ±0.02 rad initial shoulder offset for joint reach, ±1 cm lateral target shifts for manipulation and separate ±10% synchronized brightness for RGB. For G1 walking/tracking vary initial joints within limits by ±0.02 rad; keep full reference length. Freeze command traces, initial-state distributions, recovery disturbance and valid-start checks before fitting. Balance signs. Reject duplicates, leakage, invalid contacts and missing conditions. Keep disjoint development, collection, validation, benchmark, confirmation and perturbation identities including descendants. Use fresh reserved sets after tuning on disclosed failures.
+
+Report counts, 95% Wilson intervals, seed mean/range, paired differences over shared starts (10,000 bootstrap resamples, RNG 73), failure traces, time, latency, throughput and peak memory. A failed attempt stays in the denominator; an incomplete run cannot pass. Record source, lock, input, checkpoint, package and report identities. Reuse earlier qualifying evidence only after checking exact compatibility and coverage. Iterate on failures using development data; no threshold relaxation, best-seed selection or substitution of an easier goal. A resource limit stops the run, not the requirement. Optional G1 foundation-model trials, new GR00T/SONIC work and hardware deployment remain outside this minimum.
+
 ## Risks / Trade-offs
 
 - Native video decoding can bottleneck GPU training; benchmark and choose backend/cache based on data, not assumptions. Lance-compatible upstream profile may not support native writing.

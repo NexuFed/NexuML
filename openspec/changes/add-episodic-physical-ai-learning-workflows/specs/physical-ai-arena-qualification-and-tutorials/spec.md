@@ -2,6 +2,17 @@
 
 ## ADDED Requirements
 
+### Requirement: Reproducible outcome evidence
+Each required task and model assignment SHALL have a runnable scenario and documented inputs, train, resume, export, independent evaluation and separate playback commands in the shared runtime. Qualification SHALL use design D9's predeclared per-seed floors, disjoint suites, native outcomes and immutable artifact identities.
+
+#### Scenario: An operator reproduces a result
+- **WHEN** the operator reloads the package in a fresh process without training data or teacher assistance
+- **THEN** the complete benchmark, confirmation and perturbation results identify the evaluated weights, starts, uncertainty, costs and failures; a separate development playback demonstrates the behavior without changing scoring.
+
+#### Scenario: A favorable average hides a failure
+- **WHEN** any required seed or variant misses its floor or a suite is incomplete
+- **THEN** report that result separately and keep the affected outcome open regardless of the aggregate score.
+
 ### Requirement: Arena is the primary closed-loop manipulation benchmark
 The existing independent evaluator and Arena adapter SHALL score compatible RL, IL, VLA and WAM policies for SO-101 manipulation and G1 loco-manipulation in Isaac Lab-Arena. Preserve native success, episode resets, held-out seeds and goals, metrics and optional media. For locomotion and motion tracking, the same evaluator SHALL use native Isaac Lab metrics and use Arena only where supported.
 

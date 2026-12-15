@@ -8,6 +8,8 @@ The December 13 architecture review establishes a second, essential gap: most ca
 
 ## What Changes
 
+- **Working learned scenarios:** deliver a reproducible learned solution for every robot goal in design D9 and a passing named task for every required model family. Demonstrate the exported policy performing the task from unseen starts in Isaac. Require both coverage lists, not every possible model–task combination. Preserve functional milestones, negative results and stronger model-specific requirements. A failed or blocked required outcome keeps this change open.
+
 - **Behavior-preserving NexuLibrary restructuring first:** separate robots, tasks, models, training presets, data generation and evaluation under src/nexulibrary/robotics; organize executable configs by robot/task/method. Migrate every existing workflow and artifact, remove redundant local/Ray/camera/model-specific scripts after parity, retain explicit variants and native contracts. Use existing ScenarioSpec/registries/SDK, no second framework.
 - **Task curriculum and qualified experts:** joint reach, Cartesian reach, object reach, pick/lift, tray placement, cube stack (rename old pick_place), language-conditioned/multi-object manipulation; progressively establish robust native teacher policies before large-scale demonstration generation. Keep the existing PhysX reach and Newton stack references distinct.
 - **Off-policy RL and conventional IL:** add public TorchRL TD3 using NexuFL's native reference as implementation guidance, bounded replay and existing learner lifecycle; then SAC. Add native LeRobot Diffusion Policy; strengthen ACT, visual PPO and frozen-teacher distillation. Use closed-loop quality and native milestones, not just finite training loss.

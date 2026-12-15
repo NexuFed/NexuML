@@ -2,6 +2,17 @@
 
 ## ADDED Requirements
 
+### Requirement: Learned G1 task completion
+NexuLibrary SHALL qualify learned command following, teacher-free student locomotion, full reference tracking, stationary manipulation and whole-body Apple-to-Plate separately against design D9. A compatible learned policy is required for each task even when a particular G1 foundation-model trial is conditional.
+
+#### Scenario: A policy survives only the end of a clip
+- **WHEN** tracking starts late or a standing policy ignores velocity commands
+- **THEN** clip truncation or survival alone cannot satisfy full tracking or command following.
+
+#### Scenario: Manipulation uses distinct controllers
+- **WHEN** stationary IK or whole-body manipulation is evaluated
+- **THEN** validate the matching command mapping, limits and controller timing and score an autonomous native rollout; offline regression, a recorded hold and arranged predicate fixtures cannot qualify either task.
+
 ### Requirement: Exact embodiment and native PPO references
 NexuLibrary SHALL use the official or maintained verified 29-body-DoF G1 embodiment with explicitly pinned hands, actuator order, units, controller and action mapping. Provide separate state PPO locomotion and reference-motion tracking scenarios from maintained Isaac Lab tasks, with native comparable baseline, real updates, resume/export and held-out fall/tracking metrics. Do not equate 23-DoF with 29-DoF or change mappings silently.
 

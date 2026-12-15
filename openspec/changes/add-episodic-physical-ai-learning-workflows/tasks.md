@@ -130,6 +130,43 @@ Former tasks 3.5 (new GR00T/SONIC learning integration), 5.5 (SONIC continued le
 - [x] 11.3 Transfer successful arm tasks/model/data/eval recipes to verified G1 native controller/action contract where feasible. Preserve separate locomotion and motion-tracking work; evaluate shared curriculum concepts, stationary upper body/Apple-to-Plate where appropriate. G1 VLA/WAM adaptation and larger model/advanced post-training are resource-/quality-gated, not placeholders or mandatory foundation downloads. Defer new GR00T/SONIC work.
 - [x] 11.4 Publish scope/status matrix against exact file catalogue and all old/new workflows: existing migrated, new qualified, gated/deferred, blocker, command, test, source revision, lock and actual outcomes. Keep required quality failures open, optional gates explicitly conditional; validate entire change with openspec validate add-episodic-physical-ai-learning-workflows --strict. See [catalogue reconciliation](acceptance.md#scenario-inventory-and-outcomes).
 
+## 12. Working learned scenarios — task coverage
+
+Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row below and in §13. Record the scenario, trained package and independent results before checking a row. A compatible result may satisfy multiple rows. Existing functional checks retain their original meaning.
+
+- [ ] 12.1 Qualify learned five-joint reach on distinct goals and all three legacy targets.
+- [ ] 12.2 Qualify Cartesian pre-grasp position, orientation and dwell.
+- [ ] 12.3 Qualify correct-object grasp-frame reach and dwell.
+- [ ] 12.4 Qualify goal-directed pushing without pickup.
+- [ ] 12.5 Verify independent visual separated-lift qualification against D9 and the final shared runtime; reuse compatible ACT evidence.
+- [ ] 12.6 Qualify released and settled region placement.
+- [ ] 12.7 Qualify released and settled placement inside the physical tray.
+- [ ] 12.8 Qualify learned red-on-blue stacking within the native horizon.
+- [ ] 12.9 Qualify learned blue-on-red stacking within the native horizon.
+- [ ] 12.10 Qualify paired instruction swaps and held-out paraphrases with the same weights on matched layouts.
+- [ ] 12.11 Qualify uninterrupted red placement then blue lift, distractor protection and disturbed recovery.
+- [ ] 12.12 Qualify G1 velocity-following PPO on changing commands without falls.
+- [ ] 12.13 Qualify G1 PPO tracking from the first through the last spin-kick frame.
+- [ ] 12.14 Qualify stationary-base G1 manipulation in closed loop with verified hand and pose targets.
+- [ ] 12.15 Qualify autonomous G1 Apple-to-Plate through the existing Pink/AGILE whole-body controller.
+
+## 13. Working learned scenarios — model coverage
+
+- [ ] 13.1 Verify the privileged PPO lift expert under D9 and the final runtime; link G1 PPO results from 12.12–12.13.
+- [ ] 13.2 Qualify TD3 on joint reach with the exported actor.
+- [ ] 13.3 Qualify SAC on joint reach with the exported actor.
+- [ ] 13.4 Qualify visual PPO on separated lift without privileged actor observations.
+- [ ] 13.5 Qualify the distilled visual lift student without its teacher.
+- [ ] 13.6 Qualify teacher-free G1 student command following against the same locomotion floors.
+- [ ] 13.7 Qualify ACT lift and forward stacking, linking 12.5 and 12.8 evidence.
+- [ ] 13.8 Qualify Diffusion Policy on separated lift with native sampling and command decoding.
+- [ ] 13.9 Qualify adapted SmolVLA on lift and the complete 12.10 paired language task; retain released-model comparisons.
+- [ ] 13.10 Qualify scratch LeWAM lift control and action-dependent forecasting against all D9 controls.
+- [ ] 13.11 Qualify adapted pretrained Cosmo lift control and action-dependent forecasting with native camera and rate alignment.
+- [ ] 13.12 Reproduce each passing scenario from documented commands, link independent scores and separate playback, reconcile both coverage lists with §11.4 and rerun strict validation. Keep failed, missing and blocked required outcomes open.
+
 ## Milestone gates
+
+Final outcome acceptance additionally requires §§12–13. A functional milestone, feasibility report or comparison alone cannot close a required learned outcome. D9 supplements the roadmap and governs these additional minima.
 
 M0: §0 + §0A behavior-preserving restructuring and common environment; historical functional gates remain attributable. M1: §1 + §4.1–4.2 + §7 native curriculum and reliable experts/TD3/SAC. M2: §2 + §4.3 + §8.1–8.3 diverse validated synthetic dataset. M3: §3 + §4.4–4.10 + §8.4–8.6 usable vision/IL/VLA (functional and quality evidence separate). M4: §3 WAM + §4.6/4.9/4.11 + §9.1–9.3 qualified control and forecasting; §9.4 later conditional. M5: §6 + §10 native Arena, play, live optional viewing and local/Ray/tutorial evidence, run alongside learning. M6: §5 + §11 conditional continual improvement and G1 transfer, existing locomotion/tracking/teleop and feasibility still required. Final §11.4 evidence and strict validation. Existing checked tasks are not reclassified as new completed gates. No physical robot, separate runtime environments, mandatory MuJoCo, large asset/paid compute without approval, or automatic deployment/NexuFL work.

@@ -2,6 +2,17 @@
 
 ## ADDED Requirements
 
+### Requirement: Each required policy family demonstrates competence
+Each named reference in design D9 SHALL pass its assigned closed-loop outcomes with its own trained, exported and independently reloaded weights. Functional training, continuation and export remain necessary but insufficient.
+
+#### Scenario: A model family misses its assigned task
+- **WHEN** one learner passes but another required family misses a seed, goal or robustness minimum
+- **THEN** retain the passing result without transferring credit to the failing family or closing overall qualification.
+
+#### Scenario: World prediction and control are both required
+- **WHEN** scratch LeWAM or adapted Cosmo is submitted for qualification
+- **THEN** that model must pass both learned control and the matched, action-dependent forecast comparisons in D9 before downstream planning; neither decreasing loss nor another model's forecast counts.
+
 ### Requirement: Preserve existing lifecycle and upstream mathematics
 NexuML SHALL reuse ScenarioSpec, compiler, CompiledPipeline, NexuSession/Lightning, TorchRL algorithms and independent evaluation. Model-family components SHALL reuse maintained upstream network, processor and loss APIs; one owner per optimizer/checkpoint/distributed lifecycle. Native RSL-RL/LeRobot/SONIC runners may provide reference baselines; an upstream-only run SHALL NOT count as NexuML integration. Classical ML and current RL behavior SHALL remain intact.
 
