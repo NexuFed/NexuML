@@ -949,6 +949,9 @@ Forward 24-command ACT (`scripted/stack-long-act-17.jsonl`) reached
 0→20/50 versus eight-command scratch 0→14/50. Paired final +12 points
 [0, 26]; 18/30 failures never reached lift. Verified both exports
 and 9,600 failed ticks. Below 30/50; no repeats or reserved scoring.
+Replanning every eight ticks instead of four with the same 194 tensors
+scored 16/50 (−8 points [−22, 6]). Verified 4,080 failure ticks and
+playback (`scripted/stack-stride8-act-17.jsonl`); 12.8 remains open.
 `679b6c7` also aligns continuous sequence training and scoring windows
 (52 curriculum checks passed, eight skipped).
 
@@ -960,6 +963,10 @@ Push 4579 succeeded at truncation and was excluded. Test successes:
 12,240 windows. These are demonstration results only.
 Tray reconstruction matched another 264 attempts: 210/256 eligible
 training successes and 8/8 successful test episodes.
+
+Region ACT (`scripted/region-act-17.jsonl`) passed 3→7/50 after
+4,096→12,288 updates. Both readers matched 28,706 windows. Verified
+14,400 failure ticks and separate playback. Below 35/50; 12.6 open.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
