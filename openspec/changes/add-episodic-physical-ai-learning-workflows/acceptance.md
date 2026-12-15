@@ -958,7 +958,14 @@ Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
 successful hold. Curriculum and evaluation tests: 76 passed, 9 skipped.
-The 12.11 learned result remains open. `735c344` also added independent
+Both readers matched 29,234 windows. Seed-17 ACT scored 0/50 at
+4,096 and 12,288 updates (`scripted/sequence-act-17.jsonl`). Red
+placement rose from three to nine; all nine retained placement and
+kept green within tolerance but missed the blue hold. Verified 27,766
+failure ticks, restoration, both exports and separate playback.
+Below 25/50; no repeats or reserved scoring. 12.11 remains open.
+
+`735c344` also added independent
 reverse-order camera collection, ACT and scoring; the first Ray job
 timed out before starting. Neither is paired instruction evidence.
 
