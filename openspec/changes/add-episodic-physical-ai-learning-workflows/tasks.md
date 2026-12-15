@@ -154,7 +154,7 @@ Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row b
 
 - [ ] 13.1 Verify the privileged PPO lift expert under D9 and the final runtime; link G1 PPO results from 12.12–12.13.
 - [x] 13.2 Qualify TD3 on joint reach with the exported actor.
-- [ ] 13.3 Qualify SAC on joint reach with the exported actor.
+- [x] 13.3 Qualify SAC on joint reach with the exported actor.
 - [ ] 13.4 Qualify visual PPO on separated lift without privileged actor observations.
 - [ ] 13.5 Qualify the distilled visual lift student without its teacher.
 - [ ] 13.6 Qualify teacher-free G1 student command following against the same locomotion floors.

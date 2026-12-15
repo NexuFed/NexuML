@@ -474,6 +474,14 @@ eight-tick holds plus three legacy goals. See the sibling's
 `scripted/joint-td3-reserved.jsonl`, SHA-256
 `1b68c0123ccbafc708b74b10c5eb4601d318e34546d3e80a332e56236575990a`.
 
+**13.3**: all three resumed SAC exports at 524,288 frames passed
+50/50 per suite in 12 independent CUDA CLI runs (600/600, Wilson
+92.9–100% per suite). Shoulder change 0 points [0, 0]. Independent
+seed-17 replay matched all 200 measured starts, lengths and holds plus
+three legacy goals. Retained three incomplete GPU OOM runs separately.
+Sibling `scripted/joint-sac-reserved.jsonl`, SHA-256
+`d4892223ff8c3e2c980b4bb1841f13bfaa0167a260b609253b760a7cb855b684`.
+
 The push sweep scored 23/50 vs neutral 0/50. All 12 camera recording
 labels matched the measured no-lift and settling rule; command replay
 matched 11/12 outcomes. Camera placement now shares the push layout
@@ -984,6 +992,11 @@ six teacher-free playback runs and all 3,166 failure ticks. All reached
 the grasp proxy; 15 never lifted and 12 lost dwell. Seed 42 missed
 40/50. Budget series finished; no reserved scoring. See sibling
 `scripted/lift-student-final.jsonl`.
+
+Visual PPO refinement (`c21cbd7`): 1,048,576 extra visits from the
+seed-17 student dropped validation from 42/50 to 0/50, −84 points
+[−94, −74]. Verified optimizer counts, eight changed exported tensors,
+separate playback and 6,000 failed ticks. No repeats or reserved scoring.
 
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
