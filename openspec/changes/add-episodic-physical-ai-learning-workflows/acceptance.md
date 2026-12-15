@@ -585,6 +585,19 @@ NexuLibrary `b02af44`: abrupt, six- and ten-tick lift ramps on
 700–749 each sustained the same 45/50 paired stacks. All three
 lost two cubes in 97 carries and aborted three lifts. No advance.
 
+NexuLibrary `ea5eb70`: on 750–799 the nearest face scored 47/50
+paired stacks. Switching to the adjacent face above +40° or +30°
+scored 43/50 or 38/50. Reverse 764 changed even without switching
+in the +40° run. Neither variant advanced.
+
+NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
+9000–9049 through the ordinary manipulation scenarios. Verified nine
+task/model combinations without Isaac imports. Paired separated Arena
+supports two or four prompts per reset and independent playback order
+selection (`NEXUML_SO101_SPACED=1`). Placement, curriculum and Arena
+selection: 118 passed, 13 skipped. This checks configuration, not
+physical instruction-following quality.
+
 NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
 219/224 collection starts and 8/8 validation starts. Verified all 8,869
 raw ticks and both readers on 8,269 eligible windows. The five failed
