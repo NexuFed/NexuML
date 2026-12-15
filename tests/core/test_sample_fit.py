@@ -411,20 +411,46 @@ def test_scheduler_progress_is_operation_relative(request_args):
     assert schedule[0]["rates"][0] * 0.5 == schedule[1]["rates"][0]
 
 
-@pytest.mark.parametrize("optimizer_name", ["Adam", "AdamW"])
+def _configure_continuation(args, optimizer_name):
+    scenario = args["trusted_recipe"]
+    momentum = optimizer_name == "SGD"
+    scenario.training.optimizer = OptimizerSpec(
+        factory=f"torch.optim:{optimizer_name}",
+        kwargs={"momentum": 0.8} if momentum else {},
+    )
+    scenario.training.scheduler = SchedulerSpec(
+        factory="torch.optim.lr_scheduler:" + ("MultiStepLR" if momentum else "StepLR"),
+        kwargs={"milestones": [1, 2], "gamma": 0.5} if momentum else {"step_size": 1, "gamma": 0.5},
+    )
+    scenario.data.loader.shuffle_train = optimizer_name != "Adam"
+
+
+@pytest.mark.parametrize(
+    ("optimizer_name", "device"),
+    [
+        ("Adam", "cpu"),
+        ("AdamW", "cpu"),
+        ("SGD", "cpu"),
+        pytest.param(
+            "AdamW",
+            "cuda:0",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="requires one CUDA device"
+            ),
+        ),
+    ],
+)
 def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
-    request_args, tmp_path, monkeypatch, optimizer_name
+    request_args, tmp_path, monkeypatch, optimizer_name, device
 ):
     from nexuml.training import sample_checkpoint_store
 
+    _configure_continuation(request_args, optimizer_name)
     scenario = request_args["trusted_recipe"]
-    scenario.training.optimizer = OptimizerSpec(factory=f"torch.optim:{optimizer_name}", kwargs={})
-    scenario.training.scheduler = SchedulerSpec(
-        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
-    )
     args: dict[str, Any] = {
         **request_args,
         "budget": {"epochs": 1},
+        "device": device,
         "model_manifest": local_fit_manifest(scenario, request_args["initial_tensors"]),
     }
     initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
@@ -437,7 +463,7 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
     assert any(
         not torch.equal(tensor, sibling.tensors[name])
         for name, tensor in original_moments.items()
-        if name.endswith("/exp_avg")
+        if tensor.is_floating_point()
     )
     next_base = {name: tensor + 0.1 for name, tensor in initial.updated_tensors.items()}
     next_args: dict[str, Any] = {
@@ -447,6 +473,8 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
     }
     if optimizer_name == "AdamW":
         next_args["sample_view"] = SampleView("rows-v1", "train", (3, 5, 6, 0, 7))
+    if optimizer_name == "SGD":
+        next_args["budget"] = {"epochs": 2, "steps": 3}
     with monkeypatch.context() as patch:
         original_step = NexuLightningModule.training_step
         entered = []
@@ -454,7 +482,10 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
         def capture_base(module, batch, batch_idx):
             if not entered:
                 entered.append(
-                    {name: tensor.clone() for name, tensor in module.pipeline.state_dict().items()}
+                    {
+                        name: tensor.cpu().clone()
+                        for name, tensor in module.pipeline.state_dict().items()
+                    }
                 )
             return original_step(module, batch, batch_idx)
 
@@ -503,24 +534,21 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
 import sys
 from pathlib import Path
 from safetensors.torch import load_file, save_file
-from nexuml.core.types import OptimizerSpec, SchedulerSpec
 from nexuml.training import (
     SampleCheckpointStore, SampleView, fit_sample_checkpoint, local_fit_manifest,
 )
-from test_sample_fit import _sample_request
+from test_sample_fit import _configure_continuation, _sample_request
 
-root, previous, optimizer_name = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+root, previous, optimizer_name, device = Path(sys.argv[1]), *sys.argv[2:]
 args = _sample_request(root)
+_configure_continuation(args, optimizer_name)
 recipe = args["trusted_recipe"]
-recipe.training.optimizer = OptimizerSpec(factory=f"torch.optim:{optimizer_name}", kwargs={})
-recipe.training.scheduler = SchedulerSpec(
-    factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
-)
 base = load_file(str(root / "new-base.safetensors"))
 args.update(
     initial_tensors=base,
     model_manifest=local_fit_manifest(recipe, base),
-    budget={"epochs": 1},
+    budget={"epochs": 2, "steps": 3} if optimizer_name == "SGD" else {"epochs": 1},
+    device=device,
 )
 if optimizer_name == "AdamW":
     args["sample_view"] = SampleView("rows-v1", "train", (3, 5, 6, 0, 7))
@@ -532,6 +560,7 @@ store.stage(successor, expected_previous=previous)
             str(tmp_path),
             current,
             optimizer_name,
+            device,
         ],
         cwd=Path(__file__).resolve().parent,
         env={**os.environ, "OMP_NUM_THREADS": "2"},
@@ -553,13 +582,14 @@ store.stage(successor, expected_previous=previous)
     assert store.load(current).steps == checkpoint.steps
     store.promote(candidate, expected_previous=current)
     reset = local_fit(**next_args)
-    assert continued.metrics["optimizer_steps"] == 2
+    assert continued.metrics["optimizer_steps"] == (3 if optimizer_name == "SGD" else 2)
     assert (checkpoint.epochs, checkpoint.steps) == (1, 2)
-    assert (successor.epochs, successor.steps) == (2, 4)
+    assert successor.steps == checkpoint.steps + continued.metrics["optimizer_steps"]
     assert continued.provenance["optimizer_mode"] == "private_continuation"
     assert continued.provenance["model_manifest"]["base"] == next_args["model_manifest"]["base"]
-    assert continued.provenance["lr_changes"][0]["rates"] == [checkpoint.learning_rate]
-    assert successor.learning_rate == checkpoint.learning_rate * 0.5
+    assert continued.provenance["lr_changes"][0]["rates"] == [
+        initial.provenance["lr_changes"][0]["rates"][0] * 0.5
+    ]
     assert continued.updated_tensors.keys() == next_base.keys()
     assert all(
         torch.equal(tensor, restored[name]) for name, tensor in continued.updated_tensors.items()
@@ -576,24 +606,15 @@ store.stage(successor, expected_previous=previous)
         fit_sample_checkpoint(
             **next_args, previous=replace(checkpoint, implementation_sha256="changed")
         )
-    wrong_slot = next(name for name in checkpoint.tensors if name.endswith("/exp_avg"))
-    with pytest.raises(ValueError, match="Invalid private Adam parameter state"):
+    with pytest.raises(ValueError, match="Invalid private sample numerical state"):
         fit_sample_checkpoint(
             **next_args,
-            previous=replace(
-                checkpoint, tensors={**checkpoint.tensors, wrong_slot: torch.empty(0)}
-            ),
+            previous=replace(checkpoint, tensors={**checkpoint.tensors, "unused": torch.empty(0)}),
         )
 
     committed = store.load(candidate)
-    assert (committed.epochs, committed.steps, committed.learning_rate) == (
-        2,
-        4,
-        successor.learning_rate,
-    )
-    assert (
-        committed.python_rng == successor.python_rng and committed.numpy_rng == successor.numpy_rng
-    )
+    assert (committed.epochs, committed.steps) == (successor.epochs, successor.steps)
+    assert committed.state == successor.state
     store.promote(candidate, expected_previous=current)
     store.discard(candidate)
     assert store.load(candidate).steps == successor.steps
@@ -605,8 +626,9 @@ store.stage(successor, expected_previous=previous)
         store.load(candidate)
 
 
-def test_private_continuation_rejects_an_unqualified_profile_before_data_reads(request_args):
-    with pytest.raises(ValueError, match="whole ordered CPU Adam or AdamW epochs"):
+def test_private_continuation_rejects_an_invalid_budget_before_data_reads(request_args):
+    request_args["budget"] = {"steps": 0}
+    with pytest.raises(ValueError, match="budget must be a positive integer"):
         fit_sample_checkpoint(**request_args, previous=None)
     assert RowDataset.reads == []
 

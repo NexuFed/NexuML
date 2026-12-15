@@ -1,78 +1,94 @@
-"""Private fit-boundary state for ordered CPU Adam and AdamW with StepLR."""
+"""Numerical fit-boundary state, separate from the assigned model."""
 
 from __future__ import annotations
 
 import math
 import random
+from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 import lightning as L
 import numpy as np
 import torch
 
-
-_PROFILES = {
-    torch.optim.Adam: "ordered-cpu-adam-steplr-v2",
-    torch.optim.AdamW: "ordered-cpu-adamw-steplr-v2",
-}
-_SLOTS = ("step", "exp_avg", "exp_avg_sq")
+_FORMAT = "sample-state-v3"
 
 
 @dataclass(frozen=True)
 class SampleCheckpoint:
-    """Local-only numeric state; no shared parameters or executable recipe."""
+    """Local-only optimizer, scheduler and random streams."""
 
     profile: str
     contract_sha256: str
     implementation_sha256: str
     epochs: int
     steps: int
-    learning_rate: float
+    state: dict[str, Any]
     tensors: dict[str, torch.Tensor]
-    python_rng: tuple
-    numpy_rng: tuple
 
 
-def _validate_profile(recipe, budget, device):
-    loader = recipe.data.loader
-    training = recipe.training
-    optimizer_type = training.optimizer.resolve()
-    if (
-        device != "cpu"
-        or set(budget) != {"epochs"}
-        or loader.shuffle_train
-        or loader.num_workers
-        or loader.weighted_sampling
-        or optimizer_type not in _PROFILES
-        or training.scheduler.resolve() is not torch.optim.lr_scheduler.StepLR
-        or training.scheduler.warmup is not None
-        or set(training.optimizer.kwargs) - {"lr", "betas", "eps", "weight_decay"}
-        or set(training.scheduler.kwargs) - {"step_size", "gamma"}
+def _pack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
+    if isinstance(value, torch.Tensor):
+        tensor = value.detach().to(device="cpu", copy=True).contiguous()
+        if (tensor.is_floating_point() or tensor.is_complex()) and not torch.isfinite(tensor).all():
+            raise ValueError("Nonfinite private sample state")
+        key = str(len(tensors))
+        tensors[key] = tensor
+        return ["tensor", key]
+    if type(value) in (str, bool, int, type(None)) or (
+        type(value) is float and math.isfinite(value)
     ):
-        raise ValueError(
-            "Private continuation requires whole ordered CPU Adam or AdamW epochs with StepLR"
-        )
-    return _PROFILES[optimizer_type]
+        return value
+    if isinstance(value, dict) and all(type(key) in (str, int) for key in value):
+        tag = "counter" if isinstance(value, Counter) else "dict"
+        return [tag, [[key, _pack(item, tensors)] for key, item in value.items()]]
+    if type(value) in (list, tuple):
+        return [type(value).__name__, [_pack(item, tensors) for item in value]]
+    raise ValueError(f"Unsupported private sample state value: {type(value).__name__}")
+
+
+def _unpack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
+    if type(value) in (str, bool, int, type(None)) or (
+        type(value) is float and math.isfinite(value)
+    ):
+        return value
+    tag, items = value
+    if tag == "tensor":
+        tensor = tensors.pop(items)
+        if (
+            type(tensor) is not torch.Tensor
+            or tensor.device.type != "cpu"
+            or (tensor.is_floating_point() or tensor.is_complex())
+            and not torch.isfinite(tensor).all()
+        ):
+            raise ValueError("Invalid private sample tensor")
+        return tensor.clone()
+    if tag in ("dict", "counter"):
+        result = {key: _unpack(item, tensors) for key, item in items}
+        if len(result) != len(items) or any(type(key) not in (str, int) for key in result):
+            raise ValueError("Invalid private sample state keys")
+        return Counter(result) if tag == "counter" else result
+    if tag in ("list", "tuple"):
+        sequence = [_unpack(item, tensors) for item in items]
+        return tuple(sequence) if tag == "tuple" else sequence
+    raise ValueError("Invalid private sample state type")
 
 
 class _SampleContinuation(L.Callback):
-    def __init__(self, previous, identity, profile):
+    def __init__(self, previous, identity):
         self.previous: SampleCheckpoint | None = previous
         self.successor: SampleCheckpoint | None = None
         self.identity = identity
-        self.profile = profile
         self.implementation = None
-        checkpoint = self.previous
-        if checkpoint is not None and (
-            type(checkpoint) is not SampleCheckpoint
-            or checkpoint.profile != profile
-            or checkpoint.contract_sha256 != identity
-            or type(checkpoint.epochs) is not int
-            or type(checkpoint.steps) is not int
-            or not 1 <= checkpoint.epochs <= checkpoint.steps < 2**24
-            or type(checkpoint.learning_rate) is not float
-            or not math.isfinite(checkpoint.learning_rate)
-            or checkpoint.learning_rate < 0
+        if previous is not None and (
+            type(previous) is not SampleCheckpoint
+            or previous.profile != _FORMAT
+            or previous.contract_sha256 != identity
+            or type(previous.epochs) is not int
+            or type(previous.steps) is not int
+            or not 0 <= previous.epochs <= previous.steps
+            or previous.steps == 0
         ):
             raise ValueError("Incompatible private sample checkpoint profile or progress")
 
@@ -81,126 +97,60 @@ class _SampleContinuation(L.Callback):
             raise ValueError("Private sample learner implementation changed")
         self.implementation = fingerprint
 
-    def _installed(self, trainer, module):
-        (optimizer,) = trainer.optimizers
-        (scheduler_config,) = trainer.lr_scheduler_configs
-        scheduler = scheduler_config.scheduler
-        if (
-            _PROFILES.get(type(optimizer)) != self.profile
-            or type(scheduler) is not torch.optim.lr_scheduler.StepLR
-            or scheduler_config.interval != "epoch"
-            or len(optimizer.param_groups) != 1
-        ):
-            raise ValueError("Installed optimizer or scheduler differs from the private profile")
-        trainable = {
-            name: parameter
-            for name, parameter in module.pipeline.named_parameters()
-            if parameter.requires_grad
-        }
-        if {id(value) for value in optimizer.param_groups[0]["params"]} != {
-            id(value) for value in trainable.values()
-        } or any(t.dtype != torch.float32 or t.device.type != "cpu" for t in trainable.values()):
-            raise ValueError("Private continuation requires the exact CPU float32 parameter scope")
-        return optimizer, scheduler, trainable
+    @staticmethod
+    def _parameter_order(module, optimizer):
+        names = {id(value): name for name, value in module.pipeline.named_parameters()}
+        return tuple(
+            tuple(names[id(value)] for value in group["params"]) for group in optimizer.param_groups
+        )
 
     def on_train_start(self, trainer, pl_module):
-        optimizer, scheduler, parameters = self._installed(trainer, pl_module)
-        checkpoint = self.previous
-        if checkpoint is None:
+        if self.previous is None:
             return
-        expected = {f"adam/{name}/{slot}" for name in parameters for slot in _SLOTS} | {
-            "rng/torch",
-            "rng/numpy",
-        }
-        if checkpoint.tensors.keys() != expected:
-            raise ValueError(
-                "Private sample checkpoint tensor roles differ from the installed profile"
-            )
-        for name, parameter in parameters.items():
-            state = {}
-            for slot in _SLOTS:
-                tensor = checkpoint.tensors[f"adam/{name}/{slot}"]
-                shape = () if slot == "step" else tuple(parameter.shape)
-                if (
-                    type(tensor) is not torch.Tensor
-                    or tensor.device.type != "cpu"
-                    or tensor.dtype != torch.float32
-                    or tuple(tensor.shape) != shape
-                    or not torch.isfinite(tensor).all()
-                    or slot == "step"
-                    and tensor.item() != checkpoint.steps
-                    or slot == "exp_avg_sq"
-                    and torch.any(tensor < 0)
-                ):
-                    raise ValueError("Invalid private Adam parameter state")
-                state[slot] = tensor.clone()
-            optimizer.state[parameter] = state
-        config = scheduler.state_dict()
-        config.update(
-            last_epoch=checkpoint.epochs,
-            _step_count=checkpoint.epochs + 1,
-            _last_lr=[checkpoint.learning_rate],
-        )
-        scheduler.load_state_dict(config)
-        optimizer.param_groups[0]["lr"] = checkpoint.learning_rate
+        (optimizer,) = trainer.optimizers
+        (config,) = trainer.lr_scheduler_configs
+        device = trainer.strategy.root_device
+        tensors = dict(self.previous.tensors)
         try:
-            torch.random.set_rng_state(checkpoint.tensors["rng/torch"])
-            random.setstate(checkpoint.python_rng)
-            numpy_rng = checkpoint.tensors["rng/numpy"]
-            position, buffered, gaussian = checkpoint.numpy_rng
-            if (
-                numpy_rng.dtype != torch.int64
-                or numpy_rng.shape != (624,)
-                or torch.any((numpy_rng < 0) | (numpy_rng > 2**32 - 1))
-                or type(position) is not int
-                or not 0 <= position <= 624
-                or type(buffered) is not int
-                or buffered not in (0, 1)
-                or not math.isfinite(gaussian)
-            ):
-                raise ValueError("invalid NumPy RNG keys")
-            np.random.set_state(
-                ("MT19937", numpy_rng.numpy().astype(np.uint32), *checkpoint.numpy_rng)
-            )
-        except (ValueError, TypeError, RuntimeError) as error:
-            raise ValueError("Invalid private sample RNG state") from error
+            state = {key: _unpack(value, tensors) for key, value in self.previous.state.items()}
+            if tensors or state["parameter_order"] != self._parameter_order(pl_module, optimizer):
+                raise ValueError("Private sample tensors or parameter order differ")
+            optimizer.load_state_dict(state["optimizer"])
+            config.scheduler.load_state_dict(state["scheduler"])
+            torch.random.set_rng_state(state["torch_rng"])
+            if device.type == "cuda":
+                torch.cuda.set_rng_state(state["cuda_rng"], device)
+            trainer.datamodule.train_generator.set_state(state["sampler_rng"])
+            random.setstate(state["python_rng"])
+            engine, keys, *position = state["numpy_rng"]
+            np.random.set_state((engine, keys.numpy().astype(np.uint32), *position))
+        except (KeyError, ValueError, TypeError, RuntimeError) as error:
+            raise ValueError("Invalid private sample numerical state") from error
 
     def on_train_end(self, trainer, pl_module):
-        optimizer, scheduler, parameters = self._installed(trainer, pl_module)
-        start = self.previous.steps if self.previous else 0
-        steps = start + trainer.global_step
-        epochs = scheduler.last_epoch
-        if epochs != (self.previous.epochs if self.previous else 0) + trainer.current_epoch:
-            raise ValueError("Private scheduler did not finish its authorized epoch boundary")
-        if not 0 < steps < 2**24:
-            raise ValueError("Private Adam step count exceeds exact FP32 accounting")
-        tensors = {}
-        for name, parameter in parameters.items():
-            state = optimizer.state[parameter]
-            if (
-                set(state) != set(_SLOTS)
-                or state["step"].item() != steps
-                or any(not torch.isfinite(tensor).all() for tensor in state.values())
-            ):
-                raise ValueError("Cannot continue incomplete or nonfinite Adam state")
-            for slot, tensor in state.items():
-                tensors[f"adam/{name}/{slot}"] = tensor.detach().cpu().contiguous().clone()
-        engine, keys, *numpy_rng = np.random.get_state()
-        assert engine == "MT19937" and isinstance(keys, np.ndarray)
-        tensors["rng/torch"] = torch.random.get_rng_state()
-        tensors["rng/numpy"] = torch.tensor(keys.astype(np.int64))
-        rate = float(optimizer.param_groups[0]["lr"])
-        if not math.isfinite(rate) or rate < 0:
-            raise ValueError("Cannot continue a nonfinite learning rate")
+        (optimizer,) = trainer.optimizers
+        (config,) = trainer.lr_scheduler_configs
+        device = trainer.strategy.root_device
+        engine, keys, *position = np.random.get_state()
+        assert isinstance(keys, np.ndarray)
+        state = {
+            "optimizer": optimizer.state_dict(),
+            "parameter_order": self._parameter_order(pl_module, optimizer),
+            "scheduler": config.scheduler.state_dict(),
+            "torch_rng": torch.random.get_rng_state(),
+            "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
+            "sampler_rng": trainer.datamodule.train_generator.get_state(),
+            "python_rng": random.getstate(),
+            "numpy_rng": (engine, torch.from_numpy(keys.astype(np.int64)), *position),
+        }
+        tensors: dict[str, torch.Tensor] = {}
         assert self.implementation is not None
         self.successor = SampleCheckpoint(
-            profile=self.profile,
+            profile=_FORMAT,
             contract_sha256=self.identity,
             implementation_sha256=self.implementation,
-            epochs=epochs,
-            steps=steps,
-            learning_rate=rate,
+            epochs=(self.previous.epochs if self.previous else 0) + trainer.current_epoch,
+            steps=(self.previous.steps if self.previous else 0) + trainer.global_step,
+            state={key: _pack(value, tensors) for key, value in state.items()},
             tensors=tensors,
-            python_rng=random.getstate(),
-            numpy_rng=tuple(numpy_rng),
         )

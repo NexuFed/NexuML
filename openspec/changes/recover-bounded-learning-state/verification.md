@@ -1,19 +1,17 @@
 # Private continuation at a supervised fit boundary
 
-The `ordered-cpu-adam-steplr-v2` and `ordered-cpu-adamw-steplr-v2` profiles
-support full ordered epochs on CPU float32 with single-process loading and
-epoch-stepped StepLR. `fit_sample_checkpoint(..., previous=None)` starts a new
-learner. For continuation, pass `previous=store.load(version)` along with the
-new shared base and its exact `local_fit_manifest`.
+`fit_sample_checkpoint(..., previous=None)` starts a new learner. For
+continuation, pass `previous=store.load(version)` with the new assigned base and
+its exact `local_fit_manifest`. The learner restores the random streams and
+starts a new bounded pass over the supplied view. It does not resume a live
+iterator after a cap.
 
 The fit returns the ordinary `LocalFitResult` and a separate `SampleCheckpoint`.
-The checkpoint carries named Adam moments and step counters, scheduler epoch
-and rate, and Torch/Python/NumPy RNG state. Compatibility binds the installed
-recipe, model contract, parameter scope, source revision, split, metadata and
-pipeline implementation. It permits a new authorized view of the same split.
-Installed software release numbers are not checkpoint compatibility keys.
-Shared tensors are imported solely from the new handoff. `local_fit` resets
-the optimizer.
+The checkpoint carries optimizer and scheduler state dictionaries plus
+Torch CPU/device, Python, NumPy and sampler RNG state. Compatibility binds
+the recipe, model contract, optimizer parameter order, source revision, split
+metadata, device type and pipeline implementation. It permits a new authorized
+view of the same split. `local_fit` resets the optimizer and scheduler.
 
 Use an owner-only directory with `SampleCheckpointStore`. Stage the candidate
 with `stage(checkpoint, expected_previous=version)`. Until
@@ -26,21 +24,22 @@ closed. The store uses JSON and Safetensors; no code or serialized trainer
 checkpoint is loaded. Promotion only selects local learner state; it does
 not approve or deploy a policy.
 
-In the restart tests, the next fit used a different shared base. Adam reused
-the ordered five-row view; AdamW received another authorized five-row view.
-The warm and fresh-process successors matched every
-shared tensor exactly and staged the same private content identity. The
-learner advanced from one epoch and two updates to two epochs and four updates,
-at half the previous learning rate. The fresh reset path on that same base
-produced a different update.
+The current format replaces the ordered CPU Adam-specific format. Old
+checkpoints remain on disk and are rejected explicitly on load; starting a
+new learner is a separate choice.
 
-An independent fit on a different view produced different optimizer moments.
-Continuing the original fit left its predecessor state unchanged. The two
-bounded fit suites passed 115 tests in a NexuML environment without
-federation packages.
+Restart tests matched every output tensor and the complete private checkpoint
+digest against an in-memory continuation from the same new base. CPU cases
+covered ordered Adam/StepLR, shuffled AdamW/StepLR, and shuffled momentum
+SGD/MultiStepLR with a three-step cap. CUDA covered shuffled AdamW/StepLR on an
+RTX 4080 SUPER. The five-row views produced partial batches. Every continuation
+started at half the original learning rate. Reset on the same base produced
+different weights. An independent fit on a different view produced a different
+history, and continuing left the original history unchanged. The two bounded
+fit suites passed 119 tests.
 
 Fault injection covered interrupted tensor write, interrupted pointer change
 after keeping the complete candidate, cancel during fitting, mismatched
-profile/implementation/slot shape, and corrupt selected bytes. None replaced
-the last valid selection. The supported profile is supervised; no critic,
-on-policy rollout, accelerator or SITE journal recovery is claimed.
+format/implementation, unexpected checkpoint tensors, and corrupt selected
+bytes. None replaced the last valid selection. Critic, on-policy rollout and
+SITE journal recovery require separate qualification.

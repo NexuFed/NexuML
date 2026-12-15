@@ -44,7 +44,6 @@ from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
     SampleCheckpoint,
     _SampleContinuation,
-    _validate_profile,
 )
 
 _SCHEMA_VERSION = 4
@@ -967,7 +966,7 @@ def local_fit(
     )
     samples = sample_view is not None or sample_scope is not None
     if any(value is not None for value in (batch_size, learning_rate, sampler_seed)):
-        if not samples or interactive or _sample_continuation is not None:
+        if not samples or interactive:
             raise ValueError("Batch size, learning rate and sampler seed require a sample view")
         if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
             raise ValueError("Sample fit batch size must be a positive integer")
@@ -979,9 +978,7 @@ def local_fit(
             type(sampler_seed) is not int or not 0 <= sampler_seed < 2**64
         ):
             raise ValueError("Sampler seed must be an unsigned 64-bit integer")
-    if additional_objective is not None and (
-        not callable(additional_objective) or interactive or _sample_continuation is not None
-    ):
+    if additional_objective is not None and (not callable(additional_objective) or interactive):
         raise ValueError("Additional objective requires a callable and a supported dataset fit")
     scope = _resolve_state_scope(interactive, state_scope)
     if additional_objective is not None and scope != "pipeline":
@@ -1070,12 +1067,19 @@ def fit_sample_checkpoint(
     budget: Mapping[str, int],
     seed: int,
     previous: SampleCheckpoint | None,
+    device: str = "cpu",
+    batch_size: int | None = None,
+    learning_rate: float | None = None,
+    sampler_seed: int | None = None,
+    additional_objective: AdditionalObjective | None = None,
 ) -> tuple[LocalFitResult, SampleCheckpoint]:
-    """Rebase an approved CPU sample fit and return a separate local successor.
+    """Fit the assigned base and return a separate local numerical successor.
 
     Explicitly pass ``previous=None`` to start a new private learner. A resume
     uses the committed checkpoint selected by the local owner. Its tensors
     never enter the returned shared result or replace the assigned base.
+    A resumed fit starts a new bounded pass over the supplied view with the
+    saved random streams. A step cap does not retain an unfinished iterator.
 
     Returns:
         The shareable fit result and a separate private sample checkpoint.
@@ -1086,7 +1090,6 @@ def fit_sample_checkpoint(
     _check_recipe(trusted_recipe, sample_view=True)
     _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
     _require_manifest(model_manifest)
-    profile = _validate_profile(trusted_recipe, budget, "cpu")
     continuation = _SampleContinuation(
         previous,
         _hash(
@@ -1096,9 +1099,10 @@ def fit_sample_checkpoint(
                 "source_revision": sample_view.source_revision,
                 "split": sample_view.split,
                 "source_metadata": sample_scope.identity_sha256,
+                "device_type": device.split(":")[0],
+                "learning_rate": learning_rate,
             }
         ),
-        profile,
     )
     result = local_fit(
         trusted_recipe=trusted_recipe,
@@ -1108,6 +1112,11 @@ def fit_sample_checkpoint(
         sample_view=sample_view,
         budget=budget,
         seed=seed,
+        device=device,
+        batch_size=batch_size,
+        learning_rate=learning_rate,
+        sampler_seed=sampler_seed,
+        additional_objective=additional_objective,
         _sample_continuation=continuation,
     )
     if continuation.successor is None:
@@ -1215,8 +1224,7 @@ def _fit_dataset(
         if sample_view is not None:
             module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
-            if sample_continuation is None:
-                session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
+            session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
         if sample_view is None:
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
@@ -1295,7 +1303,11 @@ def _fit_dataset(
                 "batch_size": session.data_module.loader_spec.batch_size,
                 "shuffle": session.data_module.loader_spec.shuffle_train,
                 "matmul_precision": torch.get_float32_matmul_precision(),
-                "sampler_seed": loader_seed if sample_continuation is None else None,
+                "sampler_seed": (
+                    loader_seed
+                    if sample_continuation is None or sample_continuation.previous is None
+                    else None
+                ),
                 "loss_reduction": "batch_mean",
                 "overrides": {
                     key: value

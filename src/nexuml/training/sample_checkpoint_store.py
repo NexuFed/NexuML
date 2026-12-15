@@ -1,4 +1,4 @@
-"""Disk custody for ordered sample checkpoints. Only the local owner can promote."""
+"""Disk custody for numerical sample checkpoints. Only the local owner can promote."""
 
 from __future__ import annotations
 
@@ -115,9 +115,7 @@ class SampleCheckpointStore:
                     "implementation_sha256": checkpoint.implementation_sha256,
                     "epochs": checkpoint.epochs,
                     "steps": checkpoint.steps,
-                    "learning_rate": checkpoint.learning_rate,
-                    "python_rng": checkpoint.python_rng,
-                    "numpy_rng": checkpoint.numpy_rng,
+                    "state": checkpoint.state,
                     "previous": expected_previous,
                     "tensor_sha256": _sha256(blob),
                 }
@@ -194,7 +192,6 @@ class SampleCheckpointStore:
                 raise ValueError("Private checkpoint is not the selected version")
             blob, metadata = self._record("committed", expected)
             metadata.pop("previous")
-            version, keys, gaussian = metadata["python_rng"]
-            metadata["python_rng"] = (version, tuple(keys), gaussian)
-            metadata["numpy_rng"] = tuple(metadata["numpy_rng"])
+            if "state" not in metadata:
+                raise ValueError("Incompatible private sample checkpoint format")
             return SampleCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))
