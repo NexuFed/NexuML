@@ -597,6 +597,15 @@ See `scripted/lift-correction-round1.jsonl` and `scripted/lift-ik-control1.jsonl
 This measures scheduled simulated assistance, not human intervention
 or improvement after repeated aggregation.
 
+NexuLibrary `f56511b`: `so101/pick_lift_spaced/act_correction.py`
+matched the experiment scenario exactly before CPU smoke overrides.
+The CLI restored 194 tensors with no mismatches on 1,102 training and
+eight validation episodes (62,962/467 windows). Two updates advanced
+105 Adam entries, changed 102 parameters and preserved the original
+eight normalization buffers. Checkpoint and exported policy matched
+over 12 two-lane ticks including selective reset, with identical jaw
+signs. Seven focused tests passed. This smoke does not score a round.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
