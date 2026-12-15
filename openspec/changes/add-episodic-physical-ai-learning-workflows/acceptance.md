@@ -383,6 +383,15 @@ NexuML `e80abd64` retains native benchmark reports with TensorBoard;
 verified the three native goal records and 87 CLI/Arena tests. The
 optional MLflow logger was unavailable in the shared environment.
 
+NexuLibrary `7027d5b` documents the joint workflow. A separate PPO
+resume advanced 1,024→2,048 frames and 80→160 optimizer steps, changed
+the actor and preserved the original export. Each continuous package
+played 32 headless transitions. The seed-17 Viser scenario completed
+120 steps across 12 episodes and closed its server. NexuLibrary
+`84c41c4`, `2621efb`: TD3 target noise 0.05 reached 46/50 validation;
+scaled SAC reached 50/49/50 but missed the legacy left goal on seed 42.
+Neither recipe advances to reserved scoring.
+
 Ray Jobs `raysubmit_5BrqqHku5FYBwEdg` and `raysubmit_DVA4QMrmxC3u6ZLm`
 ran ACT fitting concurrently on workers `l74jt` and `lxl9g` (111,934
 and 6,936 update targets; simultaneous GPU samples 33% and 24%).
