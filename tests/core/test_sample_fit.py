@@ -630,6 +630,45 @@ def test_unqualified_model_buffers_are_rejected_before_optimization(request_args
         local_fit(**request_args)
 
 
+@pytest.mark.parametrize("changes", [False, True])
+def test_sample_fit_enforces_declared_immutable_layer_buffers(request_args, monkeypatch, changes):
+    import importlib
+
+    def with_buffer(scenario):
+        pipeline = compile(scenario)
+        _, _, layer = next(iter(pipeline.iter_layers()))
+        monkeypatch.setattr(type(layer), "sample_immutable_buffers", ("calibration",))
+        layer.register_buffer("calibration", torch.tensor(2.0))
+        return pipeline
+
+    for path in ("nexuml.training.local_fit", "nexuml.training.lightning"):
+        monkeypatch.setattr(importlib.import_module(path), "compile", with_buffer)
+    scenario = request_args["trusted_recipe"]
+    state = with_buffer(scenario).state_dict()
+    name = next(name for name in state if name.endswith(".calibration"))
+    request_args["initial_tensors"] = state
+    request_args["model_manifest"] = local_fit_manifest(scenario, state)
+    train_step = NexuLightningModule.training_step
+
+    def apply_buffer(module, batch, batch_idx):
+        _, _, layer = next(iter(module.pipeline.iter_layers()))
+        calibration = dict(layer.named_buffers())["calibration"]
+        if changes:
+            calibration.add_(1)
+        x, y = batch
+        x = x.apply(lambda tensor: tensor * calibration)
+        return train_step(module, (x, y), batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", apply_buffer)
+    if changes:
+        with pytest.raises(ValueError, match="changed a tensor outside the shared trainable scope"):
+            local_fit(**request_args)
+    else:
+        result = local_fit(**request_args)
+        assert torch.equal(result.updated_tensors[name], state[name])
+    assert state[name] == 2
+
+
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
 def test_interrupted_fit_releases_session_and_does_not_change_base(
     request_args, monkeypatch, error

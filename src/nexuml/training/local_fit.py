@@ -1339,13 +1339,20 @@ def _fit_dataset(
 
 
 def _check_sample_pipeline(pipeline):
-    if any(
-        isinstance(layer, PostTrainFitLayer)
-        or type(layer).on_fit_end is not PipelineLayer.on_fit_end
-        for _, _, layer in pipeline.iter_layers()
-    ):
-        raise ValueError("Sample fits cannot use layers that require post-training mutation")
-    if next(pipeline.buffers(), None) is not None:
+    immutable = set()
+    for _, _, layer in pipeline.iter_layers():
+        if (
+            isinstance(layer, PostTrainFitLayer)
+            or type(layer).on_fit_end is not PipelineLayer.on_fit_end
+        ):
+            raise ValueError("Sample fits cannot use layers that require post-training mutation")
+        if layer.sample_immutable_buffers:
+            buffers = dict(layer.named_buffers())
+            names = set(layer.sample_immutable_buffers)
+            if not names <= (buffers.keys() & layer.state_dict().keys()):
+                raise ValueError("Sample immutable buffers must be named persistent layer buffers")
+            immutable.update(id(buffers[name]) for name in names)
+    if any(id(buffer) not in immutable for buffer in pipeline.buffers()):
         raise ValueError("Sample fits require a pipeline without unqualified model buffers")
 
 

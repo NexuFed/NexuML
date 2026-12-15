@@ -22,6 +22,19 @@ source-build exception. A fresh dry run resolved 342 packages without
 reading the workspace lock. Packaging, media diagnostics and bounded fits
 passed locally. This is not a shared-image build or managed simulator run.
 
+Bounded sample training reinitializes the declared process RNG after runtime
+construction and shape checks. The independent sampler stream and private
+continuation restore retain their existing roles.
+
+An installed layer can declare persistent numeric buffers immutable for
+bounded samples using `PipelineLayer.sample_immutable_buffers`. The fit
+verifies their installed values at admission and rejects a completed fit if
+it changes one. Undeclared buffers still fail before optimization. A
+buffered-layer fixture used its declared calibration in training, preserved
+the exact value and rejected a deliberate mutation. The sample, local-fit
+and export tests passed 141 tests with one skip. Locally retained and
+explicitly returned mutable buffers remain open.
+
 ## Numerical snapshot and objective migration
 
 The schema-4 manifest checks the exact tensor digest, roles, processor and

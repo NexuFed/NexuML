@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import cast
+from typing import ClassVar, cast
 
 import torch
 from tensordict import TensorDict
@@ -35,6 +35,9 @@ class PipelineLayer(torch.nn.Module):
     routes each ``keys_in`` key through ``forward_tensor`` and writes results
     to the corresponding ``keys_out`` key in the output ``TensorDict``.
     """
+
+    # Persistent buffers whose values are part of the installed sample learner contract.
+    sample_immutable_buffers: ClassVar[tuple[str, ...]] = ()
 
     def __init__(
         self,
