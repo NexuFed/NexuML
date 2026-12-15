@@ -221,6 +221,35 @@ exactly.
 
 ## Restored-state counterfactuals
 
+### Separated lift, native joint model at 4,070 updates
+
+NexuLibrary `reports/robotics/so101/lewam-lift-branches.jsonl` SHA-256
+`6efcc0ecb7ceb3106b800c06c4469672249fb9487cd4aa476fc51db6347956f4`.
+Use the replay and score commands below with `--spaced-lift --episode-index N`
+on replay and `joint/world10.ckpt` on score. For validation recordings
+9100–9107 use N=0…7 and frames 39, 37, 42, 43, 43, 50, 39, 41
+(first close +13). Restored the same pre-command state for each branch;
+verified capture, checkpoint and trace hashes, initial cube positions,
+recorded commands, joint trajectories and decoded RGB copy errors.
+
+| Branch | Final cube height range mm | Mean copy-position error mm, 350 / 400 ms | Mean copy-joint RMSE rad, 350 / 400 ms |
+|---|---:|---:|---:|
+| Recorded | 61.7–103.2 | 53.39 / 65.29 | .232 / .255 |
+| Open | 19.4–27.5 | 16.22 / 16.33 | .458 / .530 |
+| Push | 22.1–28.2 | 37.12 / 43.75 | .111 / .123 |
+| Hold | 21.9–27.8 | 17.19 / 17.18 | .084 / .086 |
+
+These are eight matched starts, not 32 independent trials. No branch
+completed the sustained task during its eight ticks. With identical noise,
+the largest absolute RGB prediction changes versus recorded were .176
+(open), .106 (push) and .115 (hold). Conditional RGB beat ignored commands
+in 72/128 camera-horizon comparisons and shuffled commands in 51/128.
+Shuffling a constant hold changes nothing. **Neither RGB nor latent
+predictions beat copying in any of 128 comparisons.** Sensitivity to
+commands did not yield useful forecasts.
+
+### Historical stack
+
 NexuLibrary `c5c93d2`, `reports/robotics/so101/lewam-counterfactual.json`
 (SHA-256 `875af99e57dd488dc392c9b3f4b91f419ec585a05b97e60ddc92bd03ae5869d8`).
 From NexuLibrary with the shared Python, patched LeWAM available for scoring,
