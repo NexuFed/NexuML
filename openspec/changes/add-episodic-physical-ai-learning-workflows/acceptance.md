@@ -887,6 +887,12 @@ two updates. All 105 optimizer counters advanced, 102 parameters
 changed from lift and eight normalization buffers matched the parent
 in both directions. The 987-demo run must establish stack quality.
 
+Paired SmolVLA: released and 20,000-update policies each failed all
+200 physical validation attempts across 50 matched layouts and four
+instructions. Neither achieved a grasped lift. The 86% lower offline loss did
+not translate to control. See NexuLibrary `stack-smolvla-validation.jsonl`
+and `curriculum-controls.md`; 8.5, 12.10 and 13.9 stay open.
+
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
 against the released base; all 345 frozen VLM entries matched exactly.
