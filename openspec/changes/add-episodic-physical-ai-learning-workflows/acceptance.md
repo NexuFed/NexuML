@@ -614,6 +614,13 @@ recording. Jaw sign disagreements fell from 70 to 11/12/29 for seeds
 17/42/73. Independent Arena validation still yielded only 16/16/1
 sustained lifts per 50 starts. See sibling `scripted/lift-student-errors.jsonl`.
 
+Fresh front-camera students at 1,048,576 visits and 8,192 updates
+scored 34/32/33 sustained lifts per 50, mean 66% versus 22% at 2,048
+updates (paired +44 points [34.67, 53.33]). Verified frozen teacher,
+changed exported students, six teacher-free playback runs and all
+5,795 failure ticks. No seed passed 40/50. Sibling ledger:
+`scripted/lift-student-million.jsonl`.
+
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
 12/50, below the uninitialized 16/50 (paired −8 points [−22, 6]).
