@@ -366,8 +366,14 @@ NexuLibrary `106afe1`, `c58f505`: four separate CUDA CLI runs on
 seed-17 PPO 2, TD3 0 and short SAC 0. PPO and TD3 had 262,144 training
 frames vs 8,192 for SAC. No method reached 48/50. Added opt-in
 `joint_reach/continuous.py` to sample five independent target offsets
-at training resets. All 35 joint and Arena tests passed; the new
-training distribution still needs learned validation.
+at training resets. All 35 joint and Arena tests passed.
+
+NexuLibrary `8c832e7`: seed 17 at 262,144 frames per method reached
+50/50 with PPO (mean 9.6 steps), 0/50 with TD3 and 0/50 with SAC.
+Verified all six actor tensors per export and finite optimizer moments.
+Only PPO met the repeat criterion. These results cover validation only.
+`35f2824` adds training-only reward scaling for the matched replay
+experiment; the default and evaluation rewards retain unit weight.
 
 ### G1 tracking comparison
 
