@@ -309,9 +309,9 @@ include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 
 At this snapshot 45 of 58 target Python paths exist literally. The other
 13 comprise one differently named Diffusion scenario and 12 missing
-entries. Fifteen additional paths cover joint SAC, separated lift, physical
-tray and continuous sequencing (61 files total including NexuLibrary
-`cd1fd35`). D passed 153 tests
+entries. Seventeen additional paths cover joint SAC, separated lift, physical
+tray, continuous sequencing and offline G1 ACT (63 files total including
+NexuLibrary `b06d19c`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
@@ -344,6 +344,8 @@ offline. The five recording digests above were checked against the files.
 | `unitree_g1/locomotion/{ppo,distillation,evaluation}` | T/E, B, private `reports/robotics/unitree_g1/{layout-regression,velocity-comparison}.md` and `velocity-trajectory.jsonl` | Migrated. PPO 4,096 updates 47/50 falls vs RSL 1,280 updates 50/50; resumed to 4,160. Replayed original weights on the AutoData lock: 48/50 vs 50/50 falls, mean trajectory planar errors 0.931 vs 0.929 m/s and yaw errors 2.886 vs 3.734 rad/s. Same seeds, not new independent trials or whole-body motion tracking. Historical student 49/50 falls. [Teacher-free playback](viewing-results.md): PPO and student each ran 32 steps headless and with Viser, no completed episodes. |
 | `unitree_g1/motion_tracking/{ppo,evaluation}` | NexuLibrary `80cfd8b`, `tests/robotics/benchmarks/stage_g1_tracking.sh`, `reports/robotics/unitree_g1/motion-tracking.md` | Native CPU check passed on Lab 3.0 with the maintained task, loader and self-collision reward staged from `dadafc68`. Verified handless USD, all 464 reference frames, 29 default-relative joint targets in radians (scale = 0.25 × effort limit / stiffness), seeded phase and joint reset, native termination flags and pre-reset errors. G1 selection 3 passed, 1 skipped (GPU velocity). First GPU comparison below. |
 | `unitree_g1/pick_place/evaluation` | E, sibling `reports/robotics/unitree_g1/apple.md` | Native Pink/AGILE negative control, see below. |
+| `unitree_g1/pick_place/act` | T only, `NEXUML_G1_DATA`; sibling `reports/robotics/unitree_g1/autodata.md` | Offline partial transfer (11.3). 50 Hz Lab IK-Abs, world-frame wrists, 14 hand and four base controls. Verified 1,642 dual-reader windows, parent separation, 259→518 CPU updates, 105 finite optimizer entries and exact pilot prediction parity. Right-wrist position beat the training mean, left worsened. Model p95 69.87 ms; all 1,074 timed calls exceeded 20 ms. No predicted pose executed. G1/placement/curriculum/Arena selection 105 passed, 13 skipped. |
+| `pick_lift_spaced/lewam_world` | `NEXUML_SO101_LEWAM_OBJECTIVE=joint` or `action-only`; sibling `reports/robotics/so101/curriculum-v1.md` | Local patched-source comparison only. Native VAE 407→814, 112 finite optimizer entries; calibration covered 3,252 distinct frames from 54 training episodes, no held-out overlap. |
 | `unitree_g1/pick_place/{collect,smolvla,lewam_vae,lewam_world}` | Missing; [G1 feasibility](baseline.md#offline-policy-dependencies-and-g1-wam-feasibility) | Successful arm transfer pending. No new GR00T/SONIC. |
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray checks, full worker CartPole cycle and eight CLI spectator tests passed on worker ext4. Independent Arena jobs ran on different workers without time overlap. Distributed Ray Train remains open. |
