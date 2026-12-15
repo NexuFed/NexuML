@@ -627,6 +627,13 @@ Corrected ACT and IK-only each scored 47/50 on 9000–9049, with two
 paired gains and two losses (0 points [−8, 8]). The repeat decision
 uses the separate comparison on 9400–9449.
 
+NexuLibrary `3582230`: on 50 fresh matched layouts, seed-17 corrected
+ACT sustained 47 lifts versus 41 original and 46 IK-only. Verified all
+150 outcomes and 1,920 failure ticks. Paired gains were +12 points
+[2, 22] and +2 [−4, 10] respectively. Both net gains were positive,
+so repeat both rounds separately for seeds 42 and 73. The IK-only
+interval includes zero. Human interventions remain unverified.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
