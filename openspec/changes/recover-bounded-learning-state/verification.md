@@ -34,6 +34,11 @@ learner advanced from one epoch and two updates to two epochs and four updates,
 at half the previous learning rate. The fresh reset path on that same base
 produced a different update.
 
+An independent fit on a different view produced different optimizer moments.
+Continuing the original fit left its predecessor state unchanged. The two
+bounded fit suites passed 115 tests in a NexuML environment without
+federation packages.
+
 Fault injection covered interrupted tensor write, interrupted pointer change
 after keeping the complete candidate, cancel during fitting, mismatched
 profile/implementation/slot shape, and corrupt selected bytes. None replaced

@@ -13,4 +13,4 @@
 
 ## 3. Continuation for reusable local training
 
-- [ ] 3.1 Remove any dependency on federation versions or identifiers from the checkpoint boundary. Verify explicit reset and warm/restarted AdamW continuation alongside the existing Adam profile. Test new initial tensors, separate local histories, compatible authorized view changes, incompatible settings, cancellation and discarded successors. Keep caller-controlled state selection and no external orchestration.
+- [x] 3.1 Remove any dependency on federation versions or identifiers from the checkpoint boundary. Verify explicit reset and warm/restarted AdamW continuation alongside the existing Adam profile. Test new initial tensors, separate local histories, compatible authorized view changes, incompatible settings, cancellation and discarded successors. Keep caller-controlled state selection and no external orchestration.

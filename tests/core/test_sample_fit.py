@@ -417,6 +417,14 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
         "model_manifest": local_fit_manifest(scenario, request_args["initial_tensors"]),
     }
     initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
+    original_moments = {name: tensor.clone() for name, tensor in checkpoint.tensors.items()}
+    sibling_args = {**args, "sample_view": SampleView("rows-v1", "train", (0, 2, 4))}
+    _, sibling = fit_sample_checkpoint(**sibling_args, previous=None)
+    assert any(
+        not torch.equal(tensor, sibling.tensors[name])
+        for name, tensor in original_moments.items()
+        if name.endswith("/exp_avg")
+    )
     next_base = {name: tensor + 0.1 for name, tensor in initial.updated_tensors.items()}
     next_args = {
         **args,
@@ -438,6 +446,9 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
 
         patch.setattr(NexuLightningModule, "training_step", capture_base)
         continued, successor = fit_sample_checkpoint(**next_args, previous=checkpoint)
+    assert all(
+        torch.equal(tensor, checkpoint.tensors[name]) for name, tensor in original_moments.items()
+    )
     assert all(torch.equal(value, entered[0][name]) for name, value in next_base.items())
     store = SampleCheckpointStore(tmp_path / "private")
     with pytest.raises(ValueError, match="not the selected version"):
