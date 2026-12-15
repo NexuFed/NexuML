@@ -913,7 +913,10 @@ the default-offset action envelope. Verified reference-relative targets
 against the current observed command and soft limits; zero corrections
 scored 0/50. The independent yaw-rate training probe verified command
 observations and finite rewards across 310 ticks in 32 CUDA lanes.
-These checks do not qualify either learned policy.
+Reference-relative PPO (`raysubmit_KRm66gERGsUiX5wR`) scored 0/50
+at both budgets. The final policy failed by tick 73 of 464 on every
+start. Verified 100 outcomes, both actor exports and all 14 optimizer
+entries. Below 40/50; 12.13 remains open.
 
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
