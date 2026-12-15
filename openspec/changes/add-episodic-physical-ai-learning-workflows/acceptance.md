@@ -350,6 +350,17 @@ offline. The five recording digests above were checked against the files.
 | Public capture, HDF5/Mimic, temporal transforms, curation, ordinary and episodic storage | D, [storage benchmark](baseline.md#local-storage-benchmark), `scripts/benchmark_episode_storage.py` | Historical timings use LeRobot 0.6.1. Current reader and conversion parity are separate. [G1 AutoData probe](#autodata-generation) below. No live input device or optional Cosmos Transfer qualification. |
 | Local/Ray, spectator, independent snapshots, tutorial | [Viewer and worker checks](viewing-results.md), sibling tutorial `tutorials/10_episodic_cartpole.md` and `examples/cartpole_{episodes,imitation}.py` | Local process/Ray checks, full worker CartPole cycle and eight CLI spectator tests passed on worker ext4. Independent Arena jobs ran on different workers without time overlap. Distributed Ray Train remains open. |
 
+### SO-101 distinct joint goals (12.1, 13.2, 13.3)
+
+NexuLibrary `ea9617a` preserves the three default Arena goals and adds
+50 validation goals (9000–9049), benchmark (11500–11549), confirmation
+(11600–11649) and matched control/shoulder starts (11700–11749).
+Verified 200 distinct nontrivial goals, balanced ±0.02 rad shoulder-pan
+offsets, lane-selective reset and matching actuator targets. Arena,
+joint task and placement tests: 96 passed, five skipped. Unmarked HDF5
+training probes rejected all 1,750 held-out seeds before filtering.
+These checks qualify suite construction only.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
