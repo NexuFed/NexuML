@@ -309,9 +309,9 @@ include `test_so101_curriculum`, `test_so101_placement`, `test_so101_arena`,
 
 At this snapshot 45 of 58 target Python paths exist literally. The other
 13 comprise one differently named Diffusion scenario and 12 missing
-entries. Seventeen additional paths cover joint SAC, separated lift, physical
-tray, continuous sequencing and offline G1 ACT (63 files total including
-NexuLibrary `b06d19c`). D passed 153 tests
+entries. Eighteen additional paths cover joint SAC, separated lift, physical
+tray, paired export, continuous sequencing and offline G1 ACT (64 files total including
+NexuLibrary `5aae8cd`). D passed 153 tests
 offline. The five recording digests above were checked against the files.
 
 | SO-101 directory and files | Command / evidence | Status |
@@ -382,10 +382,10 @@ not inferred competence. See also the [historical matched stack
 comparison](baseline.md#matched-so-101-control-comparison) and private
 `reports/robotics/so101/curriculum-v1.md` for goal and split definitions.
 
-Rechecked all 1,300 unmarked SO-101 validation and scoring seeds:
+Rechecked all 1,450 unmarked SO-101 validation and scoring seeds including the fresh stack suites:
 `source(..., "train", successful_only=True)` rejected each before
 success filtering. All 1,073 distinct lift cohort IDs (1100–2164,
-9100–9107) were disjoint from the 300 scoring IDs and 2200–2225.
+9100–9107) were disjoint from the 450 scoring IDs and 2200–2225.
 The [separate feedback run](#lift-expert-selection-and-independent-conditions)
 retained the failed trajectory and kept all six policy attempts test-only.
 New controller quality and WAM prediction remain separate tasks.
@@ -699,6 +699,22 @@ improved on unchanged, so neither advanced to qualification. See the
 NexuLibrary `57a62a4`: on 500–549, −14/−18/−22 mm offsets gave
 46/47/44 paired wins out of 50. Select −18 mm for the fresh development
 check only. All 300 attempts are in `scripted/stack-inward.jsonl`.
+
+NexuLibrary `1248a93`: −18 mm reached 48/50 paired on 450–499
+versus 47/50 at −14 mm. On fresh 10600/10700/10800 suites it scored
+44/43/45/45 paired out of 50 (benchmark/confirmation/control/lateral).
+Both nominal scores missed 45. See `scripted/stack-{recheck,fresh}.jsonl`
+for all 600 attempts. Paired training remains blocked.
+
+NexuLibrary `5aae8cd`, `multi_object/{collect,export}.py`:
+`raysubmit_Qse5JbA49tfgspMf` verified historical capture in both orders
+on 166–167 and 9308–9309, including an abort. All 876 raw ticks
+passed target and state alignment. Kept only 166 for training and both
+validation pairs, including the failed forward 9309. Both readers matched
+697 eight-command windows, calibration, labels, padding and raw actions.
+Locally both SmolVLA readers matched all 472 fifty-command windows on
+166/2530 without Isaac. Reusing the same reset group across splits failed
+before publication. This checks data handling, not teacher quality.
 
 `raysubmit_yb72RFX7yxwuWzCE` captured 16/16 successful independent
 collection starts, 2210–2221 train (433 ticks), 2222–2225 test (145).
