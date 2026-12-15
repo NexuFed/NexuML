@@ -382,10 +382,10 @@ not inferred competence. See also the [historical matched stack
 comparison](baseline.md#matched-so-101-control-comparison) and private
 `reports/robotics/so101/curriculum-v1.md` for goal and split definitions.
 
-Rechecked all 1,450 unmarked SO-101 validation and scoring seeds including the fresh stack suites:
+Rechecked all 1,600 unmarked SO-101 validation and scoring seeds including the closure recovery suites:
 `source(..., "train", successful_only=True)` rejected each before
 success filtering. All 1,073 distinct lift cohort IDs (1100–2164,
-9100–9107) were disjoint from the 450 scoring IDs and 2200–2225.
+9100–9107) were disjoint from the 600 scoring IDs and 2200–2225.
 The [separate feedback run](#lift-expert-selection-and-independent-conditions)
 retained the failed trajectory and kept all six policy attempts test-only.
 New controller quality and WAM prediction remain separate tasks.
@@ -594,6 +594,11 @@ On 15 selected outward slips, reopening and recentering the jaws
 improved stack successes from two to nine (eight recovered, one lost).
 Verified all 30 attempts in sibling `scripted/stack-closure-selected.jsonl`.
 This permits a fresh development comparison, not teacher qualification.
+
+On 800–849, closure recovery reached 45/50 paired versus 44/50
+unchanged (+2 points [−4, 10]). Two retries recovered failures;
+one untriggered start regressed. The 850–899 recheck must pass before
+using the new reserved ranges 11200–11249, 11300–11349 and 11400–11449.
 
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
