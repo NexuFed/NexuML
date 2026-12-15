@@ -896,11 +896,30 @@ but every survivor missed both command bounds. Every full-clip trial
 failed extremity height by tick 50. Both tasks scored 0/50 at each
 budget. No repeats or reserved scoring; 12.12, 12.13 and 13.1 stay open.
 
+G1 follow-ups (`a809673`, `f2816ff`): 295/464 motion frames exceeded
+the default-offset action envelope. Verified reference-relative targets
+against the current observed command and soft limits; zero corrections
+scored 0/50. The independent yaw-rate training probe verified command
+observations and finite rewards across 310 ticks in 32 CUDA lanes.
+These checks do not qualify either learned policy.
+
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
 Independent jaw-frame and dwell replay reproduced all 100 seed-17
 outcomes across both tasks. Three object-reach successes differed by
 one tick. Reserved suites still required for 12.2 and 12.3.
+
+Lift transfer missed object reach on seed 42 (41/50 benchmark vs 43
+required). `ad4fca4` reserves 13900–13949, 14000–14049 and 14100–14149
+for dedicated fits. Verified 250 contact resets and training exclusion.
+Curriculum and evaluation tests: 77 passed, 9 skipped.
+
+Full camera captures (`ad4fca4`, sibling `curriculum-controls.md`):
+reconstructed all 792 push, region and continuous sequence labels.
+Eligible training episodes: 125, 244 and 139 of 256 respectively.
+Push 4579 succeeded at truncation and was excluded. Test successes:
+2, 8 and 5 of eight; retain all attempts. Both push readers agreed on
+12,240 windows. These are demonstration results only.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
