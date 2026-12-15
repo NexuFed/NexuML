@@ -269,7 +269,7 @@ def test_studio_setup_scopes_cpu_index_to_torch(mode, platform, tmp_path, monkey
         assert install[install.index("--torch-backend") + 1] == "cpu"
     else:
         assert "--torch-backend" not in install
-    assert str((tmp_path / "core.whl").resolve()) + "[api]" in install
+    assert str((tmp_path / "core.whl").resolve()) + "[studio]" in install
     assert str((tmp_path / "library.whl").resolve()) in install
     assert json.loads((root / "runtime.json").read_text())["STUDIO_TEST_PYTHON"] == str(executable)
     process.terminate.assert_called_once()
