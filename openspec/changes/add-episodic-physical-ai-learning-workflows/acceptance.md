@@ -982,6 +982,12 @@ training successes and 8/8 successful test episodes.
 Region ACT (`scripted/region-act-17.jsonl`) passed 3→7/50 after
 4,096→12,288 updates. Both readers matched 28,706 windows. Verified
 14,400 failure ticks and separate playback. Below 35/50; 12.6 open.
+
+Tray ACT (`scripted/tray-act-17.jsonl`) improved 0→6/50 at the same
+budgets (+12 points [4, 22]). Restarted all 50 final attempts after
+CUDA texture exhaustion with identical weights. Verified 25,700 windows,
+15,040 failed ticks and playback. Below 35/50; 12.7 open.
+
 NexuLibrary `3d5e179` aligns configurable horizons for region and tray
 training and evaluation (54 curriculum tests passed, eight skipped).
 
