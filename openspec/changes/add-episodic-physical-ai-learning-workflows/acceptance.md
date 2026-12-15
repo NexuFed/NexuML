@@ -936,6 +936,8 @@ Eligible training episodes: 125, 244 and 139 of 256 respectively.
 Push 4579 succeeded at truncation and was excluded. Test successes:
 2, 8 and 5 of eight; retain all attempts. Both push readers agreed on
 12,240 windows. These are demonstration results only.
+Tray reconstruction matched another 264 attempts: 210/256 eligible
+training successes and 8/8 successful test episodes.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
@@ -961,7 +963,11 @@ Large-cohort Diffusion Policy (NexuLibrary protocol `0045822`):
 seed 17 sustained 7/50 then 12/50 lifts, versus 22/50 and 37/50
 for ACT without overlap on the same starts. Verified 276 optimizer
 entries, exact reload parity and 9,720 failure ticks. Repeat criterion
-met but 13.8 misses its 40/50 minimum.
+met but 13.8 misses its 40/50 minimum. Repeats 42/73 sustained
+4→19 and 1→11 of 50. Verified 19,800 further failure ticks and all
+four export identities (`scripted/lift-ddim-large-repeats.jsonl`).
+Three-seed final mean 28% vs matched ACT 86%, paired −58 points
+[−66.67, −48.67]. No reserved scoring.
 
 Visual refinement (`1701d0a`): both PPO and distillation loaded all
 eight original visual actor tensors exactly from the seed-17 student.
