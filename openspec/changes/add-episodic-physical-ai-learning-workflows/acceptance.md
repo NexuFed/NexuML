@@ -1142,8 +1142,11 @@ Distillation refinement (`scripted/lift-visual-refine-distillation-17.jsonl`)
 reached 47/50 without the teacher, versus 42/50 before refinement
 (paired +10 points [0, 20]). Verified all 8,192 updates, unchanged
 teacher, exported student, 360 failed ticks and separate playback.
-Seed 17 clears the repeat threshold. 13.5 still needs all three seeds
-and independent qualification.
+Repeats 42 and 73 (`scripted/lift-visual-refine-distillation-repeats.jsonl`)
+improved from 36→45 and 45→48 of 50. Verified both teacher-free
+exports, playbacks and 678 further failed ticks. Three-seed validation
+rose from 123/150 to 140/150 (+11.33 points [4, 18.67] paired by
+reset seed). All passed validation; 13.5 still needs independent scoring.
 
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
