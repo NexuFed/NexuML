@@ -947,7 +947,16 @@ Dedicated object reach (`scripted/object-reach-dedicated-17.jsonl`):
 both readers matched 7,967 windows. Seed 17 improved 13→29/50, below
 43/50 and lift transfer's 46/50. Restarted interrupted evaluation
 with identical weights, verified 6,960 failure ticks and playback.
-No repeats or fresh scoring. Forward stacking `5721b7d` adds a
+No repeats or fresh scoring for that fit.
+
+Second-round corrected lift ACT transferred to object reach without
+further fitting (`scripted/corrected-object-validation.jsonl`). All
+three passed validation (46/50, 50/50, 50/50) and separate playback.
+Against the original lift actors, +3.33 points [−0.67, 7.33] over
+50 shared layouts. Verified all 480 failure ticks. Task 12.3 still
+requires independent scoring.
+
+Forward stacking `5721b7d` adds a
 24-command scratch comparison with matched training and evaluation
 windows (51 curriculum checks passed, eight skipped).
 
