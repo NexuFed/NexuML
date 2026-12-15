@@ -611,7 +611,6 @@ windows across readers and verified exact IK and teacher-suffix membership.
 After 1,000 updates, validation sustained 45/50 versus 45/50 original
 and 47/50 IK-only. Verified 600 failure ticks, parameter changes,
 normalization and export parity. The 40/50 continuation criterion passed.
-Repeated aggregation and the fresh comparison remain pending.
 
 NexuLibrary `8a55178`: on the second 64 matched resets, the round-one
 student scored 62/64 and simulated takeover scored 60/64 (two gains,
@@ -619,6 +618,14 @@ four losses). Verified 128 distinct layouts across rounds, 1,548
 eligible commands from 60 successful suffixes and 416 excluded teacher
 commands. This clears the second collection floor, not the student
 comparison or human intervention requirement.
+
+NexuLibrary `fbfaadf`: repeated aggregation verified all 64,977 windows
+across both readers, including 1,162 training episodes and eight
+validation episodes. Both chains restored their own 194-tensor parent,
+kept original normalization and passed selective-reset export parity.
+Corrected ACT and IK-only each scored 47/50 on 9000–9049, with two
+paired gains and two losses (0 points [−8, 8]). The repeat decision
+uses the separate comparison on 9400–9449.
 
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
