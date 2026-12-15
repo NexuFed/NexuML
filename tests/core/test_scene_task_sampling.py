@@ -38,6 +38,7 @@ def test_transition_weights_assign_whole_slots_before_any_reset():
         SceneTaskSampling(CONTRACT, request, 8, 7)
     sampling = SceneTaskSampling(CONTRACT, request, 10, 7)
     assert sampling.plan == SceneTaskSampling(CONTRACT, request, 10, 7).plan
+    assert sampling.plan.slots is not None
     initial = _observations(*sampling.plan.slots)
     sampling.reset(initial, torch.ones(10, dtype=torch.bool))
     sampling.step(initial, torch.zeros(10, dtype=torch.bool))

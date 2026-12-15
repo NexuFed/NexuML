@@ -874,10 +874,12 @@ def log_evaluation_media(
         for path in [*paths.values(), metadata_path]:
             log_artifact(logger_obj, path, artifact_path="evaluation")
         if writers:
-            from tensorboard.compat.proto.summary_pb2 import Summary
+            from tensorboard.compat.proto import summary_pb2
 
             height, width = frames[0].shape[:2]
-            summary = Summary(
+            # The generated protobuf adds Summary to the module at import time.
+            summary_type = vars(summary_pb2)["Summary"]
+            summary = summary_type(
                 value=[
                     {
                         "tag": "eval/rl/episode",

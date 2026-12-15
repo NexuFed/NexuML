@@ -53,7 +53,7 @@ class FakeRuntime:
         self.steps = 0
         self.resets = []
         self.renders = 0
-        self.frame = np.zeros((9, 17, 3), dtype=np.uint8)
+        self.frame: np.ndarray = np.zeros((9, 17, 3), dtype=np.uint8)
         self.failure = None
         self.close_failure = False
         self.terminal = True

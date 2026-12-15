@@ -829,8 +829,8 @@ def _require_manifest(model_manifest):
         or model_manifest["schema_version"] != _SCHEMA_VERSION
     ):
         raise ValueError(
-            "Local fit requires manifest schema 3; regenerate from the trusted ordered recipe "
-            "and verified base tensors"
+            f"Local fit requires manifest schema {_SCHEMA_VERSION}; "
+            "regenerate from the trusted ordered recipe and verified base tensors"
         )
 
 

@@ -313,8 +313,10 @@ def test_ray_factories_copied_policy_sync_and_iterator_exhaustion(
 @pytest.mark.requires_optional("torchrl")
 @pytest.mark.requires_optional("gymnasium")
 def test_ray_collector_placement_on_borrowed_cluster(local_ray, monkeypatch):
+    from google.protobuf.json_format import MessageToDict
+    from google.protobuf.message_factory import GetMessageClass
     from ray._private.state import state
-    from ray.core.generated.gcs_pb2 import ActorTableData  # ty: ignore[import-not-found]
+    from ray.core.generated import gcs_pb2
     from tensordict.nn import TensorDictModule
 
     existing = local_ray.get_runtime_context().gcs_address
@@ -352,10 +354,11 @@ def test_ray_collector_placement_on_borrowed_cluster(local_ray, monkeypatch):
         try:
             worker = collector.remote_collectors[0]
             row = state._connect_and_get_accessor().get_actor_info(worker._actor_id)
-            actor = ActorTableData.FromString(row)
-            assert dict(actor.required_resources) == {"CPU": 1.0, "snapshot-test": 1.0}
-            assert set(actor.label_selector) == set(selector)
-            expression = actor.label_selector["nexuml-test-placement"]
+            actor_type = GetMessageClass(gcs_pb2.DESCRIPTOR.message_types_by_name["ActorTableData"])
+            actor = MessageToDict(actor_type.FromString(row), preserving_proto_field_name=True)
+            assert actor["required_resources"] == {"CPU": 1.0, "snapshot-test": 1.0}
+            assert set(actor["label_selector"]) == set(selector)
+            expression = actor["label_selector"]["nexuml-test-placement"]
             assert expression.startswith("in(") and expression.endswith(")")
             assert set(expression[3:-1].split(",")) == {"cpu-rollout", "cpu-alternate"}
             assert next(iter(collector)).numel() == 8

@@ -256,9 +256,11 @@ class TaskBatchCollector:
 
     @property
     def policy(self):
+        assert self._active is not None
         return self._active.policy
 
     def update_policy_weights_(self, weights):
+        assert self._active is not None
         self._active.update_policy_weights_(weights)
 
     def __iter__(self):

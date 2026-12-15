@@ -525,9 +525,11 @@ class TestLocalLeRobot:
         assert opened == []
         selected = source.model_copy(update={"episode_view": view})
         selected = restore_component(kind="data_source", value=lower_component(selected))
+        assert isinstance(selected, LeRobotDataSource)
         local = selected.build()
         assert opened == [(1, 2)]
         assert local.provenance["episode_view"] == view.model_dump()
+        assert local.meta is not None
         assert local.meta.groupby("episode_index").size().to_dict() == {1: 3, 2: 5}
         assert local.meta["split"].unique().tolist() == ["train"]
         assert set(local.meta["task"]) == {"test-task-1", "test-task-2"}

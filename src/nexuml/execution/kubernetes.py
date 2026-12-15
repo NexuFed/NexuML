@@ -99,22 +99,23 @@ def _access(api: Any, execution: Any, budget: DiscoveryBudget) -> bool | None:
 
     group, version = execution.api_version.split("/")
     result = client.AuthorizationV1Api(api).create_self_subject_access_review(
-        body={
-            "apiVersion": "authorization.k8s.io/v1",
-            "kind": "SelfSubjectAccessReview",
-            "spec": {
-                "resourceAttributes": {
-                    "group": group,
-                    "version": version,
-                    "namespace": execution.namespace,
-                    "resource": execution.plural,
-                    "verb": "create",
-                }
-            },
-        },
+        body=client.V1SelfSubjectAccessReview(
+            api_version="authorization.k8s.io/v1",
+            kind="SelfSubjectAccessReview",
+            spec=client.V1SelfSubjectAccessReviewSpec(
+                resource_attributes=client.V1ResourceAttributes(
+                    group=group,
+                    version=version,
+                    namespace=execution.namespace,
+                    resource=execution.plural,
+                    verb="create",
+                )
+            ),
+        ),
         _request_timeout=_timeout(budget),
     )
-    return result.status.allowed
+    status = result.status
+    return status.allowed if status is not None else None
 
 
 def _create(
@@ -122,12 +123,13 @@ def _create(
 ) -> Any:
     from kubernetes import client
 
-    options = {"_request_timeout": _timeout(budget)}
-    if dry_run:
-        options["dry_run"] = "All"
+    dry_run_mode = "All" if dry_run else None
+    timeout = _timeout(budget)
     if execution.resource_kind == "Job":
+        # Send the approved JSON verbatim to retain fields newer than the generated Job model.
+        body: Any = manifest
         return client.BatchV1Api(api).create_namespaced_job(
-            execution.namespace, manifest, **options
+            execution.namespace, body, dry_run=dry_run_mode, _request_timeout=timeout
         )
     group, version = execution.api_version.split("/")
     return client.CustomObjectsApi(api).create_namespaced_custom_object(
@@ -136,7 +138,8 @@ def _create(
         execution.namespace,
         execution.plural,
         manifest,
-        **options,
+        dry_run=dry_run_mode,
+        _request_timeout=timeout,
     )
 
 
@@ -261,6 +264,8 @@ def _ray_candidates(api: Any, context: str, namespace: str, budget: DiscoveryBud
         limit=budget.limit,
         _request_timeout=_timeout(budget),
     )
+    if not isinstance(result, dict):
+        raise ExecutionError("KubeRay returned no cluster list.")
     return {
         "ray_clusters": [
             {"name": item["metadata"]["name"], "context": context, "namespace": namespace}
@@ -726,7 +731,9 @@ def _native(action: str, execution: Any, payload: dict, budget: DiscoveryBudget)
         state = native_status(resource)
         if state in {"succeeded", "failed"}:
             return {"native_reference": reference.model_dump(), "status": state}
-        options = {"preconditions": {"uid": reference.uid}, "propagationPolicy": "Foreground"}
+        options = client.V1DeleteOptions(
+            preconditions=client.V1Preconditions(uid=reference.uid), propagation_policy="Foreground"
+        )
         if execution.resource_kind == "Job":
             client.BatchV1Api(api).delete_namespaced_job(
                 reference.name, execution.namespace, body=options, _request_timeout=_timeout(budget)

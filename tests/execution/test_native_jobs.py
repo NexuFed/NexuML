@@ -429,7 +429,8 @@ def test_uid_checked_cancel_waits_for_foreground_deletion(tmp_path, monkeypatch)
         "cancel", value.execution, {"reference": reference.model_dump()}, DiscoveryBudget()
     )
     assert result["status"] == "cancelled" and len(reads) == 3
-    assert len(deletes) == 1 and deletes[0][1]["body"] == {
+    assert len(deletes) == 1
+    assert client.ApiClient().sanitize_for_serialization(deletes[0][1]["body"]) == {
         "preconditions": {"uid": "owned"},
         "propagationPolicy": "Foreground",
     }

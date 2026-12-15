@@ -68,7 +68,7 @@ class _Native:
         self.agents = list(self.possible_agents)
         self.cfg = SimpleNamespace(compute_final_obs=True)
         self.step_dt = 1 / 60
-        self.action_spaces = {
+        self.action_spaces: dict[str, Box | Discrete] = {
             "a": Box(-1, 1, shape=(1,), dtype=np.float32),
             "b": Box(-1, 1, shape=(1,), dtype=np.float32),
             "c": Discrete(3),
