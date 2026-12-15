@@ -101,7 +101,8 @@ class _TokenPoolRuntime(PipelineLayer):
             return pooled
 
         x = x.movedim(dim, -1)
-        x = self.pool(x)  # ty: ignore[call-non-callable]
+        assert self.pool is not None
+        x = self.pool(x)
         if self.remove_dim:
             x = x.squeeze(-1)
         else:

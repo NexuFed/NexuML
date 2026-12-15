@@ -105,9 +105,8 @@ class PipelineLayer(torch.nn.Module):
         y: TensorDict | None,
     ) -> torch.Tensor | None:
         if self.label_in_x:
-            return x[self.label_key] if isinstance(x, TensorDict) else None  # ty: ignore[invalid-return-type]
-        else:
-            return None if y is None else y[self.label_key]  # ty: ignore[invalid-return-type]
+            return cast(torch.Tensor, x[self.label_key]) if isinstance(x, TensorDict) else None
+        return None if y is None else cast(torch.Tensor, y[self.label_key])
 
     def forward(
         self,

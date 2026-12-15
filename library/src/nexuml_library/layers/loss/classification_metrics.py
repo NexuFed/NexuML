@@ -6,7 +6,7 @@ before updating metrics and labels are kept as multi-hot vectors.
 """
 
 from __future__ import annotations
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from nexuml.core.discovery import layer
 
@@ -16,6 +16,9 @@ from tensordict import TensorDict
 
 from nexuml.core.base_layer import LightningMode, PipelineLayer
 from nexuml.core.components import LayerBuildContext, LayerDefinition
+
+if TYPE_CHECKING:
+    from torchmetrics import Metric
 
 
 @layer("ClassificationMetrics")
@@ -180,10 +183,11 @@ class _ClassificationMetricsRuntime(PipelineLayer):
             return x, y
 
         labels = labels.to(preds.device)
-        for key, metric in metrics.items():
+        for key, module in metrics.items():
+            metric = cast("Metric", module)
             metric.to(preds.device)
-            metric.update(preds, labels)  # ty: ignore[call-non-callable]
-            x[key] = metric.compute().detach().expand(x.batch_size)  # ty: ignore[call-non-callable]
+            metric.update(preds, labels)
+            x[key] = metric.compute().detach().expand(x.batch_size)
         return x, y
 
     def get_epoch_metrics(self, stage: str) -> dict[str, torch.Tensor]:
@@ -192,17 +196,17 @@ class _ClassificationMetricsRuntime(PipelineLayer):
         )
         if metrics is None:
             return {}
-        return {key: metric.compute().detach() for key, metric in metrics.items()}  # ty: ignore[call-non-callable]
+        return {key: cast("Metric", metric).compute().detach() for key, metric in metrics.items()}
 
     def on_validation_start(self):
         super().on_validation_start()
         for metric in self.val_metrics.values():
-            metric.reset()  # ty: ignore[call-non-callable]
+            cast("Metric", metric).reset()
 
     def on_test_start(self):
         super().on_test_start()
         for metric in self.test_metrics.values():
-            metric.reset()  # ty: ignore[call-non-callable]
+            cast("Metric", metric).reset()
 
     def forward_tensor(self, x: torch.Tensor, y: torch.Tensor | None = None) -> torch.Tensor:
         raise NotImplementedError

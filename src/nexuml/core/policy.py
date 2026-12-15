@@ -314,7 +314,7 @@ class CompiledPolicy(nn.Module):
                 for index, actor_id in enumerate(actor_ids):
                     actor = cast(CompiledPolicy, self.actors[actor_id])
                     local = self._local_observation(child, index, actor)
-                    local_state = cast(TensorDict, group_state[..., index])
+                    local_state = group_state[..., index]
                     if actor.processor is None:
                         outputs.append(actor(local, deterministic=deterministic))
                         states.append(local_state.clone())
@@ -380,7 +380,7 @@ class CompiledPolicy(nn.Module):
                 states = []
                 for index, actor_id in enumerate(actor_ids):
                     actor = cast(CompiledPolicy, self.actors[actor_id])
-                    local = cast(TensorDict, child[..., index])
+                    local = child[..., index]
                     states.append(
                         actor.reset_state(local, mask)
                         if actor.processor is not None
@@ -490,7 +490,7 @@ class CompiledPolicy(nn.Module):
 
     @staticmethod
     def _local_observation(child: TensorDict, index: int, actor: "CompiledPolicy") -> TensorDict:
-        local = cast(TensorDict, child[..., index])
+        local = child[..., index]
         local = local.select(*actor.contract.observations, strict=False).clone()
         spec = actor.pipeline.resolved_config.policy
         assert spec is not None
