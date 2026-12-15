@@ -876,6 +876,17 @@ four command boundaries and first-tick rejection. This checks scoring
 only. Rechecked rejection of all 2,350 held-out SO-101 seeds on an
 unmarked failed training episode before successful-only filtering.
 
+G1 tracking (`59d7375`): CPU Newton verified frame-zero starts on
+50 matched control/offset pairs, including root and joint velocities,
+signed joint offsets and the first reference advance. Full-clip success
+still requires 464 ticks without native failure.
+
+Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
+forward split loaded 194/194 seed-17 lift tensors and resumed one to
+two updates. All 105 optimizer counters advanced, 102 parameters
+changed from lift and eight normalization buffers matched the parent
+in both directions. The 987-demo run must establish stack quality.
+
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
 against the released base; all 345 frozen VLM entries matched exactly.
