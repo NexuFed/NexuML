@@ -881,6 +881,13 @@ G1 tracking (`59d7375`): CPU Newton verified frame-zero starts on
 signed joint offsets and the first reference advance. Full-clip success
 still requires 464 ticks without native failure.
 
+G1 PPO scale (`06d324b`, `reports/robotics/unitree_g1/ppo-scale.md`):
+verified all 200 validation rows, saved actors and optimizer counters
+at 2,097,152 and 16,777,216 frames. Falls decreased from 49 to 9,
+but every survivor missed both command bounds. Every full-clip trial
+failed extremity height by tick 50. Both tasks scored 0/50 at each
+budget. No repeats or reserved scoring; 12.12, 12.13 and 13.1 stay open.
+
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
 two updates. All 105 optimizer counters advanced, 102 parameters
