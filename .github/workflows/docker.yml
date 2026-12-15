@@ -31,10 +31,10 @@ jobs:
       matrix:
         include:
           - cuda: 12.8.1
-            lock: cuda128
+            profile: cuda128
             base: devel
           - cuda: 13.2.1
-            lock: cuda132
+            profile: cuda132
             base: base
     env:
       CUDA_VERSION: ${{ matrix.cuda }}
@@ -100,12 +100,11 @@ jobs:
         with:
           build-args: |
             CUDA_VERSION=${{ env.CUDA_VERSION }}
-            CUDA_LOCK=${{ matrix.lock }}
             BASE_CONTAINER=nvidia/cuda:${{ env.CUDA_VERSION }}-${{ matrix.base }}-ubuntu${{ env.UBUNTU_VERSION }}
             PYTHON_VERSION=${{ env.PYTHON_VERSION }}
             UBUNTU_VERSION=${{ env.UBUNTU_VERSION }}
-          cache-from: type=gha,scope=nexuml-${{ matrix.lock }}
-          cache-to: type=gha,mode=min,scope=nexuml-${{ matrix.lock }}
+          cache-from: type=gha,scope=nexuml-${{ matrix.profile }}
+          cache-to: type=gha,mode=min,scope=nexuml-${{ matrix.profile }}
           context: .
           labels: ${{ steps.meta.outputs.labels }}
           load: true
@@ -118,22 +117,12 @@ jobs:
           EXPECTED_CUDA: ${{ env.CUDA_VERSION }}
           EXPECTED_PYTHON: ${{ env.PYTHON_VERSION }}
         run: |
-          expected_version=$(python3 - <<'PY'
-          import tomllib
-          from pathlib import Path
-
-          print(tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"])
-          PY
-          )
-
           docker run --rm \
             --entrypoint /bin/bash \
             -e EXPECTED_CUDA \
             -e EXPECTED_PYTHON \
-            -e EXPECTED_VERSION="$expected_version" \
             "$LOCAL_IMAGE" -lc '
               python - <<"PY"
-          import importlib.metadata
           import importlib.util
           import os
           import sys
@@ -141,16 +130,17 @@ jobs:
           import nexuml
           import nexuml_library
           import torch
+          from nexuml.training import AdditionalObjective, NexuSession, evaluate_view
 
           assert sys.version_info[:2] == tuple(map(int, os.environ["EXPECTED_PYTHON"].split(".")))
           assert os.environ["NEXUML_CUDA_VERSION"] == os.environ["EXPECTED_CUDA"]
           assert torch.version.cuda == ".".join(os.environ["EXPECTED_CUDA"].split(".")[:2])
-          assert importlib.metadata.version("nexuml") == os.environ["EXPECTED_VERSION"]
-          assert importlib.metadata.version("nexuml-library") == os.environ["EXPECTED_VERSION"]
+          assert callable(NexuSession.bounded) and callable(evaluate_view)
           assert not any(importlib.util.find_spec(name) for name in ("isaaclab", "isaacsim", "lerobot", "mujoco"))
           PY
               uv pip check
               nexuml --help >/dev/null
+              cat /env/nexuml-packages.json
             '
           docker run --rm "$LOCAL_IMAGE"
           docker image inspect "$LOCAL_IMAGE" --format 'Image size: {{.Size}} bytes'

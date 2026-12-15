@@ -1,8 +1,8 @@
 # Isaac editor and training image
 
 The private workstation adds NexuML and Isaac Lab to NVIDIA’s full Isaac Sim
-6.2 editor. Build from the repository root; the build takes its binary Python
-dependencies from the workspace `uv.lock`.
+6.2 editor. Build from the repository root; the build resolves its Python
+overlay from the `isaac-image` group, independently of the workspace lock.
 
 ```bash
 docker buildx build --platform linux/amd64 --load \
@@ -27,17 +27,19 @@ The image group opts into upstream Hydra 1.4 (currently a release candidate);
 uv resolves its compatible OmegaConf wheel, without an ANTLR runtime dependency.
 This does not require overriding ANTLR to an incompatible newer wheel.
 
-After changing dependency intent, regenerate `uv.lock` with `uv lock --python
-3.12`. To check the **image overlay** without installing it:
+To check the **image overlay** resolution without installing it, use a separate
+Python 3.12 environment:
 
 ```bash
-python scripts/sync_physical_ai.py "$(mktemp -d)/env" --group isaac-image --dry-run
+uv venv --python 3.12 "$VERIFY_ENV"
+uv pip install --python "$VERIFY_ENV/bin/python" --dry-run --torch-backend cu130 \
+  --index https://pypi.nvidia.com --only-binary :all: --no-binary docopt \
+  . ./library --group isaac-image
 ```
 
-The `--locked` sync checks distribution hashes. The robotics install uses
-the existing source-build allowlist for packages without wheels, including
-SmolVLA’s `docopt` dependency. The workspace’s reviewed native metadata
-overrides still apply to this install.
+The robotics install uses wheels except for SmolVLA’s `docopt` dependency.
+The workspace's reviewed native metadata overrides still apply. The image
+records the installed overlay in `/env/nexuml-packages.json`.
 
 On the RTX build host, `python scripts/refresh_robotics_profile.py --output
 /path/to/new-candidate` tests the newest advertised CUDA 13 families first.

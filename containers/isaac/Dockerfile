@@ -27,17 +27,17 @@ ENV VIRTUAL_ENV=/env \
     OMNI_CRASHREPORTER_SKIPOLDDUMPUPLOAD=1
 
 WORKDIR /opt/nexuml
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE ./
 COPY library/pyproject.toml library/README.md library/LICENSE ./library/
-COPY scripts/sync_physical_ai.py ./scripts/
-# Use the existing source-build allowlist for the robotics dependencies.
-RUN /isaac-sim/kit/python/bin/python3 scripts/sync_physical_ai.py /env \
-    --group isaac-image --python /isaac-sim/kit/python/bin/python3
 COPY src ./src
 COPY library/src ./library/src
-RUN uv build --no-build --python /env/bin/python --wheel --all-packages --out-dir /tmp/workspace-wheels \
-    && uv pip install --python /env/bin/python --no-deps /tmp/workspace-wheels/*.whl \
-    && rm -r /tmp/workspace-wheels
+ARG TORCH_BACKEND=cu130
+RUN uv venv --python /isaac-sim/kit/python/bin/python3 /env \
+    && uv pip install --python /env/bin/python --no-cache --torch-backend "$TORCH_BACKEND" \
+        --index https://pypi.nvidia.com --only-binary :all: --no-binary docopt \
+        . ./library --group isaac-image \
+    && uv pip check --python /env/bin/python \
+    && uv pip list --python /env/bin/python --format=json > /env/nexuml-packages.json
 
 COPY --chmod=755 containers/isaac/environment.sh /usr/local/bin/nexuml-isaac
 # Use the vendor prebundle setup so Kit cannot shadow the selected Torch/CUDA.

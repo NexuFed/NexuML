@@ -149,6 +149,8 @@ def verify_candidate(root, scratch, family, gpu, output, cluster_decoder=None):
             "build",
             "--platform",
             "linux/amd64",
+            "--build-arg",
+            f"TORCH_BACKEND={family}",
             *(("--push", "--metadata-file", "build.json") if cluster_decoder else ("--load",)),
             "-f",
             "containers/isaac/Dockerfile",

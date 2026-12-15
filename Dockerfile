@@ -114,21 +114,13 @@ ENV VIRTUAL_ENV=/env \
     PATH="/env/bin:$PATH"
 WORKDIR /workspace
 
-# Check and install locked external dependencies before copying source.
-COPY --chown=${UID}:${GID} pyproject.toml ./
-COPY --chown=${UID}:${GID} library/pyproject.toml library/
-ARG CUDA_LOCK=cuda128
-COPY --chown=${UID}:${GID} containers/${CUDA_LOCK}.in containers/${CUDA_LOCK}.txt containers/
-COPY --chown=${UID}:${GID} scripts/container_lock.py scripts/
-RUN --mount=type=cache,target=/home/${USERNAME}/.cache/uv,uid=${UID},gid=${GID} \
-    backend="cu${CUDA_LOCK#cuda}" \
-    && python scripts/container_lock.py --check --backend "$backend" \
-    && uv pip sync --python /env/bin/python --require-hashes --only-binary :all: \
-        --torch-backend "$backend" "containers/${CUDA_LOCK}.txt"
-
 COPY --chown=${UID}:${GID} . .
 RUN --mount=type=cache,target=/home/${USERNAME}/.cache/uv,uid=${UID},gid=${GID} \
-    uv pip install --python /env/bin/python --no-deps --editable . --editable ./library \
-    && uv pip check --python /env/bin/python
+    IFS=. read -r major minor patch <<<"${CUDA_VERSION}" \
+    && uv pip install --python /env/bin/python --no-sources --only-binary :all: \
+        --index https://pypi.nvidia.com --torch-backend "cu${major}${minor}" \
+        --editable '.[classic,dev]' --editable ./library --group rl-worker \
+    && uv pip check --python /env/bin/python \
+    && uv pip list --python /env/bin/python --format=json > /env/nexuml-packages.json
 
 CMD ["/bin/bash"]

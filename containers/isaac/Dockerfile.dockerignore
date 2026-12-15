@@ -1,6 +1,5 @@
 **
 !pyproject.toml
-!uv.lock
 !README.md
 !LICENSE
 !src/**
@@ -9,5 +8,4 @@
 !library/LICENSE
 !library/src/**
 !containers/isaac/environment.sh
-!scripts/sync_physical_ai.py
 **/__pycache__/
