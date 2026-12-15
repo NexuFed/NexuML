@@ -888,6 +888,20 @@ but every survivor missed both command bounds. Every full-clip trial
 failed extremity height by tick 50. Both tasks scored 0/50 at each
 budget. No repeats or reserved scoring; 12.12, 12.13 and 13.1 stay open.
 
+Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
+to 49/50/48 out of 50 after resume, all final playbacks passed.
+Independent jaw-frame and dwell replay reproduced all 100 seed-17
+outcomes across both tasks. Three object-reach successes differed by
+one tick. Reserved suites still required for 12.2 and 12.3.
+
+Continuous sequence (`ba2c262`): validated 250 resets, scripted
+29/50 uninterrupted successes, 5/8 camera pilot successes and both
+signed blue displacements measured at tick 150 with a subsequent
+successful hold. Curriculum and evaluation tests: 76 passed, 9 skipped.
+The 12.11 learned result remains open. `735c344` also added independent
+reverse-order camera collection, ACT and scoring; the first Ray job
+timed out before starting. Neither is paired instruction evidence.
+
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
 two updates. All 105 optimizer counters advanced, 102 parameters
