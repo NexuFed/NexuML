@@ -632,6 +632,17 @@ Seed 17 demonstration initialization: 2,520 offline updates yielded
 Verified strict weight transfer, unchanged teacher, export, teacher-free
 playback and 9,999 failure ticks. See `scripted/lift-student-initialized.jsonl`.
 
+Repeats 42/73 scored 9/14 before online training and 20/16 afterwards
+out of 50. Across three seeds, 32% online mean versus 22% without
+initialization (+10 points [1.33, 18.67] at equal visits, extra offline
+updates). Audited 300 outcomes and 26,688 failure ticks. No reserved scoring.
+
+NexuLibrary `c92e0df` slices successful, terminated teacher suffixes
+before windowing. A four-episode fixture derived from IK recordings
+verified 106 identical eight-command windows in both readers, correct
+takeover observations, padding, rejection of a held-out failure and
+an inconsistent mask. This checks data handling only, not recovery.
+
 NexuLibrary `57a62a4`: ACT on these PPO demonstrations at 4,070 updates
 scored 19/50, 22/50 and 31/50 (48% mean). Paired gain versus ACT-208
 IK +17.33 points [7.33, 26.67]; different training starts and durations.
