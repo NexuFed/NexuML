@@ -454,6 +454,9 @@ Lift ACT transferred to object reach on 46/50 validation starts (first
 screen without receipt) and pre-grasp on 8/50 (all 5,009 failure ticks
 verified). Separate pre-grasp IK capture yielded 256/256 training and
 8/8 test successes. Both readers matched all 5,720 windows.
+Logged object reach on seeds 17/42/73 scored 46/47/48 of 50. Verified
+matched initial states, policy digests, failure traces and 120 transitions
+of playback per seed. Reserved scoring remains necessary.
 NexuLibrary `b601366` adds push collection, ACT
 and evaluation. All 250 reset contact checks passed after replacing
 invalid narrow-strip layouts before scoring. All 2,050 held-out seeds
@@ -841,6 +844,19 @@ Verified optimizer continuation, reset parity and 10,320 failure ticks.
 Of 38 final grasp proxies, 26 led to lifts and 14 to completed stacks.
 Nonzero success warrants the planned repeats, but 14/50 misses the
 30/50 per-seed requirement for independent scoring.
+
+Both concurrent Ray repeats completed. Verified all 300 validation
+outcomes across seeds and endpoints, recovering the empty seed-73
+dashboard log from the worker volume. Final scores 14/19/23 of 50;
+mean 37.33%, paired +36.67 points [28, 46] over 6,936 updates.
+All miss the forward-stack floor. See `stack-large-act-repeats.jsonl`
+and its checkpoint, export and report digest file in the sibling.
+
+G1 velocity (`6c76d00`): 50 paired native resets matched root pose and
+velocity, with signed body joint offsets and unchanged hands. Verified
+four command boundaries and first-tick rejection. This checks scoring
+only. Rechecked rejection of all 2,350 held-out SO-101 seeds on an
+unmarked failed training episode before successful-only filtering.
 
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
