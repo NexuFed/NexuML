@@ -2,10 +2,12 @@
 
 ## Why
 
-The existing numeric fit accepts complete episode bindings or constrained interactive recipes. A coordinator cannot use that API to fit an ordinary classifier on just the authorized rows of a pinned split.
+The existing numeric fit accepts complete episode bindings or constrained interactive recipes. The provisional implementation also exposes federation-specific vocabulary and a special loss argument. A reusable local learner needs the same operations for standalone training and external callers.
 
 ## What Changes
 
+- **BREAKING for the provisional bounded APIs** — remove `global_version`, `proximal_weight` and federation-specific implementation paths. Use snapshot integrity, ordinary local state and generic differentiable loss composition. Update the external adapter in the same migration.
+- Expose supported local operations and settings without version or signature checks. Permit compatible externally supplied scenario libraries in the ordinary environment.
 - Extend bounded local learning with an ordered sample view, exact initial state and explicit operation-relative budget.
 - Evaluate a supplied snapshot on a held-out view independently of training. Preserve standalone execution and current actor/episode handoff.
 - Make reset, work counts, cancellation and release observable; reject unsupported continuation or learning-affecting configuration before fitting.
@@ -18,6 +20,7 @@ None.
 
 ### Modified Capabilities
 
+- `container-image-distribution` — compatible public runtime profiles without mandatory dependency version locks or scenario-specific image layers.
 - `heterogeneous-local-learning-handoff`: add bounded supervised sample selection and independent dataset snapshot evaluation.
 
 ## Impact

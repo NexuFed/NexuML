@@ -21,3 +21,11 @@ The operation SHALL report fresh physical transitions, completed episodes, rollo
 #### Scenario: Evaluate then cancel
 - **WHEN** a held-out evaluation runs between fits and the next fit is canceled
 - **THEN** evaluation does not change training state, no successful incomplete update is emitted, and owned simulator resources are released.
+
+### Requirement: Resolved task quotas have one owner
+
+The learner SHALL accept a supported preallocated local task plan, verify its permitted tasks and geometry before opening a collector, and realize the declared allocation without a second draw or rounding decision. Standalone weight-based sampling SHALL remain usable. Actor handoff SHALL require only compatible numeric snapshot and local recipe semantics.
+
+#### Scenario: An external caller has already rounded lane counts
+- **WHEN** a caller supplies admissible nonnegative whole lane counts including an authorized zero-slot task
+- **THEN** the learner checks the total, uses those counts, and reports measured transitions and resets per task. Inconsistent or unauthorized allocations fail before collection.

@@ -16,3 +16,14 @@
 ## 3. Conventional demonstration
 
 - [x] 3.1 Run the existing classifier over two distinct externally selected sample views, then evaluate held-out rows. Record actual base/result changes and counters; rerun standalone, episode, actor and policy-evaluation regressions.
+
+## 4. Revise the bounded API before expanding its consumers
+
+Earlier checks describe the original implementation. Requalify all modified paths. Coordinate with NexuFL `integrate-native-nexuml-fedavg` on its feature branch only.
+
+- [ ] 4.1 Characterize current standalone, sample, episode, interactive and checkpoint behavior. Remove `global_version` and federation-only fields from the API, receipts and manifests. Migrate callers, tests and docs. Verify wrong base, processor, routing, units and role failures still occur before work.
+- [ ] 4.2 Replace special proximal arguments, Lightning fields and loss branches with ordinary local differentiable objective composition. Use a generic independent fixture for separate reference and starting tensors, nonzero gradients, zero identity, frozen parameters, invalid inputs and device movement. Keep the actual federation regularizer in the NexuFL client.
+- [ ] 4.3 Consolidate pass-through session wrappers where redundant. Expose supported operations and settings without signature inspection. Test defaults and overrides, exact and capped work, shuffle order, partial batches, scheduler stepping, loss reductions and reset versus continuation. Prove ordinary standalone behavior with no federation package installed.
+- [ ] 4.4 Support an installed generator and a relocatable finite source using public source contracts. Verify stable identity and invalid bindings. Test immutable, locally retained and explicitly returned buffers on a buffered model. Preserve fail-closed handling for unsupported state.
+- [ ] 4.5 Remove the affected runtime profile's mandatory dependency locks, source refs, exact version gates and lock-only CI/documentation steps. Verify clean compatible resolutions, build and import tests, dependency inventory and external scenario discovery on generic and applicable robotics profiles. Keep native platform checks and unaffected workflows intact.
+- [ ] 4.6 Run all affected numerical, standalone, packaging and independent evaluation suites. Record measured results and actual environments. Check the client integration against the public API without modifying the separate `rg/clean_robotics` workstream.

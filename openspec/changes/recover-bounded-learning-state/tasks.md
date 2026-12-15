@@ -10,3 +10,7 @@
 
 - [x] 2.1 Compare the next deterministic update after a fresh-process restore with a warm continuation using the same new base and data order. Record exact counters, learning rate, tensors and declared tolerances.
 - [x] 2.2 Document and test reset, supported continuation, missing/corrupt state and canceled-fit outcomes. Qualify critic/replay separately if advertised and demonstrate stale on-policy data is discarded.
+
+## 3. Continuation for reusable local training
+
+- [ ] 3.1 Remove any dependency on federation versions or identifiers from the checkpoint boundary. Verify explicit reset and warm/restarted AdamW continuation alongside the existing Adam profile. Test new initial tensors, separate local histories, compatible authorized view changes, incompatible settings, cancellation and discarded successors. Keep caller-controlled state selection and no external orchestration.

@@ -11,3 +11,8 @@
 - [x] 2.1 Import and synchronize the supplied actor before direct collection, then use the existing PPO update. Start a second fit from another base and verify no stale rollout, optimizer or critic crosses the reset boundary.
 - [x] 2.2 Compare observed fresh transitions, completed episodes, rollout batches and optimizer steps to receipts. Verify fresh-environment evaluation returns task metrics without advancing the training RNG or collector.
 - [ ] 2.3 Cancel/fail during setup, rollout and close; verify collector processes, simulator and device resources are released. Publish the bounded direct invocation and demonstrate a real Library Isaac fit/evaluation before claiming that target.
+
+## 3. Requalify the shared local interface
+
+- [ ] 3.1 Migrate actor calls to the generic numeric snapshot boundary. Exercise two different bases without any global version argument or federation package and check independent reload and evaluation.
+- [ ] 3.2 Accept a resolved lane allocation alongside standalone sampling. Test exact, rounded, zero-slot, malformed, reset and unequal-duration cases. Verify the supplied plan is realized once and the measured receipt contains no external scheduling decisions.

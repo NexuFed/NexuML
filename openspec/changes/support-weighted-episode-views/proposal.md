@@ -22,4 +22,4 @@ None.
 
 ## Impact
 
-Follows `extend-bounded-fit-to-sample-views`; extends existing LeRobot and bounded fit seams. Pairs with NexuLibrary `qualify-multitask-so101-reference` and NexuFL `federate-episode-workloads`. The numerical result may still be full state; wire-level reduction belongs to NexuFL.
+Follows `extend-bounded-fit-to-sample-views`; extends existing LeRobot and bounded fit seams. Use independent Library demonstrations when qualified. NexuFL `federate-episode-workloads` consumes the full declared numerical state and owns any external selection or reduction.
