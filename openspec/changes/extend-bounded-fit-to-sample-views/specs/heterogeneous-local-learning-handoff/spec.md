@@ -4,7 +4,7 @@
 
 Dataset-only pipeline fits and complete-actor fits SHALL use one numeric shared-model contract: state scope, ordered architecture and model semantics, named tensor roles/shapes/dtypes, approved trainable subset and exact initial-state digest. Exact snapshot content SHALL suffice for interactive, supervised and episode fits. A local snapshot identifier MAY be used for attribution. No federation version or role SHALL be required or interpreted. Local recipe, data authorization and implementation provenance SHALL remain separate from compatibility. Matching shapes alone SHALL NOT authorize a fit.
 
-#### Scenario: Different providers receive one actor
+#### Scenario: Different providers receive one global actor
 - **WHEN** compatible clients receive the same approved actor and initial tensors but distinct trusted local recipes
 - **THEN** each begins from the exact base, checks actor/processor/buffer and physical semantics, and records its own provenance. A pipeline-only manifest cannot authorize a different scope.
 
@@ -27,6 +27,10 @@ Dataset-only pipeline fits and complete-actor fits SHALL use one numeric shared-
 ### Requirement: NexuFL owns federation rather than the local learning SDK
 
 The local SDK SHALL expose ordinary state import, bounded learning, state export and independent evaluation to any trusted caller. It SHALL NOT import NexuFL, consume client IDs, rounds, global versions or method instructions, or compute federation deltas, upload subsets, aggregation, rebasing or personalization. External integration code owns these decisions. The SDK SHALL validate the supplied local snapshot and return full numeric state for its declared scope.
+
+#### Scenario: A trusted NexuFL client program calls the SDK
+- **WHEN** a trusted integration calls the local SDK
+- **THEN** it uses the same numerical contract as standalone callers and keeps all federation metadata and decisions outside the learner.
 
 #### Scenario: An independent caller trains and evaluates
 - **WHEN** a caller supplies a trusted scenario, tensors, permitted input, budget, seed and optional local state

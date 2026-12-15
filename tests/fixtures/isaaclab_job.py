@@ -688,8 +688,7 @@ def _local_fit_round(output):
     scope = tuple(name for name in base if name.endswith("model.4.bias"))
     if output.name == "2":
         base[scope[0]][0] += 0.125
-    version = f"round-{output.name}"
-    manifest = local_fit_manifest(scenario, base, trainable_names=scope, global_version=version)
+    manifest = local_fit_manifest(scenario, base, trainable_names=scope)
     base_hash = manifest["base"]["tensor_sha256"]
 
     class FirstRollout(Callback):
@@ -735,7 +734,6 @@ def _local_fit_round(output):
             seed=0,
             trainable_names=scope,
             device="cuda:0",
-            global_version=version,
         )
     from isaaclab.sim import SimulationContext
 

@@ -1,9 +1,9 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "update_kind": "full",
   "scope": "actor",
   "example": "SO-101 complete compiled actor; schema illustration, not a fit request",
-  "base_fields": ["global_version", "tensor_sha256"],
+  "base_fields": ["tensor_sha256"],
   "manifest_fields": ["architecture_sha256", "actor_semantics", "tensors"],
   "local_receipt_fields": [
     "recipe_sha256",

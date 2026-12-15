@@ -709,7 +709,7 @@ def test_native_interactive_local_fit_restarts_from_two_approved_bases(tmp_path)
     first, second = [receipt["model_manifest"] for receipt in fits]
     assert first["manifest"] == second["manifest"]
     assert first["base"]["tensor_sha256"] != second["base"]["tensor_sha256"]
-    assert first["base"]["global_version"] != second["base"]["global_version"]
+    assert first["base"]["tensor_sha256"] != second["base"]["tensor_sha256"]
     assert fits[0]["updated_tensor_sha256"] != fits[1]["updated_tensor_sha256"]
     assert fits[0]["recipe_sha256"] == fits[1]["recipe_sha256"]
     assert critics[0] == critics[1]
@@ -789,7 +789,6 @@ def test_native_and_cpu_mujoco_fit_and_reload_one_common_actor(tmp_path):
     for receipt in second:
         assert receipt["model_manifest"]["manifest"] == manifest["manifest"]
         assert receipt["model_manifest"]["base"] == {
-            "global_version": "paired-2",
             "tensor_sha256": combined_digest,
         }
         assert receipt["updated_tensor_sha256"] != combined_digest

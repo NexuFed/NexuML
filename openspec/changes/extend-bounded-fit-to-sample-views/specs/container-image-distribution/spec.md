@@ -9,9 +9,13 @@
 
 Training images SHALL include the workspace core and public library with the supported generic training extras, retain verified CUDA training variants and identify the actual Python, OS, accelerator and package inventory. Builds and consumers SHALL use compatible declared dependencies without mandatory software version locks, exact release pins, development branch references or a required lockfile. Artifact identity and device compatibility SHALL remain verifiable.
 
-#### Scenario: Compatible packages resolve in a clean environment
+#### Scenario: Complete environment is built
 - **WHEN** a build resolves a compatible environment with no project lockfile supplied
 - **THEN** the core, public library, CLI and declared training extras import successfully. Record the resolved inventory and verify the selected native accelerator stack before claiming GPU support.
+
+#### Scenario: Lockfile is stale
+- **WHEN** a checkout contains a stale development lockfile
+- **THEN** image preparation resolves compatible runtime dependencies from the declared metadata and records the actual environment without requiring the lockfile.
 
 #### Scenario: An incompatible runtime is resolved
 - **WHEN** an essential import, native interface or required functional check fails
@@ -20,6 +24,10 @@ Training images SHALL include the workspace core and public library with the sup
 ### Requirement: Robotics image and private inputs
 
 The robotics runtime SHALL reuse the compatible vendor simulator, Isaac Lab and the applicable robot-data and MuJoCo stack. Public images SHALL exclude experiments, private libraries, customer-specific dependencies, datasets and credentials. The normal scenario registry SHALL discover compatible external projects provisioned by the operator.
+
+#### Scenario: Robotics runtime is selected
+- **WHEN** the robotics image is built from the current revision
+- **THEN** the compatible Isaac Lab, MuJoCo and robot-data stack is available and the image reuses the simulator in the vendor base.
 
 #### Scenario: The same robotics image serves different projects
 - **WHEN** two workers use distinct approved external projects on the same compatible image

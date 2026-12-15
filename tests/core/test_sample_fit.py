@@ -20,7 +20,7 @@ from test_local_fit import recipe
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
-from nexuml.core.types import DatasetSpec, SchedulerSpec
+from nexuml.core.types import DatasetSpec, OptimizerSpec, SchedulerSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NexuSession,
@@ -175,7 +175,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
         "model_manifest": local_fit_manifest(scenario, snapshot),
     }
     without_evaluation = local_fit(**next_args)
-    manifest = local_fit_manifest(scenario, snapshot, global_version="accepted-1")
+    manifest = local_fit_manifest(scenario, snapshot)
     view = SampleView("rows-v1", "val", (2, 0, 1))
     python_rng = random.getstate()
     numpy_rng = np.random.get_state()
@@ -196,7 +196,6 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
         sample_scope=SampleScope("rows-v1", "val"),
         model_manifest=manifest,
         seed=6,
-        global_version="accepted-1",
     )
     assert RowDataset.reads == [11, 11, 9, 10]
     assert result.samples == 3
@@ -220,16 +219,42 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     torch.testing.assert_close(predictions[0], predictions[1][list(view.indices)])
 
 
-def test_bounded_proximal_objective_matches_independent_gradient(request_args):
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda:0",
+            marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable"),
+        ),
+    ],
+)
+def test_bounded_additional_objective_matches_independent_gradient(request_args, device):
     scenario = request_args.pop("trusted_recipe")
+    scenario.training.optimizer = OptimizerSpec(factory="torch.optim:SGD", kwargs={})
     request_args["view"] = request_args.pop("sample_view")
     request_args["budget"] = {"steps": 2}
     base = {name: tensor.clone() for name, tensor in request_args["initial_tensors"].items()}
+    target = {name: tensor + 0.1 for name, tensor in base.items()}
     weight = 250.0
-    with NexuSession.bounded(scenario) as session:
+
+    def objective(parameters):
+        assert all(parameter.device == torch.device(device) for parameter in parameters.values())
+        return (
+            weight
+            / 2
+            * sum(
+                (parameter - target[name].to(parameter.device)).square().sum()
+                for name, parameter in parameters.items()
+            )
+        )
+
+    with NexuSession.bounded(scenario, device=device) as session:
         ordinary = session.fit_view(**request_args)
-        zero = session.fit_view(**request_args, proximal_weight=0.0)
-        fitted = session.fit_view(**request_args, proximal_weight=weight)
+        zero = session.fit_view(
+            **request_args, additional_objective=lambda p: sum(v.sum() * 0 for v in p.values())
+        )
+        fitted = session.fit_view(**request_args, additional_objective=objective)
 
     reference = compile(scenario)
     reference.load_state_dict(base)
@@ -242,12 +267,11 @@ def test_bounded_proximal_objective_matches_independent_gradient(request_args):
         outputs["bc_loss"].mean().backward()
         with torch.no_grad():
             for name, parameter in reference.named_parameters():
-                parameter.grad.add_(parameter - base[name], alpha=weight)
+                parameter.grad.add_(parameter - target[name], alpha=weight)
         optimizer.step()
         optimizer.zero_grad()
 
-    assert fitted.provenance["proximal_weight"] == weight
-    assert fitted.metrics["train/loss/regularization"] > 0
+    assert fitted.metrics["train/loss/auxiliary"] > 0
     assert ordinary.provenance == zero.provenance
     assert any(
         not torch.equal(fitted.updated_tensors[name], zero.updated_tensors[name]) for name in base
@@ -259,11 +283,45 @@ def test_bounded_proximal_objective_matches_independent_gradient(request_args):
         )
 
 
-@pytest.mark.parametrize("weight", [-0.01, float("nan"), float("inf"), True])
-def test_invalid_proximal_weights_fail_before_source_reads(request_args, weight):
-    with pytest.raises(ValueError, match="finite nonnegative proximal weight"):
-        local_fit(**request_args, proximal_weight=weight)
+def test_invalid_additional_objective_fails_before_source_reads(request_args):
+    with pytest.raises(ValueError, match="Additional objective"):
+        local_fit(**request_args, additional_objective=1)
     assert not RowDataset.reads
+
+
+def test_additional_objective_sees_only_authorized_trainables(request_args):
+    state = request_args["initial_tensors"]
+    names = tuple(dict(compile(request_args["trusted_recipe"]).named_parameters()))
+    assert len(names) > 1
+    selected = (names[0],)
+    request_args["trainable_names"] = selected
+    request_args["model_manifest"] = local_fit_manifest(
+        request_args["trusted_recipe"], state, trainable_names=selected
+    )
+    seen = []
+
+    def objective(parameters):
+        seen.append(tuple(parameters))
+        return sum(parameter.square().sum() for parameter in parameters.values())
+
+    result = local_fit(**request_args, additional_objective=objective)
+    assert seen and all(names == selected for names in seen)
+    for name in set(state) - set(selected):
+        torch.testing.assert_close(result.updated_tensors[name], state[name], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "objective",
+    [
+        lambda p: torch.tensor(float("nan"), requires_grad=True),
+        lambda p: torch.tensor(1.0, requires_grad=True),
+        lambda p: torch.tensor(1),
+        lambda p: sum((v - v.detach()).square().sum().sqrt() for v in p.values()),
+    ],
+)
+def test_invalid_additional_objective_results_fail(request_args, objective):
+    with pytest.raises(ValueError, match="Additional objective"):
+        local_fit(**request_args, additional_objective=objective)
 
 
 def test_bounded_session_rechecks_base_and_closes(request_args):
@@ -332,18 +390,14 @@ def test_private_adam_continuation_uses_new_base_and_keeps_cumulative_state(
     args = {
         **request_args,
         "budget": {"epochs": 1},
-        "global_version": "accepted-1",
-        "model_manifest": local_fit_manifest(
-            scenario, request_args["initial_tensors"], global_version="accepted-1"
-        ),
+        "model_manifest": local_fit_manifest(scenario, request_args["initial_tensors"]),
     }
     initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
     next_base = {name: tensor + 0.1 for name, tensor in initial.updated_tensors.items()}
     next_args = {
         **args,
         "initial_tensors": next_base,
-        "model_manifest": local_fit_manifest(scenario, next_base, global_version="accepted-2"),
-        "global_version": "accepted-2",
+        "model_manifest": local_fit_manifest(scenario, next_base),
     }
     with monkeypatch.context() as patch:
         original_step = NexuLightningModule.training_step
@@ -411,8 +465,7 @@ recipe.training.scheduler = SchedulerSpec(
 base = load_file(str(root / "new-base.safetensors"))
 args.update(
     initial_tensors=base,
-    model_manifest=local_fit_manifest(recipe, base, global_version="accepted-2"),
-    global_version="accepted-2",
+    model_manifest=local_fit_manifest(recipe, base),
     budget={"epochs": 1},
 )
 store = SampleCheckpointStore(root / "private")
@@ -447,7 +500,7 @@ store.stage(successor, expected_previous=previous)
     assert (checkpoint.epochs, checkpoint.steps) == (1, 2)
     assert (successor.epochs, successor.steps) == (2, 4)
     assert continued.provenance["optimizer_mode"] == "private_continuation"
-    assert continued.provenance["model_manifest"]["base"]["global_version"] == "accepted-2"
+    assert continued.provenance["model_manifest"]["base"] == next_args["model_manifest"]["base"]
     assert continued.provenance["lr_changes"][0]["rates"] == [checkpoint.learning_rate]
     assert successor.learning_rate == checkpoint.learning_rate * 0.5
     assert continued.updated_tensors.keys() == next_base.keys()
@@ -497,7 +550,7 @@ store.stage(successor, expected_previous=previous)
 
 def test_private_continuation_rejects_an_unqualified_profile_before_data_reads(request_args):
     with pytest.raises(ValueError, match="whole ordered CPU Adam/StepLR"):
-        fit_sample_checkpoint(**request_args, global_version="v1", previous=None)
+        fit_sample_checkpoint(**request_args, previous=None)
     assert RowDataset.reads == []
 
 

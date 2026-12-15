@@ -5,7 +5,7 @@ from __future__ import annotations
 import builtins
 import io
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
 
+AdditionalObjective = Callable[[Mapping[str, torch.nn.Parameter]], torch.Tensor]
+
 # Enable Tensor Cores on Ampere+ GPUs (suppresses the "trade-off precision for performance" tip)
 if torch.cuda.is_available():
     torch.set_float32_matmul_precision("medium")
@@ -70,8 +72,7 @@ class NexuLightningModule(L.LightningModule):
         self.visualize_evaluation = visualize_evaluation
         self.scenario = scenario
         self.fit_device: str | None = None
-        self._proximal_weight = 0.0
-        self._proximal_reference: dict[str, torch.Tensor] = {}
+        self.additional_objective: AdditionalObjective | None = None
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
@@ -83,14 +84,6 @@ class NexuLightningModule(L.LightningModule):
                 "runtime_metadata": runtime_metadata or {},
             }
         )
-
-    def _bind_proximal_objective(self, weight: float) -> None:
-        self._proximal_weight = weight
-        self._proximal_reference = {
-            name: parameter.detach().clone()
-            for name, parameter in self.pipeline.named_parameters()
-            if parameter.requires_grad
-        }
 
     def forward(
         self, x: TensorDict, y: TensorDict | None = None
@@ -140,16 +133,43 @@ class NexuLightningModule(L.LightningModule):
         x, y = batch
         x_out, y_out = self.pipeline(x, y)
         loss, loss_dict = self._compute_loss(x_out)
-        if self._proximal_reference:
-            penalty = (self._proximal_weight / 2.0) * sum(
-                (parameter - self._proximal_reference[name]).square().sum()
+        if self.additional_objective is not None:
+            parameters = {
+                name: parameter
                 for name, parameter in self.pipeline.named_parameters()
-                if name in self._proximal_reference
-            )
-            loss = loss + penalty
-            loss_dict.update(
-                {"loss/regularization": float(penalty.detach()), "loss/total": loss.item()}
-            )
+                if parameter.requires_grad
+            }
+            auxiliary = self.additional_objective(parameters)
+            if (
+                not isinstance(auxiliary, torch.Tensor)
+                or auxiliary.ndim != 0
+                or not auxiliary.is_floating_point()
+                or auxiliary.device != loss.device
+                or not auxiliary.requires_grad
+                or not torch.isfinite(auxiliary).item()
+            ):
+                raise ValueError(
+                    "Additional objective must be a finite differentiable floating scalar "
+                    "on the training device"
+                )
+            gradients = [
+                gradient
+                for gradient in torch.autograd.grad(
+                    auxiliary, tuple(parameters.values()), retain_graph=True, allow_unused=True
+                )
+                if gradient is not None
+            ]
+            if (
+                not gradients
+                or not torch.stack([torch.isfinite(gradient).all() for gradient in gradients])
+                .all()
+                .item()
+            ):
+                raise ValueError(
+                    "Additional objective must have finite gradients on authorized trainables"
+                )
+            loss = loss + auxiliary
+            loss_dict.update({"loss/auxiliary": auxiliary.item(), "loss/total": loss.item()})
 
         for name, val in loss_dict.items():
             self.log(
@@ -219,9 +239,6 @@ class NexuLightningModule(L.LightningModule):
 
     def on_fit_start(self):
         self.fit_device = str(self.device)
-        self._proximal_reference = {
-            name: value.to(self.device) for name, value in self._proximal_reference.items()
-        }
         self.pipeline.call_layer_hook("on_fit_start")
 
     def on_fit_end(self):

@@ -113,8 +113,7 @@ def _weighted_interactive_request():
     return {
         "trusted_recipe": scenario,
         "initial_tensors": state,
-        "model_manifest": local_fit_manifest(scenario, state, global_version="round-1"),
-        "global_version": "round-1",
+        "model_manifest": local_fit_manifest(scenario, state),
         "budget": {"frames": 256},
         "seed": 4,
         "environment_tasks": tasks,
@@ -295,15 +294,12 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     assert metrics["eval/rl/length_mean"] == 2
     assert evaluation_steps == ["Synthetic-Short"] * 4
     assert not remaining
-    successor = local_fit_manifest(
-        args["trusted_recipe"], result.updated_tensors, global_version="round-2"
-    )
+    successor = local_fit_manifest(args["trusted_recipe"], result.updated_tensors)
     another = local_fit(
         **{
             **args,
             "initial_tensors": result.updated_tensors,
             "model_manifest": successor,
-            "global_version": "round-2",
         }
     )
     assert starts == [
@@ -329,11 +325,11 @@ def test_shared_actor_manifest_matches_complete_policy_state(monkeypatch):
 
     monkeypatch.setattr(IsaacLabEnvironment, "build", no_runtime)
     scenario, state = _interactive_example()
-    manifest = local_fit_manifest(scenario, state, global_version="round-1")
-    assert manifest["schema_version"] == 3
+    manifest = local_fit_manifest(scenario, state)
+    assert manifest["schema_version"] == 4
     assert manifest["update_kind"] == "full"
     assert manifest["scope"] == "actor"
-    assert set(manifest["base"]) == {"global_version", "tensor_sha256"}
+    assert set(manifest["base"]) == {"tensor_sha256"}
     assert set(manifest["manifest"]) == {"architecture_sha256", "actor_semantics", "tensors"}
     tensors = manifest["manifest"]["tensors"]
     assert set(tensors) == set(state)
@@ -356,9 +352,9 @@ def test_shared_actor_manifest_excludes_local_provenance_but_not_calibration():
         alternate.interaction.environment = provider.model_copy(
             update={"contract": provider.describe().model_validate(data)}
         )
-        return local_fit_manifest(alternate, state, global_version="round-1")
+        return local_fit_manifest(alternate, state)
 
-    original = local_fit_manifest(scenario, state, global_version="round-1")
+    original = local_fit_manifest(scenario, state)
     alternate.training.total_frames *= 2
     assert manifest() == original
     data["physical"]["calibration_id"] = "different-calibration"
@@ -369,7 +365,7 @@ def test_shared_actor_manifest_excludes_local_provenance_but_not_calibration():
 @pytest.mark.parametrize(
     "reason",
     [
-        "version",
+        "digest",
         "base",
         "semantics",
         "buffer",
@@ -391,13 +387,13 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     )
 
     scenario, state = _interactive_example()
-    manifest = local_fit_manifest(scenario, state, global_version="round-1")
+    manifest = local_fit_manifest(scenario, state)
     assert scenario.interaction is not None
     manifest = copy.deepcopy(manifest)
-    args: dict[str, Any] = {"global_version": "round-1", "budget": {"frames": 128}}
+    args: dict[str, Any] = {"budget": {"frames": 128}}
     weight = next(iter(state))
-    if reason == "version":
-        args["global_version"] = "round-0"
+    if reason == "digest":
+        manifest["base"]["tensor_sha256"] = "0" * 64
     elif reason == "base":
         state[weight] = state[weight] + 1
     elif reason == "nan":
@@ -709,11 +705,9 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
     offline.pipeline.stages = {**interactive.pipeline.stages, "loss": [loss]}
     scope = tuple(name for name in base if name.endswith("model.4.bias"))
     assert scope
-    manifest = local_fit_manifest(
-        offline, base, trainable_names=scope, global_version="round-1", state_scope="actor"
-    )
+    manifest = local_fit_manifest(offline, base, trainable_names=scope, state_scope="actor")
     assert manifest == local_fit_manifest(
-        interactive, base, trainable_names=scope, global_version="round-1", state_scope="actor"
+        interactive, base, trainable_names=scope, state_scope="actor"
     )
     result = local_fit(
         trusted_recipe=offline,
@@ -723,7 +717,6 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
         budget={"steps": 2},
         seed=7,
         trainable_names=scope,
-        global_version="round-1",
         state_scope="actor",
     )
     assert (result.train_windows, result.episodes) == (8, 2)
@@ -736,14 +729,12 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
     actor = CompiledPolicy.from_pipeline(compile(interactive))
     actor.load_state_dict(result.updated_tensors, strict=True)
     assert torch.isfinite(actor(TensorDict({"observation": torch.zeros(15)}, []))["action"]).all()
-    successor = local_fit_manifest(
-        interactive, actor.state_dict(), trainable_names=scope, global_version="round-2"
-    )
+    successor = local_fit_manifest(interactive, actor.state_dict(), trainable_names=scope)
     assert successor["manifest"] == manifest["manifest"]
     assert successor["base"]["tensor_sha256"] == result.provenance["updated_tensor_sha256"]
 
 
-@pytest.mark.parametrize("old_version", [1, 2])
+@pytest.mark.parametrize("old_version", [1, 2, 3])
 def test_hash_only_manifest_cannot_authorize_fit(tmp_path, monkeypatch, old_version):
     args = request(tmp_path)
     args["model_manifest"] = {"schema_version": old_version, "recipe_hash": "0" * 64}

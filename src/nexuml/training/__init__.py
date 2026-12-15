@@ -1,6 +1,6 @@
 """Training runtime exports."""
 
-from nexuml.training.lightning import NexuSession, TrainResult, train
+from nexuml.training.lightning import AdditionalObjective, NexuSession, TrainResult, train
 from nexuml.training.local_fit import (
     EnvironmentSamplingSpec,
     LocalFitResult,
@@ -17,6 +17,7 @@ from nexuml.training.sample_checkpoint_store import SampleCheckpointStore
 
 __all__ = [
     "NexuSession",
+    "AdditionalObjective",
     "TrainResult",
     "EnvironmentSamplingSpec",
     "LocalFitResult",

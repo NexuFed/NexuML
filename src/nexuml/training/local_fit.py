@@ -39,7 +39,7 @@ from nexuml.interaction.task_sampling import (
     allocate_task_quotas,
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
-from nexuml.training.lightning import NexuSession
+from nexuml.training.lightning import AdditionalObjective, NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
     SampleCheckpoint,
@@ -47,7 +47,7 @@ from nexuml.training.sample_continuation import (
     _validate_profile,
 )
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _StateScope = Literal["pipeline", "actor"]
 _SAMPLE_OPERATIONS = RLock()
 
@@ -237,7 +237,6 @@ def local_fit_manifest(
     initial_tensors: Mapping[str, torch.Tensor],
     *,
     trainable_names: tuple[str, ...] | None = None,
-    global_version: str | None = None,
     state_scope: _StateScope | None = None,
     sample_scope: SampleScope | None = None,
 ) -> dict[str, Any]:
@@ -247,15 +246,11 @@ def local_fit_manifest(
     manifest locally; never resolve an import, recipe or dataset from this manifest.
     ``trainable_names`` may select only originally trainable parameters by exact name.
     Dataset recipes default to ``state_scope="pipeline"`` and may opt into ``"actor"``.
-    Interactive recipes require complete named actor state and a caller-approved
-    ``global_version``.
+    Interactive recipes require complete named actor state.
     Unsupported recipes, initial states or scopes raise ``ValueError``.
 
     Returns:
         A numeric-state schema with content-pinned architecture and base identity.
-
-    Raises:
-        ValueError: If the recipe, state, version or trainable scope is not supported.
     """
     interactive = isinstance(trusted_recipe, ScenarioSpec) and isinstance(
         trusted_recipe.training, ReinforcementLearningSpec
@@ -263,8 +258,6 @@ def local_fit_manifest(
     scope = _resolve_state_scope(interactive, state_scope)
     if interactive:
         _check_interactive_recipe(trusted_recipe)
-        if global_version is None:
-            raise ValueError("Interactive local fit requires an explicit global_version")
     else:
         _check_recipe(trusted_recipe, sample_view=sample_scope is not None)
     with torch.random.fork_rng(devices=[]):
@@ -273,7 +266,7 @@ def local_fit_manifest(
         if scope == "actor" and isinstance(trusted_recipe.training, TrainingSpec):
             _remove_dataset_objective(pipeline, trusted_recipe.training)
         model = CompiledPolicy.from_pipeline(pipeline) if scope == "actor" else pipeline
-    return _model_manifest(model, initial_tensors, trainable_names, global_version)
+    return _model_manifest(model, initial_tensors, trainable_names)
 
 
 def _remove_dataset_objective(pipeline, training):
@@ -424,12 +417,7 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
         raise ValueError("Interactive local fit requires typed single-actor physical semantics")
 
 
-def _model_manifest(model, initial_tensors, trainable_names, global_version):
-    if global_version is not None and (
-        not isinstance(global_version, str)
-        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", global_version)
-    ):
-        raise ValueError("Local fit requires a valid global_version")
+def _model_manifest(model, initial_tensors, trainable_names):
     actor = isinstance(model, CompiledPolicy)
     pipeline = model.pipeline if actor else model
     config = pipeline.resolved_config
@@ -487,7 +475,7 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version):
         "schema_version": _SCHEMA_VERSION,
         "update_kind": "full",
         "scope": "actor" if actor else "pipeline",
-        "base": {"global_version": global_version, "tensor_sha256": _state_hash(initial_tensors)},
+        "base": {"tensor_sha256": _state_hash(initial_tensors)},
         "manifest": {
             "architecture_sha256": architecture,
             "actor_semantics": semantics,
@@ -644,15 +632,12 @@ def _fit_interactive(
     seed,
     scope,
     device,
-    global_version,
     environment_tasks,
     environment_sampling,
 ):
     from nexuml.execution.semantics import preflight_rl_training
 
     _check_interactive_recipe(recipe)
-    if global_version is None:
-        raise ValueError("Interactive local fit requires an explicit global_version")
     training = recipe.training
     frames = budget.get("frames") if isinstance(budget, Mapping) else None
     if (
@@ -712,7 +697,7 @@ def _fit_interactive(
         )
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
-        expected = _model_manifest(module.policy, initial_tensors, scope, global_version)
+        expected = _model_manifest(module.policy, initial_tensors, scope)
         state = _approved_base(model_manifest, expected, initial_tensors)
         module.policy.load_state_dict(state, strict=True)
         if segments:
@@ -922,13 +907,12 @@ def local_fit(
     optimizer_mode: str = "reset",
     trainable_names: tuple[str, ...] | None = None,
     device: str = "cpu",
-    global_version: str | None = None,
     state_scope: _StateScope | None = None,
     sample_scope: SampleScope | None = None,
     sample_view: SampleView | None = None,
     environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
     environment_sampling: EnvironmentSamplingSpec | None = None,
-    proximal_weight: float = 0.0,
+    additional_objective: AdditionalObjective | None = None,
     _sample_continuation: _SampleContinuation | None = None,
 ) -> LocalFitResult:
     """Fit an approved dataset view or environment with NexuSession.
@@ -945,11 +929,10 @@ def local_fit(
     For supervised sample fits, pass the locally authorized ``sample_scope`` and
     requested ``sample_view`` instead of ``local_data``. An epoch budget may also
     include a step cap. A step-only budget must finish exactly.
-    A nonzero ``proximal_weight`` adds half that weight times the squared
-    distance from the approved initial trainable parameters to the training loss.
+    A trusted ``additional_objective`` may contribute a differentiable scalar loss.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
-    and the approved ``global_version`` and manifest. The caller owns the
+    and the approved manifest. The caller owns the
     environment's whole-job scope, including persisting any returned update.
     Pass ``environment_sampling`` to sample the installed scene's task choices.
     Reset weights draw at episode reset; transition weights allocate entire
@@ -966,14 +949,13 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
-    if (
-        type(proximal_weight) not in (int, float)
-        or not 0 <= proximal_weight < math.inf
-        or proximal_weight
-        and (not samples or interactive)
+    if additional_objective is not None and (
+        not callable(additional_objective) or interactive or _sample_continuation is not None
     ):
-        raise ValueError("A finite nonnegative proximal weight is supported only for sample fits")
+        raise ValueError("Additional objective requires a callable and a supported dataset fit")
     scope = _resolve_state_scope(interactive, state_scope)
+    if additional_objective is not None and scope != "pipeline":
+        raise ValueError("Additional objective requires pipeline state")
     if not interactive:
         _check_recipe(trusted_recipe, sample_view=samples)
     _require_manifest(model_manifest)
@@ -991,7 +973,6 @@ def local_fit(
             seed,
             trainable_names,
             device,
-            global_version,
             environment_tasks,
             environment_sampling,
         )
@@ -1034,7 +1015,6 @@ def local_fit(
             initial_tensors,
             model_manifest,
             trainable_names,
-            global_version,
             scope,
             budget,
             seed,
@@ -1043,7 +1023,7 @@ def local_fit(
             sample_scope,
             sample_view,
             _sample_continuation,
-            proximal_weight,
+            additional_objective,
         )
 
 
@@ -1056,7 +1036,6 @@ def fit_sample_checkpoint(
     sample_view: SampleView,
     budget: Mapping[str, int],
     seed: int,
-    global_version: str,
     previous: SampleCheckpoint | None,
 ) -> tuple[LocalFitResult, SampleCheckpoint]:
     """Rebase an approved CPU sample fit and return a separate local successor.
@@ -1069,15 +1048,12 @@ def fit_sample_checkpoint(
         The shareable fit result and a separate private sample checkpoint.
 
     Raises:
-        ValueError: If the view, recipe, base, or predecessor is incompatible.
         RuntimeError: If the fit does not produce a private boundary checkpoint.
     """
     _check_recipe(trusted_recipe, sample_view=True)
     _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
     _require_manifest(model_manifest)
     _validate_profile(trusted_recipe, budget, "cpu")
-    if global_version is None:
-        raise ValueError("Private continuation requires an explicitly assigned global version")
     continuation = _SampleContinuation(
         previous,
         _hash(
@@ -1099,7 +1075,6 @@ def fit_sample_checkpoint(
         sample_view=sample_view,
         budget=budget,
         seed=seed,
-        global_version=global_version,
         _sample_continuation=continuation,
     )
     if continuation.successor is None:
@@ -1112,7 +1087,6 @@ def _fit_dataset(
     initial_tensors,
     model_manifest,
     trainable_names,
-    global_version,
     scope,
     budget,
     seed,
@@ -1121,7 +1095,7 @@ def _fit_dataset(
     sample_scope,
     sample_view,
     sample_continuation,
-    proximal_weight,
+    additional_objective,
 ):
     if sample_view is not None:
         scheduler = trusted_recipe.training.scheduler
@@ -1139,7 +1113,6 @@ def _fit_dataset(
         trusted_recipe,
         initial_tensors,
         trainable_names=trainable_names,
-        global_version=global_version,
         state_scope=scope,
         sample_scope=sample_scope,
     )
@@ -1186,13 +1159,12 @@ def _fit_dataset(
         )
         if sample_view is not None:
             _check_sample_pipeline(session.pipeline)
-            actual = _model_manifest(session.pipeline, state, trainable_names, global_version)
+            actual = _model_manifest(session.pipeline, state, trainable_names)
             if actual != expected:
                 raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
-        if proximal_weight:
-            session.lightning_module._bind_proximal_objective(proximal_weight)
+        session.lightning_module.additional_objective = additional_objective
         if sample_view is None:
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
@@ -1216,10 +1188,10 @@ def _fit_dataset(
         for key, value in session.trainer.callback_metrics.items():
             if (
                 key == "train/loss"
-                or proximal_weight
+                or additional_objective is not None
                 and key
                 in {
-                    "train/loss/regularization",
+                    "train/loss/auxiliary",
                     "train/loss/total",
                 }
             ):
@@ -1263,8 +1235,6 @@ def _fit_dataset(
                 "stop_reason": "step_limit" if hit_steps else "epoch_limit",
                 "lr_changes": consumption.lr_changes,
             }
-            if proximal_weight:
-                fit_receipt["proximal_weight"] = float(proximal_weight)
         updated = dict(state)
         updated.update(
             {
@@ -1330,7 +1300,6 @@ def evaluate_view(
     seed: int,
     device: str = "cpu",
     trainable_names: tuple[str, ...] | None = None,
-    global_version: str | None = None,
 ) -> SampleEvaluation:
     """Evaluate an approved snapshot with the recipe's test metric lifecycle.
 
@@ -1349,7 +1318,6 @@ def evaluate_view(
             trusted_recipe,
             snapshot,
             trainable_names=trainable_names,
-            global_version=global_version,
             sample_scope=sample_scope,
         )
         base = _approved_base(model_manifest, expected, snapshot)
@@ -1363,7 +1331,7 @@ def evaluate_view(
             _sample_view=view,
             _sample_scope=sample_scope,
         )
-        if _model_manifest(session.pipeline, base, trainable_names, global_version) != expected:
+        if _model_manifest(session.pipeline, base, trainable_names) != expected:
             raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(base, strict=True)
         data_module = session.data_module
@@ -1432,8 +1400,7 @@ class BoundedSampleSession:
         seed: int,
         optimizer_mode: str = "reset",
         trainable_names: tuple[str, ...] | None = None,
-        global_version: str | None = None,
-        proximal_weight: float = 0.0,
+        additional_objective: AdditionalObjective | None = None,
     ) -> LocalFitResult:
         return local_fit(
             trusted_recipe=self.recipe,
@@ -1446,6 +1413,5 @@ class BoundedSampleSession:
             device=self._device,
             optimizer_mode=optimizer_mode,
             trainable_names=trainable_names,
-            global_version=global_version,
-            proximal_weight=proximal_weight,
+            additional_objective=additional_objective,
         )

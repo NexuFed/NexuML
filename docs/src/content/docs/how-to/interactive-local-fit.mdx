@@ -1,6 +1,6 @@
 ---
 title: Fit an approved actor in simulation
-description: Run bounded local PPO from a versioned actor and return a numeric update without exporting trajectories.
+description: Run bounded local PPO from an approved actor and return a numeric update without exporting trajectories.
 ---
 
 Interactive `local_fit` uses a trusted installed simulation recipe and the
@@ -17,7 +17,7 @@ ROS 2 online learning. For the same contract with a dataset recipe, see
 
 ## Fit from an approved base
 
-The operator owns `recipe`, `version`, `approved_manifest`, `trainable_names`,
+The operator owns `recipe`, `approved_manifest`, `trainable_names`,
 and the frame limit. `approved_state` is the complete named numeric
 `CompiledPolicy.state_dict()`, including immutable action-adapter buffers.
 Choose a whole-rollout budget no greater than the recipe's cap.
@@ -27,7 +27,7 @@ from nexuml.training import local_fit, local_fit_manifest
 from safetensors.torch import save_file
 
 expected = local_fit_manifest(
-    recipe, approved_state, trainable_names=trainable_names, global_version=version,
+    recipe, approved_state, trainable_names=trainable_names,
     state_scope="actor",
 )
 if expected != approved_manifest:
@@ -39,7 +39,6 @@ with recipe.interaction.environment.job_scope():
         trusted_recipe=recipe,
         initial_tensors=approved_state,
         model_manifest=approved_manifest,
-        global_version=version,
         state_scope="actor",
         budget={"frames": 1024},
         seed=0,
@@ -56,17 +55,17 @@ process alive.
 
 ## Read the receipt
 
-Schema 3 keeps the shared graph, actor semantics and tensor roles separate
-from the supplied global version and exact base tensor digest. The receipt
+Schema 4 keeps the shared graph, actor semantics and tensor roles separate
+from the exact base tensor digest. The receipt
 contains opaque local recipe and implementation fingerprints, the objective and ownership
 of optimizer and critic state. Both start fresh for every fit.
 
-The JSON manifest has `schema_version: 3`, `scope: "actor"`, `update_kind: "full"`,
-`base: {global_version, tensor_sha256}` and
+The JSON manifest has `schema_version: 4`, `scope: "actor"`, `update_kind: "full"`,
+`base: {tensor_sha256}` and
 `manifest: {architecture_sha256, actor_semantics, tensors}`. Tensor entries
 are keyed by exact state name and declare `shape`, `dtype` and `role`
 (`trainable_parameter`, `frozen_parameter`, or `frozen_buffer`).
-Treat the approved base digest and version as separate from that shared
+Treat the approved base digest as separate from that shared
 schema. Do not generate an approval from the received tensors themselves.
 
 `result.provenance` gives physical `frames`, `rollout_batches`, `completed_episodes`, PPO
