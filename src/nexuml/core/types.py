@@ -511,6 +511,12 @@ class ActionChunkSpec(SpecModel):
     output_key: str = Field(pattern=r"\S")
     horizon: int = Field(gt=0)
     replan_stride: int = Field(gt=0)
+    blend_prefix: int | None = Field(
+        default=None,
+        gt=0,
+        exclude_if=lambda value: value is None,
+        description="Average leading continuous channels with the prior plan at matching ticks.",
+    )
     replan_on_change: str | None = Field(
         default=None, pattern=r"\S", exclude_if=lambda value: value is None
     )
@@ -519,6 +525,8 @@ class ActionChunkSpec(SpecModel):
     def validate_stride(self) -> Self:
         if self.replan_stride > self.horizon:
             raise ValueError("Action chunk replan_stride cannot exceed the horizon")
+        if self.blend_prefix is not None and 2 * self.replan_stride > self.horizon:
+            raise ValueError("Blending requires a full stride of overlapping predictions")
         return self
 
 

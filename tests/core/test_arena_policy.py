@@ -246,7 +246,7 @@ def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample
     step((1, 2), (0.5, 0.75))
 
 
-def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
+def _goal_policy(sample, **schedule):
     _, contract, _ = sample
     contract = contract.model_copy(
         update={"observations": {"goal": TensorFieldContract(shape=(10,), dtype="float32")}}
@@ -254,7 +254,7 @@ def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
     spec = PolicySpec(
         action_adapter=DirectActionAdapter(source_key="chunk"),
         action_chunk=ActionChunkSpec(
-            output_key="chunk", horizon=2, replan_stride=2, replan_on_change="goal"
+            output_key="chunk", horizon=2, replan_on_change="goal", **schedule
         ),
     )
     stages = PipelineSpec(
@@ -274,7 +274,11 @@ def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
     pipeline = compile_pipeline(
         stages, context=compile_context_from_interaction(contract), resolved_config=config
     )
-    policy = CompiledPolicy.from_pipeline(pipeline, contract).eval()
+    return CompiledPolicy.from_pipeline(pipeline, contract).eval()
+
+
+def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
+    policy = _goal_policy(sample, replan_stride=2)
     goal = torch.zeros(2, 10)
     goal[:, 5:] = 0.5
     obs = TensorDict({"goal": goal}, batch_size=(2,))
@@ -284,6 +288,24 @@ def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
     assert actions["action"][:, 0].tolist() == [0.5, 0.75]
     assert updated["cursor"].tolist() == [2, 1]
     assert state["context"][1, 0] == 0
+
+
+def test_chunk_overlap_excludes_discrete_tail_and_clears_on_reset_or_context_change(sample):
+    with pytest.raises(ValueError, match="full stride"):
+        _goal_policy(sample, replan_stride=2, blend_prefix=4)
+    with pytest.raises(ValueError, match="prefix within"):
+        _goal_policy(sample, replan_stride=1, blend_prefix=6)
+    policy = _goal_policy(sample, replan_stride=1, blend_prefix=4)
+    goal = torch.zeros(3, 10)
+    goal[:, 5:] = 0.5
+    obs = TensorDict({"goal": goal}, batch_size=(3,))
+    first, state = policy.step(obs, policy.initialize_state((3,)))
+    assert not first["action"].any()
+    reset = policy.reset_state(state, torch.tensor([False, True, False]))
+    goal[2, :5] = 0.75
+    second, _ = policy.step(obs, reset)
+    assert second["action"].tolist() == [[0.25] * 4 + [0.0], [0.0] * 5, [0.75] * 5]
+    assert state["has_overlap"].all()
 
 
 def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):
