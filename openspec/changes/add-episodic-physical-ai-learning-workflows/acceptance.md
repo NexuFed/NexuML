@@ -375,6 +375,22 @@ Only PPO met the repeat criterion. These results cover validation only.
 `35f2824` adds training-only reward scaling for the matched replay
 experiment; the default and evaluation rewards retain unit weight.
 
+NexuLibrary `556b39b`: all three continuous PPO seeds passed 50/50
+validation and 3/3 legacy goals each. Separate CUDA playback with the
+legacy scenario completed 32 transitions per export. At training penalty
+scale 3,000, SAC reached 50/50 and TD3 24/50 on seed-17 validation.
+NexuML `e80abd64` retains native benchmark reports with TensorBoard;
+verified the three native goal records and 87 CLI/Arena tests. The
+optional MLflow logger was unavailable in the shared environment.
+
+Ray Jobs `raysubmit_5BrqqHku5FYBwEdg` and `raysubmit_DVA4QMrmxC3u6ZLm`
+ran ACT fitting concurrently on workers `l74jt` and `lxl9g` (111,934
+and 6,936 update targets; simultaneous GPU samples 33% and 24%).
+`qmtqr` was running the released SmolVLA shard process at that time.
+The first four direct attempts failed native setup before learning:
+the private environment basename must be exactly 32 hexadecimal
+characters. Retries used independent UUIDs without suffixes.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
