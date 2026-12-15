@@ -984,6 +984,11 @@ four export identities (`scripted/lift-ddim-large-repeats.jsonl`).
 Three-seed final mean 28% vs matched ACT 86%, paired −58 points
 [−66.67, −48.67]. No reserved scoring.
 
+Wrist-only ACT (`scripted/lift-wrist-large-17.jsonl`): 1,039 demos,
+23,037→69,111 updates, 35→38/50 versus two-view overlap 45/50
+(paired −14 points [−28, 0]). Verified both exports, matched windows
+and 3,240 failed ticks. Below 40/50; no repeats or reserved scoring.
+
 Visual refinement (`1701d0a`): both PPO and distillation loaded all
 eight original visual actor tensors exactly from the seed-17 student.
 Verified 32 lanes and distinct 4,096/128-frame batches. Curriculum
