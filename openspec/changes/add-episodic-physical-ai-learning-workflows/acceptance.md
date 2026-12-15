@@ -466,7 +466,13 @@ were excluded from training. Task, bounded PPO and evaluation checks:
 TD3 at noise 0.05 resumed to 524,288 frames on seeds 17/42/73:
 each passed 50/50 validation, 3/3 legacy and 32-step headless replay.
 Verified trainer state, parent hashes and exported actors. Reserved
-evaluation and measured holds are separate requirements for 13.2.
+evaluation and measured holds subsequently passed **13.2**: all 600
+TD3 attempts succeeded across 12 independent CUDA CLI runs. Every
+seed scored 50/50 on each suite (Wilson 92.9–100%); shoulder change
+0 points [0, 0]. Seed-17 native replay verified all 200 lengths and
+eight-tick holds plus three legacy goals. See the sibling's
+`scripted/joint-td3-reserved.jsonl`, SHA-256
+`1b68c0123ccbafc708b74b10c5eb4601d318e34546d3e80a332e56236575990a`.
 
 The push sweep scored 23/50 vs neutral 0/50. All 12 camera recording
 labels matched the measured no-lift and settling rule; command replay
