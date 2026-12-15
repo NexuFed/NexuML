@@ -605,7 +605,13 @@ and package `e33fb844472c828940b4df9a98051d14f8415ae07fd59ee5acd0e4fdfd9063a3`
 matched on all actor tensors. Training and Arena composition agreed
 within 1e−6 over 12 recorded ticks on two lanes including a selective
 reset. Maximum absolute normalized arm change 0.007172; jaw unchanged.
-This checks composition; independent recovery needs the paired reports.
+NexuLibrary `9edfc45` records all 300 independent validation attempts in
+`scripted/lift-residual.jsonl`. Frozen → corrected successes out of 50:
+nominal 44 → 43 (four recoveries, five losses), control 46 → 42 (3/7),
+lateral 43 → 45 (6/4). Verified all 4,371 failure ticks and signed shifts.
+PPO scores only its bounded arm corrections, never the ACT chunk.
+Task 11.2 qualifies the method and comparison. Nominal net gain failed
+the repeat criterion; retain frozen ACT.
 
 NexuLibrary `14100ba`, `fc50f4a`: on 550–599 shallower stacking
 targets scored 42 and 40 paired wins versus 44 unchanged. On 650–699
