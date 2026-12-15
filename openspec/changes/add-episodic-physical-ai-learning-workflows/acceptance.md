@@ -361,6 +361,14 @@ joint task and placement tests: 96 passed, five skipped. Unmarked HDF5
 training probes rejected all 1,750 held-out seeds before filtering.
 These checks qualify suite construction only.
 
+NexuLibrary `106afe1`, `c58f505`: four separate CUDA CLI runs on
+9000–9049 completed all 50 goals each. Archived imitation reached 5,
+seed-17 PPO 2, TD3 0 and short SAC 0. PPO and TD3 had 262,144 training
+frames vs 8,192 for SAC. No method reached 48/50. Added opt-in
+`joint_reach/continuous.py` to sample five independent target offsets
+at training resets. All 35 joint and Arena tests passed; the new
+training distribution still needs learned validation.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
