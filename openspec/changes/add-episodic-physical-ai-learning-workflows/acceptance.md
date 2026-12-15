@@ -622,6 +622,13 @@ repeated all 50 reverse recheck outcomes with 47 identical durations.
 This qualifies scripted supervision, not learned stacking. Paired capture
 now accepts `--spaced` for scripted and instruction-conditioned policies.
 
+NexuLibrary `4e5ac2c`: 61/64 collection starts at 2600–2663 succeeded
+in both orders. Excluded both orders of the three incomplete pairs;
+kept all eight validation pairs at 9300–9307. Verified alignment on
+14,442 raw ticks and exact LeRobot/Lance agreement on 13,916 windows
+with 50-command targets. Only the two canonical instructions were
+recorded. See `scripted/stack-paired-cohort.jsonl` and `curriculum-controls.md`.
+
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
 task/model combinations without Isaac imports. Paired separated Arena
