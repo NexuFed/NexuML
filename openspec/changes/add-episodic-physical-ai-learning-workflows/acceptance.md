@@ -613,6 +613,13 @@ and 47/50 IK-only. Verified 600 failure ticks, parameter changes,
 normalization and export parity. The 40/50 continuation criterion passed.
 Repeated aggregation and the fresh comparison remain pending.
 
+NexuLibrary `8a55178`: on the second 64 matched resets, the round-one
+student scored 62/64 and simulated takeover scored 60/64 (two gains,
+four losses). Verified 128 distinct layouts across rounds, 1,548
+eligible commands from 60 successful suffixes and 416 excluded teacher
+commands. This clears the second collection floor, not the student
+comparison or human intervention requirement.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
@@ -722,6 +729,14 @@ updates (paired +44 points [34.67, 53.33]). Verified frozen teacher,
 changed exported students, six teacher-free playback runs and all
 5,795 failure ticks. No seed passed 40/50. Sibling ledger:
 `scripted/lift-student-million.jsonl`.
+
+NexuLibrary `8960513`: final 4,194,304-visit students scored 42/36/45
+of 50 (82% mean, paired +16 points [8, 24] versus 8,192 updates).
+Verified 32,768 Adam updates each, frozen teacher, changed exports,
+six teacher-free playback runs and all 3,166 failure ticks. All reached
+the grasp proxy; 15 never lifted and 12 lost dwell. Seed 42 missed
+40/50. Budget series finished; no reserved scoring. See sibling
+`scripted/lift-student-final.jsonl`.
 
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
