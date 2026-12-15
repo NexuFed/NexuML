@@ -590,6 +590,11 @@ paired stacks. Switching to the adjacent face above +40° or +30°
 scored 43/50 or 38/50. Reverse 764 changed even without switching
 in the +40° run. Neither variant advanced.
 
+On 15 selected outward slips, reopening and recentering the jaws
+improved stack successes from two to nine (eight recovered, one lost).
+Verified all 30 attempts in sibling `scripted/stack-closure-selected.jsonl`.
+This permits a fresh development comparison, not teacher qualification.
+
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
 task/model combinations without Isaac imports. Paired separated Arena
@@ -608,6 +613,12 @@ students reduced arm MAE versus the 64-update student on every
 recording. Jaw sign disagreements fell from 70 to 11/12/29 for seeds
 17/42/73. Independent Arena validation still yielded only 16/16/1
 sustained lifts per 50 starts. See sibling `scripted/lift-student-errors.jsonl`.
+
+Seed 17 demonstration initialization: 2,520 offline updates yielded
+4/50 sustained lifts. After 2,048 online updates the student reached
+12/50, below the uninitialized 16/50 (paired −8 points [−22, 6]).
+Verified strict weight transfer, unchanged teacher, export, teacher-free
+playback and 9,999 failure ticks. See `scripted/lift-student-initialized.jsonl`.
 
 NexuLibrary `57a62a4`: ACT on these PPO demonstrations at 4,070 updates
 scored 19/50, 22/50 and 31/50 (48% mean). Paired gain versus ACT-208
