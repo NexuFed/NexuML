@@ -576,6 +576,19 @@ Verified identical weights, two-lane selective reset, exact external
 blend parity on fixed inputs and 1,680 failure ticks. Six outcomes
 differed from the exploratory simulator runs. All passed validation.
 
+The same exports passed independent separated lift. Seeds 17/42/73
+sustained 44/44/42 on benchmark, 42/42/47 on confirmation, 47/44/45
+on control, 46/40/43 on lateral and 44/44/43 on brightness, each out
+of 50. Verified 750 outcomes, 11,047 failure ticks and contact-audited
+starts. Paired lateral and brightness changes were −4.67 [−12, 2] and
+−3.33 [−8.67, 0.67] percentage points. See sibling
+`scripted/lift-overlap-reserved.jsonl`. This qualifies ACT for simulated
+lift correction. Strict initialization from the trainer checkpoint on
+a different recording subset restored 194 tensors including eight
+normalization buffers. Fresh Adam had no state and LR 0.00001.
+Twelve CPU ticks including selective reset matched the deployed package
+within 1.49e−8 with identical jaw signs.
+
 NexuLibrary `14100ba`, `fc50f4a`: on 550–599 shallower stacking
 targets scored 42 and 40 paired wins versus 44 unchanged. On 650–699
 descent tolerances 12/6/3 mm each scored the same 47 paired wins.
@@ -597,8 +610,9 @@ This permits a fresh development comparison, not teacher qualification.
 
 On 800–849, closure recovery reached 45/50 paired versus 44/50
 unchanged (+2 points [−4, 10]). Two retries recovered failures;
-one untriggered start regressed. The 850–899 recheck must pass before
-using the new reserved ranges 11200–11249, 11300–11349 and 11400–11449.
+one untriggered start regressed. The 850–899 recheck passed at 49/50
+versus 47/50 (+4 points [0, 10]). All three retries succeeded, adding
+two paired successes. See sibling `scripted/stack-closure-recheck.jsonl`.
 
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
@@ -607,6 +621,14 @@ supports two or four prompts per reset and independent playback order
 selection (`NEXUML_SO101_SPACED=1`). Placement, curriculum and Arena
 selection: 118 passed, 13 skipped. This checks configuration, not
 physical instruction-following quality.
+
+At development seed 450, the same four-prompt SmolVLA package
+(`9b9e5e6d74f7e2f4cda6ed423ddec8c17b3b86e9134bbbbdac0be87a2b4d45cb`)
+ran all four orders for eight headless playback ticks apiece. Arena
+verified instruction, order and policy context on 1,440 ticks across
+control, +10 mm red shift and +10% brightness, checking both cameras
+on the first tick of each prompt. All 12 attempts timed out on this
+single matched layout. No physical instruction success.
 
 NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
 219/224 collection starts and 8/8 validation starts. Verified all 8,869
