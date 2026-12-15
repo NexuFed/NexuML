@@ -59,6 +59,7 @@ class TorchLoaderBackend:
             else None,
             collate_fn=_collate_tensordict,
             drop_last=False,
+            generator=module.train_generator if split == "train" else None,
             persistent_workers=module.loader_spec.persistent_workers
             and module.loader_spec.num_workers > 0,
             prefetch_factor=module.loader_spec.prefetch_factor

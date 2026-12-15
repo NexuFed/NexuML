@@ -910,6 +910,9 @@ def local_fit(
     state_scope: _StateScope | None = None,
     sample_scope: SampleScope | None = None,
     sample_view: SampleView | None = None,
+    batch_size: int | None = None,
+    learning_rate: float | None = None,
+    sampler_seed: int | None = None,
     environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
     environment_sampling: EnvironmentSamplingSpec | None = None,
     additional_objective: AdditionalObjective | None = None,
@@ -929,6 +932,8 @@ def local_fit(
     For supervised sample fits, pass the locally authorized ``sample_scope`` and
     requested ``sample_view`` instead of ``local_data``. An epoch budget may also
     include a step cap. A step-only budget must finish exactly.
+    Explicit ``batch_size`` and ``learning_rate`` replace recipe defaults.
+    ``sampler_seed`` can set sample-loader randomness independently of ``seed``.
     A trusted ``additional_objective`` may contribute a differentiable scalar loss.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
@@ -949,6 +954,19 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if any(value is not None for value in (batch_size, learning_rate, sampler_seed)):
+        if not samples or interactive or _sample_continuation is not None:
+            raise ValueError("Batch size, learning rate and sampler seed require a sample view")
+        if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
+            raise ValueError("Sample fit batch size must be a positive integer")
+        if learning_rate is not None and (
+            type(learning_rate) not in (int, float) or not 0 < learning_rate < math.inf
+        ):
+            raise ValueError("Sample fit learning rate must be finite and positive")
+        if sampler_seed is not None and (
+            type(sampler_seed) is not int or not 0 <= sampler_seed < 2**64
+        ):
+            raise ValueError("Sampler seed must be an unsigned 64-bit integer")
     if additional_objective is not None and (
         not callable(additional_objective) or interactive or _sample_continuation is not None
     ):
@@ -1024,6 +1042,9 @@ def local_fit(
             sample_view,
             _sample_continuation,
             additional_objective,
+            batch_size,
+            learning_rate,
+            sampler_seed,
         )
 
 
@@ -1096,6 +1117,9 @@ def _fit_dataset(
     sample_view,
     sample_continuation,
     additional_objective,
+    batch_size,
+    learning_rate,
+    sampler_seed,
 ):
     if sample_view is not None:
         scheduler = trusted_recipe.training.scheduler
@@ -1130,6 +1154,15 @@ def _fit_dataset(
         }
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
+    if batch_size is not None:
+        scenario.data.loader.batch_size = batch_size
+        scenario.training.batch_size = batch_size
+    if learning_rate is not None:
+        scenario.training.lr = learning_rate
+        scenario.training.optimizer.kwargs = {
+            **scenario.training.optimizer.kwargs,
+            "lr": learning_rate,
+        }
     prefix = "pipeline." if scope == "actor" else ""
     if scope == "actor":
         # The dataset trainer owns the neural pipeline. Adapter/processor state stays in the base.
@@ -1165,6 +1198,11 @@ def _fit_dataset(
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
         session.lightning_module.additional_objective = additional_objective
+        if sample_view is not None:
+            session.lightning_module.mean_train_batches = True
+            loader_seed = seed if sampler_seed is None else sampler_seed
+            if sample_continuation is None:
+                session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
         if sample_view is None:
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
@@ -1234,6 +1272,15 @@ def _fit_dataset(
             fit_receipt = {
                 "stop_reason": "step_limit" if hit_steps else "epoch_limit",
                 "lr_changes": consumption.lr_changes,
+                "batch_size": session.data_module.loader_spec.batch_size,
+                "shuffle": session.data_module.loader_spec.shuffle_train,
+                "sampler_seed": loader_seed if sample_continuation is None else None,
+                "loss_reduction": "batch_mean",
+                "overrides": {
+                    key: value
+                    for key, value in (("batch_size", batch_size), ("learning_rate", learning_rate))
+                    if value is not None
+                },
             }
         updated = dict(state)
         updated.update(
@@ -1263,7 +1310,7 @@ def _fit_dataset(
             "model_manifest": expected,
             "updated_tensor_sha256": _state_hash(updated),
             "data_hash": data_hash,
-            "fit_config_hash": _hash(lower_model(training)),
+            "fit_config_hash": _hash(lower_model(scenario.training)),
             "implementation_sha256": implementation,
             **fit_receipt,
         },
@@ -1357,61 +1404,3 @@ def evaluate_view(
         len(view.indices),
         {"base": expected["base"], "split": view.split, "view_sha256": view.sha256, "seed": seed},
     )
-
-
-class BoundedSampleSession:
-    """Reuse an installed recipe while each operation owns a fresh trainer and data view."""
-
-    def __init__(self, recipe: ScenarioSpec, *, device: str = "cpu") -> None:
-        _check_recipe(recipe, sample_view=True)
-        self._recipe: ScenarioSpec | None = recipe.model_copy(deep=True)
-        self._device = device
-
-    @property
-    def recipe(self) -> ScenarioSpec:
-        """Installed recipe for the bounded operations.
-
-        Raises:
-            RuntimeError: If the session is closed.
-        """
-        if self._recipe is None:
-            raise RuntimeError("The bounded session is closed")
-        return self._recipe
-
-    def __enter__(self) -> BoundedSampleSession:
-        if self._recipe is None:
-            raise RuntimeError("The bounded session is closed")
-        return self
-
-    def __exit__(self, *_exc_info) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self._recipe = None
-
-    def fit_view(
-        self,
-        *,
-        initial_tensors: Mapping[str, torch.Tensor],
-        model_manifest: Mapping[str, Any],
-        view: SampleView,
-        sample_scope: SampleScope,
-        budget: Mapping[str, int],
-        seed: int,
-        optimizer_mode: str = "reset",
-        trainable_names: tuple[str, ...] | None = None,
-        additional_objective: AdditionalObjective | None = None,
-    ) -> LocalFitResult:
-        return local_fit(
-            trusted_recipe=self.recipe,
-            initial_tensors=initial_tensors,
-            model_manifest=model_manifest,
-            sample_view=view,
-            sample_scope=sample_scope,
-            budget=budget,
-            seed=seed,
-            device=self._device,
-            optimizer_mode=optimizer_mode,
-            trainable_names=trainable_names,
-            additional_objective=additional_objective,
-        )

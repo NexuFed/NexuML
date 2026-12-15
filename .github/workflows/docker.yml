@@ -130,12 +130,12 @@ jobs:
           import nexuml
           import nexuml_library
           import torch
-          from nexuml.training import AdditionalObjective, NexuSession, evaluate_view
+          from nexuml.training import AdditionalObjective, evaluate_view, local_fit
 
           assert sys.version_info[:2] == tuple(map(int, os.environ["EXPECTED_PYTHON"].split(".")))
           assert os.environ["NEXUML_CUDA_VERSION"] == os.environ["EXPECTED_CUDA"]
           assert torch.version.cuda == ".".join(os.environ["EXPECTED_CUDA"].split(".")[:2])
-          assert callable(NexuSession.bounded) and callable(evaluate_view)
+          assert callable(local_fit) and callable(evaluate_view)
           assert not any(importlib.util.find_spec(name) for name in ("isaaclab", "isaacsim", "lerobot", "mujoco"))
           PY
               uv pip check

@@ -17,7 +17,7 @@ import sys
 
 from nexuml.core.compiler import compile
 from nexuml.core.scenario_loader import load_scenario_file
-from nexuml.training import NexuSession, SampleScope, SampleView, evaluate_view, local_fit_manifest
+from nexuml.training import SampleScope, SampleView, evaluate_view, local_fit, local_fit_manifest
 
 recipe = load_scenario_file(sys.argv[1]).scenario
 revision = sys.argv[2]
@@ -29,15 +29,15 @@ test_scope = SampleScope(revision, "test", frozenset({0, 1}))
 train_view = SampleView(revision, "train", (2, 0, 1))
 test_view = SampleView(revision, "test", (0, 1))
 
-with NexuSession.bounded(recipe) as session:
-    result = session.fit_view(
-        initial_tensors=base,
-        model_manifest=local_fit_manifest(recipe, base, sample_scope=train_scope),
-        view=train_view,
-        sample_scope=train_scope,
-        budget={"epochs": 1},
-        seed=42,
-    )
+result = local_fit(
+    trusted_recipe=recipe,
+    initial_tensors=base,
+    model_manifest=local_fit_manifest(recipe, base, sample_scope=train_scope),
+    sample_view=train_view,
+    sample_scope=train_scope,
+    budget={"epochs": 1},
+    seed=42,
+)
 
 report = evaluate_view(
     recipe,
@@ -56,6 +56,9 @@ state and resets optimizer and scheduler. Use `{"steps": n}` for an exact update
 count or add `steps` to an epoch budget as a cap. Eligible samples count distinct
 assigned positions. Actual visits include repeats and the last partial batch.
 The receipt records learning-rate changes and the stop reason.
+Pass `batch_size` or `learning_rate` to override the installed defaults.
+`sampler_seed` controls shuffle independently from the operation seed. The report
+records effective batch size, shuffle, overrides and batch-mean training loss.
 
 The recipe keeps its fit-start and train-epoch hooks. Validation, standalone
 finalization, checkpointing and exports do not run inside a bounded fit.

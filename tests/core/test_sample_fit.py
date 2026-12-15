@@ -163,6 +163,26 @@ def test_each_budget_uses_only_view_and_counts_partial_batch(
     )
 
 
+def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args):
+    scenario = request_args["trusted_recipe"]
+    scenario.data.loader.shuffle_train = True
+    rows = request_args["sample_view"].indices
+    sampler_seed = 2**63 + 321
+    loader = torch.utils.data.DataLoader(
+        rows, batch_size=3, shuffle=True, generator=torch.Generator().manual_seed(sampler_seed)
+    )
+    expected_order = [value for _ in range(2) for batch in loader for value in batch.tolist()]
+
+    fit = local_fit(**request_args, batch_size=3, learning_rate=0.005, sampler_seed=sampler_seed)
+    assert RowDataset.reads == [rows[0], *expected_order]
+    assert fit.metrics["optimizer_steps"] == 4
+    assert fit.provenance["batch_size"] == 3
+    assert fit.provenance["sampler_seed"] == sampler_seed
+    assert fit.provenance["lr_changes"][0]["rates"] == [0.005]
+    assert fit.provenance["overrides"] == {"batch_size": 3, "learning_rate": 0.005}
+    assert scenario.training.batch_size != 3 and scenario.training.lr != 0.005
+
+
 def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     request_args, tmp_path, monkeypatch
 ):
@@ -230,9 +250,9 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     ],
 )
 def test_bounded_additional_objective_matches_independent_gradient(request_args, device):
-    scenario = request_args.pop("trusted_recipe")
+    scenario = request_args["trusted_recipe"]
     scenario.training.optimizer = OptimizerSpec(factory="torch.optim:SGD", kwargs={})
-    request_args["view"] = request_args.pop("sample_view")
+    request_args["device"] = device
     request_args["budget"] = {"steps": 2}
     base = {name: tensor.clone() for name, tensor in request_args["initial_tensors"].items()}
     target = {name: tensor + 0.1 for name, tensor in base.items()}
@@ -249,18 +269,17 @@ def test_bounded_additional_objective_matches_independent_gradient(request_args,
             )
         )
 
-    with NexuSession.bounded(scenario, device=device) as session:
-        ordinary = session.fit_view(**request_args)
-        zero = session.fit_view(
-            **request_args, additional_objective=lambda p: sum(v.sum() * 0 for v in p.values())
-        )
-        fitted = session.fit_view(**request_args, additional_objective=objective)
+    ordinary = local_fit(**request_args)
+    zero = local_fit(
+        **request_args, additional_objective=lambda p: sum(v.sum() * 0 for v in p.values())
+    )
+    fitted = local_fit(**request_args, additional_objective=objective)
 
     reference = compile(scenario)
     reference.load_state_dict(base)
     optimizer = reference.create_optimizer()
     data = Rows().build()
-    indices = request_args["view"].indices
+    indices = request_args["sample_view"].indices
     for batch in (indices[:4], indices[4:]):
         features, labels = zip(*(data[index] for index in batch), strict=True)
         outputs, _ = reference(torch.stack(features), torch.stack(labels))
@@ -324,28 +343,21 @@ def test_invalid_additional_objective_results_fail(request_args, objective):
         local_fit(**request_args, additional_objective=objective)
 
 
-def test_bounded_session_rechecks_base_and_closes(request_args):
-    scenario = request_args.pop("trusted_recipe")
-    request_args["view"] = request_args.pop("sample_view")
-    with NexuSession.bounded(scenario) as session:
-        first = session.fit_view(**request_args)
-        second_args = {
-            **request_args,
-            "initial_tensors": first.updated_tensors,
-            "view": SampleView("rows-v1", "train", (6, 5)),
-        }
-        with pytest.raises(ValueError, match="approved base"):
-            session.fit_view(**second_args)
-        second_args["model_manifest"] = local_fit_manifest(scenario, first.updated_tensors)
-        second = session.fit_view(**second_args)
-        assert second.metrics["eligible_samples"] == 2
-        assert (
-            second.provenance["model_manifest"]["base"]
-            != first.provenance["model_manifest"]["base"]
-        )
-    session.close()
-    with pytest.raises(RuntimeError, match="closed"):
-        session.fit_view(**request_args)
+def test_each_bounded_fit_rechecks_base(request_args):
+    first = local_fit(**request_args)
+    second_args = {
+        **request_args,
+        "initial_tensors": first.updated_tensors,
+        "sample_view": SampleView("rows-v1", "train", (6, 5)),
+    }
+    with pytest.raises(ValueError, match="approved base"):
+        local_fit(**second_args)
+    second_args["model_manifest"] = local_fit_manifest(
+        request_args["trusted_recipe"], first.updated_tensors
+    )
+    second = local_fit(**second_args)
+    assert second.metrics["eligible_samples"] == 2
+    assert second.provenance["model_manifest"]["base"] != first.provenance["model_manifest"]["base"]
 
 
 def test_unsupported_scheduler_is_rejected_before_learning(request_args):

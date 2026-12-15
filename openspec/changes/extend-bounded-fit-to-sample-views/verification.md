@@ -15,6 +15,20 @@ Standalone training suites: 20 passed, 2 skipped. The focused objective suite
 passed all eight tests, including the numerical gradient reference on CUDA.
 The native simulator skips do not establish Isaac platform qualification.
 
+The bounded `local_fit` entry now owns the fit lifecycle directly. Its
+sample-fit tests cover independent sampler seed, two shuffled epochs,
+partial batches, explicit batch size and learning rate, and the same
+fresh-process continuation check. The bounded sample and local-fit
+suites passed 114 tests. The training loss for a bounded sample fit is
+the mean over its completed batches.
+
+Dry-run resolution succeeded for both published training Docker profiles
+(CUDA 12.8 and 13.2) and the Isaac overlay (CUDA 13.0). The Dockerfiles
+resolve from compatible declarations and record installed inventories.
+The host had insufficient free disk for a clean image rebuild; the
+resolver checks and 16 packaging tests do not establish image/device
+qualification.
+
 ## Earlier sample-view results
 
 The NexuLibrary CIFAR-10 GroupNorm ResNet-18 reference read official local data,

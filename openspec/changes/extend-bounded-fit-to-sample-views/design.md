@@ -30,14 +30,14 @@ Public images provide compatible generic training or robotics dependencies. Oper
 
 ### Bounded operations
 
-- Offer a public bounded-session context using `NexuSession` and the existing learning module. Illustrative target:
+- Use `local_fit` as the bounded entry point. It owns a fresh `NexuSession` and the existing learning module within each call:
 
   ```python
-  with NexuSession.bounded(installed_recipe, device=device) as session:
-      result = session.fit_view(initial_tensors=base, model_manifest=manifest,
-                                view=train_view, budget=Epochs(1),
-                                optimizer_mode="reset", seed=seed)
-  report = evaluate_view(installed_recipe, accepted_snapshot, held_out_view, seed=eval_seed)
+  result = local_fit(trusted_recipe=installed_recipe, initial_tensors=base,
+                     model_manifest=manifest, sample_view=train_view, sample_scope=train_scope,
+                     budget={"epochs": 1}, device=device, seed=seed)
+  report = evaluate_view(installed_recipe, snapshot, held_out_view, sample_scope=test_scope,
+                         model_manifest=test_manifest, seed=eval_seed)
   ```
 
   Keep one public bounded operation per supported input and migrate the provisional API in place. Share the existing finite-value, key and role checks. Authorize sample views independently of episode sources. A new operation rebinds and validates the incoming base atomically. No separate unguarded setter for a half-initialized session.

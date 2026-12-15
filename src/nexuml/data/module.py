@@ -50,6 +50,7 @@ class NexuDataModule(L.LightningDataModule):
         self._val_ds: NexuDataset | Subset | None = None
         self._test_ds: NexuDataset | Subset | None = None
         self.episode_schedule: EpisodeSchedule | None = None
+        self.train_generator: torch.Generator | None = None
 
     def restrict_to_samples(self, split: SampleSplit, indices: tuple[int, ...]) -> None:
         """Bind an ordered split-relative view before making loaders.
