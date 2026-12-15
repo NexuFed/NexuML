@@ -163,7 +163,7 @@ def test_each_budget_uses_only_view_and_counts_partial_batch(
     )
 
 
-def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args):
+def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args, monkeypatch):
     scenario = request_args["trusted_recipe"]
     scenario.data.loader.shuffle_train = True
     rows = request_args["sample_view"].indices
@@ -172,10 +172,20 @@ def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args):
         rows, batch_size=3, shuffle=True, generator=torch.Generator().manual_seed(sampler_seed)
     )
     expected_order = [value for _ in range(2) for batch in loader for value in batch.tolist()]
+    batch_losses = []
+    train_step = NexuLightningModule.training_step
+
+    def observe_loss(module, batch, batch_idx):
+        output = train_step(module, batch, batch_idx)
+        batch_losses.append(output["batch_losses"]["loss"])
+        return output
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", observe_loss)
 
     fit = local_fit(**request_args, batch_size=3, learning_rate=0.005, sampler_seed=sampler_seed)
     assert RowDataset.reads == [rows[0], *expected_order]
     assert fit.metrics["optimizer_steps"] == 4
+    assert fit.metrics["train/loss"] == pytest.approx(sum(batch_losses) / 4)
     assert fit.provenance["batch_size"] == 3
     assert fit.provenance["sampler_seed"] == sampler_seed
     assert fit.provenance["lr_changes"][0]["rates"] == [0.005]
@@ -390,12 +400,14 @@ def test_scheduler_progress_is_operation_relative(request_args):
     assert schedule[0]["rates"][0] * 0.5 == schedule[1]["rates"][0]
 
 
-def test_private_adam_continuation_uses_new_base_and_keeps_cumulative_state(
-    request_args, tmp_path, monkeypatch
+@pytest.mark.parametrize("optimizer_name", ["Adam", "AdamW"])
+def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
+    request_args, tmp_path, monkeypatch, optimizer_name
 ):
     from nexuml.training import sample_checkpoint_store
 
     scenario = request_args["trusted_recipe"]
+    scenario.training.optimizer = OptimizerSpec(factory=f"torch.optim:{optimizer_name}", kwargs={})
     scenario.training.scheduler = SchedulerSpec(
         factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
     )
@@ -411,6 +423,8 @@ def test_private_adam_continuation_uses_new_base_and_keeps_cumulative_state(
         "initial_tensors": next_base,
         "model_manifest": local_fit_manifest(scenario, next_base),
     }
+    if optimizer_name == "AdamW":
+        next_args["sample_view"] = SampleView("rows-v1", "train", (3, 5, 6, 0, 7))
     with monkeypatch.context() as patch:
         original_step = NexuLightningModule.training_step
         entered = []
@@ -464,13 +478,16 @@ def test_private_adam_continuation_uses_new_base_and_keeps_cumulative_state(
 import sys
 from pathlib import Path
 from safetensors.torch import load_file, save_file
-from nexuml.core.types import SchedulerSpec
-from nexuml.training import SampleCheckpointStore, fit_sample_checkpoint, local_fit_manifest
+from nexuml.core.types import OptimizerSpec, SchedulerSpec
+from nexuml.training import (
+    SampleCheckpointStore, SampleView, fit_sample_checkpoint, local_fit_manifest,
+)
 from test_sample_fit import _sample_request
 
-root, previous = Path(sys.argv[1]), sys.argv[2]
+root, previous, optimizer_name = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 args = _sample_request(root)
 recipe = args["trusted_recipe"]
+recipe.training.optimizer = OptimizerSpec(factory=f"torch.optim:{optimizer_name}", kwargs={})
 recipe.training.scheduler = SchedulerSpec(
     factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
 )
@@ -480,6 +497,8 @@ args.update(
     model_manifest=local_fit_manifest(recipe, base),
     budget={"epochs": 1},
 )
+if optimizer_name == "AdamW":
+    args["sample_view"] = SampleView("rows-v1", "train", (3, 5, 6, 0, 7))
 store = SampleCheckpointStore(root / "private")
 result, successor = fit_sample_checkpoint(**args, previous=store.load(previous))
 save_file(result.updated_tensors, str(root / "restored.safetensors"))
@@ -487,6 +506,7 @@ store.stage(successor, expected_previous=previous)
 """,
             str(tmp_path),
             current,
+            optimizer_name,
         ],
         cwd=Path(__file__).resolve().parent,
         env={**os.environ, "OMP_NUM_THREADS": "2"},
@@ -561,7 +581,7 @@ store.stage(successor, expected_previous=previous)
 
 
 def test_private_continuation_rejects_an_unqualified_profile_before_data_reads(request_args):
-    with pytest.raises(ValueError, match="whole ordered CPU Adam/StepLR"):
+    with pytest.raises(ValueError, match="whole ordered CPU Adam or AdamW epochs"):
         fit_sample_checkpoint(**request_args, previous=None)
     assert RowDataset.reads == []
 

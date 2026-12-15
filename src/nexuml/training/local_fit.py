@@ -311,6 +311,8 @@ class LocalFitResult:
 class _Consumption(L.Callback):
     def __init__(self, *, record_lr: bool = False, record_epochs: bool = False):
         self.samples = 0
+        self.batches = 0
+        self.loss_totals: dict[str, float] = {}
         self.record_lr = record_lr
         self.record_epochs = record_epochs
         self.lr_changes: list[dict[str, Any]] = []
@@ -333,6 +335,9 @@ class _Consumption(L.Callback):
             raise ValueError("Local fit produced a nonfinite loss")
         size = batch[0].batch_size[0]
         self.samples += size
+        self.batches += 1
+        for key, value in outputs.get("batch_losses", {}).items():
+            self.loss_totals[key] = self.loss_totals.get(key, 0.0) + value
         if self.record_epochs:
             epoch = trainer.current_epoch
             self.epoch_windows[epoch] = self.epoch_windows.get(epoch, 0) + size
@@ -1074,19 +1079,19 @@ def fit_sample_checkpoint(
     _check_recipe(trusted_recipe, sample_view=True)
     _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
     _require_manifest(model_manifest)
-    _validate_profile(trusted_recipe, budget, "cpu")
+    profile = _validate_profile(trusted_recipe, budget, "cpu")
     continuation = _SampleContinuation(
         previous,
         _hash(
             {
                 "recipe": lower_model(trusted_recipe),
                 "actor": model_manifest["manifest"],
-                "sample_view": sample_view.sha256,
+                "source_revision": sample_view.source_revision,
+                "split": sample_view.split,
                 "source_metadata": sample_scope.identity_sha256,
-                "torch": str(torch.__version__),
-                "lightning": L.__version__,
             }
         ),
+        profile,
     )
     result = local_fit(
         trusted_recipe=trusted_recipe,
@@ -1199,7 +1204,7 @@ def _fit_dataset(
         _apply_trainable_scope(session.pipeline, trainable)
         session.lightning_module.additional_objective = additional_objective
         if sample_view is not None:
-            session.lightning_module.mean_train_batches = True
+            session.lightning_module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
             if sample_continuation is None:
                 session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
@@ -1223,17 +1228,19 @@ def _fit_dataset(
         if not steps:
             raise ValueError("Local fit executed no optimizer updates")
         metrics = {"optimizer_steps": float(steps)}
-        for key, value in session.trainer.callback_metrics.items():
-            if (
-                key == "train/loss"
-                or additional_objective is not None
-                and key
-                in {
-                    "train/loss/auxiliary",
-                    "train/loss/total",
-                }
-            ):
-                metrics[key] = float(value)
+        if sample_view is not None:
+            metrics.update(
+                (f"train/{key}", consumption.loss_totals[key] / consumption.batches)
+                for key in ("loss", "loss/auxiliary", "loss/total")
+                if key in consumption.loss_totals
+            )
+        else:
+            reported = session.trainer.callback_metrics
+            metrics.update(
+                (key, float(reported[key]))
+                for key in ("train/loss", "train/loss/auxiliary", "train/loss/total")
+                if key in reported
+            )
         fit_receipt = {}
         if sample_view is None:
             metrics["consumed_windows"] = float(consumption.samples)

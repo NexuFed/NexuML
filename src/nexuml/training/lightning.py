@@ -73,7 +73,7 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
-        self.mean_train_batches = False
+        self.capture_batch_losses = False
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
@@ -177,11 +177,6 @@ class NexuLightningModule(L.LightningModule):
                 f"train/{name}",
                 val,
                 prog_bar=self._should_show_in_progress_bar("train", name),
-                **(
-                    {"on_step": False, "on_epoch": True, "batch_size": 1}
-                    if self.mean_train_batches
-                    else {}
-                ),
             )
 
         # Log pipeline metrics (e.g. adaptive_scale) to tensorboard/logger
@@ -198,6 +193,8 @@ class NexuLightningModule(L.LightningModule):
                 prog_bar=self._should_show_in_progress_bar("train", metric_name),
             )
 
+        if self.capture_batch_losses:
+            return {"loss": loss, "batch_losses": loss_dict}
         return loss
 
     def validation_step(self, batch, batch_idx):

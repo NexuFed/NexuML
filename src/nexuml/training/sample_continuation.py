@@ -1,4 +1,4 @@
-"""Private fit-boundary state for the ordered CPU Adam/StepLR profile."""
+"""Private fit-boundary state for ordered CPU Adam and AdamW with StepLR."""
 
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ import numpy as np
 import torch
 
 
-_PROFILE = "ordered-cpu-adam-steplr-v1"
+_PROFILES = {
+    torch.optim.Adam: "ordered-cpu-adam-steplr-v2",
+    torch.optim.AdamW: "ordered-cpu-adamw-steplr-v2",
+}
 _SLOTS = ("step", "exp_avg", "exp_avg_sq")
 
 
@@ -33,31 +36,36 @@ class SampleCheckpoint:
 def _validate_profile(recipe, budget, device):
     loader = recipe.data.loader
     training = recipe.training
+    optimizer_type = training.optimizer.resolve()
     if (
         device != "cpu"
         or set(budget) != {"epochs"}
         or loader.shuffle_train
         or loader.num_workers
         or loader.weighted_sampling
-        or training.optimizer.resolve() is not torch.optim.Adam
+        or optimizer_type not in _PROFILES
         or training.scheduler.resolve() is not torch.optim.lr_scheduler.StepLR
         or training.scheduler.warmup is not None
         or set(training.optimizer.kwargs) - {"lr", "betas", "eps", "weight_decay"}
         or set(training.scheduler.kwargs) - {"step_size", "gamma"}
     ):
-        raise ValueError("Private continuation requires whole ordered CPU Adam/StepLR epochs")
+        raise ValueError(
+            "Private continuation requires whole ordered CPU Adam or AdamW epochs with StepLR"
+        )
+    return _PROFILES[optimizer_type]
 
 
 class _SampleContinuation(L.Callback):
-    def __init__(self, previous, identity):
+    def __init__(self, previous, identity, profile):
         self.previous: SampleCheckpoint | None = previous
         self.successor: SampleCheckpoint | None = None
         self.identity = identity
+        self.profile = profile
         self.implementation = None
         checkpoint = self.previous
         if checkpoint is not None and (
             type(checkpoint) is not SampleCheckpoint
-            or checkpoint.profile != _PROFILE
+            or checkpoint.profile != profile
             or checkpoint.contract_sha256 != identity
             or type(checkpoint.epochs) is not int
             or type(checkpoint.steps) is not int
@@ -73,13 +81,12 @@ class _SampleContinuation(L.Callback):
             raise ValueError("Private sample learner implementation changed")
         self.implementation = fingerprint
 
-    @staticmethod
-    def _installed(trainer, module):
+    def _installed(self, trainer, module):
         (optimizer,) = trainer.optimizers
         (scheduler_config,) = trainer.lr_scheduler_configs
         scheduler = scheduler_config.scheduler
         if (
-            type(optimizer) is not torch.optim.Adam
+            _PROFILES.get(type(optimizer)) != self.profile
             or type(scheduler) is not torch.optim.lr_scheduler.StepLR
             or scheduler_config.interval != "epoch"
             or len(optimizer.param_groups) != 1
@@ -187,7 +194,7 @@ class _SampleContinuation(L.Callback):
             raise ValueError("Cannot continue a nonfinite learning rate")
         assert self.implementation is not None
         self.successor = SampleCheckpoint(
-            profile=_PROFILE,
+            profile=self.profile,
             contract_sha256=self.identity,
             implementation_sha256=self.implementation,
             epochs=epochs,
