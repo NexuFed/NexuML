@@ -589,6 +589,24 @@ normalization buffers. Fresh Adam had no state and LR 0.00001.
 Twelve CPU ticks including selective reset matched the deployed package
 within 1.49e−8 with identical jaw signs.
 
+NexuLibrary `b404390`, `12cdc8c`: 64 matched ACT/PPO starts gave
+59 autonomous and 63 takeover successes (five gains, one loss).
+Checked 7,277 commands and retained 1,532 eligible teacher frames from
+63 successful suffixes. The 1,000-update IK-only control scored 47/50.
+See `scripted/lift-correction-round1.jsonl` and `scripted/lift-ik-control1.jsonl`.
+This measures scheduled simulated assistance, not human intervention
+or improvement after repeated aggregation.
+
+NexuLibrary `8926c26`: trained an independent five-action arm residual
+over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
+six entries each to 2,048 steps; all moments finite. Checkpoint
+`35487070caec7362ab846d48ec318c2f11d0fadc560840c3470ca7687187a510`
+and package `e33fb844472c828940b4df9a98051d14f8415ae07fd59ee5acd0e4fdfd9063a3`
+matched on all actor tensors. Training and Arena composition agreed
+within 1e−6 over 12 recorded ticks on two lanes including a selective
+reset. Maximum absolute normalized arm change 0.007172; jaw unchanged.
+This checks composition; independent recovery needs the paired reports.
+
 NexuLibrary `14100ba`, `fc50f4a`: on 550–599 shallower stacking
 targets scored 42 and 40 paired wins versus 44 unchanged. On 650–699
 descent tolerances 12/6/3 mm each scored the same 47 paired wins.
@@ -628,6 +646,13 @@ kept all eight validation pairs at 9300–9307. Verified alignment on
 14,442 raw ticks and exact LeRobot/Lance agreement on 13,916 windows
 with 50-command targets. Only the two canonical instructions were
 recorded. See `scripted/stack-paired-cohort.jsonl` and `curriculum-controls.md`.
+
+NexuLibrary `a2a0ce9`, `c83249a`: forward-only separated ACT uses
+the forward member of each accepted pair, with no instruction index.
+LeRobot and Lance matched all 6,967 eight-command windows against
+6,165 training and 802 validation frames, including padding and source
+membership. Curriculum, residual, placement and Arena selection:
+123 passed, 13 skipped. Dataset parity does not qualify learned stacking.
 
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
