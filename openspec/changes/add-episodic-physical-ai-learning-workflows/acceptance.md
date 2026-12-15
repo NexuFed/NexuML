@@ -917,6 +917,10 @@ Reference-relative PPO (`raysubmit_KRm66gERGsUiX5wR`) scored 0/50
 at both budgets. The final policy failed by tick 73 of 464 on every
 start. Verified 100 outcomes, both actor exports and all 14 optimizer
 entries. Below 40/50; 12.13 remains open.
+Direct yaw-rate PPO (`raysubmit_MRvbbHQPeuAQQVb4`) scored 0/50
+at both budgets. Falls fell from 26 to 19; every final survivor
+missed both velocity limits. Verified 100 outcomes, restoration,
+optimizer counters and both exports. No repeats; 12.12 stays open.
 
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
@@ -1049,6 +1053,13 @@ Visual PPO refinement (`c21cbd7`): 1,048,576 extra visits from the
 seed-17 student dropped validation from 42/50 to 0/50, −84 points
 [−94, −74]. Verified optimizer counts, eight changed exported tensors,
 separate playback and 6,000 failed ticks. No repeats or reserved scoring.
+
+Distillation refinement (`scripted/lift-visual-refine-distillation-17.jsonl`)
+reached 47/50 without the teacher, versus 42/50 before refinement
+(paired +10 points [0, 20]). Verified all 8,192 updates, unchanged
+teacher, exported student, 360 failed ticks and separate playback.
+Seed 17 clears the repeat threshold. 13.5 still needs all three seeds
+and independent qualification.
 
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
