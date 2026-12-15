@@ -705,6 +705,14 @@ and selective-reset export parity. No repeats or scoring-suite use.
 The next comparison changes coverage with 1,024 fresh forward attempts,
 an equal-update endpoint and a nine-pass endpoint. Task 8.4 remains open.
 
+NexuLibrary `8102319`: 987/1,024 eligible forward demonstrations,
+100,299 matching reader windows including validation. Seed 17 scored
+0/50 at 6,936 updates and 14/50 at 111,934 (+28 points [16, 40]).
+Verified optimizer continuation, reset parity and 10,320 failure ticks.
+Of 38 final grasp proxies, 26 led to lifts and 14 to completed stacks.
+Nonzero success warrants the planned repeats, but 14/50 misses the
+30/50 per-seed requirement for independent scoring.
+
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
 against the released base; all 345 frozen VLM entries matched exactly.
