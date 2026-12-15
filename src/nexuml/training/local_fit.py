@@ -857,8 +857,10 @@ def _sample_rng(device, seed):
         python_state, numpy_state = random.getstate(), np.random.get_state()
         deterministic = torch.get_deterministic_debug_mode()
         benchmark = torch.backends.cudnn.benchmark
+        matmul_precision = torch.get_float32_matmul_precision()
         sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
         try:
+            torch.set_float32_matmul_precision("highest")
             random.seed(seed)
             np.random.seed(seed)
             torch.random.default_generator.manual_seed(seed)
@@ -878,6 +880,7 @@ def _sample_rng(device, seed):
             np.random.set_state(numpy_state)
             torch.set_deterministic_debug_mode(deterministic)
             torch.backends.cudnn.benchmark = benchmark
+            torch.set_float32_matmul_precision(matmul_precision)
             for key, value in env.items():
                 if value is None:
                     os.environ.pop(key, None)
@@ -1281,6 +1284,7 @@ def _fit_dataset(
                 "lr_changes": consumption.lr_changes,
                 "batch_size": session.data_module.loader_spec.batch_size,
                 "shuffle": session.data_module.loader_spec.shuffle_train,
+                "matmul_precision": torch.get_float32_matmul_precision(),
                 "sampler_seed": loader_seed if sample_continuation is None else None,
                 "loss_reduction": "batch_mean",
                 "overrides": {

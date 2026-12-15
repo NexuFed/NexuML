@@ -22,6 +22,12 @@ fresh-process continuation check. The bounded sample and local-fit
 suites passed 114 tests. The training loss for a bounded sample fit is
 the mean over its completed batches.
 
+Bounded sample fitting and inference use the highest float32 matrix
+multiplication precision and restore the caller's setting on return or
+interruption. The fit receipt records the effective setting. A standalone
+`NexuSession.test()` still uses the caller's setting. The sample and local-fit
+suites passed 115 tests in the standalone NexuML environment.
+
 Dry-run resolution succeeded for both published training Docker profiles
 (CUDA 12.8 and 13.2) and the Isaac overlay (CUDA 13.0). The Dockerfiles
 resolve from compatible declarations and record installed inventories.

@@ -210,10 +210,13 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     python_rng = random.getstate()
     numpy_rng = np.random.get_state()
     torch_rng = torch.random.get_rng_state()
+    precision = torch.get_float32_matmul_precision()
     predictions = []
+    evaluation_precisions = []
     original_eval = NexuLightningModule._run_eval_batch
 
     def observe_prediction(module, x, y):
+        evaluation_precisions.append(torch.get_float32_matmul_precision())
         predictions.append(x["prediction"].detach().clone())
         original_eval(module, x, y)
 
@@ -230,6 +233,9 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     assert RowDataset.reads == [11, 11, 9, 10]
     assert result.samples == 3
     assert result.provenance["base"] == manifest["base"]
+    assert fitted.provenance["matmul_precision"] == "highest"
+    assert set(evaluation_precisions) == {"highest"}
+    assert torch.get_float32_matmul_precision() == precision
     assert random.getstate() == python_rng
     np.testing.assert_equal(np.random.get_state(), numpy_rng)
     assert torch.equal(torch.random.get_rng_state(), torch_rng)
@@ -245,6 +251,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     direct.pipeline.load_state_dict(snapshot, strict=True)
     direct.data_module.setup()
     (expected,) = direct.test(dataloaders=direct.data_module.val_dataloader())
+    assert evaluation_precisions[-1] == precision
     assert result.metrics["test/loss"] == pytest.approx(expected["test/loss"])
     torch.testing.assert_close(predictions[0], predictions[1][list(view.indices)])
 
@@ -625,14 +632,21 @@ def test_interrupted_fit_releases_session_and_does_not_change_base(
     base = {name: tensor.clone() for name, tensor in request_args["initial_tensors"].items()}
 
     def interrupt(module, batch, batch_idx):
+        assert torch.get_float32_matmul_precision() == "highest"
         if batch_idx == 1:
             owned.extend((weakref.ref(module), weakref.ref(module.trainer.datamodule)))
             raise error("interrupted operation")
         return original(module, batch, batch_idx)
 
     monkeypatch.setattr(NexuLightningModule, "training_step", interrupt)
-    with pytest.raises(error):
-        local_fit(**request_args)
+    original_precision = torch.get_float32_matmul_precision()
+    try:
+        torch.set_float32_matmul_precision("medium")
+        with pytest.raises(error):
+            local_fit(**request_args)
+        assert torch.get_float32_matmul_precision() == "medium"
+    finally:
+        torch.set_float32_matmul_precision(original_precision)
     gc.collect()
     assert len(owned) == 2 and all(value() is None for value in owned)
     assert all(
