@@ -614,6 +614,14 @@ one untriggered start regressed. The 850–899 recheck passed at 49/50
 versus 47/50 (+4 points [0, 10]). All three retries succeeded, adding
 two paired successes. See sibling `scripted/stack-closure-recheck.jsonl`.
 
+NexuLibrary `870668b`: independent closure recovery passed both orders on
+49/50 benchmark, 48/50 confirmation, 49/50 control and 48/50 lateral
+starts. Audited all 400 attempts, including contacts and six retries
+(`scripted/stack-closure-reserved.jsonl`). The integrated controller
+repeated all 50 reverse recheck outcomes with 47 identical durations.
+This qualifies scripted supervision, not learned stacking. Paired capture
+now accepts `--spaced` for scripted and instruction-conditioned policies.
+
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
 task/model combinations without Isaac imports. Paired separated Arena
