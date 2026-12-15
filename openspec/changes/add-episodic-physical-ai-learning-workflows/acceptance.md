@@ -914,8 +914,12 @@ Independent jaw-frame and dwell replay reproduced all 100 seed-17
 outcomes across both tasks. Three object-reach successes differed by
 one tick. Reserved suites still required for 12.2 and 12.3.
 
-Lift transfer missed object reach on seed 42 (41/50 benchmark vs 43
-required). `ad4fca4` reserves 13900–13949, 14000–14049 and 14100–14149
+Object reach lift transfer scored 679/750 (`scripted/object-reach-transfer.jsonl`).
+Seed 42 missed benchmark (41/50 vs 43 required). Checked all 8,520
+failure ticks: 45 never reached 2 cm, 26 missed the five-tick hold.
+12.3 remains open. Dedicated open-jaw capture yielded 229/256 eligible
+training and 8/8 successful test episodes.
+`ad4fca4` reserves 13900–13949, 14000–14049 and 14100–14149
 for dedicated fits. Verified 250 contact resets and training exclusion.
 Curriculum and evaluation tests: 77 passed, 9 skipped.
 
