@@ -434,6 +434,23 @@ evaluation tests: 138 passed, 16 skipped. The ACT lift recipe is in
 42/50 archived. That CLI run had no episode logger; retain the result
 and compare instrumented runs before deciding 12.5.
 
+The instrumented seed-17 ACT confirmation matched the archived count
+(42/50) but changed six outcomes on matched starts: three gains and
+three losses, paired difference 0 points [−10, 10]. Verified 960 failure
+ticks and policy hashes. Receipt SHA-256
+`8e1c969a40e1da6455f3f310c827b6180f8713ff7105c994fafbe44a8186e869`.
+The first seed-42 attempt exhausted CUDA texture memory.
+
+Lift ACT transferred to object reach on 46/50 validation starts (first
+screen without receipt) and pre-grasp on 8/50 (all 5,009 failure ticks
+verified). Separate pre-grasp IK capture yielded 256/256 training and
+8/8 test successes. Both readers matched all 5,720 windows.
+NexuLibrary `b601366` adds push collection, ACT
+and evaluation. All 250 reset contact checks passed after replacing
+invalid narrow-strip layouts before scoring. All 2,050 held-out seeds
+were excluded from training. Task, bounded PPO and evaluation checks:
+146 passed, 16 skipped. These do not qualify learned control.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
