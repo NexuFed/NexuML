@@ -219,6 +219,71 @@ absolute command change per window 0.000391–2.0). Shuffled RGB MSE equaled
 conditional MSE exactly on all 428 rows. The original metrics reproduced
 exactly.
 
+## Separated lift: matched native objectives
+
+NexuLibrary protocol `2e51b60`, scenario `7deaa6d`, local patched
+sources only. Verified identical data configuration on all four world
+checkpoints: 54 successful training recordings, eight validation recordings,
+96² front+wrist, seed 17, batch eight, LR 0.0001. Native VAE 407→814
+updates, validation loss .05604→.03482, peak Torch CUDA 3,165,729,280
+bytes. Both objectives loaded the same calibrated weights strictly.
+Calibration used 3,252 training frames, no validation frames.
+
+| Objective | Validation loss 814 → 4,070 | Fit seconds first + resumed | Peak Torch CUDA bytes | Adam entries |
+|---|---|---|---:|---:|
+| Joint | .23271 → .11043 | 48.0 + 242.4 | 842,856,448 | 159 |
+| Action-only | .10781 → .04018 | 58.8 + 209.9 | 839,450,624 | 156 |
+
+Losses differ in objective and are not directly comparable. Verified
+finite optimizer moments and counters at both budgets, saved RNG, frozen
+calibrated autoencoder, changed denoiser and corresponding EMA tensors.
+After moving the shared G1 joint order out of the Arena evaluator
+(`711a1a8`), retried action-only export from the completed checkpoint.
+Both isolated CPU reloads matched seven steps exactly, including one
+lane reset (final cursors 4, 3).
+
+On 9000–9049 both scored **0/50** (Wilson 0–7.13%), paired difference
+0 points [0, 0]. Joint reached nine approaches and eight grasp proxies;
+action-only eight each. Neither lifted. Verified all 12,000 failure ticks.
+Joint/action-only p95 action 24.67/22.40 ms, p99 72.37/23.42 ms,
+50.14/56.62 ticks/s, peak Torch CUDA 536,953,344 bytes each.
+
+Joint forecast, seed 17, ten inference steps, same world noise across
+controls. For each of 395 complete windows score both cameras and two
+horizons, then average windows within each episode and weight episodes
+equally. Lower RGB MSE is better.
+
+| Camera, seconds | Conditional | Copy last | Shuffled | Ignored |
+|---|---:|---:|---:|---:|
+| Front .35 | .314451 | .001819 | .314452 | .314437 |
+| Front .40 | .317226 | .001968 | .317227 | .317202 |
+| Wrist .35 | .158673 | .024745 | .158673 | .158718 |
+| Wrist .40 | .154395 | .025534 | .154395 | .154511 |
+
+Conditional beat copy-last on 26/1,580 individual comparisons but 0/32
+episode-camera-horizon means. It beat shuffled on 21/32 and ignored on
+18/32. The matched screen fails both control and forecast requirements.
+Stop scaling; 9.3 remains open and 9.4 remains conditional.
+
+```text
+SHA-256
+VAE 407             60dd74ea411596a2280d0919465f2bbcbdccde7132d14abeff23043f6689c347
+VAE 814             909ecfb4b316aa8bae068df8a59beb68bedf33f9ec49aaf7b1ec7bc85a2f8680
+calibrated weights  558e759c9ef7d5d7c5da93bbb4ce5aeefe3c4bf008ffc60f055983e5b24cfc83
+joint 814           4047fdbe630babbb96e8c120b7ecf685c2537cf3a33d9a9dadd1afb5c4b4bd1b
+joint 4070          45848521283712607ca065c18db16d6d9136e64b64624b80cc64e080d10327bb
+joint package       736c81878fde41584ac19e82a22bcb2ae44dc72695b0ce4fe7622ff72500cd23
+joint report        ce9f4f14f25ec7eab8000069139a6e185d66926731d7e0231a0702b16a8f499d
+action-only 814     23079df552924f4ee44fed0a41283a8bc8a6363c89744715d5f0e2d0446d2157
+action-only 4070    e8f78bcfc05355e732b3a029c77622704aef6c3618306581b67ab41530849eca
+action-only package 179fcb97ecb2397b9145a73e1cb4e0189466b7aca9803d88eb14dc3b4bbc79df
+action-only report  deb0512f6e184671c72fa1121142a0e8dc72d0a7b87fd563ae7c4bae76217206
+forecast.json       521e93e04e5932a98d475857ee2a2c16de510ed16c9908606d86b7df0ed41fad
+NexuLibrary reports/robotics/so101/
+lewam-lift-control.jsonl 45639057f5956ecb9c10b194b4ecb3c1580dfc54c9c789c4374c8c4eee5892e6
+lewam-lift-errors.jsonl  405f1fffe7e158c9e5805079cd987589d1a88c894336a01ac2ca81c237b3ae3c
+```
+
 ## Restored-state counterfactuals
 
 ### Separated lift, native joint model at 4,070 updates
