@@ -676,6 +676,19 @@ LeRobot and Lance matched all 6,967 eight-command windows against
 membership. Curriculum, residual, placement and Arena selection:
 123 passed, 13 skipped. Dataset parity does not qualify learned stacking.
 
+NexuLibrary `e5a59b4`: forward ACT on 61 demonstrations scored 0/50
+at both 2,312 and 6,936 updates. Reconstructed all 12,000 failure ticks.
+Four early lifts, three release proxies and no final lifts. Verified
+105 finite Adam entries at each endpoint, 105 changed state entries
+and selective-reset export parity. No repeats or scoring-suite use.
+The next comparison changes coverage with 1,024 fresh forward attempts,
+an equal-update endpoint and a nine-pass endpoint. Task 8.4 remains open.
+
+NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
+point. Verified 155 optimizer entries and 122 changed model entries
+against the released base; all 345 frozen VLM entries matched exactly.
+Physical instruction success remains unqualified.
+
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
 task/model combinations without Isaac imports. Paired separated Arena
