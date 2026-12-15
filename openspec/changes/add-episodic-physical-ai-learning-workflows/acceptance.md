@@ -651,6 +651,18 @@ points [−2.67, 5.33]. Checked all 600 starts against the contact-audited
 reference, all 1,365 failure ticks and separation from the 1,073 recorded
 cohort. This qualifies state teachers for lift, not visual deployment.
 
+Fresh CLI confirmation on lock `13417fe7` matched all 150 initial states
+and outcomes (49/50, 50/50, 50/50), including the 120-tick timeout on
+10436. Separate headless playback completed 120 transitions per export.
+See sibling `curriculum-controls.md#reserved-state-teacher-qualification`
+for commands and digests. Final runtime and G1 PPO still needed for 13.1.
+
+The 1,039-demo SmolVLA lift adaptation at 20,000 updates scored 2/50
+on validation, versus 0/50 released and 3/50 with 54 demonstrations.
+Paired changes +4 [0, 10] and −2 [−10, 6] points respectively. Verified
+155 Adam states, exact selective-reset export parity and 5,760 failure
+ticks. See `scripted/lift-smolvla-large.jsonl`. Missed the repeat floor.
+
 Stack development (`9720d3b`) compared four scripted variants on
 the same 50 starts in both orders. Only 6–11 starts succeeded in both
 orders per variant. With a short level carry, 42/44 attempts succeeded
