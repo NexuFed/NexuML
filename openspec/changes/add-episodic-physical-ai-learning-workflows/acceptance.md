@@ -574,6 +574,25 @@ NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
 raw ticks and both readers on 8,269 eligible windows. The five failed
 attempts remain in raw storage only.
 
+NexuLibrary `57a62a4`: ACT on these PPO demonstrations at 4,070 updates
+scored 19/50, 22/50 and 31/50 (48% mean). Paired gain versus ACT-208
+IK +17.33 points [7.33, 26.67]; different training starts and durations.
+Verified 150 outcomes and 9,360 failure ticks. No seed met 40/50.
+
+## G1 partial workflow transfer (11.3)
+
+NexuLibrary `b06d19c`, `91efc2e`, `711a1a8`, `250742c`: reused the
+arm demonstration → split by parent → native ACT → held-out command
+evaluation recipe on Lab G1 pick/place. The catalogue above and sibling
+`reports/robotics/unitree_g1/autodata.md` cover the native mapping,
+timing and four recordings from one held-out motion. The benchmark
+reproduced every ACT metric. Against the generation USD, 914/1,124 first
+commands exceeded finger limits (maximum 0.079 rad); even recorded hand
+targets exceeded limits by up to 0.00101 rad. The transfer ends at offline
+evaluation. No closed-loop competence or moving WBC qualification.
+Apple-to-Plate below remains a separate native control; velocity and
+tracking use different contracts. Defer G1 VLA/WAM and corrective fits.
+
 ## Independent G1 manipulation scoring (6.1)
 
 NexuLibrary `cd1fd35` extends the same Arena evaluator used for SO-101.
@@ -676,6 +695,10 @@ NexuLibrary `cc57070`: on 400–449, unchanged paired stacking scored
 47/50, measured grip correction and extra settling each 46/50. Neither
 improved on unchanged, so neither advanced to qualification. See the
 300 matched attempts in `scripted/stack-servo.jsonl`.
+
+NexuLibrary `57a62a4`: on 500–549, −14/−18/−22 mm offsets gave
+46/47/44 paired wins out of 50. Select −18 mm for the fresh development
+check only. All 300 attempts are in `scripted/stack-inward.jsonl`.
 
 `raysubmit_yb72RFX7yxwuWzCE` captured 16/16 successful independent
 collection starts, 2210–2221 train (433 ticks), 2222–2225 test (145).
