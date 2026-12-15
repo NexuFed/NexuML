@@ -996,6 +996,11 @@ kept green within tolerance but missed the blue hold. Verified 27,766
 failure ticks, restoration, both exports and separate playback.
 Below 25/50; no repeats or reserved scoring. 12.11 remains open.
 
+At 24 commands, sequence ACT still scored 0/50 at 12,288 and
+30,849 updates. Red placements fell from 13 to seven after resume.
+Verified all 28,000 failure ticks, both exports and separate playback
+(`scripted/sequence-long-act-17.jsonl`). Neither endpoint advanced.
+
 `735c344` also added independent
 reverse-order camera collection, ACT and scoring; the first Ray job
 timed out before starting. Neither is paired instruction evidence.
