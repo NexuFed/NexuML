@@ -932,7 +932,17 @@ Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
 Independent jaw-frame and dwell replay reproduced all 100 seed-17
 outcomes across both tasks. Three object-reach successes differed by
-one tick. Reserved suites still required for 12.2 and 12.3.
+one tick.
+
+**12.2 qualified** (NexuLibrary `a37a0ef`): ACT using joint positions
+and front/wrist images held the pose 75 mm above red within 2 cm and
+10° for five consecutive ticks. Across 15 fresh CUDA CLI evaluations,
+748/750 passed (`scripted/pregrasp-reserved.jsonl`). Seeds 17 and 42
+passed all 250 each. Seed 73 passed 49/50 benchmark and brightness,
+50/50 confirmation, control and lateral. Verified 150 distinct nominal
+layouts per seed, paired starts, package hashes, completion events and
+both 120-tick timeouts (11816 and brightness 12018). All per-seed
+floors passed. Separate playback completed for each export.
 
 Object reach lift transfer scored 679/750 (`scripted/object-reach-transfer.jsonl`).
 Seed 42 missed benchmark (41/50 vs 43 required). Checked all 8,520
