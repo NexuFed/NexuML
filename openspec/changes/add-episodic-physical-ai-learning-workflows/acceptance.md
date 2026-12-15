@@ -933,6 +933,14 @@ training and 8/8 successful test episodes.
 for dedicated fits. Verified 250 contact resets and training exclusion.
 Curriculum and evaluation tests: 77 passed, 9 skipped.
 
+Dedicated object reach (`scripted/object-reach-dedicated-17.jsonl`):
+both readers matched 7,967 windows. Seed 17 improved 13→29/50, below
+43/50 and lift transfer's 46/50. Restarted interrupted evaluation
+with identical weights, verified 6,960 failure ticks and playback.
+No repeats or fresh scoring. Forward stacking `5721b7d` adds a
+24-command scratch comparison with matched training and evaluation
+windows (51 curriculum checks passed, eight skipped).
+
 Full camera captures (`ad4fca4`, sibling `curriculum-controls.md`):
 reconstructed all 792 push, region and continuous sequence labels.
 Eligible training episodes: 125, 244 and 139 of 256 respectively.
