@@ -708,6 +708,12 @@ an equal-update endpoint and a nine-pass endpoint. Task 8.4 remains open.
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
 against the released base; all 345 frozen VLM entries matched exactly.
+NexuLibrary `2f93ac1`: resumed to 20,000 updates. All 155 Adam
+first moments and 122 model entries changed; the four-prompt export
+matched all 84 checkpoint action values across a selective reset.
+Released-model scoring exhausted GPU memory during Arena texture
+creation. No partial score counted. Verified the five 40-condition
+batches resolve to the original 200 conditions without omissions.
 Physical instruction success remains unqualified.
 
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
