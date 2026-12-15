@@ -392,6 +392,15 @@ played 32 headless transitions. The seed-17 Viser scenario completed
 scaled SAC reached 50/49/50 but missed the legacy left goal on seed 42.
 Neither recipe advances to reserved scoring.
 
+**12.1 passed** (NexuLibrary `96e0206`, `scripted/joint-ppo-reserved.jsonl`).
+Continuous PPO used joint feedback and explicit goals. Each seed passed
+all legacy targets and 50/50 benchmark, control and shifted shoulder
+starts. Confirmation was 50/50, 50/50 and 49/50: seed 73 timed out on
+11630. All 600 CLI attempts count. A separate seed-17 replay checked
+measured resets and native holds on the same 200 conditions plus legacy.
+See `reports/robotics/so101/curriculum-controls.md` for uncertainty,
+performance and provenance. TD3 and SAC remain independent requirements.
+
 Ray Jobs `raysubmit_5BrqqHku5FYBwEdg` and `raysubmit_DVA4QMrmxC3u6ZLm`
 ran ACT fitting concurrently on workers `l74jt` and `lxl9g` (111,934
 and 6,936 update targets; simultaneous GPU samples 33% and 24%).

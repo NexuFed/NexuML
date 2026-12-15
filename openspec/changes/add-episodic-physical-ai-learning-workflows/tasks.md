@@ -134,7 +134,7 @@ Former tasks 3.5 (new GR00T/SONIC learning integration), 5.5 (SONIC continued le
 
 Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row below and in §13. Record the scenario, trained package and independent results before checking a row. A compatible result may satisfy multiple rows. Existing functional checks retain their original meaning.
 
-- [ ] 12.1 Qualify learned five-joint reach on distinct goals and all three legacy targets.
+- [x] 12.1 Qualify learned five-joint reach on distinct goals and all three legacy targets.
 - [ ] 12.2 Qualify Cartesian pre-grasp position, orientation and dwell.
 - [ ] 12.3 Qualify correct-object grasp-frame reach and dwell.
 - [ ] 12.4 Qualify goal-directed pushing without pickup.
