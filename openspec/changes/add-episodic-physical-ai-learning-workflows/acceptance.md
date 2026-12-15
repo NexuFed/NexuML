@@ -724,6 +724,13 @@ creation. No partial score counted. Verified the five 40-condition
 batches resolve to the original 200 conditions without omissions.
 Physical instruction success remains unqualified.
 
+NexuLibrary `3140aac`: matched GPU loss on 1,596 held-out frames fell
+from 1.074212 (released) to 0.356289 (2,000 updates) to 0.150408
+(20,000). Both steps improved all 16 canonical episode/order means
+across eight paired layouts. Each evaluation loop took 43.54–44.29 s
+excluding setup. This measures offline adaptation only; 8.5, 12.10
+and 13.9 still require autonomous instruction-specific success.
+
 NexuLibrary `21901f9`: `NEXUML_SO101_SUITE=validation` selects
 9000–9049 through the ordinary manipulation scenarios. Verified nine
 task/model combinations without Isaac imports. Paired separated Arena
