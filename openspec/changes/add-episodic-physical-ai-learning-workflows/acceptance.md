@@ -606,6 +606,13 @@ eight normalization buffers. Checkpoint and exported policy matched
 over 12 two-lane ticks including selective reset, with identical jaw
 signs. Seven focused tests passed. This smoke does not score a round.
 
+NexuLibrary `60feef5`: the full round-one audit matched all 63,429
+windows across readers and verified exact IK and teacher-suffix membership.
+After 1,000 updates, validation sustained 45/50 versus 45/50 original
+and 47/50 IK-only. Verified 600 failure ticks, parameter changes,
+normalization and export parity. The 40/50 continuation criterion passed.
+Repeated aggregation and the fresh comparison remain pending.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
