@@ -1034,6 +1034,13 @@ Verified all 28,000 failure ticks, both exports and separate playback
 reverse-order camera collection, ACT and scoring; the first Ray job
 timed out before starting. Neither is paired instruction evidence.
 
+Reverse ACT (`scripted/reverse-act-17.jsonl`) recovered the 1,001-demo
+cohort and 6,936-update checkpoint after two log-stream failures.
+Both readers matched 101,650 windows. Blue-on-red validation rose
+from 2/50 to 11/50 at 113,463 updates (+18 points [6, 30] paired by
+seed; initial poses unavailable). Verified 10,440 failure ticks.
+Below 30/50; 12.9 remains open.
+
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
 two updates. All 105 optimizer counters advanced, 102 parameters
