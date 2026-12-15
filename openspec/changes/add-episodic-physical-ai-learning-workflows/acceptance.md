@@ -804,6 +804,12 @@ as seed 17, corrected ACT scored 47 vs 46 original (+2 points [−4, 10])
 and 44 IK-only (+6 [0, 14]). Neither comparison establishes improvement.
 The three-seed comparison and human intervention evidence remain open.
 
+Seed 73 added 61 then 60 successful automatic correction suffixes.
+Verified 64,405 cumulative training windows by seed and length, 467
+validation windows, four strict loads and matched starts. Corrected
+versus IK-only validation: 45/45 then 48/47 out of 50. The first
+fresh baseline process exhausted CUDA texture memory before reporting.
+
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
 six entries each to 2,048 steps; all moments finite. Checkpoint
@@ -967,6 +973,8 @@ training successes and 8/8 successful test episodes.
 Region ACT (`scripted/region-act-17.jsonl`) passed 3→7/50 after
 4,096→12,288 updates. Both readers matched 28,706 windows. Verified
 14,400 failure ticks and separate playback. Below 35/50; 12.6 open.
+NexuLibrary `3d5e179` aligns configurable horizons for region and tray
+training and evaluation (54 curriculum tests passed, eight skipped).
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
