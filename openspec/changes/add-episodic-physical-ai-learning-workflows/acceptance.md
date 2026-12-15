@@ -581,11 +581,20 @@ targets scored 42 and 40 paired wins versus 44 unchanged. On 650–699
 descent tolerances 12/6/3 mm each scored the same 47 paired wins.
 No variant improved over its control. See `scripted/stack-depth.jsonl`
 and `scripted/stack-descent.jsonl` for all 600 attempts.
+NexuLibrary `b02af44`: abrupt, six- and ten-tick lift ramps on
+700–749 each sustained the same 45/50 paired stacks. All three
+lost two cubes in 97 carries and aborted three lifts. No advance.
 
 NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
 219/224 collection starts and 8/8 validation starts. Verified all 8,869
 raw ticks and both readers on 8,269 eligible windows. The five failed
 attempts remain in raw storage only.
+
+On the 288 validation frames, all three 2,048-update front-camera
+students reduced arm MAE versus the 64-update student on every
+recording. Jaw sign disagreements fell from 70 to 11/12/29 for seeds
+17/42/73. Independent Arena validation still yielded only 16/16/1
+sustained lifts per 50 starts. See sibling `scripted/lift-student-errors.jsonl`.
 
 NexuLibrary `57a62a4`: ACT on these PPO demonstrations at 4,070 updates
 scored 19/50, 22/50 and 31/50 (48% mean). Paired gain versus ACT-208
