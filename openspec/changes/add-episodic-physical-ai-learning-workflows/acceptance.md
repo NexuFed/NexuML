@@ -392,6 +392,14 @@ played 32 headless transitions. The seed-17 Viser scenario completed
 scaled SAC reached 50/49/50 but missed the legacy left goal on seed 42.
 Neither recipe advances to reserved scoring.
 
+NexuLibrary `fbcdd7a`: reducing TD3 target noise again to 0.02 lost
+seven starts and gained none (39/50; −14 points [−24, −6]). Resuming
+the 0.05 parent to 524,288 frames instead reached 50/50 and 3/3 legacy
+on seed 17. Scaled SAC resumed to the same budget reached 50/50 and
+3/3 on both 17 and 42, including the previous left miss. Checked parent
+hashes, 100,000 replay rows, exported actor tensors, finite optimizer
+moments and 32-transition playback. These are development results.
+
 **12.1 passed** (NexuLibrary `96e0206`, `scripted/joint-ppo-reserved.jsonl`).
 Continuous PPO used joint feedback and explicit goals. Each seed passed
 all legacy targets and 50/50 benchmark, control and shifted shoulder
@@ -408,6 +416,23 @@ and 6,936 update targets; simultaneous GPU samples 33% and 24%).
 The first four direct attempts failed native setup before learning:
 the private environment basename must be exactly 32 hexadecimal
 characters. Retries used independent UUIDs without suffixes.
+
+The released SmolVLA job `raysubmit_saXaYinmi2QKngRM` completed
+five ten-start shards. Worker checks reported zero successful stacks
+in all four prompt conditions (200 attempts, 24,000 ticks). The first
+two adapted submissions timed out before supervisor startup; neither
+produced a policy outcome. Large-cohort lift protocols for DDIM and
+SmolVLA are in NexuLibrary `0045822` and `d2045d7`.
+
+NexuLibrary `47d7bc8` adds separate ACT capture and fit scenarios for
+pre-grasp and object reach. All 1,900 validation and scoring seeds were
+rejected before successful-only filtering on an unmarked failed HDF5
+episode. `8d6ba40` enables TensorBoard episode receipts for stage
+evaluation and records nominal resets for paired comparisons. Task and
+evaluation tests: 138 passed, 16 skipped. The ACT lift recipe is in
+`96bc871`. Its seed-17 fresh CLI confirmation scored 40/50 versus
+42/50 archived. That CLI run had no episode logger; retain the result
+and compare instrumented runs before deciding 12.5.
 
 ### G1 tracking comparison
 
