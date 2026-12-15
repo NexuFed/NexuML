@@ -847,6 +847,15 @@ def _device_and_seed(device, seed):
     raise ValueError("device must be 'cpu' or one explicit 'cuda:N' device")
 
 
+def _seed_sample_rng(seed, device):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.random.default_generator.manual_seed(seed)
+    if device.type == "cuda":
+        with torch.cuda.device(device):
+            torch.cuda.manual_seed(seed)
+
+
 @contextmanager
 def _sample_rng(device, seed):
     # Lightning, Python transforms and worker initialization use process-global settings.
@@ -861,12 +870,7 @@ def _sample_rng(device, seed):
         sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
         try:
             torch.set_float32_matmul_precision("highest")
-            random.seed(seed)
-            np.random.seed(seed)
-            torch.random.default_generator.manual_seed(seed)
-            for index in devices:
-                with torch.cuda.device(index):
-                    torch.cuda.manual_seed(seed)
+            _seed_sample_rng(seed, torch.device(device))
             os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
             yield
         except SystemExit as error:
@@ -1229,6 +1233,9 @@ def _fit_dataset(
         if sample_continuation is not None:
             sample_continuation.bind_implementation(implementation)
             callbacks.append(sample_continuation)
+        if sample_view is not None:
+            # Setup probes and model construction must not advance the training stream.
+            _seed_sample_rng(seed, session.trainer.strategy.root_device)
         session.fit()
         steps = session.trainer.global_step
         if not steps:
