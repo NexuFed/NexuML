@@ -888,17 +888,3 @@ def test_ray_placement_never_falls_back_to_local(
     else:
         init.assert_called_once_with(address=attempted)
     assert not ray.is_initialized()
-
-
-@pytest.mark.requires_optional("ray")
-@pytest.mark.requires_optional("torchrl")
-@pytest.mark.parametrize("release", ["0.13.0", "0.14.1", "0.15.0"])
-def test_ray_private_lifecycle_is_gated_before_worker_allocation(monkeypatch, release):
-    from nexuml.reinforcement import ray_collector
-
-    monkeypatch.setattr(ray_collector, "version", lambda name: release)
-    monkeypatch.setattr(
-        ray_collector.RayCollector, "__init__", lambda *a, **k: pytest.fail("worker allocation")
-    )
-    with pytest.raises(RuntimeError, match="qualified for TorchRL 0.14.0"):
-        ray_collector._GracefulRayCollector()

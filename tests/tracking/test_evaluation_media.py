@@ -341,14 +341,14 @@ def test_tensorboard_requires_active_compatible_writer(tmp_path, writer):
 
 
 @pytest.mark.parametrize(
-    "missing,format_name,diagnostic",
+    "missing,format_name,dependency",
     [
-        ("PIL", "gif", "nexuml\\[rendering\\]"),
-        ("imageio", "mp4", "nexuml\\[video\\]"),
-        ("imageio_ffmpeg", "both", "nexuml\\[video\\]"),
+        ("PIL", "gif", "Pillow"),
+        ("imageio", "mp4", "ImageIO"),
+        ("imageio_ffmpeg", "both", "imageio-ffmpeg"),
     ],
 )
-def test_missing_prerequisite_fails_preflight(monkeypatch, missing, format_name, diagnostic):
+def test_missing_prerequisite_fails_preflight(monkeypatch, missing, format_name, dependency):
     original = builtins.__import__
 
     def guarded(name, *args, **kwargs):
@@ -357,7 +357,7 @@ def test_missing_prerequisite_fails_preflight(monkeypatch, missing, format_name,
         return original(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded)
-    with pytest.raises(RuntimeError, match=diagnostic):
+    with pytest.raises(RuntimeError, match=rf"{dependency}.*nexuml\[classic\].*nexuml\[robotics\]"):
         media.preflight_evaluation_media(
             NativeMLFlowLogger(), RLVideoSpec(enabled=True, format=format_name)
         )

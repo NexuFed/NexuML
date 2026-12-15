@@ -1,5 +1,27 @@
 # Bounded sample verification
 
+## Compatible Ray collector and CI profiles
+
+The collector no longer compares the TorchRL release to an exact version.
+The installed public collector still kills workers on shutdown. Its default
+weight transport also starts a rendezvous actor. NexuML keeps the close
+acknowledgment, bounded policy publication and stale-rollout barrier around
+the upstream collector so an owned simulator can close before its actor exits.
+
+Real Ray tests ran on TorchRL `0.15.0`, Torch `2.11.0+cu130`, and Ray `2.58.1`.
+They checked acknowledged publication vs. worker policy tensors, rollout
+freshness, cancellation and simulator close, unavailable and partial
+placement, clean resumption, a CUDA learner with CPU workers, and preserving
+borrowed Ray runtimes. The mixed test selection passed 151 tests with one
+skip; the separate CUDA/continuation selection passed three with three
+simulator-profile skips.
+
+CI's portable test matrix resolves `rl-worker` from package metadata. The
+Isaac image preflight follows the image's resolver and keeps `docopt` as its
+source-build exception. A fresh dry run resolved 342 packages without
+reading the workspace lock. Packaging, media diagnostics and bounded fits
+passed locally. This is not a shared-image build or managed simulator run.
+
 ## Numerical snapshot and objective migration
 
 The schema-4 manifest checks the exact tensor digest, roles, processor and

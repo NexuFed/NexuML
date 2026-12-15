@@ -39,7 +39,7 @@ from nexuml.interaction.task_sampling import (
     allocate_task_quotas,
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
-from nexuml.training.lightning import AdditionalObjective, NexuSession
+from nexuml.training.lightning import AdditionalObjective, NexuLightningModule, NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
     SampleCheckpoint,
@@ -661,7 +661,7 @@ def _fit_interactive(
     preflight_rl_training(env, effective, device=device)
     segments, planned = [], None
     scene_sampling = None
-    task_provenance = {}
+    task_provenance: dict[str, Any] = {}
     if environment_tasks is not None:
         segments, planned = _environment_batches(
             env, environment_tasks, environment_sampling, effective, device
@@ -1205,9 +1205,11 @@ def _fit_dataset(
                 raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
-        session.lightning_module.additional_objective = additional_objective
+        module = session.lightning_module
+        assert isinstance(module, NexuLightningModule)
+        module.additional_objective = additional_objective
         if sample_view is not None:
-            session.lightning_module.capture_batch_losses = True
+            module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
             if sample_continuation is None:
                 session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
@@ -1222,10 +1224,11 @@ def _fit_dataset(
         consumption = _Consumption(
             record_lr=sample_view is not None, record_epochs=episode_sampling is not None
         )
-        getattr(session.trainer, "callbacks").append(consumption)
+        callbacks = getattr(session.trainer, "callbacks")
+        callbacks.append(consumption)
         if sample_continuation is not None:
             sample_continuation.bind_implementation(implementation)
-            session.trainer.callbacks.append(sample_continuation)
+            callbacks.append(sample_continuation)
         session.fit()
         steps = session.trainer.global_step
         if not steps:
@@ -1400,12 +1403,11 @@ def evaluate_view(
         (report,) = session.test(dataloaders=loader)
         if _state_hash(session.pipeline.state_dict()) != expected["base"]["tensor_sha256"]:
             raise ValueError("Snapshot evaluation changed numeric model state")
+        module = session.lightning_module
+        assert isinstance(module, NexuLightningModule)
         results = {
             **report,
-            **{
-                f"test/{key}": value
-                for key, value in session.lightning_module.evaluation_results.items()
-            },
+            **{f"test/{key}": value for key, value in module.evaluation_results.items()},
         }
         metrics = {key: float(value) for key, value in results.items()}
         if not all(math.isfinite(value) for value in metrics.values()):

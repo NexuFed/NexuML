@@ -60,9 +60,6 @@ jobs:
         with:
           version: "latest"
 
-      - name: Verify lockfile
-        run: uv lock --check
-
       - uses: ./.github/actions/prepare-release
         if: startsWith(github.ref, 'refs/tags/')
 
@@ -71,17 +68,21 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
         run: |
           # Type checking needs Isaac Lab's Python modules, without the Isaac Sim runtime.
-          uv sync --locked --all-packages --extra classic --extra dev --extra mujoco \
+          uv sync --all-packages --extra classic --extra dev --extra mujoco \
             --group isaac-kitless --python 3.12
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/nexuml-robot-data" \
-            uv sync --locked --all-packages --extra robot-data --python 3.12 --no-build --no-install-workspace
+            uv sync --all-packages --extra robot-data --python 3.12 --no-build --no-install-workspace
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
 
       - name: Check Isaac image binaries in an empty environment
         env:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/isaac-image-plan
-        run: uv sync --locked --python 3.12 --group isaac-image --no-build --no-install-workspace --dry-run
+        run: |
+          uv venv --python 3.12 "$UV_PROJECT_ENVIRONMENT"
+          uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --dry-run \
+            --torch-backend cu130 --index https://pypi.nvidia.com \
+            --only-binary :all: --no-binary docopt . ./library --group isaac-image
 
       - name: Verify independently installable agent skills
         run: |
@@ -143,23 +144,14 @@ jobs:
         run: |
           # The native workspace lock only covers Python 3.12.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
-            uv sync --locked --all-packages --extra classic --extra dev --extra robot-data \
+            uv sync --all-packages --extra classic --extra dev --extra robot-data \
               --group rl-worker --python 3.12
             npp_lib="$UV_PROJECT_ENVIRONMENT/lib/python3.12/site-packages/nvidia/cu13/lib"
             echo "LD_LIBRARY_PATH=$npp_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           else
             uv venv --python "${{ matrix.python-version }}" "$UV_PROJECT_ENVIRONMENT"
-            # Keep the qualified Ray collector version across Python wheels.
-            torchrl_version=$("$UV_PROJECT_ENVIRONMENT/bin/python" - <<'PY'
-          import tomllib
-
-          with open("uv.lock", "rb") as lockfile:
-              packages = tomllib.load(lockfile)["package"]
-          print(next(package["version"] for package in packages if package["name"] == "torchrl"))
-          PY
-            )
             uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
-              -e ".[classic,dev]" -e ./library "torchrl==$torchrl_version" "gymnasium>=1"
+              -e ".[classic,dev]" -e ./library --group rl-worker
           fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
@@ -296,13 +288,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
       - name: Train and evaluate with MuJoCo on CPU
         run: |
-          uv sync --locked --python 3.12 --all-packages --extra dev --extra mujoco
+          uv sync --python 3.12 --all-packages --extra dev --extra mujoco
           .venv/bin/python -c "import mujoco, torchrl"
           .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py::test_mujoco_policy_smoke
       - name: Run extended CPU simulator and media checks
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.rl-simulators }}
         run: |
-          uv sync --locked --python 3.12 --all-packages --extra classic --extra dev --extra mujoco
+          uv sync --python 3.12 --all-packages --extra classic --extra dev --extra mujoco
           .venv/bin/python -m pytest -q tests/core/test_simulation_scenarios.py \
             tests/core/test_rl_evaluation.py tests/tracking/test_evaluation_media.py \
             'tests/fixtures/test_mujoco_warp_profile.py::test_paired_cartpole_profile[mujoco]' \

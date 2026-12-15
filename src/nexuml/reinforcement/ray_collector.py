@@ -1,6 +1,4 @@
-"""Synchronous Ray policy publication and teardown for the pinned TorchRL collector."""
-
-from importlib.metadata import version
+"""Synchronous Ray policy publication and graceful simulator teardown."""
 
 import ray
 import torch
@@ -37,11 +35,6 @@ class _GracefulRayCollector(RayCollector):
     _close_error: Exception | None = None
 
     def __init__(self, *args, admission_timeout_s=600, **kwargs):
-        if version("torchrl").split("+")[0] != "0.14.0":
-            raise RuntimeError(
-                "Ray collection's lifecycle adapter is qualified for TorchRL 0.14.0; "
-                "use that version or requalify worker shutdown before enabling another release"
-            )
         kwargs["collector_kwargs"] = {
             **kwargs.get("collector_kwargs", {}),
             "track_policy_version": True,
@@ -132,7 +125,7 @@ class _GracefulRayCollector(RayCollector):
         if not self.remote_collectors:
             return  # Repeated teardown must not auto-initialize a new Ray runtime.
         try:
-            # TorchRL 0.14 otherwise kills actors, also on iterator exhaustion, without close.
+            # The upstream collector kills actors, including on iterator exhaustion.
             closing = [worker.shutdown.remote() for worker in self.remote_collectors]
             _, pending = ray.wait(closing, num_returns=len(closing), timeout=30)
             if pending:

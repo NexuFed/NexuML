@@ -8,6 +8,7 @@ import sys
 import weakref
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -48,6 +49,7 @@ class RowDataset(NexuDataset):
     reads = []
 
     def __getitem__(self, index):
+        assert self.meta is not None
         row = int(self.meta.iloc[index]["row"])
         self.reads.append(row)
         observation = torch.tensor([row / 10, 1.0])
@@ -56,7 +58,7 @@ class RowDataset(NexuDataset):
         )
 
 
-def _sample_request(tmp_path):
+def _sample_request(tmp_path) -> dict[str, Any]:
     scenario = recipe(tmp_path).model_copy(update={"interaction": None, "policy": None})
     scenario.data.datasets = [DatasetSpec(source=Rows(), split_type="keep")]
     scenario.data.loader.shuffle_train = False
@@ -121,7 +123,8 @@ def test_approved_split_identity_is_checked_before_reading_samples(request_args,
     )
     with pytest.raises(ValueError, match="installed sample identities or split order"):
         if split == "train":
-            local_fit(**{**request_args, "sample_scope": scope})
+            request_args["sample_scope"] = scope
+            local_fit(**request_args)
         else:
             evaluate_view(
                 recipe,
@@ -199,7 +202,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     scenario = request_args["trusted_recipe"]
     fitted = local_fit(**request_args)
     snapshot = fitted.updated_tensors
-    next_args = {
+    next_args: dict[str, Any] = {
         **request_args,
         "initial_tensors": snapshot,
         "model_manifest": local_fit_manifest(scenario, snapshot),
@@ -288,7 +291,7 @@ def test_bounded_additional_objective_matches_independent_gradient(request_args,
 
     ordinary = local_fit(**request_args)
     zero = local_fit(
-        **request_args, additional_objective=lambda p: sum(v.sum() * 0 for v in p.values())
+        **request_args, additional_objective=lambda p: next(iter(p.values())).sum() * 0
     )
     fitted = local_fit(**request_args, additional_objective=objective)
 
@@ -303,6 +306,7 @@ def test_bounded_additional_objective_matches_independent_gradient(request_args,
         outputs["bc_loss"].mean().backward()
         with torch.no_grad():
             for name, parameter in reference.named_parameters():
+                assert parameter.grad is not None
                 parameter.grad.add_(parameter - target[name], alpha=weight)
         optimizer.step()
         optimizer.zero_grad()
@@ -320,8 +324,9 @@ def test_bounded_additional_objective_matches_independent_gradient(request_args,
 
 
 def test_invalid_additional_objective_fails_before_source_reads(request_args):
+    request_args["additional_objective"] = 1
     with pytest.raises(ValueError, match="Additional objective"):
-        local_fit(**request_args, additional_objective=1)
+        local_fit(**request_args)
     assert not RowDataset.reads
 
 
@@ -362,7 +367,7 @@ def test_invalid_additional_objective_results_fail(request_args, objective):
 
 def test_each_bounded_fit_rechecks_base(request_args):
     first = local_fit(**request_args)
-    second_args = {
+    second_args: dict[str, Any] = {
         **request_args,
         "initial_tensors": first.updated_tensors,
         "sample_view": SampleView("rows-v1", "train", (6, 5)),
@@ -394,13 +399,12 @@ def test_scheduler_progress_is_operation_relative(request_args):
     )
     first = local_fit(**request_args)
     state = first.updated_tensors
-    second = local_fit(
-        **{
-            **request_args,
-            "initial_tensors": state,
-            "model_manifest": local_fit_manifest(scenario, state),
-        }
-    )
+    next_args: dict[str, Any] = {
+        **request_args,
+        "initial_tensors": state,
+        "model_manifest": local_fit_manifest(scenario, state),
+    }
+    second = local_fit(**next_args)
     schedule = first.provenance["lr_changes"]
     assert schedule == second.provenance["lr_changes"]
     assert [point["step"] for point in schedule] == [0, 2]
@@ -418,14 +422,17 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
     scenario.training.scheduler = SchedulerSpec(
         factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
     )
-    args = {
+    args: dict[str, Any] = {
         **request_args,
         "budget": {"epochs": 1},
         "model_manifest": local_fit_manifest(scenario, request_args["initial_tensors"]),
     }
     initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
     original_moments = {name: tensor.clone() for name, tensor in checkpoint.tensors.items()}
-    sibling_args = {**args, "sample_view": SampleView("rows-v1", "train", (0, 2, 4))}
+    sibling_args: dict[str, Any] = {
+        **args,
+        "sample_view": SampleView("rows-v1", "train", (0, 2, 4)),
+    }
     _, sibling = fit_sample_checkpoint(**sibling_args, previous=None)
     assert any(
         not torch.equal(tensor, sibling.tensors[name])
@@ -433,7 +440,7 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
         if name.endswith("/exp_avg")
     )
     next_base = {name: tensor + 0.1 for name, tensor in initial.updated_tensors.items()}
-    next_args = {
+    next_args: dict[str, Any] = {
         **args,
         "initial_tensors": next_base,
         "model_manifest": local_fit_manifest(scenario, next_base),

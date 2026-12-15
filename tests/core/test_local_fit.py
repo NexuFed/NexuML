@@ -99,7 +99,7 @@ def _interactive_example():
     return scenario, actor.state_dict()
 
 
-def _weighted_interactive_request():
+def _weighted_interactive_request() -> dict[str, Any]:
     scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=2)
     scenario.training.collector = scenario.training.collector.model_copy(
         update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
@@ -295,13 +295,12 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     assert evaluation_steps == ["Synthetic-Short"] * 4
     assert not remaining
     successor = local_fit_manifest(args["trusted_recipe"], result.updated_tensors)
-    another = local_fit(
-        **{
-            **args,
-            "initial_tensors": result.updated_tensors,
-            "model_manifest": successor,
-        }
-    )
+    successor_args: dict[str, Any] = {
+        **args,
+        "initial_tensors": result.updated_tensors,
+        "model_manifest": successor,
+    }
+    another = local_fit(**successor_args)
     assert starts == [
         args["model_manifest"]["base"]["tensor_sha256"],
         successor["base"]["tensor_sha256"],

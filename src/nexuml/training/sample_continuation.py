@@ -186,7 +186,7 @@ class _SampleContinuation(L.Callback):
             for slot, tensor in state.items():
                 tensors[f"adam/{name}/{slot}"] = tensor.detach().cpu().contiguous().clone()
         engine, keys, *numpy_rng = np.random.get_state()
-        assert engine == "MT19937"
+        assert engine == "MT19937" and isinstance(keys, np.ndarray)
         tensors["rng/torch"] = torch.random.get_rng_state()
         tensors["rng/numpy"] = torch.tensor(keys.astype(np.int64))
         rate = float(optimizer.param_groups[0]["lr"])

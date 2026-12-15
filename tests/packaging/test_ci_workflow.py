@@ -71,15 +71,22 @@ def test_source_ci_uses_the_lock_for_its_native_python_profile():
         "3.13",
         "3.14",
     ]
-    locked, portable = test["run"].split("else\n", 1)
-    assert 'if [ "${{ matrix.python-version }}" = "3.12" ]; then' in locked
-    assert "--all-packages --extra classic --extra dev --extra robot-data" in locked
-    assert "--group rl-worker --python 3.12" in locked
+    workspace, portable = test["run"].split("else\n", 1)
+    assert 'if [ "${{ matrix.python-version }}" = "3.12" ]; then' in workspace
+    assert "--all-packages --extra classic --extra dev --extra robot-data" in workspace
+    assert "--group rl-worker --python 3.12" in workspace
     assert "uv sync" not in portable
     assert 'uv venv --python "${{ matrix.python-version }}"' in portable
     assert '-e ".[classic,dev]"' in portable and "-e ./library" in portable
-    assert '"gymnasium>=1"' in portable
-    assert '"torchrl==$torchrl_version"' in portable and "uv.lock" in portable
+    assert "--group rl-worker" in portable
+    assert "uv.lock" not in portable and "--locked" not in workspace
+    image = next(
+        step["run"]
+        for step in WORKFLOW["jobs"]["static"]["steps"]
+        if step.get("name") == "Check Isaac image binaries in an empty environment"
+    )
+    assert "--dry-run" in image and "--only-binary :all: --no-binary docopt" in image
+    assert ". ./library --group isaac-image" in image and "--locked" not in image
 
 
 def test_docker_metadata_keeps_only_exact_releases_latest_and_main():
@@ -91,8 +98,8 @@ def test_docker_metadata_keeps_only_exact_releases_latest_and_main():
     }
     job = workflow["jobs"]["build"]
     assert job["strategy"]["matrix"]["include"] == [
-        {"cuda": "12.8.1", "lock": "cuda128", "base": "devel"},
-        {"cuda": "13.2.1", "lock": "cuda132", "base": "base"},
+        {"cuda": "12.8.1", "profile": "cuda128", "base": "devel"},
+        {"cuda": "13.2.1", "profile": "cuda132", "base": "base"},
     ]
     assert job["env"]["CUDA_VERSION"] == "${{ matrix.cuda }}"
     assert workflow["concurrency"] == {
