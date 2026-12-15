@@ -893,6 +893,17 @@ instructions. Neither achieved a grasped lift. The 86% lower offline loss did
 not translate to control. See NexuLibrary `stack-smolvla-validation.jsonl`
 and `curriculum-controls.md`; 8.5, 12.10 and 13.9 stay open.
 
+Large-cohort Diffusion Policy (NexuLibrary protocol `0045822`):
+seed 17 sustained 7/50 then 12/50 lifts, versus 22/50 and 37/50
+for ACT without overlap on the same starts. Verified 276 optimizer
+entries, exact reload parity and 9,720 failure ticks. Repeat criterion
+met but 13.8 misses its 40/50 minimum.
+
+Visual refinement (`1701d0a`): both PPO and distillation loaded all
+eight original visual actor tensors exactly from the seed-17 student.
+Verified 32 lanes and distinct 4,096/128-frame batches. Curriculum
+tests: 47 passed, eight skipped. No qualification from initialization.
+
 NexuLibrary `6fbb64a`: paired SmolVLA reached its 2,000-update resume
 point. Verified 155 optimizer entries and 122 changed model entries
 against the released base; all 345 frozen VLM entries matched exactly.
