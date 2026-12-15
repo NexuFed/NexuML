@@ -250,6 +250,10 @@ includes the last 128 or fewer task-outcome samples from the first failed trial.
 This is not a video, and environments that do not report task success are not
 assigned a failure based on reward or timeout.
 
+Benchmark environments such as Arena also save their native
+`evaluation-episodes.json` with TensorBoard alone. Look in the evaluation
+run's `artifacts` directory.
+
 Worker completion reports the Ray submission ID, host and PID when Ray supplies
 its job metadata. `Fit device observed at start` records placement before training;
 `Module device after completion` may instead be CPU after Lightning teardown.

@@ -304,6 +304,34 @@ def test_watch_preserves_episode_results(policy_packages, native_logging, monkey
     assert len(set(frames)) > 1 and closed == [True]
 
 
+def test_tensorboard_keeps_native_benchmark_report(replay_source, native_logging, monkeypatch):
+    from nexuml.core.types import FactorySpec
+    from nexuml_library.environments.isaaclab_config import IsaacBindings
+    from nexuml_library.evaluation.arena import ArenaBenchmarkEnvironment
+
+    scenario = replay_source.config.to_scenario()
+    scenario.interaction.evaluation_environment = ArenaBenchmarkEnvironment(
+        suite="synthetic",
+        revision="1",
+        contract=scenario.interaction.environment.describe(),
+        bindings=IsaacBindings(observations={"observation": ("policy",)}),
+        factory=FactorySpec.from_factory(cartpole_ppo),
+        conditions={"start": 13},
+    )
+    replay_source.config = ResolvedConfig.from_scenario(scenario)
+    rows = [{"seed": 13, "success": False, "failure_trace": [{"step": 1}]}]
+    monkeypatch.setattr(
+        ArenaBenchmarkEnvironment,
+        "run_benchmark",
+        lambda self, policy, spec: ({"eval/rl/episodes": 1.0}, {"episodes": rows}),
+    )
+    result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=1"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert native_logging.configs[0][0].mlflow is None
+    artifacts = {name: text for _, text, name in native_logging.artifacts}
+    assert json.loads(artifacts["evaluation-episodes.json"])["episodes"] == rows
+
+
 def test_mlflow_policy_replay_publishes_episode_results(policy_packages, native_logging):
     result = runner.invoke(
         app,

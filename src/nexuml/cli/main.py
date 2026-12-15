@@ -19,7 +19,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from nexuml.core.components import PlaybackViewer
+from nexuml.core.components import BenchmarkEnvironmentDefinition, PlaybackViewer
 
 app = typer.Typer(name="nexuml", help="NexuML pipeline framework CLI")
 console = Console()
@@ -932,7 +932,11 @@ def _evaluate_local(
                 )
             if is_policy:
                 episode_report_sink = None
-                if loggers and scenario.logging is not None and scenario.logging.mlflow is not None:
+                # Benchmarks already produce a complete report, even without MLflow.
+                if loggers and (
+                    isinstance(definition, BenchmarkEnvironmentDefinition)
+                    or (scenario.logging is not None and scenario.logging.mlflow is not None)
+                ):
 
                     def episode_report_sink(report):
                         log_text_artifact(
