@@ -945,6 +945,13 @@ No repeats or fresh scoring. Forward stacking `5721b7d` adds a
 24-command scratch comparison with matched training and evaluation
 windows (51 curriculum checks passed, eight skipped).
 
+Forward 24-command ACT (`scripted/stack-long-act-17.jsonl`) reached
+0→20/50 versus eight-command scratch 0→14/50. Paired final +12 points
+[0, 26]; 18/30 failures never reached lift. Verified both exports
+and 9,600 failed ticks. Below 30/50; no repeats or reserved scoring.
+`679b6c7` also aligns continuous sequence training and scoring windows
+(52 curriculum checks passed, eight skipped).
+
 Full camera captures (`ad4fca4`, sibling `curriculum-controls.md`):
 reconstructed all 792 push, region and continuous sequence labels.
 Eligible training episodes: 125, 244 and 139 of 256 respectively.
