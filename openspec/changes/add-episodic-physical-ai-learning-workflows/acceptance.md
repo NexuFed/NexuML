@@ -808,13 +808,18 @@ suffixes. Both readers matched 64,505 cumulative training windows and
 467 validation windows after round two. On the same 50 fresh layouts
 as seed 17, corrected ACT scored 47 vs 46 original (+2 points [−4, 10])
 and 44 IK-only (+6 [0, 14]). Neither comparison establishes improvement.
-The three-seed comparison and human intervention evidence remain open.
 
 Seed 73 added 61 then 60 successful automatic correction suffixes.
 Verified 64,405 cumulative training windows by seed and length, 467
 validation windows, four strict loads and matched starts. Corrected
 versus IK-only validation: 45/45 then 48/47 out of 50. The first
 fresh baseline process exhausted CUDA texture memory before reporting.
+After recovery, seed 73 scored 46/48/46 out of 50 (original/corrected/
+IK-only), with 1,200 failed ticks verified (`scripted/lift-correction-fresh-73.jsonl`).
+Across all three training seeds, automatic corrections reached 142/150
+versus 133/150 original and 136/150 IK-only. Paired 95% intervals over
+50 shared layouts: +6 points [1.33, 11.33] and +4 [0.67, 7.33],
+respectively. Human intervention and SAC evidence remain open in 11.1.
 
 NexuLibrary `8926c26`: trained an independent five-action arm residual
 over frozen seed-17 ACT for 262,144 frames. Both PPO optimizers advanced
