@@ -441,6 +441,15 @@ ticks and policy hashes. Receipt SHA-256
 `8e1c969a40e1da6455f3f310c827b6180f8713ff7105c994fafbe44a8186e869`.
 The first seed-42 attempt exhausted CUDA texture memory.
 
+**12.5 passed on shared lock `13417fe7bcbb`** (unchanged since
+`80422b70`). Rechecked all 750 archived ACT lift attempts and all
+15 report-to-package identities. Fresh logged CLI confirmations scored
+42/45/46 of 50 (seeds 17/42/73); 42 and 73 changed by +6 [0, 14]
+and −2 [−10, 4] points. All 2,040 failure ticks checked, all starts
+matched, all three exports played 120 transitions independently. See
+`curriculum-controls.md`, “Independent separated lift” for hashes and
+variation. Recheck compatibility if WAM integration changes the runtime.
+
 Lift ACT transferred to object reach on 46/50 validation starts (first
 screen without receipt) and pre-grasp on 8/50 (all 5,009 failure ticks
 verified). Separate pre-grasp IK capture yielded 256/256 training and

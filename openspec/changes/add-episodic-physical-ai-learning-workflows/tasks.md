@@ -138,7 +138,7 @@ Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row b
 - [ ] 12.2 Qualify Cartesian pre-grasp position, orientation and dwell.
 - [ ] 12.3 Qualify correct-object grasp-frame reach and dwell.
 - [ ] 12.4 Qualify goal-directed pushing without pickup.
-- [ ] 12.5 Verify independent visual separated-lift qualification against D9 and the final shared runtime; reuse compatible ACT evidence.
+- [x] 12.5 Verify independent visual separated-lift qualification against D9 and the final shared runtime; reuse compatible ACT evidence.
 - [ ] 12.6 Qualify released and settled region placement.
 - [ ] 12.7 Qualify released and settled placement inside the physical tray.
 - [ ] 12.8 Qualify learned red-on-blue stacking within the native horizon.
