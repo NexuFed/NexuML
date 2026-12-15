@@ -451,6 +451,18 @@ invalid narrow-strip layouts before scoring. All 2,050 held-out seeds
 were excluded from training. Task, bounded PPO and evaluation checks:
 146 passed, 16 skipped. These do not qualify learned control.
 
+TD3 at noise 0.05 resumed to 524,288 frames on seeds 17/42/73:
+each passed 50/50 validation, 3/3 legacy and 32-step headless replay.
+Verified trainer state, parent hashes and exported actors. Reserved
+evaluation and measured holds are separate requirements for 13.2.
+
+The push sweep scored 23/50 vs neutral 0/50. All 12 camera recording
+labels matched the measured no-lift and settling rule; command replay
+matched 11/12 outcomes. Camera placement now shares the push layout
+retry: the original sampler violated spacing on 24/200 region and
+4/200 tray starts. Both camera tasks passed 250 reset checks each
+after correction. Sibling regression: 149 passed, 16 skipped.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
