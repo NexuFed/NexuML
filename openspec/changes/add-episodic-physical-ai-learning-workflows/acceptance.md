@@ -489,6 +489,11 @@ retry: the original sampler violated spacing on 24/200 region and
 4/200 tray starts. Both camera tasks passed 250 reset checks each
 after correction. Sibling regression: 149 passed, 16 skipped.
 
+Push ACT seed 17 (`scripted/push-act-17.jsonl`) scored 10/50 → 9/50
+on matched validation starts at 4,096 → 12,288 updates. Paired change
+−2 points [−18, 14]. Checked optimizer and export parity, 9,720 failure
+ticks and separate playback. Below 35/50; 12.4 remains open.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
