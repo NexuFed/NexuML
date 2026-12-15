@@ -494,6 +494,13 @@ on matched validation starts at 4,096 → 12,288 updates. Paired change
 −2 points [−18, 14]. Checked optimizer and export parity, 9,720 failure
 ticks and separate playback. Below 35/50; 12.4 remains open.
 
+Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
+lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
+111,934 updates. More lifts than scratch (38 vs 26), fewer settled
+stacks (8 vs 14, paired −12 points [−26, 0]). Reused the initial
+checkpoint after an audit failure; verified both exports and 11,040
+failure ticks. Below 30/50; no repeats or reserved scoring.
+
 ### G1 tracking comparison
 
 NexuLibrary `7fa46bf` preserves the first 100 native rows. Stock job
