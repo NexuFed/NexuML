@@ -336,7 +336,7 @@ offline. The five recording digests above were checked against the files.
 | `cube_stack/smolvla`, `multi_object/smolvla` | T then `smolvla.py CHECKPOINT PACKAGE`, E/P; B, [native parity](smolvla-results.md) | Migrated, paired runtime added. Single 2→4, paired 12 updates, 0/50 in each order; no adequate-budget quality pass. Paired stacking is not general multi-object control. |
 | `cube_stack/{lewam_vae,lewam_world,lewam_action_only}` | T, calibration and export via sibling README, E/P, B, [stage identities](lewam-results.md) | Migrated and recovered on patched sources. Each 12→24; both controllers 0/50, forecasts worse than persistence. |
 | `cube_stack/cosmo` | T, `cosmo.py CHECKPOINT PACKAGE`, E/P, B, [source, weights and parity](cosmo-results.md) | Migrated. Stack91 36→72; base, adapted and 72-update wrist ACT each 0/50. Original cubes release inaccessible. |
-| `multi_object/{collect,evaluation,ppo,sequence_evaluation}` | `scripted/sequence-controls.jsonl` and `test_progress.py` in private reports and tests | Both scripted orders passed at 166 with matching instructions; SmolVLA failed both. Continuous placement then lift passed at 204 in 194 ticks. Subsequent zero commands failed after 280 ticks. |
+| `multi_object/{collect,export,evaluation,ppo,sequence_evaluation}` | `scripted/sequence-controls.jsonl` and `test_progress.py` in private reports and tests | Both scripted orders passed at 166 with matching instructions; SmolVLA failed both. Paired export verified 697 windows on a stock worker. Continuous placement then lift passed at 204 in 194 ticks. Subsequent zero commands failed after 280 ticks. |
 | `cube_stack/{dagger,residual_rl,hil_serl}`, `multi_object/cosmo` | Pending §§8–11 | Missing. Corrections and residual control require competent policies. |
 
 | Other workflow | Command / evidence | Status |
@@ -568,6 +568,19 @@ NexuLibrary `52278b9`: averaging 105 parameters within each seed across
 the three budgets, with 89 identical buffers, scored 38/41/41 of 50.
 Mean 80%, paired −6 points [−14, 2.67] versus final parents. Verified
 150 outcomes and 3,600 failure ticks. Seed 17 still missed 40/50.
+
+NexuLibrary `fc50f4a`, NexuML `4ba1cd82`: self-contained ACT exports
+with five-channel arm overlap sustained 45/45/46 of 50 on 9000–9049.
+Mean 90.67%, paired +4.67 points [−2, 11.33] versus final parents.
+Verified identical weights, two-lane selective reset, exact external
+blend parity on fixed inputs and 1,680 failure ticks. Six outcomes
+differed from the exploratory simulator runs. All passed validation.
+
+NexuLibrary `14100ba`, `fc50f4a`: on 550–599 shallower stacking
+targets scored 42 and 40 paired wins versus 44 unchanged. On 650–699
+descent tolerances 12/6/3 mm each scored the same 47 paired wins.
+No variant improved over its control. See `scripted/stack-depth.jsonl`
+and `scripted/stack-descent.jsonl` for all 600 attempts.
 
 NexuLibrary `42eb315`: the qualified seed-17 PPO teacher succeeded on
 219/224 collection starts and 8/8 validation starts. Verified all 8,869
