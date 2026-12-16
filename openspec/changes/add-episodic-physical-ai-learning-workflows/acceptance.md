@@ -1082,6 +1082,11 @@ Both missed 35/50; 12.6 and 12.7 stay open.
 Recovered both trainer and export packages per task and verified their
 hashes, restored optimizer and exact update budgets. Diagnose release
 misses separately on already scored validation starts.
+Measured replays verified 25 identical starts and all 3,691 ticks.
+Region reproduced 12/12 outcomes; tray reproduced 10/13. Across
+the 20 replay failures, 16 never entered the target with a previously
+held cube and open jaws, and four never met the held-and-open
+requirement. Original scores retained; no qualification change.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
