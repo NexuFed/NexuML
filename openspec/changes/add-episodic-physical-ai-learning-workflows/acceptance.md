@@ -59,9 +59,9 @@ workflow now obtains headers from writable uv-managed Python; the hosted
 Isaac and Python 3.13 jobs have not been rerun. The lock still has
 11 installed metadata mismatches, and the WAM Git revisions are pending
 publication. The live Ray head reports 2.57.0 versus locked 2.58.1, a Ray Train
-blocker. The job dashboard lists no running or pending submissions at
-the latest check; this is not worker qualification. There is still no
-local human input device for simulated teleoperation.
+blocker. A later Ray Jobs attempt hit a separate worker startup failure
+documented below. There is still no local human input device for
+simulated teleoperation.
 
 **Learned push (12.4 remains open).** The frozen 24/4 actor's historical
 seed-17 score remains 27/50. On matched clear long starts the fixed teacher
@@ -86,6 +86,67 @@ software and local runtime behavior. The two-start push media run,
 continuous-gripper admission, G1 hold control and four-tick reference
 tracking run add no learned qualification. D9 and all historical scores
 remain in force.
+
+## Qualification follow-up
+
+- **Software:** the identical Python 3.13 CPU environment reproduced the
+  five base Ray/media failures and all 125 branch failures before the
+  follow-up fix. The branch failures came from stale CPU mocks for the
+  moved action check (118), checkpoint tests without a logger (six),
+  and the generated container-lock fingerprint (one). The repaired
+  fixture, checkpoint, and packaging tests passed 274 checks. The
+  container generator changed only its fingerprint. Shared-interpreter
+  `ty` 1.3.0 results are identical at 56 errors and 17 warnings on base
+  `9e084086` and the patched branch. These are local results; hosted CI
+  remains unverified.
+- **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
+  favored the open jaw by 4/16 to 1/16, with a paired interval spanning
+  zero and more distractor contacts. Keep the existing default and the
+  35/50 screen; no new fit or reserved run.
+- **Region/tray:** a [ten-tick arm hold at opening](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#arm-hold-at-learned-opening)
+  changed region 5/8→5/8 and tray 4/8→3/8 on paired development resets.
+  The only tray loss had diverged before opening, so it cannot be
+  attributed to the hold. There is no evidence for changing retraction.
+- **G1:** [the recovered teacher and student](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
+  both scored 0/8 on matched development seeds with four changing
+  commands. The student completed one full episode and missed both
+  velocity limits. The stronger zero-entropy export also showed
+  [weak response on isolated forward and yaw pairs](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#isolated-forward-and-yaw-response).
+  The separate [full-clip tracking diagnosis](../../../../NexuLibrary/reports/robotics/unitree_g1/motion-tracking.md#full-clip-wrist-and-anchor-diagnosis)
+  attributes the first wrist failures to both low torso height and
+  additional wrist error relative to the torso. Removing reset jitter
+  did not eliminate failure in the single diagnostic control.
+- **Lift teacher:** the original [privileged PPO teacher results](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#reserved-state-teacher-qualification)
+  meet the SO-101 teacher floors for all three seeds. The current-lock
+  confirmation rerun `raysubmit_yC8FZGqvsMxNwbGG` did not enter the
+  simulator. The allocated worker's `wait-gcs-ready` init container
+  could not mount `/run/nvidia-persistenced/socket`; the stop request
+  for this submission was accepted. The head still reports Ray 2.57.0
+  against locked 2.58.1. Current-worker proof and the linked G1 tasks
+  remain open.
+- **WAM:** the [LeWAM branch artifacts](lewam-results.md#calibration-and-rgb-retention-for-future-object-scoring)
+  now include calibration and optionally save each aligned RGB prediction
+  for independent object scoring. They still lack a validated 3-D
+  readout. The patched LeWAM wheel passed 46 upstream tests and the
+  combined patched-wheel placement/forecast check passed 69 with three
+  skips on the shared interpreter. A candidate resolution with both
+  local wheels added only `lerobot-policy-wam` and `cosmo-small-wam`;
+  existing package versions were unchanged. Git publication,
+  installed-worker proof and model quality are separate open gates.
+- **Sequence:** the [Arena handoff follow-up](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#paired-arena-comparison-of-scripted-handoff-timing)
+  completed the same 10/12 nominal and 2/2 recovery development layouts
+  for fixed and settled timing. Settled timing shortened successful
+  runs. The earlier paired loss remains, and learned sequence quality
+  remains open.
+- **Corrective learning:** two [automated correction rounds](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#act-correction-round-one--aggregated-student)
+  across seeds 17/42/73 already demonstrate student-visited suffixes,
+  repeated aggregation and matched-budget evaluation. Fresh results
+  were 142/150 corrected versus 136/150 IK-only on 50 shared layouts.
+  Task 11.1 still needs simulated human interventions; local input devices
+  and OpenXR runtime are unavailable.
+
+Receipts and checksums are in `qualification-follow-up` under the
+[NexuLibrary handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
 
 ## Reproduce the environment
 

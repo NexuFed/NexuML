@@ -425,3 +425,31 @@ shuffled JSON      c1467ed37ac03e9e2f43902733e092f720c3e1892821655568c8f0062fc0f
 world-video        0a2e534ee3ad92aaa04646a203cdc542e4427bb75b60b0a6885dc0ea03426f0b
 action-video       04e52830a746a31b13ddb45ce4f33e2c30f38a63521196c05b8eabb2b364db87
 ```
+
+## Calibration and RGB retention for future object scoring
+
+The native counterfactual replay now retains both cameras' intrinsics and
+world poses at the restored start and each subsequent tick. The optional
+`score --rgb-output FORECASTS.pt` saves aligned truth, conditional,
+shuffled, ignored and copy-last pixels at 350/400 ms and identifies the
+checkpoint, trace, cameras and crop configuration.
+
+On development seed 166, four restored branches agreed on initial
+calibration. The front camera stayed fixed and the wrist moved 9–55 mm
+across branches. Projecting the measured cube center into the native
+RGB placed it within 1.29 pixels of the front red-mask box center
+in all 36 branch ticks (including the repeated start). The point was
+in frame in the wrist view too, but only 16/36 wrist frames had a red
+mask and only one box contained the projected center within one pixel.
+These are checks against development truth, not a way to infer depth
+from forecasts. On one previously scored branch receipt, the RGB files
+recomputed every reported RGB MSE within `1e-6` of its archived value.
+The future poses are truth for evaluation; they are unavailable to a
+forecast reader. A fixed-front-camera probe fit the extent of a nominal
+40 mm cube to the red-pixel bounding box without depth or future pose
+inputs. On three development captures it placed only 33/95, 11/115 and
+8/64 frames within 25 mm of the measured center. The separated-lift
+capture had 3/10 raised frames within 25 mm. All counts include
+occluded frames; a nonempty red mask does not establish a correct box.
+The readout did not advance to forecast scoring. Both quality gates
+stay open.
