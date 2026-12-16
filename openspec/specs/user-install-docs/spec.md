@@ -42,7 +42,7 @@ The documentation SHALL present ordinary released-package installation before co
 #### Scenario: User starts Studio
 
 - **WHEN** a user follows Studio setup in their chosen Python environment
-- **THEN** the guide shows `pip install "nexuml[api,library]"`, `npm install -g @nexufed/nexuml-studio`, and `nexuml-studio .`
+- **THEN** the guide shows `pip install "nexuml[studio,library]"`, `npm install -g @nexufed/nexuml-studio`, and `nexuml-studio .`
 - **AND** briefly explains how to select that environment if its executable is not on PATH
 - **AND** does not require a repository clone, frontend build, candidate wheel, release pin, or unpublished-package workaround
 

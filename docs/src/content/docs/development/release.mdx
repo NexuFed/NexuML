@@ -242,7 +242,7 @@ package Trusted Publisher. Mandatory Python GPU suites use separately approved `
 1. Choose the shared stable tag. CI prepares both Python projects, `uv.lock`,
    `studio/package.json`, and both Studio lockfile root versions automatically, then
    checks agreement through `scripts/check-release-versions.py`. Launcher compatibility
-   remains enforced. Operators explicitly install API extra/custom libraries.
+    remains enforced. Operators explicitly install the `studio` extra and any custom libraries.
 2. For a final release, merge the reviewed change to protected main and wait for CI
    on the resulting commit. For an RC, use the validated branch commit instead.
    Package acceptance covers Linux; macOS and Windows remain unverified.

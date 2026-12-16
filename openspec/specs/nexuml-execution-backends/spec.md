@@ -9,7 +9,7 @@ Let the selected NexuML Python installation define execution modes and their beh
 ### Requirement: Installation-owned execution catalog
 NexuML SHALL expose registered execution backend identities, versions, configuration schemas, provenance, dependency diagnostics and supported capabilities without requiring the local API package. CLI and API consumers SHALL use that catalog rather than maintain independent backend lists. Installing a valid backend library SHALL make its backend discoverable without adding API or Studio provider-specific code.
 
-#### Scenario: Python installation has no API extra
+#### Scenario: Python installation has no Studio extra
 - **WHEN** a user lists execution backends from Python or CLI without FastAPI installed
 - **THEN** the catalog succeeds and local execution remains usable without importing optional cluster dependencies
 

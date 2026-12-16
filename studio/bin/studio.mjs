@@ -77,7 +77,7 @@ async function ready(url, headers, child, token, service) {
     }
     await new Promise(done => setTimeout(done, 150));
   }
-  throw new Error(`${service} did not become ready within 60 seconds: ${url.replaceAll(token, "[redacted]")}. Check the server diagnostic above and that this selected environment has the API extra. Stop Studio with Ctrl-C before restarting.`);
+  throw new Error(`${service} did not become ready within 60 seconds: ${url.replaceAll(token, "[redacted]")}. Check the server diagnostic above and that the selected environment has the nexuml[studio] extra. Stop Studio with Ctrl-C before restarting.`);
 }
 
 async function stop(child) {

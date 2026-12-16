@@ -26,20 +26,20 @@ Studio SHALL use an existing user-selected NexuML installation. It SHALL NOT sil
 - **WHEN** Studio cannot locate the selected executable or selected Python environment
 - **THEN** it fails with actionable selection/installation guidance without creating an environment or falling back to an unrelated installation
 
-#### Scenario: API dependencies are missing
-- **WHEN** the selected NexuML installation lacks the API extra
+#### Scenario: Studio dependencies are missing
+- **WHEN** the selected NexuML installation lacks the `studio` extra
 - **THEN** Studio explains the required user-run installation step and does not run it automatically
 
 ### Requirement: uv tool installation support
 
-Studio SHALL support NexuML installed through `uv tool install`, including the API extra when the server is needed. Server startup SHALL use the tool entrypoint's environment instead of assuming that the current shell's `python` can import the installed tool. Required custom-library dependencies SHALL come from that selected environment or existing configured local library roots.
+Studio SHALL support NexuML installed through `uv tool install`, including the `studio` extra when the server is needed. Server startup SHALL use the tool entrypoint's environment instead of assuming that the current shell's `python` can import the installed tool. Required custom-library dependencies SHALL come from that selected environment or existing configured local library roots.
 
 #### Scenario: Tool-installed NexuML starts the API
-- **WHEN** the user installs `nexuml[api]` with `uv tool install` and selects its executable
+- **WHEN** the user installs `nexuml[studio]` with `uv tool install` and selects its executable
 - **THEN** Studio launches the API through that installation and reports its isolated Python executable
 
 #### Scenario: Base library is included in a tool installation
-- **WHEN** the user installs `nexuml[api,library]` as a uv tool
+- **WHEN** the user installs `nexuml[studio,library]` as a uv tool
 - **THEN** the API discovers the installed base library using NexuML's existing discovery behavior
 
 ### Requirement: Project environment support
@@ -87,7 +87,7 @@ The launcher SHALL start local services on loopback, establish protected runtime
 
 ### Requirement: Released package portability
 
-Release validation SHALL test the packaged application, rather than only source-checkout development, on supported Linux, macOS, and Windows environments. Python core commands SHALL remain usable without the API extra, and Python artifacts SHALL NOT inadvertently include frontend build/dependency directories.
+Release validation SHALL test the packaged application, rather than only source-checkout development, on supported Linux, macOS, and Windows environments. Python core commands SHALL remain usable without the `studio` extra, and Python artifacts SHALL NOT inadvertently include frontend build/dependency directories.
 
 #### Scenario: Maintainer temporarily restricts platform coverage
 - **WHEN** the 2026-10-20 maintainer override disables macOS/Windows CI
@@ -98,7 +98,7 @@ Release validation SHALL test the packaged application, rather than only source-
 - **THEN** the launcher, production assets, runtime selection, REST/WebSocket connection, and shutdown work using that operating system's path/process conventions
 
 #### Scenario: Core-only NexuML is installed
-- **WHEN** NexuML is installed without the API extra
+- **WHEN** NexuML is installed without the `studio` extra
 - **THEN** existing nonserver CLI operations remain available and do not require frontend or FastAPI imports
 
 ### Requirement: Immutable coordinated npm release
