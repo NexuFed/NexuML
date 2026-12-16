@@ -523,12 +523,18 @@ evidence; no learned push result changed.
 Optional push inputs now share the RGB projection across recording
 export and the simulator. The CPU smoke trained and reloaded a
 24-command ACT package, matching the added observation across all
-384 windows from both readers. Native rollouts remain to verify.
+384 windows from both readers. On four CUDA resets the estimated cube
+position stayed within 25 mm of native XY. Two Arena runs at gains
+0.9 and 1.1 matched the goal vector recomputed from live RGB at each
+observation. Both ran all 120 ticks with the one-update package;
+neither settled the cube. Default train and evaluation contracts
+still exclude the optional feature.
 Recomputing from decoded video differed by up to 32.82 mm. Both
 readers retain the vector computed from the original capture before
 encoding; the simulator computes it directly from the live RGB.
 Ray `raysubmit_2fBE9nqxRYadq4m7` timed out before the supervisor
-started. Recover the original captures for the local comparison.
+started. All 16 original recording blocks and the cohort manifest
+were recovered and hash-verified for the local comparison.
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
