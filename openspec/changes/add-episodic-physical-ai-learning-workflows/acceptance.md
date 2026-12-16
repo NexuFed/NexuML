@@ -538,6 +538,12 @@ were recovered and hash-verified for the local comparison.
 Both readers exported 47,700 frames with the exact 519/8 episode
 split. Checked all frame identities and the first and last windows
 of each episode for exact goal, action and padding parity.
+Goal-aware ACT scored 23→22/50 at 12,288→52,620 updates versus
+19→27/50 from the original 24-command actor. On identical starts,
+paired changes were +8 [−6, 22] and −10 [−22, 2] points. Verified
+both exports, 107 optimizer entries per endpoint and 6,600 failed
+ticks (`scripted/push-goal-act-17.jsonl`). Final score below 35/50;
+no repeats or reserved scoring.
 
 The seed-17 qualified visual lift actor lifted on all 16 region
 development starts, but settled none (`region-visual-transfer-dev.jsonl`).
