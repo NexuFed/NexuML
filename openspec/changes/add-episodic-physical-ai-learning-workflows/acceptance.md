@@ -1020,6 +1020,12 @@ scored 2/50 versus 7/50 with eight at 12,288 updates. Resuming to
 Verified identical starts, 13,727 failed ticks and playback. Below
 35/50; 12.6 remains open.
 
+Tray ACT with 24 commands (`scripted/tray-long-act-17.jsonl`) scored
+2/50 versus 6/50 with eight at 12,288 updates. After resume to 27,851
+it reached 14/50 (+24 points [12, 38] versus its parent). Verified
+identical starts, 13,440 failed ticks and playback. Below 35/50;
+12.7 remains open.
+
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
