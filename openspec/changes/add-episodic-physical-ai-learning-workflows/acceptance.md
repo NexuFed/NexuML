@@ -1245,6 +1245,12 @@ error from 0.05614 to 0.03679. Adapted arm error remained highest at
 reset. This sampled the commands the policy would execute before
 replanning; it does not change the closed-loop 0/50 result for each
 prompt. See `scripted/stack-smolvla-prefix.jsonl`.
+An open-jaw IK approach increased the number of development attempts
+with at least 50 mm peak rise from 1/16 to 6/16 (paired +31.25 points
+[6.25, 56.25]). Native stacks changed from 0/16 to 1/16
+([0, 18.75] points for the gain); the one success was assisted.
+Matched starts, weights and all 3,748 ticks verified. See
+`scripted/stack-smolvla-approach-dev.jsonl`.
 
 NexuLibrary `3140aac`: matched GPU loss on 1,596 held-out frames fell
 from 1.074212 (released) to 0.356289 (2,000 updates) to 0.150408
