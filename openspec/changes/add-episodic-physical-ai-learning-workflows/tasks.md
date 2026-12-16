@@ -156,7 +156,7 @@ Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row b
 - [x] 13.2 Qualify TD3 on joint reach with the exported actor.
 - [x] 13.3 Qualify SAC on joint reach with the exported actor.
 - [ ] 13.4 Qualify visual PPO on separated lift without privileged actor observations.
-- [ ] 13.5 Qualify the distilled visual lift student without its teacher.
+- [x] 13.5 Qualify the distilled visual lift student without its teacher.
 - [ ] 13.6 Qualify teacher-free G1 student command following against the same locomotion floors.
 - [ ] 13.7 Qualify ACT lift and forward stacking, linking 12.5 and 12.8 evidence.
 - [ ] 13.8 Qualify Diffusion Policy on separated lift with native sampling and command decoding.

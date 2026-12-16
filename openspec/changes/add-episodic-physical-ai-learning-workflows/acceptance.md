@@ -1212,7 +1212,16 @@ Repeats 42 and 73 (`scripted/lift-visual-refine-distillation-repeats.jsonl`)
 improved from 36→45 and 45→48 of 50. Verified both teacher-free
 exports, playbacks and 678 further failed ticks. Three-seed validation
 rose from 123/150 to 140/150 (+11.33 points [4, 18.67] paired by
-reset seed). All passed validation; 13.5 still needs independent scoring.
+reset seed). All passed validation.
+
+13.5 passed without teacher access (`scripted/lift-visual-refine-distillation-reserved.jsonl`).
+For seeds 17/42/73, benchmark 48/46/48, confirmation 48/45/44,
+control 46/48/47, lateral 44/48/47 and brightness 46/47/45 out of 50.
+Verified 697/750 successes, native events, paired starts, Wilson
+intervals, package identities and all 5,636 failed ticks. Lateral and
+brightness effects were −1.33 [−4.67, 2.67] and −2 [−6, 2.67] points.
+Isolated reload of each student produced finite six-channel commands
+from front RGB, joint positions and velocities without a teacher package.
 
 NexuLibrary `21c4935` exports the parent student directly when a run
 directory is supplied. The resolved scenario matched the training
