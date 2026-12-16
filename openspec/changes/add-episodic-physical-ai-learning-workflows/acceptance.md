@@ -500,6 +500,11 @@ demonstrations from 1,024 attempts. At 12,288 updates, 18/50 versus
 52,620, 23/50. Verified 47,700 windows and 7,080 failed ticks. Still
 below 35/50; no repeats or reserved scoring.
 
+NexuLibrary `d5a7ead` matches the push training window to the evaluation
+chunk. Verified 24 action timestamps at 20 Hz and stride four; curriculum
+tests: 55 passed, eight skipped. Ray `raysubmit_zCuZTx9aTCXgGWM5` uses
+the same 519 demonstrations and update budgets as the eight-command fit.
+
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
 111,934 updates. More lifts than scratch (38 vs 26), fewer settled
@@ -1091,6 +1096,13 @@ Reverse ACT with 24 commands (`scripted/reverse-long-act-17.jsonl`)
 reached 2→15/50 on identical starts. At 113,463 updates versus eight
 commands, +8 points [−6, 22] paired by seed. Verified 9,908 failed
 ticks; 25 of 35 final failures missed lift. Below 30/50; no repeats.
+
+Wider forward ACT (`9496cbc`): verified that only the model and
+feedforward widths changed in the resolved training scenario.
+Ray `raysubmit_Sjy6W8Sv9KQpHXpc` timed out after 900 seconds before
+the driver started. All three available GPUs were allocated; another
+worker failed initialization on a missing NVIDIA persistence socket.
+This attempt produced no training or task result.
 
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
