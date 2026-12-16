@@ -1033,6 +1033,12 @@ versus scratch, lift rose 16→39 and placement 7→21 (+28 points
 [10, 46]). Verified 12,000 failed ticks and playback. Below 35/50;
 12.6 remains open.
 
+Tray transfer (`scripted/tray-transfer-act-17.jsonl`) reached 4→14/50.
+At 12,288 updates versus scratch, lift milestones rose 11→34 and
+settled placements 6→14 (+16 points [2, 30]). Verified identical
+starts, 13,045 failed ticks and separate playback. Below 35/50;
+12.7 remains open.
+
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
