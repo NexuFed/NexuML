@@ -524,6 +524,11 @@ Optional push inputs now share the RGB projection across recording
 export and the simulator. The CPU smoke trained and reloaded a
 24-command ACT package, matching the added observation across all
 384 windows from both readers. Native rollouts remain to verify.
+Recomputing from decoded video differed by up to 32.82 mm. Both
+readers retain the vector computed from the original capture before
+encoding; the simulator computes it directly from the live RGB.
+Ray `raysubmit_2fBE9nqxRYadq4m7` timed out before the supervisor
+started. Recover the original captures for the local comparison.
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
