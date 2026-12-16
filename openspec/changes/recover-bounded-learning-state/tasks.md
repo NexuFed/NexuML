@@ -14,3 +14,4 @@
 ## 3. Continuation for reusable local training
 
 - [x] 3.1 Remove any dependency on federation versions or identifiers from the checkpoint boundary. Verify explicit reset and warm/restarted AdamW continuation alongside the existing Adam profile. Test new initial tensors, separate local histories, compatible authorized view changes, incompatible settings, cancellation and discarded successors. Keep caller-controlled state selection and no external orchestration.
+- [x] 3.2 Extend the boundary to bounded PPO. Compare reset, private critic with critic optimizer, and private critic with both optimizers. Prove a new assigned actor, no prior rollouts, compatible parameter order, private randomness, scheduler progression, exact budgets, and warm versus fresh-process equivalence on a deterministic CPU environment.

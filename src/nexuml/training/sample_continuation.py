@@ -16,8 +16,8 @@ _FORMAT = "sample-state-v3"
 
 
 @dataclass(frozen=True)
-class SampleCheckpoint:
-    """Local-only optimizer, scheduler and random streams."""
+class NumericalCheckpoint:
+    """Local-only numerical state, never the assigned model."""
 
     profile: str
     contract_sha256: str
@@ -28,11 +28,14 @@ class SampleCheckpoint:
     tensors: dict[str, torch.Tensor]
 
 
+SampleCheckpoint = NumericalCheckpoint
+
+
 def _pack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
     if isinstance(value, torch.Tensor):
         tensor = value.detach().to(device="cpu", copy=True).contiguous()
         if (tensor.is_floating_point() or tensor.is_complex()) and not torch.isfinite(tensor).all():
-            raise ValueError("Nonfinite private sample state")
+            raise ValueError("Nonfinite private numerical state")
         key = str(len(tensors))
         tensors[key] = tensor
         return ["tensor", key]
@@ -45,7 +48,7 @@ def _pack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
         return [tag, [[key, _pack(item, tensors)] for key, item in value.items()]]
     if type(value) in (list, tuple):
         return [type(value).__name__, [_pack(item, tensors) for item in value]]
-    raise ValueError(f"Unsupported private sample state value: {type(value).__name__}")
+    raise ValueError(f"Unsupported private numerical state value: {type(value).__name__}")
 
 
 def _unpack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
@@ -62,17 +65,43 @@ def _unpack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
             or (tensor.is_floating_point() or tensor.is_complex())
             and not torch.isfinite(tensor).all()
         ):
-            raise ValueError("Invalid private sample tensor")
+            raise ValueError("Invalid private numerical tensor")
         return tensor.clone()
     if tag in ("dict", "counter"):
         result = {key: _unpack(item, tensors) for key, item in items}
         if len(result) != len(items) or any(type(key) not in (str, int) for key in result):
-            raise ValueError("Invalid private sample state keys")
+            raise ValueError("Invalid private numerical state keys")
         return Counter(result) if tag == "counter" else result
     if tag in ("list", "tuple"):
         sequence = [_unpack(item, tensors) for item in items]
         return tuple(sequence) if tag == "tuple" else sequence
-    raise ValueError("Invalid private sample state type")
+    raise ValueError("Invalid private numerical state type")
+
+
+def _capture_rng(device):
+    engine, keys, *position = np.random.get_state()
+    return {
+        "torch_rng": torch.random.get_rng_state(),
+        "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
+        "python_rng": random.getstate(),
+        "numpy_rng": (engine, torch.from_numpy(keys.astype(np.int64)), *position),
+    }
+
+
+def _restore_rng(state, device):
+    torch.random.set_rng_state(state["torch_rng"])
+    if device.type == "cuda":
+        torch.cuda.set_rng_state(state["cuda_rng"], device)
+    random.setstate(state["python_rng"])
+    engine, keys, *position = state["numpy_rng"]
+    np.random.set_state((engine, keys.numpy().astype(np.uint32), *position))
+
+
+def _parameter_order(module, optimizer):
+    names = {id(value): name for name, value in module.named_parameters()}
+    return tuple(
+        tuple(names[id(value)] for value in group["params"]) for group in optimizer.param_groups
+    )
 
 
 class _SampleContinuation(L.Callback):
@@ -97,13 +126,6 @@ class _SampleContinuation(L.Callback):
             raise ValueError("Private sample learner implementation changed")
         self.implementation = fingerprint
 
-    @staticmethod
-    def _parameter_order(module, optimizer):
-        names = {id(value): name for name, value in module.pipeline.named_parameters()}
-        return tuple(
-            tuple(names[id(value)] for value in group["params"]) for group in optimizer.param_groups
-        )
-
     def on_train_start(self, trainer, pl_module):
         if self.previous is None:
             return
@@ -113,17 +135,14 @@ class _SampleContinuation(L.Callback):
         tensors = dict(self.previous.tensors)
         try:
             state = {key: _unpack(value, tensors) for key, value in self.previous.state.items()}
-            if tensors or state["parameter_order"] != self._parameter_order(pl_module, optimizer):
+            if tensors or state["parameter_order"] != _parameter_order(
+                pl_module.pipeline, optimizer
+            ):
                 raise ValueError("Private sample tensors or parameter order differ")
             optimizer.load_state_dict(state["optimizer"])
             config.scheduler.load_state_dict(state["scheduler"])
-            torch.random.set_rng_state(state["torch_rng"])
-            if device.type == "cuda":
-                torch.cuda.set_rng_state(state["cuda_rng"], device)
+            _restore_rng(state, device)
             trainer.datamodule.train_generator.set_state(state["sampler_rng"])
-            random.setstate(state["python_rng"])
-            engine, keys, *position = state["numpy_rng"]
-            np.random.set_state((engine, keys.numpy().astype(np.uint32), *position))
         except (KeyError, ValueError, TypeError, RuntimeError) as error:
             raise ValueError("Invalid private sample numerical state") from error
 
@@ -131,17 +150,12 @@ class _SampleContinuation(L.Callback):
         (optimizer,) = trainer.optimizers
         (config,) = trainer.lr_scheduler_configs
         device = trainer.strategy.root_device
-        engine, keys, *position = np.random.get_state()
-        assert isinstance(keys, np.ndarray)
         state = {
             "optimizer": optimizer.state_dict(),
-            "parameter_order": self._parameter_order(pl_module, optimizer),
+            "parameter_order": _parameter_order(pl_module.pipeline, optimizer),
             "scheduler": config.scheduler.state_dict(),
-            "torch_rng": torch.random.get_rng_state(),
-            "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
             "sampler_rng": trainer.datamodule.train_generator.get_state(),
-            "python_rng": random.getstate(),
-            "numpy_rng": (engine, torch.from_numpy(keys.astype(np.int64)), *position),
+            **_capture_rng(device),
         }
         tensors: dict[str, torch.Tensor] = {}
         assert self.implementation is not None

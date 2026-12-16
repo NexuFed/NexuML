@@ -1,4 +1,4 @@
-"""Disk custody for numerical sample checkpoints. Only the local owner can promote."""
+"""Disk custody for numerical fit checkpoints. Only the local owner can promote."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from safetensors.torch import load_file, save_file
 
-from nexuml.training.sample_continuation import SampleCheckpoint
+from nexuml.training.sample_continuation import NumericalCheckpoint
 
 
 def _version(value):
@@ -36,7 +36,7 @@ def _fsync(directory):
         os.close(fd)
 
 
-class SampleCheckpointStore:
+class NumericalCheckpointStore:
     """Keep immutable local snapshots and a separately selected committed version."""
 
     def __init__(self, root: Path) -> None:
@@ -90,7 +90,7 @@ class SampleCheckpointStore:
             raise ValueError("Private checkpoint tensors changed")
         return blob, metadata
 
-    def stage(self, checkpoint: SampleCheckpoint, *, expected_previous: str | None) -> str:
+    def stage(self, checkpoint: NumericalCheckpoint, *, expected_previous: str | None) -> str:
         """Write a private successor without changing the selected predecessor.
 
         Returns:
@@ -178,7 +178,7 @@ class SampleCheckpointStore:
                 shutil.rmtree(directory)
                 _fsync(directory.parent)
 
-    def load(self, expected: str) -> SampleCheckpoint:
+    def load(self, expected: str) -> NumericalCheckpoint:
         """Load the selected version only; never silently start a new learner.
 
         Returns:
@@ -193,5 +193,8 @@ class SampleCheckpointStore:
             blob, metadata = self._record("committed", expected)
             metadata.pop("previous")
             if "state" not in metadata:
-                raise ValueError("Incompatible private sample checkpoint format")
-            return SampleCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))
+                raise ValueError("Incompatible private numerical checkpoint format")
+            return NumericalCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))
+
+
+SampleCheckpointStore = NumericalCheckpointStore

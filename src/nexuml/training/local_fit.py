@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import partial
 import hashlib
 from itertools import groupby
@@ -39,9 +39,11 @@ from nexuml.interaction.task_sampling import (
     allocate_task_quotas,
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
+from nexuml.training.interactive_continuation import InteractiveContinuation, _InteractiveCheckpoint
 from nexuml.training.lightning import AdditionalObjective, NexuLightningModule, NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
+    NumericalCheckpoint,
     SampleCheckpoint,
     _SampleContinuation,
 )
@@ -640,6 +642,7 @@ def _fit_interactive(
     device,
     environment_tasks,
     environment_sampling,
+    continuation,
 ):
     from nexuml.execution.semantics import preflight_rl_training
 
@@ -727,6 +730,26 @@ def _fit_interactive(
         trainer = session.trainer
         implementation = _implementation_hash(module)
         getattr(trainer, "callbacks").append(receipt)
+        if continuation is not None:
+            contract = _hash(
+                {
+                    "selection": asdict(continuation.selection),
+                    "actor": expected["manifest"],
+                    "environment": env.checkpoint_identity(),
+                    "training": {
+                        key: value
+                        for key, value in lower_model(training).items()
+                        if key not in ("seed", "total_frames")
+                    },
+                    "device": device,
+                    "tasks": {
+                        task: definition.checkpoint_identity()
+                        for task, definition in (environment_tasks or {}).items()
+                    },
+                }
+            )
+            continuation.bind(module, contract, implementation)
+            trainer.callbacks.append(continuation)
         session.fit()
         updated = {
             name: tensor.detach().cpu().clone()
@@ -760,8 +783,21 @@ def _fit_interactive(
             "recipe_sha256": recipe_hash,
             "implementation_sha256": implementation,
             "objective": lower_component(training.algorithm)["type"],
-            "critic_mode": "fresh",
-            "optimizer_mode": "reset",
+            "critic_mode": (
+                "continue"
+                if continuation and continuation.previous and continuation.selection.critic
+                else "fresh"
+            ),
+            "optimizer_mode": (
+                "continue"
+                if continuation
+                and continuation.previous
+                and (
+                    continuation.selection.critic_optimizer
+                    or continuation.selection.actor_optimizer
+                )
+                else "reset"
+            ),
             "frames": frames,
             "rollout_batches": int(module.batches),
             "completed_episodes": receipt.episodes,
@@ -858,7 +894,7 @@ def _seed_sample_rng(seed, device):
 
 
 @contextmanager
-def _sample_rng(device, seed):
+def _fit_rng(device, seed):
     # Lightning, Python transforms and worker initialization use process-global settings.
     devices = [] if device == "cpu" else [int(device.split(":")[1])]
     env_keys = ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
@@ -930,6 +966,7 @@ def local_fit(
     environment_sampling: EnvironmentSamplingSpec | None = None,
     additional_objective: AdditionalObjective | None = None,
     _sample_continuation: _SampleContinuation | None = None,
+    _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
     """Fit an approved dataset view or environment with NexuSession.
 
@@ -994,17 +1031,19 @@ def local_fit(
     if interactive:
         if local_data is not None or samples:
             raise ValueError("Interactive local fit cannot consume a dataset")
-        return _fit_interactive(
-            trusted_recipe,
-            initial_tensors,
-            model_manifest,
-            budget,
-            seed,
-            trainable_names,
-            device,
-            environment_tasks,
-            environment_sampling,
-        )
+        with _fit_rng(device, seed) if _interactive_continuation is not None else nullcontext():
+            return _fit_interactive(
+                trusted_recipe,
+                initial_tensors,
+                model_manifest,
+                budget,
+                seed,
+                trainable_names,
+                device,
+                environment_tasks,
+                environment_sampling,
+                _interactive_continuation,
+            )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
     allowed_budgets = (
@@ -1038,7 +1077,7 @@ def local_fit(
             raise ValueError(
                 "Local fit requires complete approved on-disk episodes with preserved splits"
             )
-    with _sample_rng(device, seed) if samples else nullcontext():
+    with _fit_rng(device, seed) if samples else nullcontext():
         return _fit_dataset(
             trusted_recipe,
             initial_tensors,
@@ -1057,6 +1096,52 @@ def local_fit(
             learning_rate,
             sampler_seed,
         )
+
+
+def fit_interactive_checkpoint(
+    *,
+    trusted_recipe: ScenarioSpec,
+    initial_tensors: Mapping[str, torch.Tensor],
+    model_manifest: Mapping[str, Any],
+    budget: Mapping[str, int],
+    seed: int,
+    selection: InteractiveContinuation,
+    previous: NumericalCheckpoint | None,
+    device: str = "cpu",
+    environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
+    environment_sampling: EnvironmentSamplingSpec | None = None,
+) -> tuple[LocalFitResult, NumericalCheckpoint]:
+    """Run a fresh collection with the assigned actor and an optional private predecessor.
+
+    The seed selects fresh environment resets. Python, NumPy and Torch learner
+    streams resume from the predecessor when supplied. Explicit ``previous=None``
+    initializes a new private learner. Only a successful fit returns a candidate;
+    the caller chooses whether to retain it.
+
+    Returns:
+        The shareable actor update and the separate private successor.
+
+    Raises:
+        ValueError: If the interactive recipe or selected private state is incompatible.
+        RuntimeError: If the fit did not produce a private successor.
+    """
+    if not isinstance(trusted_recipe.training, ReinforcementLearningSpec):
+        raise ValueError("A private interactive checkpoint requires reinforcement training")
+    checkpoint = _InteractiveCheckpoint(selection, previous)
+    result = local_fit(
+        trusted_recipe=trusted_recipe,
+        initial_tensors=initial_tensors,
+        model_manifest=model_manifest,
+        budget=budget,
+        seed=seed,
+        device=device,
+        environment_tasks=environment_tasks,
+        environment_sampling=environment_sampling,
+        _interactive_continuation=checkpoint,
+    )
+    if checkpoint.successor is None:
+        raise RuntimeError("Interactive fit did not produce a private numerical checkpoint")
+    return result, checkpoint.successor
 
 
 def fit_sample_checkpoint(
@@ -1402,7 +1487,7 @@ def evaluate_view(
     _validate_sample_request(trusted_recipe, sample_scope, view, ("val", "test"))
     _require_manifest(model_manifest)
     accelerator, devices = _device_and_seed(device, seed)
-    with _sample_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
+    with _fit_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
         expected = local_fit_manifest(
             trusted_recipe,
             snapshot,
