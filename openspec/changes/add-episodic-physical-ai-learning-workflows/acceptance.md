@@ -510,6 +510,20 @@ identical starts. Verified 6,480 failed ticks. Below 35/50; 12.4 stays open.
 Diagnostic replay `raysubmit_D5M4YwRUedR5Znk4` timed out before the
 driver started while the GPU worker failed initialization. It produced
 no score. The identical final actor was queued for local replay.
+Local replay checked 26 matched starts and all 2,941 native ticks.
+Four original failures succeeded in replay. Of 19 replay failures,
+18 never entered the horizontal target radius and one reached it
+for five consecutive ticks. None lifted the cube. Original
+27/50 validation score retained.
+An RGB/calibration prototype returned 926/926 position estimates
+on the push test recordings, with 95th-percentile XY error
+12.01–12.10 mm across synthetic brightness variants. Near-goal
+errors reached 14.01 mm at the 95th percentile. This is observation
+evidence; no learned push result changed.
+Optional push inputs now share the RGB projection across recording
+export and the simulator. The CPU smoke trained and reloaded a
+24-command ACT package, matching the added observation across all
+384 windows from both readers. Native rollouts remain to verify.
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
