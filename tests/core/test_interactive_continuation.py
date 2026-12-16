@@ -167,7 +167,8 @@ def test_ppo_private_continuation_rebase_and_restart(tmp_path, monkeypatch, acto
 
     outer_tensors, after_tensors = {}, {}
     outer_rng = _pack(_capture_rng(torch.device("cpu")), outer_tensors)
-    _, other = fit_interactive_checkpoint(**{**args, "seed": 19}, selection=selected, previous=None)
+    args["seed"] = 19
+    _, other = fit_interactive_checkpoint(**args, selection=selected, previous=None)
     assert not torch.equal(_state(other)["torch_rng"], saved["torch_rng"])
     assert _pack(_capture_rng(torch.device("cpu")), after_tensors) == outer_rng
     torch.testing.assert_close(outer_tensors, after_tensors, rtol=0, atol=0)

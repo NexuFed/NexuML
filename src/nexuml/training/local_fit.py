@@ -742,7 +742,8 @@ def _fit_interactive(
         receipt = _RolloutReceipt(planned)
         trainer = session.trainer
         implementation = _implementation_hash(module)
-        getattr(trainer, "callbacks").append(receipt)
+        callbacks = getattr(trainer, "callbacks")
+        callbacks.append(receipt)
         if continuation is not None:
             contract = _hash(
                 {
@@ -762,7 +763,7 @@ def _fit_interactive(
                 }
             )
             continuation.bind(module, contract, implementation)
-            trainer.callbacks.append(continuation)
+            callbacks.append(continuation)
         session.fit()
         updated = {
             name: tensor.detach().cpu().clone()
