@@ -518,12 +518,18 @@ class TestLocalLeRobot:
                     source_revision=view.source_revision, split="train", episodes=(0,)
                 ),
             )
+        stale = source.model_copy(
+            update={"episode_view": view.model_copy(update={"source_revision": "e" * 64})}
+        )
         with pytest.raises(ValueError, match="authorized view revision"):
-            source.model_copy(
-                update={"episode_view": view.model_copy(update={"source_revision": "e" * 64})}
-            ).build()
-        assert opened == []
+            stale.build()
+        with pytest.raises(ValueError, match="authorized view revision"):
+            stale.episode_tasks("train")
         selected = source.model_copy(update={"episode_view": view})
+        assert selected.episode_tasks("train") == {1: "test-task-1", 2: "test-task-2"}
+        assert selected.episode_tasks("val") == {}
+        assert source.episode_tasks("val") == {0: "test-task-0"}
+        assert opened == []
         selected = restore_component(kind="data_source", value=lower_component(selected))
         assert isinstance(selected, LeRobotDataSource)
         local = selected.build()

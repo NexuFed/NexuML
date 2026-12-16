@@ -143,6 +143,30 @@ class LeRobotDataSource(DataSourceDefinition):
             raise ValueError("Episode view must stay within the authorized source split")
         return {view.split: view.episodes}
 
+    def episode_tasks(self, split: EpisodeSplit) -> dict[int, str]:
+        """Return one recorded task per authorized episode without opening frames.
+
+        Raises:
+            ValueError: If selected metadata lacks an unambiguous task or is stale.
+        """
+        episodes = sorted(self._selected_episodes().get(split, ()))
+        if not episodes:
+            return {}
+        root = Path(self.root).expanduser().resolve()
+        _local_info(root, (*self.input_keys, self.action_key))
+        metadata, records = _local_episode_metadata(self, root, episodes)
+        tasks = {}
+        for episode, record in records.items():
+            labels = record.get("tasks")
+            if (
+                not isinstance(labels, list)
+                or len(labels) != 1
+                or labels[0] not in metadata.tasks.index
+            ):
+                raise ValueError("Episode inventory requires one recorded task per episode")
+            tasks[episode] = labels[0]
+        return tasks
+
     def build(self) -> _LeRobotDatasetRuntime:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
 
@@ -204,6 +228,29 @@ def _local_info(root: Path, keys: tuple[str, ...]) -> dict[str, Any]:
     return info
 
 
+def _local_episode_metadata(definition, root, episodes):
+    from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
+
+    view = definition.episode_view
+    if view is not None and definition.metadata_revision() != view.source_revision:
+        raise ValueError("LeRobot episode metadata differs from the authorized view revision")
+    metadata = LeRobotDatasetMetadata(repo_id=definition.repo_id, root=root, token=False)
+    if metadata.episodes is None or metadata.tasks is None:
+        raise ValueError("LeRobot metadata must contain recorded episodes and tasks")
+    available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
+    if missing := sorted(set(episodes) - set(available)):
+        raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
+    records = {}
+    for episode in episodes:
+        if episode >= len(metadata.episodes):
+            raise ValueError(f"LeRobot episode metadata is incomplete for episode {episode}")
+        record = metadata.episodes[episode]
+        if record["episode_index"] != episode:
+            raise ValueError(f"LeRobot episode metadata is misindexed for episode {episode}")
+        records[episode] = record
+    return metadata, records
+
+
 class _LeRobotDatasetRuntime(NexuDataset):
     def __init__(self, definition: LeRobotDataSource):
         root = Path(definition.root).expanduser().resolve()
@@ -211,38 +258,17 @@ class _LeRobotDatasetRuntime(NexuDataset):
         keys = (*definition.input_keys, definition.action_key)
         self.info = _local_info(root, keys)
         selected = definition._selected_episodes()
-        if (view := definition.episode_view) is not None:
-            if definition.metadata_revision() != view.source_revision:
-                raise ValueError(
-                    "LeRobot episode metadata differs from the authorized view revision"
-                )
         delta_timestamps = {
             key: list(offsets) for key, offsets in definition.delta_timestamps.items()
         } or None
 
         from datasets import Value
-        from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
 
-        metadata = LeRobotDatasetMetadata(repo_id=definition.repo_id, root=root, token=False)
-        episode_records = metadata.episodes
-        tasks = metadata.tasks
-        if episode_records is None or tasks is None:
-            raise ValueError("LeRobot metadata must contain recorded episodes and tasks")
         self._episode_splits = {
             episode: split for split, episodes in selected.items() for episode in episodes
         }
         episodes = sorted(self._episode_splits)
-        available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
-        if missing := sorted(set(episodes) - set(available)):
-            raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
-        self.episode_metadata = {}
-        for episode in episodes:
-            if episode >= len(episode_records):
-                raise ValueError(f"LeRobot episode metadata is incomplete for episode {episode}")
-            episode_meta = episode_records[episode]
-            if episode_meta["episode_index"] != episode:
-                raise ValueError(f"LeRobot episode metadata is misindexed for episode {episode}")
-            self.episode_metadata[episode] = episode_meta
+        metadata, self.episode_metadata = _local_episode_metadata(definition, root, episodes)
         required_columns = _FRAME_COLUMNS | (set(keys) - set(metadata.video_keys))
         use_lance = self.info.get("storage_format") == "lance"
         self._lance_reader = None
@@ -286,7 +312,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         meta["source_dataset"] = definition.repo_id
         meta["split"] = meta["episode_index"].map(self._episode_splits)
         meta["task"] = meta["task_index"].map(
-            {int(row.task_index): task for task, row in tasks.iterrows()}
+            {int(row.task_index): task for task, row in metadata.tasks.iterrows()}
         )
         meta["episode_metadata"] = meta["episode_index"].map(self.episode_metadata)
         if "provenance" in self.info:
@@ -299,7 +325,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             "input_keys": definition.input_keys,
             "action_key": definition.action_key,
         }
-        if view is not None:
+        if (view := definition.episode_view) is not None:
             self.provenance["episode_view"] = view.model_dump()
         self.input_keys = definition.input_keys
         self.action_key = definition.action_key
