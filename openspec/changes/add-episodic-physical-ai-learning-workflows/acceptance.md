@@ -536,6 +536,11 @@ Ray `raysubmit_2fBE9nqxRYadq4m7` timed out before the supervisor
 started. All 16 original recording blocks and the cohort manifest
 were recovered and hash-verified for the local comparison.
 
+The seed-17 qualified visual lift actor lifted on all 16 region
+development starts, but settled none (`region-visual-transfer-dev.jsonl`).
+Verified 2,560 failed ticks and retained the zero-shot comparison
+for PPO transfer under the native region rewards.
+
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
 111,934 updates. More lifts than scratch (38 vs 26), fewer settled
