@@ -1036,6 +1036,14 @@ At 24 commands, sequence ACT still scored 0/50 at 12,288 and
 Verified all 28,000 failure ticks, both exports and separate playback
 (`scripted/sequence-long-act-17.jsonl`). Neither endpoint advanced.
 
+Diagnostic replay with blue telemetry (`fdcefe7`,
+`scripted/sequence-blue-replay-17.jsonl`) matched 150 initial states.
+All 27 red placements occurred by tick 140, but just one was followed
+by a blue approach. That attempt (9019, 24 commands, 30,849 updates)
+completed at tick 246 despite failing originally. Verified 41,720
+failure ticks and both scripted recovery shifts. Original scores stand;
+12.11 remains open.
+
 `735c344` also added independent
 reverse-order camera collection, ACT and scoring; the first Ray job
 timed out before starting. Neither is paired instruction evidence.
