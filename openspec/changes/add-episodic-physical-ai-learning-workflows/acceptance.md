@@ -1014,6 +1014,12 @@ CUDA texture exhaustion with identical weights. Verified 25,700 windows,
 NexuLibrary `3d5e179` aligns configurable horizons for region and tray
 training and evaluation (54 curriculum tests passed, eight skipped).
 
+Region ACT with 24 commands (`scripted/region-long-act-17.jsonl`)
+scored 2/50 versus 7/50 with eight at 12,288 updates. Resuming to
+31,268 raised success to 11/50 (+18 points [8, 30] versus its parent).
+Verified identical starts, 13,727 failed ticks and playback. Below
+35/50; 12.6 remains open.
+
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
