@@ -1198,6 +1198,10 @@ met but 13.8 misses its 40/50 minimum. Repeats 42/73 sustained
 four export identities (`scripted/lift-ddim-large-repeats.jsonl`).
 Three-seed final mean 28% vs matched ACT 86%, paired −58 points
 [−66.67, −48.67]. No reserved scoring.
+On 16 matched development seeds, arm-command overlap left the
+69,111-update seed-17 Diffusion Policy at 2/16 with the same two
+successes. Checked all 32 outcomes and 3,300 failure ticks
+(`scripted/lift-ddim-overlap-dev.jsonl`). No larger overlap run.
 
 Wrist-only ACT (`scripted/lift-wrist-large-17.jsonl`): 1,039 demos,
 23,037→69,111 updates, 35→38/50 versus two-view overlap 45/50
