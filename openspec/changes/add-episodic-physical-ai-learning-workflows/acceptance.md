@@ -103,7 +103,9 @@ remain in force.
   generator changed only its fingerprint. Shared-interpreter
   `ty` 1.3.0 results are identical at 56 errors and 17 warnings on base
   and the patched branch. A separate local run passed 24 selected
-  native-transition and Arena checks. Hosted CI remains unverified.
+  native-transition and Arena checks. The hosted Isaac job completed
+  successfully on `036284ac`. The trusted scenario-file callback fix
+  also passed 276 focused tests and a native PPO checkpoint/resume.
 - **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
   favored the open jaw by 4/16 to 1/16, with a paired interval spanning
   zero and more distractor contacts. Keep the existing default and the
@@ -117,11 +119,18 @@ remain in force.
   five premature closures did not bring the tool into the approach
   radius on any of those starts. Learned lift and paired language remain
   open.
+- **Diffusion:** the [denoising-step control](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#ddim-denoising-step-control)
+  kept all 467 recorded-validation jaw decisions unchanged and increased
+  arm command error when moving from 10 to 20 steps. The frozen
+  12/50 closed-loop result and separate qualification gate remain unchanged.
 - **G1:** [the recovered teacher and student](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
   both scored 0/8 on matched development seeds with four changing
   commands. The student completed one full episode and missed both
   velocity limits. The stronger zero-entropy export also showed
   [weak response on isolated forward and yaw pairs](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#isolated-forward-and-yaw-response).
+  A [matched forward-only training screen](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#forward-only-curriculum-on-matched-starts)
+  did not improve forward command response on eight fresh development
+  starts, so it did not advance to changing commands or distillation.
   The separate [full-clip tracking diagnosis](../../../../NexuLibrary/reports/robotics/unitree_g1/motion-tracking.md#full-clip-wrist-and-anchor-diagnosis)
   attributes the first wrist failures to both low torso height and
   additional wrist error relative to the torso. Removing reset jitter
@@ -143,8 +152,8 @@ remain in force.
   for independent object scoring. The frozen RGB cube readout passed
   its recorded-frame floor on 50 independent parents. On one development
   parent, LeWAM lost to copy-last for both RGB and readout displacement.
-  Forecast quality remains open. The patched LeWAM wheel passed 46 upstream tests and the
-  combined patched-wheel placement/forecast check passed 69 with three
+  Forecast quality remains open. The patched LeWAM wheel passed 46
+  upstream tests and the combined patched-wheel placement/forecast check passed 69 with three
   skips on the shared interpreter. A candidate resolution with both
   local wheels added only `lerobot-policy-wam` and `cosmo-small-wam`;
   existing package versions were unchanged. Git publication,

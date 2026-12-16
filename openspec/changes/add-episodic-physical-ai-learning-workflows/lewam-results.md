@@ -479,6 +479,22 @@ comparison to copy-last. This is one development parent with
 correlated branches, not an independent forecast qualification.
 No held-out forecast or test parent was used.
 
+Repeating only with the raw denoiser instead of EMA lowered mean
+conditional displacement error from 104.87 to 77.45 mm and mean RGB
+MSE from 0.261 to 0.137. Copy-last stayed at 24.87 mm and 0.00214
+MSE, winning all the same comparisons. The raw conditional also lost
+to its ignored-action control on both means. The EMA choice does not
+explain the forecast quality failure by itself.
+
+Encoding and decoding measured future frames through the frozen VAE on
+the same four branches gave mean RGB MSE 0.00243 (front) and 0.000275
+(wrist), compared with 0.338 and 0.184 from the conditional forecast.
+Readout displacement error using reconstructed start and future
+frames was 22.32 mm (measured RGB: 9.93 mm; copy-last: 24.87 mm).
+The decoder retained some object motion; most of the RGB error in this
+probe arose before decoding. This comparison uses future frames only
+to diagnose reconstruction and does not qualify a forecast.
+
 `qualification-follow-up/wam-readout-first` and
 `qualification-follow-up/wam-readout-expanded` under the
 [handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md)
