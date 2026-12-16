@@ -190,3 +190,4 @@ def test_image_overlay_uses_hashed_registry_packages_without_a_second_kit(tmp_pa
     assert {"mujoco-usd-converter", "torchcodec", "nvidia-npp"} <= names
     assert {"lerobot", "lerobot-lancedb", "docopt"} <= names
     assert not any(name.startswith("isaacsim") for name in names)
+    assert "ovphysx" not in names

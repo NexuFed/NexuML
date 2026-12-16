@@ -98,7 +98,8 @@ isaac-kitless = [{ include-group = "rl-worker" }, "isaaclab>=3.0,<3.1", "hydra-c
 isaac-image = [
     "nexuml[classic,dev]",
     "nexuml-library[mujoco,robot-data]",
-    "isaaclab[ov,viser]>=3.0",
+    # OVPhysX's packaging<24 conflicts with this image's Ray runtime.
+    "isaaclab[viser]>=3.0",
     "hydra-core>=1.4.0rc3",
     "lerobot[smolvla]",
     "mujoco-usd-converter>=0.6.1",

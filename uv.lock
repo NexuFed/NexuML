@@ -3550,7 +3550,7 @@ studio = [
 [package.dev-dependencies]
 isaac-image = [
     { name = "hydra-core" },
-    { name = "isaaclab", extra = ["ov", "viser"] },
+    { name = "isaaclab", extra = ["viser"] },
     { name = "lerobot", extra = ["smolvla"] },
     { name = "mujoco-usd-converter" },
     { name = "nexuml", extra = ["classic", "dev"] },
@@ -3631,7 +3631,7 @@ provides-extras = ["classic", "robotics", "all", "dev", "studio"]
 [package.metadata.requires-dev]
 isaac-image = [
     { name = "hydra-core", specifier = ">=1.4.0rc3" },
-    { name = "isaaclab", extras = ["ov", "viser"], specifier = ">=3.0", index = "https://pypi.nvidia.com/" },
+    { name = "isaaclab", extras = ["viser"], specifier = ">=3.0", index = "https://pypi.nvidia.com/" },
     { name = "lerobot", extras = ["smolvla"] },
     { name = "mujoco-usd-converter", specifier = ">=0.6.1", index = "https://pypi.org/simple" },
     { name = "nexuml", extras = ["classic", "dev"], editable = "." },

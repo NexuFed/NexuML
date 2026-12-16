@@ -19,6 +19,11 @@ simulator instead, for hosts without that base. For source-checkout capture,
 offline LeRobot fitting and Arena scoring, use the workspace's `physical-ai`
 group on the same interpreter.
 
+The image uses the base's PhysX and the Lab Newton backend. The optional
+OVPhysX Lab extra requires `packaging<24`, which conflicts with the image's
+Ray dependency. Keep OVPhysX in a separate compatible Python environment
+until those upstream requirements overlap.
+
 Lab requires Hydra for native task presets and CLI overrides. Stable Hydra
 1.3 and OmegaConf 2.3 use ANTLR to parse overrides and interpolation; both
 require `antlr4-python3-runtime==4.9.*`. Every matching PyPI release is
