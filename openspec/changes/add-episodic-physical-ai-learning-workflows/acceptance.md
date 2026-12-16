@@ -557,6 +557,10 @@ The 262,144-frame PPO transfer finished with 16/16 lifts, three
 releases after lift and 0/16 settled placements. Verified strict
 initialization, native outcomes, optimizer state and exact export
 parity (`region-visual-ppo-dev.jsonl`). No qualification from this fit.
+On eight restored region development starts, the recorded suffix
+settled 8/8; PPO settled 0/8, both with its own jaw commands and
+with the jaw forced open. Handoff cube drift reached 14.61 mm across
+branches. Verified 24 outcomes (`region-release-dev.jsonl`).
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
