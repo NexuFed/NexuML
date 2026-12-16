@@ -145,7 +145,9 @@ class NexuDataModule(L.LightningDataModule):
         class_counts = torch.bincount(torch.tensor(label_ids))
         class_weights = 1.0 / (class_counts.float() + 1e-6)
         sample_weights = class_weights[label_ids].tolist()
-        return WeightedRandomSampler(sample_weights, len(sample_weights))
+        return WeightedRandomSampler(
+            sample_weights, len(sample_weights), generator=self.train_generator
+        )
 
     def _loader(self, dataset_split, split: str, shuffle: bool = False, sampler=None):
         backend = get_loader_backend(self.loader_spec.backend)

@@ -44,6 +44,15 @@ format/implementation, unexpected checkpoint tensors, and corrupt selected
 bytes. None replaced the last valid selection. Critic, on-policy rollout and
 SITE journal recovery require separate qualification.
 
+The sample fit now restores its private RNG before the training loader starts
+prefetching, and label-weighted draws use the operation's sampler generator.
+A one-worker fit resumed with a different caller seed and reproduced the
+first batch of a standalone loader initialized from the saved sampler state.
+Repacked Adam checkpoints without moments or scheduler state were rejected
+before training. The previous implementation failed all four focused cases;
+the sample, interactive continuation and local fit CPU gate passed 122 checks
+with three accelerator skips.
+
 ## Private continuation at a PPO fit boundary
 
 `fit_interactive_checkpoint(..., selection=InteractiveContinuation(...),

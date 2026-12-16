@@ -34,6 +34,7 @@ from nexuml.training import (
 )
 from nexuml.training import local_fit_manifest
 from nexuml.training.lightning import NexuLightningModule
+from nexuml.training.sample_continuation import _pack, _unpack
 
 
 @data_source("bounded-test-rows")
@@ -194,6 +195,73 @@ def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args, monke
     assert fit.provenance["lr_changes"][0]["rates"] == [0.005]
     assert fit.provenance["overrides"] == {"batch_size": 3, "learning_rate": 0.005}
     assert scenario.training.batch_size != 3 and scenario.training.lr != 0.005
+
+
+def test_weighted_sample_fit_uses_the_operation_sampler_seed(request_args, monkeypatch):
+    build = Rows.build
+
+    def labeled_rows(source):
+        data = build(source)
+        data.meta["class_id"] = data.meta["row"] % 2
+        data.label_names = ["class_id"]
+        return data
+
+    monkeypatch.setattr(Rows, "build", labeled_rows)
+    request_args["trusted_recipe"].data.loader.weighted_sampling = True
+    visits = []
+    for seed in (29, 71):
+        RowDataset.reads.clear()
+        local_fit(**request_args, sampler_seed=seed)
+        visits.append(RowDataset.reads[1:].copy())
+    assert visits[0] != visits[1]
+
+
+def test_resumed_sample_fit_restores_generator_before_worker_prefetch(request_args, monkeypatch):
+    scenario = request_args["trusted_recipe"]
+    scenario.data.loader.shuffle_train = True
+    scenario.data.loader.num_workers = 1
+    request_args["model_manifest"] = local_fit_manifest(
+        scenario, request_args["initial_tensors"], sample_scope=request_args["sample_scope"]
+    )
+    request_args["budget"] = {"steps": 1}
+    request_args["batch_size"] = 3
+    _, checkpoint = fit_sample_checkpoint(**request_args, sampler_seed=29, previous=None)
+    sampler_state = _unpack(checkpoint.state["sampler_rng"], dict(checkpoint.tensors))
+    generator = torch.Generator()
+    generator.set_state(sampler_state)
+    rows = request_args["sample_view"].indices
+    loader = torch.utils.data.DataLoader(rows, batch_size=3, shuffle=True, generator=generator)
+    expected = next(iter(loader)).tolist()
+
+    actual = []
+    train_step = NexuLightningModule.training_step
+
+    def record(module, batch, batch_idx):
+        inputs, _ = batch
+        actual.extend((inputs["observation"][:, 0] * 10).round().int().tolist())
+        return train_step(module, batch, batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", record)
+    fit_sample_checkpoint(**request_args, sampler_seed=71, previous=checkpoint)
+    assert actual == expected
+
+
+@pytest.mark.parametrize("section", ["optimizer", "scheduler"])
+def test_resumed_sample_fit_rejects_repacked_incomplete_state(request_args, section):
+    request_args["budget"] = {"steps": 1}
+    _, checkpoint = fit_sample_checkpoint(**request_args, previous=None)
+    tensors = dict(checkpoint.tensors)
+    state = {name: _unpack(value, tensors) for name, value in checkpoint.state.items()}
+    if section == "optimizer":
+        state["optimizer"]["state"] = {}
+    else:
+        state["scheduler"] = {}
+    state = {name: _pack(value, tensors) for name, value in state.items()}
+
+    with pytest.raises(ValueError, match="Invalid private sample numerical state"):
+        fit_sample_checkpoint(
+            **request_args, previous=replace(checkpoint, state=state, tensors=tensors)
+        )
 
 
 def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(

@@ -104,6 +104,41 @@ def _parameter_order(module, optimizer):
     )
 
 
+def _validate_optimizer_state(optimizer, saved):
+    slots = saved["state"]
+    parameter_ids = set()
+    requires_slots = []
+    for group, snapshot in zip(optimizer.param_groups, saved["param_groups"], strict=True):
+        adam = isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW))
+        momentum = isinstance(optimizer, torch.optim.SGD) and group["momentum"] != 0
+        requires_slots.append(adam or momentum)
+        expected = {"exp_avg", "exp_avg_sq"} if adam else {"momentum_buffer"} if momentum else set()
+        if adam and group["amsgrad"]:
+            expected.add("max_exp_avg_sq")
+        for key, parameter in zip(snapshot["params"], group["params"], strict=True):
+            if key in parameter_ids or type(key) is not int:
+                raise ValueError("Invalid private optimizer parameter IDs")
+            parameter_ids.add(key)
+            if key not in slots or not expected:
+                continue
+            slot = slots[key]
+            if not expected <= slot.keys() or any(
+                not isinstance(slot[name], torch.Tensor)
+                or slot[name].shape != parameter.shape
+                or slot[name].dtype != parameter.dtype
+                for name in expected
+            ):
+                raise ValueError("Incomplete or incompatible private optimizer slot")
+            if adam and (
+                not isinstance(slot["step"], torch.Tensor)
+                or slot["step"].ndim != 0
+                or slot["step"].item() < 1
+            ):
+                raise ValueError("Invalid private Adam step")
+    if slots.keys() - parameter_ids or (all(requires_slots) and not slots):
+        raise ValueError("Missing or unknown private optimizer slots")
+
+
 class _SampleContinuation(L.Callback):
     def __init__(self, previous, identity):
         self.previous: SampleCheckpoint | None = previous
@@ -126,7 +161,7 @@ class _SampleContinuation(L.Callback):
             raise ValueError("Private sample learner implementation changed")
         self.implementation = fingerprint
 
-    def on_train_start(self, trainer, pl_module):
+    def on_fit_start(self, trainer, pl_module):
         if self.previous is None:
             return
         (optimizer,) = trainer.optimizers
@@ -139,11 +174,14 @@ class _SampleContinuation(L.Callback):
                 pl_module.pipeline, optimizer
             ):
                 raise ValueError("Private sample tensors or parameter order differ")
+            _validate_optimizer_state(optimizer, state["optimizer"])
+            if not config.scheduler.state_dict().keys() <= state["scheduler"].keys():
+                raise ValueError("Incomplete private scheduler state")
             optimizer.load_state_dict(state["optimizer"])
             config.scheduler.load_state_dict(state["scheduler"])
             _restore_rng(state, device)
             trainer.datamodule.train_generator.set_state(state["sampler_rng"])
-        except (KeyError, ValueError, TypeError, RuntimeError) as error:
+        except (AttributeError, KeyError, ValueError, TypeError, RuntimeError) as error:
             raise ValueError("Invalid private sample numerical state") from error
 
     def on_train_end(self, trainer, pl_module):
