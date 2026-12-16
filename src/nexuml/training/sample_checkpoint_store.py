@@ -178,6 +178,31 @@ class NumericalCheckpointStore:
                 shutil.rmtree(directory)
                 _fsync(directory.parent)
 
+    def check_selected(self, expected: str | None) -> None:
+        """Verify the selected checkpoint without decoding its tensors.
+
+        Raises:
+            ValueError: If the selected version or its contents differ.
+        """
+        with self._locked():
+            if self._current() != expected:
+                raise ValueError("Private checkpoint is not the selected version")
+            if expected is not None:
+                self._record("committed", expected)
+
+    def check_staged(self, version: str, *, expected_previous: str | None) -> None:
+        """Verify a staged successor before its caller publishes a result.
+
+        Raises:
+            ValueError: If the candidate or its selected predecessor differs.
+        """
+        with self._locked():
+            if self._current() != expected_previous:
+                raise ValueError("Private checkpoint predecessor changed")
+            _, metadata = self._record("staged", version)
+            if metadata["previous"] != expected_previous:
+                raise ValueError("Private checkpoint candidate has a different predecessor")
+
     def load(self, expected: str) -> NumericalCheckpoint:
         """Load the selected version only; never silently start a new learner.
 

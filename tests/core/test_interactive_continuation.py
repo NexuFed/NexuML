@@ -178,8 +178,14 @@ def test_ppo_private_continuation_rebase_and_restart(tmp_path, monkeypatch, acto
 
     store = NumericalCheckpointStore(tmp_path / "private")
     current = store.stage(checkpoint, expected_previous=None)
+    store.check_staged(current, expected_previous=None)
+    store.check_selected(None)
     store.promote(current, expected_previous=None)
+    store.check_selected(current)
     expected = store.stage(successor, expected_previous=current)
+    store.check_staged(expected, expected_previous=current)
+    with pytest.raises(ValueError, match="predecessor changed"):
+        store.check_staged(expected, expected_previous=None)
     store.discard(expected)
     save_file(next_actor, str(tmp_path / "actor.safetensors"))
     subprocess.run(
