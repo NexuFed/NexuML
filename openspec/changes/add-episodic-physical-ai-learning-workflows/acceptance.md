@@ -1039,6 +1039,11 @@ settled placements 6→14 (+16 points [2, 30]). Verified identical
 starts, 13,045 failed ticks and separate playback. Below 35/50;
 12.7 remains open.
 
+Larger placement captures ran concurrently on separate Ray GPU workers.
+Verified 32 CUDA blocks, 1,024 distinct attempts each and native dwell.
+Region retained 953 episodes (108,835 ticks), tray 871 (102,355).
+These are demonstrations, not learned placement scores.
+
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
@@ -1073,6 +1078,11 @@ Both readers matched 101,650 windows. Blue-on-red validation rose
 from 2/50 to 11/50 at 113,463 updates (+18 points [6, 30] paired by
 seed; initial poses unavailable). Verified 10,440 failure ticks.
 Below 30/50; 12.9 remains open.
+
+Reverse ACT with 24 commands (`scripted/reverse-long-act-17.jsonl`)
+reached 2→15/50 on identical starts. At 113,463 updates versus eight
+commands, +8 points [−6, 22] paired by seed. Verified 9,908 failed
+ticks; 25 of 35 final failures missed lift. Below 30/50; no repeats.
 
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
