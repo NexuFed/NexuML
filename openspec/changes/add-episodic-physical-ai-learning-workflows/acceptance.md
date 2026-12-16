@@ -1230,6 +1230,12 @@ Released-model scoring exhausted GPU memory during Arena texture
 creation. No partial score counted. Verified the five 40-condition
 batches resolve to the original 200 conditions without omissions.
 Physical instruction success remains unqualified.
+On 48 matched recorded stack windows, adapted SmolVLA reduced
+first-four jaw sign errors from 108/192 to 23/192 and normalized arm
+error from 0.05614 to 0.03679. Adapted arm error remained highest at
+reset. This sampled the commands the policy would execute before
+replanning; it does not change the closed-loop 0/50 result for each
+prompt. See `scripted/stack-smolvla-prefix.jsonl`.
 
 NexuLibrary `3140aac`: matched GPU loss on 1,596 held-out frames fell
 from 1.074212 (released) to 0.356289 (2,000 updates) to 0.150408
