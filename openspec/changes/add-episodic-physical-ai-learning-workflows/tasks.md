@@ -122,6 +122,9 @@ Former tasks 3.5 (new GR00T/SONIC learning integration), 5.5 (SONIC continued le
 - [x] 10.4 Offline ACT/VLA/WAM training remains simulator-free; optionally schedule independent immutable policy snapshot play/evaluation with existing process/Ray lifecycle (same uv environment), bounded concurrency/resources and optional viewer. No second trainer or per-model runtime. Record supported behavior/blocked resources.
 - [x] 10.5 Provide optional WAM diagnostic viewer/metrics: input and predicted future frames vs actual aligned frames, predicted and executed actions/joint states and horizon/time, independent of policy execution. Reuse existing Viser/native tracking, no forced rendering during fit.
 - [x] 10.6 Verify end-to-end local and Ray commands for train/headless/watch, collect/export, play, independent Arena evaluate/headless/watch, resume and artifact provenance. Update tutorial and single clear robotics README; report unsupported variants honestly.
+- [x] 10.7 Audit official SO-101/G1 evaluation configs, route compatible manipulation through the shared native Arena runner and recorder, and document native-only or incompatible paths. Check cross-family suite and contract parity; keep historical scores attributable.
+- [x] 10.8 Verify standard robotics MLflow tracking and local alternatives. Recover complete reports, condition definitions, native episode records, push diagnostics, failure traces and optional native media after cleanup. Link a training run, checkpoint and evaluated policy; verify setup and cleanup are included in evaluation wall time.
+- [x] 10.9 Review installed Arena experiment and lane parallelism against reset, recorder and paired-layout requirements. Reuse existing Ray evaluation placement where appropriate and retain verified shard sizes until a parity-preserving change is measured.
 
 ## 11. Later gated corrective learning and cross-embodiment transfer
 

@@ -704,69 +704,7 @@ class _IsaacLabRuntime:
                     "Native direct physical controls differ from the declared contract"
                 )
             return
-        self._validate_bound_controls()
-
-    @staticmethod
-    def _validate_action_implementation(term, implementation):
-        configured = term.cfg.class_type
-        if isinstance(configured, str):
-            configured = import_module("isaaclab.utils.string").string_to_callable(configured)
-        if type(term) is not implementation or configured is not implementation:
-            raise ValueError(
-                "Native Isaac action implementation/control mode differs from the policy"
-            )
-
-    def _validate_bound_controls(self):
-        field = self.contract.actions[self._bindings.action]
-        physical = field.physical
-        if physical is None:
-            return
-        manager = getattr(self.native, "action_manager", None)
-        name = self._bindings.manager_action_term
-        if name is not None and (manager is None or tuple(manager.active_terms) != (name,)):
-            raise ValueError("Native Isaac action terms differ from the declared binding")
-        if manager is None or len(manager.active_terms) != 1:
-            raise ValueError("Declared physical controls require a verifiable native action term")
-        term = manager.get_term(manager.active_terms[0])
-        descriptor = term.IO_descriptor
-        mdp = import_module("isaaclab.envs.mdp")
-        position = isinstance(term.cfg, mdp.JointPositionActionCfg)
-        if not (
-            (physical.control_mode == "effort" and isinstance(term.cfg, mdp.JointEffortActionCfg))
-            or (
-                physical.control_mode == "absolute_position"
-                and position
-                and not term.cfg.use_default_offset
-            )
-            or (
-                physical.control_mode == "relative_position"
-                and position
-                and term.cfg.use_default_offset
-            )
-        ):
-            raise ValueError("Native physical control mode differs from the declared contract")
-        self._validate_action_implementation(
-            term,
-            mdp.JointEffortAction if physical.control_mode == "effort" else mdp.JointPositionAction,
-        )
-        scale, offset = torch.as_tensor(descriptor.scale), torch.as_tensor(descriptor.offset)
-        if (
-            tuple(descriptor.joint_names) != physical.joints
-            or not torch.allclose(
-                scale,
-                torch.tensor(physical.scale, device=scale.device, dtype=scale.dtype),
-                rtol=0,
-                atol=1e-6,
-            )
-            or not torch.allclose(
-                offset,
-                torch.tensor(physical.offset or (0.0,), device=offset.device, dtype=offset.dtype),
-                rtol=0,
-                atol=1e-6,
-            )
-            or term.cfg.clip is not None
-        ):
-            raise ValueError("Native joint order/scale/offset/clipping differs from the policy")
+        self._bindings.verify_affine_controls(env, action_field)
 
     def _validate_sensors(self):
         if any(

@@ -74,6 +74,19 @@ Improve the teacher's delivery before a matched-budget fit. The 35/50
 screen and later scoring prerequisites stay unchanged. No learned-quality
 or runtime gate closed in this handoff.
 
+## Native Arena scoring and tracking
+
+The [NexuLibrary verification record](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md#independent-arena-and-tracking-verification)
+identifies official Arena and generic Isaac entry points, shared
+cross-model conditions, native episode and media artifacts recovered
+from MLflow and TensorBoard, checkpoint/export lineage, and the timing
+breakdown. The installed Arena runner keeps named runs serial and the
+ten-layout paired shards remain the measured option. These checks cover
+software and local runtime behavior. The two-start push media run,
+continuous-gripper admission, G1 hold control and four-tick reference
+tracking run add no learned qualification. D9 and all historical scores
+remain in force.
+
 ## Reproduce the environment
 
 Linux x86-64, Python 3.12, local RTX 4080 SUPER (16 GiB).

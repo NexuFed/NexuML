@@ -319,6 +319,10 @@ class NexuLightningModule(L.LightningModule):
         }
 
     def on_save_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        from nexuml.tracking.logger import mlflow_run_id
+
+        if run_id := mlflow_run_id(getattr(self._trainer, "loggers", None)):
+            checkpoint["nexuml_mlflow_run_id"] = run_id
         checkpoint["nexuml_eval"] = {
             "results": dict(self._eval_results),
             "algorithms_blob": self._serialize_algorithms(),

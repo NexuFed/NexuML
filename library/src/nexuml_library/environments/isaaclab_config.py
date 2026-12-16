@@ -2,6 +2,7 @@
 
 import inspect
 from collections.abc import Callable, Mapping
+from importlib import import_module
 from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
@@ -197,6 +198,67 @@ class IsaacBindings(SpecModel):
             or self.action_mapping.build(native) != field.mapping_id
         ):
             raise ValueError("Native action mapping differs from the declared contract")
+        return True
+
+    def verify_affine_controls(self, native, field) -> bool:
+        """Check the same declared Isaac manager controls in replay and Arena.
+
+        Returns:
+            Whether the action field declares a physical mapping to check.
+
+        Raises:
+            ValueError: If the instantiated action term differs from the contract.
+        """
+        physical = field.physical
+        if physical is None:
+            return False
+
+        import torch
+
+        manager = getattr(native, "action_manager", None)
+        name = self.manager_action_term
+        if name is not None and (manager is None or tuple(manager.active_terms) != (name,)):
+            raise ValueError("Native Isaac action terms differ from the declared binding")
+        if manager is None or len(manager.active_terms) != 1:
+            raise ValueError("Declared physical controls require a verifiable native action term")
+        term = manager.get_term(manager.active_terms[0])
+        descriptor = term.IO_descriptor
+        mdp = import_module("isaaclab.envs.mdp")
+        position = isinstance(term.cfg, mdp.JointPositionActionCfg)
+        if not (
+            (physical.control_mode == "effort" and isinstance(term.cfg, mdp.JointEffortActionCfg))
+            or (
+                physical.control_mode == "absolute_position"
+                and position
+                and not term.cfg.use_default_offset
+            )
+            or (
+                physical.control_mode == "relative_position"
+                and position
+                and term.cfg.use_default_offset
+            )
+        ):
+            raise ValueError("Native physical control mode differs from the declared contract")
+        implementation = (
+            mdp.JointEffortAction if physical.control_mode == "effort" else mdp.JointPositionAction
+        )
+        configured = term.cfg.class_type
+        if isinstance(configured, str):
+            configured = import_module("isaaclab.utils.string").string_to_callable(configured)
+        if type(term) is not implementation or configured is not implementation:
+            raise ValueError(
+                "Native Isaac action implementation/control mode differs from the policy"
+            )
+        scale, offset = torch.as_tensor(descriptor.scale), torch.as_tensor(descriptor.offset)
+        if (
+            tuple(descriptor.joint_names) != physical.joints
+            or not torch.allclose(scale, scale.new_tensor(physical.scale), rtol=0, atol=1e-6)
+            or not torch.allclose(
+                offset, offset.new_tensor(physical.offset or (0.0,)), rtol=0, atol=1e-6
+            )
+            or term.cfg.clip is not None
+        ):
+            raise ValueError("Native joint order/scale/offset/clipping differs from the policy")
         return True
 
 

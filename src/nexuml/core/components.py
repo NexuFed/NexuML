@@ -1,7 +1,7 @@
 """Typed component definitions and explicit runtime build contexts."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NamedTuple
@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NamedTuple
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from torch import nn
 
     from nexuml.core import types as specs
@@ -330,8 +332,9 @@ class BenchmarkEnvironmentDefinition(EnvironmentDefinition):
         spec: "PolicyEvaluationSpec",
         *,
         spectator_port: int | None = None,
+        artifact_sink: "Callable[[Path, str], None] | None" = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
-        """Return the suite's scalar metrics and native per-episode report."""
+        """Return the suite's metrics and report; deliver files before deleting staging."""
 
 
 class ActionAdapterDefinition(ComponentDefinition):

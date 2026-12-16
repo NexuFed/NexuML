@@ -6,8 +6,10 @@ from contextlib import contextmanager
 import hashlib
 import json
 import math
+from pathlib import Path
 import random
 import sys
+from typing import TypedDict
 
 import numpy as np
 import torch
@@ -27,6 +29,11 @@ from nexuml.core.types import (
     ScenarioSpec,
 )
 from nexuml.interaction.media import capture_rgb
+
+
+class _BenchmarkOptions(TypedDict, total=False):
+    spectator_port: int
+    artifact_sink: Callable[[Path, str], None]
 
 
 @contextmanager
@@ -144,6 +151,7 @@ def evaluate_policy(
     *,
     media_sink: Callable | None = None,
     episode_report_sink: Callable[[dict], None] | None = None,
+    artifact_sink: Callable[[Path, str], None] | None = None,
     frame_step: int = 0,
     provenance: dict | None = None,
     spectator_port: int | None = None,
@@ -177,11 +185,12 @@ def evaluate_policy(
     if isinstance(definition, BenchmarkEnvironmentDefinition):
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
-        metrics, report = definition.run_benchmark(
-            policy,
-            spec,
-            **({"spectator_port": spectator_port} if spectator_port is not None else {}),
-        )
+        options: _BenchmarkOptions = {}
+        if spectator_port is not None:
+            options["spectator_port"] = spectator_port
+        if artifact_sink is not None:
+            options["artifact_sink"] = artifact_sink
+        metrics, report = definition.run_benchmark(policy, spec, **options)
         if episode_report_sink is not None:
             episode_report_sink({**evaluation_context, **_report_provenance(provenance), **report})
         return metrics
@@ -576,4 +585,9 @@ def _report_provenance(provenance: dict | None) -> dict:
             checkpoint.get("sha256") if isinstance(checkpoint, Mapping) else None
         ),
         "source_training_frames": source.get("source_training_frames"),
+        **{
+            key: source[key]
+            for key in ("source_mlflow_run_id", "source_package_sha256")
+            if source.get(key) is not None
+        },
     }

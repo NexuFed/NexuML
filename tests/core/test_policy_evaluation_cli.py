@@ -4,6 +4,8 @@ import builtins
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pytest
@@ -320,16 +322,33 @@ def test_tensorboard_keeps_native_benchmark_report(replay_source, native_logging
     )
     replay_source.config = ResolvedConfig.from_scenario(scenario)
     rows = [{"seed": 13, "success": False, "failure_trace": [{"step": 1}]}]
+    native = []
+
+    def benchmark(self, policy, spec, *, artifact_sink):
+        with TemporaryDirectory() as output:
+            path = Path(output) / "episodes.jsonl"
+            path.write_text(json.dumps(rows[0]) + "\n")
+            artifact_sink(path, "evaluation/arena/0")
+        return {"eval/rl/episodes": 1.0}, {"episodes": rows}
+
+    def log_native(loggers, path, *, artifact_path):
+        native.append((path, artifact_path, path.read_text()))
+
+    monkeypatch.setattr("nexuml.tracking.logger.log_artifact", log_native)
     monkeypatch.setattr(
         ArenaBenchmarkEnvironment,
         "run_benchmark",
-        lambda self, policy, spec: ({"eval/rl/episodes": 1.0}, {"episodes": rows}),
+        benchmark,
     )
     result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=1"])
     assert result.exit_code == 0, (result.output, result.exception)
     assert native_logging.configs[0][0].mlflow is None
     artifacts = {name: text for _, text, name in native_logging.artifacts}
     assert json.loads(artifacts["evaluation-episodes.json"])["episodes"] == rows
+    ((path, destination, contents),) = native
+    assert not path.exists()
+    assert destination == "evaluation/arena/0"
+    assert json.loads(contents) == rows[0]
 
 
 def test_mlflow_policy_replay_publishes_episode_results(policy_packages, native_logging):

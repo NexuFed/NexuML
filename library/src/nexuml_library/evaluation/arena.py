@@ -1,6 +1,6 @@
 """Policy boundary for Isaac Lab-Arena's maintained rollout runner."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from importlib import import_module
@@ -315,6 +315,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
     factory: FactorySpec
     conditions: dict[str, int] = Field(min_length=1)
     kit_viewer: bool = False
+    record_camera_video: bool = Field(default=False, exclude_if=lambda value: not value)
 
     def validate_evaluation_spectator(self) -> None:
         if self.kit_viewer:
@@ -349,6 +350,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         spec: PolicyEvaluationSpec,
         *,
         spectator_port: int | None = None,
+        artifact_sink: Callable[[Path, str], None] | None = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
         """Compose and score each declared condition with the maintained runner.
 
@@ -356,6 +358,8 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         ``(env, native_contract)``. It owns native semantics and must check the
         actual instantiated task before declaring that contract. Watched
         factories apply ``configure_viewer(cfg)`` before native construction.
+        For camera recording, the first condition's factory receives
+        ``record_camera_video=True`` and must expose Arena camera observations.
 
         Returns:
             Aggregate and per-condition metrics, plus native episode records.
@@ -364,6 +368,9 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
             ValueError: If the benchmark settings, declared pair or native data are invalid.
             RuntimeError: If the worker's prepared native/display runtime is missing.
         """
+        wall_started = perf_counter()
+        if self.record_camera_video and artifact_sink is None:
+            raise ValueError("Arena camera recording requires evaluation artifact logging")
         device = next(policy.parameters(), torch.empty(0)).device
         adapter = ArenaPolicy(
             policy, self.contract, self.bindings, deterministic=spec.deterministic
@@ -451,18 +458,26 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         ).close_environment
         rows: list[dict[str, Any]] = []
         selected_failure = None
-        conditions = {}
+        conditions: dict[str, dict[str, str | int | float | list[str]]] = {}
         setup_seconds = perf_counter() - started
         rollout_seconds = close_seconds = 0.0
         torch.cuda.reset_peak_memory_stats(device)
         with TemporaryDirectory(prefix="nexuml-arena-") as directory:
             for index, (condition, seed) in enumerate(self.conditions.items()):
                 started = perf_counter()
+                record_video = self.record_camera_video and index == 0
                 built: Any = self.factory.build(
-                    condition=condition, seed=seed, device=str(device), **viewer_options
+                    condition=condition,
+                    seed=seed,
+                    device=str(device),
+                    **viewer_options,
+                    **({"record_camera_video": True} if record_video else {}),
                 )
                 setup_seconds += perf_counter() - started
                 env, actual = built
+                condition_output = Path(directory) / str(index)
+                media_output = Path(directory) / f"{index}-media"
+                artifact_path = f"evaluation/arena/{index}"
                 try:
                     if viewer_options:
                         visualizers = env.unwrapped.sim.visualizers
@@ -470,6 +485,17 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                             raise RuntimeError("Arena did not retain the qualified spectator")
                     if self.contract != actual:
                         raise ValueError("Arena native condition contract differs from the suite")
+                    if record_video:
+                        video = import_module("isaaclab_arena.video.video_recording")
+                        env = video.wrap_env_for_video(
+                            env,
+                            video.VideoRecordingCfg(
+                                record_camera_video=True,
+                                video_base_dir=str(media_output),
+                            ),
+                            num_steps=None,
+                            num_episodes=count,
+                        )
                     started = perf_counter()
                     trials = run_arena_condition(
                         env,
@@ -477,7 +503,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                         condition=condition,
                         seed=seed,
                         episodes=count,
-                        output=Path(directory) / str(index),
+                        output=condition_output,
                     )
                     rollout_seconds += perf_counter() - started
                 except BaseException as error:
@@ -497,6 +523,18 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                     "episodes": count,
                     "success_rate": successes / count,
                 }
+                if artifact_sink is not None:
+                    artifact_sink(condition_output / "episodes.jsonl", artifact_path)
+                    conditions[condition]["native_episodes"] = f"{artifact_path}/episodes.jsonl"
+                    if record_video:
+                        videos = sorted(media_output.glob("*.mp4"))
+                        if not videos:
+                            raise RuntimeError("Arena camera recorder produced no complete MP4")
+                        for path in videos:
+                            artifact_sink(path, f"{artifact_path}/media")
+                        conditions[condition]["media"] = [
+                            f"{artifact_path}/media/{path.name}" for path in videos
+                        ]
                 for row in trials:
                     trace = row.get("failure_trace")
                     rows.append({**row, "condition": condition, "episode_id": len(rows)})
@@ -506,6 +544,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         run_metrics["eval/rl/peak_torch_cuda_bytes"] = float(
             torch.cuda.max_memory_allocated(device)
         )
+        run_metrics["eval/rl/wall_seconds"] = perf_counter() - wall_started
         return run_metrics, {
             "schema_version": 1,
             "suite": self.suite,
@@ -519,6 +558,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                 "setup": setup_seconds,
                 "rollout": rollout_seconds,
                 "close_conditions": close_seconds,
+                "wall": run_metrics["eval/rl/wall_seconds"],
             },
             "episodes": rows,
             "selected_failure": selected_failure,

@@ -64,6 +64,7 @@ classic = [
 ]
 robotics = [
     "nexuml-library[robotics]>=0.2,<0.3",
+    "mlflow>=2.0",
     "ray[default,train]>=2.57,<2.59",
     "kubernetes>=36",
     "boto3>=1.34",

@@ -170,6 +170,10 @@ class NexuRLLightningModule(L.LightningModule):
         return self.algorithm.configure_optimizers()
 
     def on_save_checkpoint(self, checkpoint):
+        from nexuml.tracking.logger import mlflow_run_id
+
+        if run_id := mlflow_run_id(self.trainer.loggers):
+            checkpoint["nexuml_mlflow_run_id"] = run_id
         checkpoint["rl_interaction_contract"] = lower_model(self.policy.contract)
         checkpoint["rl_task_identity"] = _resume_task(self.scenario)
         if self.trainer.world_size > 1:

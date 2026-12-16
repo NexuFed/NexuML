@@ -3543,6 +3543,7 @@ dev = [
 robotics = [
     { name = "boto3" },
     { name = "kubernetes" },
+    { name = "mlflow" },
     { name = "nexuml-library", extra = ["robotics"] },
     { name = "ray", extra = ["default", "train"] },
 ]
@@ -3603,6 +3604,7 @@ requires-dist = [
     { name = "lightning-utilities", specifier = ">=0.10" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "mlflow", marker = "extra == 'classic'", specifier = ">=2.0" },
+    { name = "mlflow", marker = "extra == 'robotics'", specifier = ">=2.0" },
     { name = "nexuml", extras = ["classic", "robotics"], marker = "extra == 'all'", editable = "." },
     { name = "nexuml", extras = ["studio"], marker = "extra == 'classic'", editable = "." },
     { name = "nexuml-library", marker = "extra == 'studio'", editable = "library" },

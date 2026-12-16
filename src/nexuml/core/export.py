@@ -722,6 +722,16 @@ def export_package(
             shutil.copy2(checkpoint_path, path / CHECKPOINT_SIDECAR)
 
     if policy is not None:
+        from nexuml.tracking.logger import mlflow_run_id
+
+        owner_trainer = trainer or getattr(lightning_module, "_trainer", None)
+        run_id = (
+            checkpoint_raw.get("nexuml_mlflow_run_id")
+            if isinstance(checkpoint_raw, dict)
+            else mlflow_run_id(getattr(owner_trainer, "loggers", None))
+        )
+        if isinstance(run_id, str) and run_id:
+            metadata["source_mlflow_run_id"] = run_id
         frames = None
         if isinstance(config.training, ReinforcementLearningSpec):
             if checkpoint_path is not None:

@@ -463,6 +463,19 @@ def iter_loggers(logger_obj: Any) -> list[Any]:
     return [logger_obj]
 
 
+def mlflow_run_id(loggers: Any) -> str | None:
+    """Return the originating run identity from the configured Lightning loggers."""
+    backends = iter_loggers(loggers)
+    if not backends:
+        return None
+    from lightning.pytorch.loggers import MLFlowLogger
+
+    for backend in backends:
+        if isinstance(backend, MLFlowLogger):
+            return backend.run_id
+    return None
+
+
 def log_artifact(
     logger_obj: Any,
     source_path: str | Path,

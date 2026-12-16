@@ -67,6 +67,8 @@ def evaluate_snapshot(
             provenance={
                 "source_policy_files_sha256": metadata["policy_files_sha256"],
                 "source_training_frames": frame,
+                "source_mlflow_run_id": metadata.get("source_mlflow_run_id"),
+                "source_package_sha256": digest,
             },
         )
         (report,) = reports

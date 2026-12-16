@@ -14,11 +14,25 @@ Each required task and model assignment SHALL have a runnable scenario and docum
 - **THEN** report that result separately and keep the affected outcome open regardless of the aggregate score.
 
 ### Requirement: Arena is the primary closed-loop manipulation benchmark
-The existing independent evaluator and Arena adapter SHALL score compatible RL, IL, VLA and WAM policies for SO-101 manipulation and G1 loco-manipulation in Isaac Lab-Arena. Preserve native success, episode resets, held-out seeds and goals, metrics and optional media. For locomotion and motion tracking, the same evaluator SHALL use native Isaac Lab metrics and use Arena only where supported.
+Official compatible SO-101 and G1 manipulation benchmarks SHALL use the native Arena runner and recorder through the independent evaluator. RL, imitation, VLA and WAM policies SHALL share conditions, task predicates and budgets when their observation and action contracts permit. NexuLibrary owns task configuration, difficulty, success and diagnostics; NexuML owns execution and reporting.
 
 #### Scenario: Arena is the primary closed-loop manipulation benchmark is exercised
 - **WHEN** A policy trained offline is evaluated from its complete exported package
 - **THEN** a fresh Isaac/Arena environment runs actual closed-loop actions and native success is reported separately from reward and offline losses; no training session is created for scoring.
+- **AND** playback, data collection and diagnostic interventions cannot substitute for official scoring.
+
+#### Scenario: An Isaac task has no compatible Arena benchmark
+- **WHEN** the official task is locomotion or motion tracking and Arena is unsupported
+- **THEN** the independent evaluator uses the native Isaac Lab metrics and records the actual environment identity.
+
+### Requirement: Durable evaluation tracking and lineage
+Existing logging SHALL persist the completed evaluation report, condition definitions, native episode records, failure traces and requested supported media before temporary storage is removed. NexuLibrary robotics scenarios SHALL default to MLflow and support local logging alternatives.
+
+#### Scenario: An Arena push evaluation is compared after its temporary outputs are removed
+- **WHEN** a packaged policy is evaluated with MLflow tracking
+- **THEN** the tracking run retains seeds and initial poses, goal geometry, outcomes, task-specific progress and failure traces, and artifact identifiers sufficient to compare success by distance and failure stage without another rollout.
+- **AND** the training run ID, checkpoint digest and evaluated package or policy hashes are queryable when present; optional media identifies its recorded condition and does not change the episode budget.
+- **AND** the evaluation wall time includes native environment setup, rollout and environment cleanup, with rollout time reported separately.
 
 ### Requirement: Evaluation results and feedback remain separate
 Evaluation SHALL report actual success, collisions/constraints where supported, completion time, fall/tracking metrics, future-observation errors and horizon degradation for WAMs, plus latency tails/control rate and resource usage. Optional rollout recording SHALL preserve native outcomes through the existing dataset path. Frozen held-out benchmarks SHALL not be admitted into training automatically.
@@ -57,7 +71,7 @@ All required native learning, data and evaluation evidence SHALL identify the ac
 - **THEN** both runs use same installed dependency environment with documented separate job lifecycles, actual resume/export and held-out task results, and any dependency or resource blocker remains visible rather than hidden by another runtime.
 
 ### Requirement: Common task progress and benchmark robustness
-Independent evaluation SHALL freeze conditions, budgets and thresholds before scoring, use maintained Arena parallel evaluation where supported and existing Ray otherwise, and report native success separately from reward and offline loss. Execution alone SHALL NOT qualify a failed policy.
+Independent evaluation SHALL freeze conditions, budgets and thresholds before scoring, investigate installed Arena support for parallel evaluation before adding execution machinery, and use existing Ray placement for independent jobs when needed. It SHALL retain per-condition resets and paired prompts when batching or sharding, and report native success separately from reward and offline loss. Execution alone SHALL NOT qualify a failed policy.
 
 #### Scenario: Two policy families share a manipulation task
 - **WHEN** They are scored on the same frozen physical conditions

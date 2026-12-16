@@ -819,10 +819,14 @@ def _evaluate_local(
     """
     from nexuml.cli.overrides import apply_overrides
     from nexuml.core.config import ResolvedConfig
-    from nexuml.core.export import _restore_packaged_policy, load_inference_package
+    from nexuml.core.export import (
+        PACKAGE_FILENAME,
+        _restore_packaged_policy,
+        load_inference_package,
+    )
     from nexuml.core.serialization import lower_model, restore_model_data
     from nexuml.core.types import ScenarioSpec
-    from nexuml.tracking.logger import create_loggers, log_text_artifact
+    from nexuml.tracking.logger import create_loggers, log_artifact, log_text_artifact
     from nexuml.evaluation.policy import evaluate_policy, resolve_policy_evaluation
 
     # Kit can exit the process when its job scope closes. Remove the temporary
@@ -914,7 +918,40 @@ def _evaluate_local(
             }
             if scenario_file is not None:
                 provenance["evaluation_scenario_file"] = str(scenario_file.resolve())
-            loggers = create_loggers(scenario.logging, run_name=f"{scenario.name}-evaluation")
+            logging_spec = scenario.logging
+            if is_policy:
+                from hashlib import file_digest
+
+                artifact = (
+                    model_package / PACKAGE_FILENAME if model_package.is_dir() else model_package
+                )
+                if artifact.is_file():
+                    with artifact.open("rb") as stream:
+                        provenance["source_package_sha256"] = file_digest(
+                            stream, "sha256"
+                        ).hexdigest()
+                run_id = metadata.get("source_mlflow_run_id")
+                if isinstance(run_id, str) and run_id:
+                    provenance["source_mlflow_run_id"] = run_id
+                if logging_spec is not None and (mlflow := logging_spec.mlflow) is not None:
+                    checkpoint = metadata.get("checkpoint")
+                    source_tags = {
+                        "nexuml.source_training_run_id": provenance.get("source_mlflow_run_id"),
+                        "nexuml.source_package_sha256": provenance.get("source_package_sha256"),
+                        "nexuml.source_checkpoint_sha256": (
+                            checkpoint.get("sha256") if isinstance(checkpoint, dict) else None
+                        ),
+                    }
+                    tags = {key: value for key, value in source_tags.items() if value is not None}
+                    if tags:
+                        logging_spec = logging_spec.model_copy(
+                            update={
+                                "mlflow": mlflow.model_copy(
+                                    update={"tags": {**mlflow.tags, **tags}}
+                                )
+                            }
+                        )
+            loggers = create_loggers(logging_spec, run_name=f"{scenario.name}-evaluation")
             media_sink = None
             if is_policy and evaluation.video.enabled:
                 from nexuml.tracking.logger import log_evaluation_media, preflight_evaluation_media
@@ -932,6 +969,12 @@ def _evaluate_local(
                 )
             if is_policy:
                 episode_report_sink = None
+                artifact_sink = None
+                if loggers and isinstance(definition, BenchmarkEnvironmentDefinition):
+
+                    def artifact_sink(path, destination):
+                        log_artifact(loggers, path, artifact_path=destination)
+
                 # Benchmarks already produce a complete report, even without MLflow.
                 if loggers and (
                     isinstance(definition, BenchmarkEnvironmentDefinition)
@@ -951,6 +994,7 @@ def _evaluate_local(
                     frame_step=frame_step,
                     provenance=provenance,
                     spectator_port=spectator_port,
+                    **({"artifact_sink": artifact_sink} if artifact_sink is not None else {}),
                 )
             else:
                 from nexuml.evaluation.dataset import evaluate_model
