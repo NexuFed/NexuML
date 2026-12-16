@@ -1175,6 +1175,12 @@ exports, playbacks and 678 further failed ticks. Three-seed validation
 rose from 123/150 to 140/150 (+11.33 points [4, 18.67] paired by
 reset seed). All passed validation; 13.5 still needs independent scoring.
 
+NexuLibrary `21c4935` exports the parent student directly when a run
+directory is supplied. The resolved scenario matched the training
+wrapper. Verified the documented overrides and all 12 visual lift and
+corrected reach suite selections. `c841d11` records initial poses for
+single-order stack validation. Curriculum tests: 54 passed, eight skipped.
+
 Seed 17 demonstration initialization: 2,520 offline updates yielded
 4/50 sustained lifts. After 2,048 online updates the student reached
 12/50, below the uninitialized 16/50 (paired −8 points [−22, 6]).
