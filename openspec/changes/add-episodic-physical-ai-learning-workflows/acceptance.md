@@ -1107,6 +1107,12 @@ the driver started. All three available GPUs were allocated; another
 worker failed initialization on a missing NVIDIA persistence socket.
 This attempt produced no training or task result.
 
+Retry `raysubmit_uidsRpFS9P9cDUnr` completed. Wider forward ACT
+(`scripted/stack-wide-act-17.jsonl`) scored 3→12/50, versus 20/50
+for the narrower final model (−16 points [−32, 0] paired by seed).
+Verified 10,200 failed ticks; 27 of 38 final failures missed lift.
+Below 30/50; no repeats or reserved scoring.
+
 Forward ACT transfer (`f42bf4c`): the CPU CLI smoke on the smaller
 forward split loaded 194/194 seed-17 lift tensors and resumed one to
 two updates. All 105 optimizer counters advanced, 102 parameters
