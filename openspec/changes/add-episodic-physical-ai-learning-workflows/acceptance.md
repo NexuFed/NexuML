@@ -540,6 +540,10 @@ The seed-17 qualified visual lift actor lifted on all 16 region
 development starts, but settled none (`region-visual-transfer-dev.jsonl`).
 Verified 2,560 failed ticks and retained the zero-shot comparison
 for PPO transfer under the native region rewards.
+The 262,144-frame PPO transfer finished with 16/16 lifts, three
+releases after lift and 0/16 settled placements. Verified strict
+initialization, native outcomes, optimizer state and exact export
+parity (`region-visual-ppo-dev.jsonl`). No qualification from this fit.
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
