@@ -195,6 +195,29 @@ class _PPORuntime(nn.Module):
     def continuation_roles(self):
         return self.critic, ("actor", "critic")
 
+    @staticmethod
+    def validate_continuation_optimizer(optimizer, saved):
+        parameters = {
+            index: parameter
+            for group, reference in zip(optimizer.param_groups, saved["param_groups"], strict=True)
+            for index, parameter in zip(reference["params"], group["params"], strict=True)
+        }
+        states = saved["state"]
+        if not states or not states.keys() <= parameters.keys():
+            raise ValueError("Missing or unknown private Adam slots")
+        for key, slot in states.items():
+            parameter = parameters[key]
+            if (
+                slot.keys() != {"step", "exp_avg", "exp_avg_sq"}
+                or slot["step"].shape != torch.Size([])
+                or slot["step"].item() < 1
+                or any(
+                    slot[name].shape != parameter.shape or slot[name].dtype != parameter.dtype
+                    for name in ("exp_avg", "exp_avg_sq")
+                )
+            ):
+                raise ValueError("Incompatible private Adam slot")
+
     def update(self, rollout, *, lightning_module, optimizers):
         # GAE adds fields; the actor and critic still copy inputs before running layers.
         rollout = rollout.detach().clone(False)

@@ -74,5 +74,20 @@ A second seeded learner had a different random stream without changing the
 first learner's state or leaking state into caller randomness. The wider
 bounded fit, supervised continuation, and reinforcement gate passed 153
 checks; log: `/tmp/opencode/n255-private-numeric.4uzsFH/pytest.log`.
-This is numerical CPU qualification. Isaac, GPU restart, and SITE custody
-need separate evidence.
+An installed SO-101 control then ran two successful 2,560-transition FITs
+in separate Isaac processes on one RTX 4080 SUPER. The second process
+loaded a deliberately rebased actor byte for byte before collection, with
+both Adam moment counters already at step 20 and the retained CUDA random
+stream. The new FIT counted another 40 optimizer calls; both schedulers
+reached step 40. The private checkpoint counted 5,120 transitions, two
+batches, and 40 minibatch updates. Peak Torch reserved memory was 30 MiB
+in both processes. This tests restart and actor rebasing on Isaac; the
+zero-tolerance comparison was on CPU. Receipts:
+`/tmp/opencode/n255-isaac-private.SBGOLN/result/`.
+
+A subsequent regression injected global reseeding into environment
+construction and explicit reset, and removed a selected optimizer's Adam
+slots. Simulator initialization no longer overwrites learner RNG; missing
+or incompatible slots fail before a collector opens. All 153 CPU tests in
+the wider gate still pass (`/tmp/opencode/n255-private-rng.dLgRUX/pytest.log`).
+SITE custody needs separate evidence.

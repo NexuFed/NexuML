@@ -39,7 +39,11 @@ from nexuml.interaction.task_sampling import (
     allocate_task_quotas,
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
-from nexuml.training.interactive_continuation import InteractiveContinuation, _InteractiveCheckpoint
+from nexuml.training.interactive_continuation import (
+    InteractiveContinuation,
+    _InteractiveCheckpoint,
+    preserve_learner_rng,
+)
 from nexuml.training.lightning import AdditionalObjective, NexuLightningModule, NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
@@ -709,6 +713,9 @@ def _fit_interactive(
         expected = _model_manifest(module.policy, initial_tensors, scope)
         state = _approved_base(model_manifest, expected, initial_tensors)
         module.policy.load_state_dict(state, strict=True)
+        rng_scope = (
+            partial(preserve_learner_rng, torch.device(device)) if continuation else nullcontext
+        )
         if segments:
             tasks = {task: environment_tasks[task].model_copy(deep=True) for task, _ in segments}
 
@@ -718,13 +725,19 @@ def _fit_interactive(
                 if spectator_port is not None:
                     raise ValueError("Weighted environment fits do not open a training viewer")
                 return TaskBatchCollector(
-                    tasks, segments, policy, selected_device, rank, contract=contract
+                    tasks,
+                    segments,
+                    policy,
+                    selected_device,
+                    rank,
+                    contract=contract,
+                    rng_scope=rng_scope,
                 )
 
             module._bounded_collector_factory = collector_factory
-        elif scene_sampling is not None:
+        elif scene_sampling is not None or continuation is not None:
             module._bounded_collector_factory = partial(
-                build_collector, scene_sampling=scene_sampling
+                build_collector, scene_sampling=scene_sampling, rng_scope=rng_scope
             )
         receipt = _RolloutReceipt(planned)
         trainer = session.trainer

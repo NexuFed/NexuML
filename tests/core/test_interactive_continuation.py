@@ -1,7 +1,9 @@
 """Rebase bounded PPO onto a different actor while retaining selected private state."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
+import random
 import subprocess
 import sys
 
@@ -36,12 +38,16 @@ def _request(monkeypatch, calls, *, base=None, seed=3):
             self.transitions = 0
             calls.append(self)
             self.seed = context.seed
+            random.seed(context.seed)
+            torch.manual_seed(context.seed)
 
         def observation(self):
             observations = self.steps.expand(-1, 15) / 4
             return TensorDict({"observation": observations.clone()}, self.steps.shape[:1])
 
         def reset(self, *, seed=None, mask=None):
+            if seed is not None:
+                random.seed(seed)
             if mask is None:
                 self.steps.zero_()
             else:
@@ -134,7 +140,9 @@ def test_ppo_private_continuation_rebase_and_restart(tmp_path, monkeypatch, acto
                 assert optimizer.param_groups[0]["lr"] == getattr(
                     module.algorithm.definition, f"{role}_lr"
                 )
-        return original(module)
+        loader = original(module)
+        assert random.getstate() == saved["python_rng"]
+        return loader
 
     with monkeypatch.context() as patch:
         patch.setattr(NexuRLLightningModule, "train_dataloader", before_collection)
@@ -217,5 +225,14 @@ save_file(result.updated_tensors, str(root / "restored.safetensors"))
             **next_args,
             previous=checkpoint,
             selection=InteractiveContinuation(actor_optimizer=not actor_optimizer),
+        )
+    saved["optimizers"]["critic"]["state"] = {}
+    damaged = {}
+    state = {key: _pack(value, damaged) for key, value in saved.items()}
+    with pytest.raises(ValueError, match="Invalid private interactive numerical state"):
+        fit_interactive_checkpoint(
+            **next_args,
+            previous=replace(checkpoint, state=state, tensors=damaged),
+            selection=selected,
         )
     assert len(calls) == 4

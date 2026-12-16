@@ -1,6 +1,6 @@
 """Execution-local collector factories and the Lightning iterable bridge."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -23,6 +23,7 @@ class EnvironmentFactory:
     owns_job_scope: bool = False
     expects_ray_gpu: bool = False
     contract: InteractionContract | None = None
+    rng_scope: Any = nullcontext
 
     def __call__(self):
         from nexuml.reinforcement.torchrl_env import _TorchRLEnvironmentAdapter
@@ -34,7 +35,8 @@ class EnvironmentFactory:
                 resources.enter_context(self.definition.rollout_scope())
                 if self.context.seed is not None:
                     torch.manual_seed(self.context.seed)
-            runtime = self.definition.build(self.context)
+            with self.rng_scope():
+                runtime = self.definition.build(self.context)
             resources.callback(runtime.close)
             if self.contract is not None:
                 from nexuml.evaluation.policy import _validate_evaluation_contract
@@ -44,7 +46,9 @@ class EnvironmentFactory:
                 )
                 if tuple(runtime.contract.observations) != tuple(self.contract.observations):
                     raise ValueError("Collecting runtime observation keys or order differ")
-            adapter = _TorchRLEnvironmentAdapter(runtime, self.context.device, self.context.seed)
+            adapter = _TorchRLEnvironmentAdapter(
+                runtime, self.context.device, self.context.seed, rng_scope=self.rng_scope
+            )
             adapter._owned_resources = resources.pop_all()
             return adapter
 
@@ -88,6 +92,7 @@ def build_collector(
     contract=None,
     spectator_port=None,
     scene_sampling=None,
+    rng_scope=nullcontext,
 ) -> Any:
     """Build TorchRL collection at the execution site, with the Ray teardown repair.
 
@@ -160,6 +165,7 @@ def build_collector(
             owns_job_scope=spec.backend != "direct",
             expects_ray_gpu=spec.ray is not None and spec.ray.num_gpus == 1,
             contract=contract,
+            rng_scope=rng_scope,
         )
         for index in range(spec.num_collectors)
     ]
@@ -244,13 +250,14 @@ def build_collector(
 class TaskBatchCollector:
     """Run one direct collector at a time over complete task batches."""
 
-    def __init__(self, tasks, segments, policy, device, rank, *, contract):
+    def __init__(self, tasks, segments, policy, device, rank, *, contract, rng_scope=nullcontext):
         self.tasks = tasks
         self.segments = segments
         self.rollout_policy = policy
         self.device = device
         self.rank = rank
         self.contract = contract
+        self.rng_scope = rng_scope
         self.current_task = None
         self._active = None
 
@@ -274,6 +281,7 @@ class TaskBatchCollector:
                 self.device,
                 self.rank,
                 contract=self.contract,
+                rng_scope=self.rng_scope,
             )
             try:
                 rollouts = iter(self._active)

@@ -1,6 +1,7 @@
 """Private numerical state at a completed interactive fit boundary."""
 
 from dataclasses import dataclass
+from contextlib import contextmanager
 
 import lightning as L
 
@@ -14,6 +15,16 @@ from nexuml.training.sample_continuation import (
 )
 
 _FORMAT = "interactive-state-v1"
+
+
+@contextmanager
+def preserve_learner_rng(device):
+    """Keep environment construction and explicitly seeded resets out of learner RNG."""
+    state = _capture_rng(device)
+    try:
+        yield
+    finally:
+        _restore_rng(state, device)
 
 
 @dataclass(frozen=True)
@@ -94,18 +105,22 @@ class _InteractiveCheckpoint(L.Callback):
                 self.critic.load_state_dict(state["critic"], strict=True)
             for role, optimizer in self.optimizers.items():
                 fresh_lrs = [group["lr"] for group in optimizer.param_groups]
-                optimizer.load_state_dict(state["optimizers"][role])
+                saved = state["optimizers"][role]
+                pl_module.algorithm.validate_continuation_optimizer(optimizer, saved)
+                optimizer.load_state_dict(saved)
                 if role not in self.schedulers:
                     for group, lr in zip(optimizer.param_groups, fresh_lrs, strict=True):
                         group["lr"] = lr
             for role, scheduler in self.schedulers.items():
                 saved, lrs = state["schedulers"][role]
+                if not scheduler.state_dict().keys() <= saved.keys():
+                    raise ValueError("Incomplete private scheduler state")
                 scheduler.load_state_dict(saved)
                 for group, lr in zip(scheduler.optimizer.param_groups, lrs, strict=True):
                     group["lr"] = lr
             _restore_rng(state, trainer.strategy.root_device)
             self.progress = state["progress"]
-        except (KeyError, ValueError, TypeError, RuntimeError) as error:
+        except (AttributeError, KeyError, ValueError, TypeError, RuntimeError) as error:
             raise ValueError("Invalid private interactive numerical state") from error
 
     def on_train_end(self, trainer, pl_module):
