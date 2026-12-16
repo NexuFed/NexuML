@@ -171,7 +171,7 @@ objectives and TorchCodec imported without loading `omni.kit.app`.
 | Lab Mimic and Teleop, IsaacTeleop 1.4.145 (Apache-2.0) | Lab ships `isaaclab_mimic.datagen`, `ManagerBasedRLMimicEnv` and `isaaclab_teleop/isaac_teleop_device.py`. Keep legacy recordings. No standalone AutoData package found in this install; verify native backend, task-space targets and annotations before new generation. No `/dev/input`, hidraw or USB bus mapped; human capture unverified. |
 | TorchRL 0.15.0 (MIT), Torch 2.11.0+cu130 | Native objectives import; TorchRL warns of future removal of this Torch combination. Recheck before upgrading. Keep terminal observations and truncation distinct. |
 | LeRobot 0.7.1, lerobot-lancedb 0.3.1, LanceDB 0.42.1 (Apache-2.0) | Use native ACT/SmolVLA processors and `LanceDBDataset`, not a standalone `lance` import. Reuse the pinned local SmolVLA and backbone revisions in baseline.md; verify safetensors before use. |
-| [LeWAM](https://github.com/lukehollis/lerobot-lewam/tree/5639900ea73b9fd4c684eb7dd84c9af23bf3be5d) (Apache-2.0) | Upstream requires LeRobot 0.6.1 and NumPy below 2.3. The local compatibility patch accepts the shared NumPy 2.3.1 lock. A wheel built from the pinned source plus both reviewed patches passed 46 upstream config, inference and training tests on the shared interpreter. Publication and a locked install on the worker remain unverified. |
+| [LeWAM](https://github.com/lukehollis/lerobot-lewam/tree/5639900ea73b9fd4c684eb7dd84c9af23bf3be5d) (Apache-2.0) | Upstream requires LeRobot 0.6.1 and NumPy below 2.3. The separate NumPy patch accepts the shared NumPy 2.3.1 lock. The patched wheel passed 46 upstream config, inference and training tests on the shared interpreter. Publication and a locked install on the worker remain unverified. |
 | [Cosmo Small](https://github.com/Mandred009/Cosmo_Small_WAM/tree/7756096d0d7f794dc062d0f67a6ae3fb8d0e9180) (MIT) | HEAD has loose `train_wam`, `wam`, `dino`, `vae_model` modules without a build manifest. Requirements specify LeRobot 0.7.0 and NumPy below 2.3. Preserve the reviewed objective patch and the MIT stack91 EMA/VAE, DINO and Qwen revisions in baseline.md. EMA is not optimizer state. |
 
 Use local-only encoder loading, restricted tensor loads and the recorded
@@ -232,6 +232,11 @@ together without Kit or top-level Cosmo modules. LeWAM's 85 tests passed
 against the unpacked package. Publication stays with the user. Once reviewed
 Git revisions are available, use them in the shared group and regenerate
 `uv.lock`; these local builds are not runtime dependencies.
+
+The follow-up reapplied the documented order to clean source archives.
+Both produced source identical to the tested wheel builds. A candidate
+lock with both local wheels added only `lerobot-policy-wam` and
+`cosmo-small-wam`; the existing package versions were unchanged.
 
 ## Installed migration checks (2026-12-13)
 

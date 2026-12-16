@@ -95,10 +95,13 @@ remain in force.
   moved action check (118), checkpoint tests without a logger (six),
   and the generated container-lock fingerprint (one). The repaired
   fixture, checkpoint, and packaging tests passed 274 checks. The
-  container generator changed only its fingerprint. Shared-interpreter
+  final branch passed 3,698 tests, 605 subtests, and 70.85% coverage
+  (234 skipped); base `9e084086` passed 3,653 tests and 605 subtests
+  with 70.27% coverage (232 skipped, five failures). The container
+  generator changed only its fingerprint. Shared-interpreter
   `ty` 1.3.0 results are identical at 56 errors and 17 warnings on base
-  `9e084086` and the patched branch. These are local results; hosted CI
-  remains unverified.
+  and the patched branch. A separate local run passed 24 selected
+  native-transition and Arena checks. Hosted CI remains unverified.
 - **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
   favored the open jaw by 4/16 to 1/16, with a paired interval spanning
   zero and more distractor contacts. Keep the existing default and the
@@ -107,6 +110,11 @@ remain in force.
   changed region 5/8→5/8 and tray 4/8→3/8 on paired development resets.
   The only tray loss had diverged before opening, so it cannot be
   attributed to the hold. There is no evidence for changing retraction.
+- **SmolVLA:** on [single-order development resets](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#smolvla-closure-gating-diagnostic),
+  a simulator-only closure gate gave the same 1/8 lift outcome. Preventing
+  five premature closures did not bring the tool into the approach
+  radius on any of those starts. Learned lift and paired language remain
+  open.
 - **G1:** [the recovered teacher and student](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
   both scored 0/8 on matched development seeds with four changing
   commands. The student completed one full episode and missed both
