@@ -70,6 +70,15 @@ The host had insufficient free disk for a clean image rebuild; the
 resolver checks and 16 packaging tests do not establish image/device
 qualification.
 
+Fresh core and bundled-library wheels built from `da516969` passed
+dependency checks in an isolated CPython 3.12 `cu128` environment.
+The installed bounded episode fit passed with server and simulator imports
+blocked. All 32 sample-view tests passed against those same wheels, including
+fresh-process checkpoint continuation with an independently assigned base.
+The checkout's local-fit, sample-fit and device-reporting gate passed 123
+tests on the existing CUDA 13.0 development profile. Receipts:
+`/tmp/opencode/n255-nexuml-wheel-fit.IscTc8/`.
+
 ## Earlier sample-view results
 
 The NexuLibrary CIFAR-10 GroupNorm ResNet-18 reference read official local data,
