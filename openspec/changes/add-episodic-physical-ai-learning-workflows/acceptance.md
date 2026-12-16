@@ -80,7 +80,9 @@ The [NexuLibrary verification record](../../../../NexuLibrary/reports/robotics/i
 identifies official Arena and generic Isaac entry points, shared
 cross-model conditions, native episode and media artifacts recovered
 from MLflow and TensorBoard, checkpoint/export lineage, and the timing
-breakdown. The installed Arena runner keeps named runs serial and the
+breakdown. The [SO-101 joint-reach tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/e53791e/tutorials/13_so101_arena_policy.md)
+shows the shared runtime, training, saved-package scoring and playback.
+The installed Arena runner keeps named runs serial and the
 ten-layout paired shards remain the measured option. These checks cover
 software and local runtime behavior. The two-start push media run,
 continuous-gripper admission, G1 hold control and four-tick reference
@@ -130,12 +132,18 @@ remain in force.
   simulator. The allocated worker's `wait-gcs-ready` init container
   could not mount `/run/nvidia-persistenced/socket`; the stop request
   for this submission was accepted. The head still reports Ray 2.57.0
-  against locked 2.58.1. Current-worker proof and the linked G1 tasks
-  remain open.
+  against locked 2.58.1. A separate read-only `ray-data` mount recovered
+  the exact historical exports and trainer checkpoints. The original
+  packages predate semantic action admission. The [verified re-export](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#re-export-for-current-native-action-admission)
+  keeps the original tensors and adds the verified native mapping.
+  Seed 17 reproduced 49/50 on confirmation under the current lock.
+  Current-worker proof and the linked G1 tasks remain open.
 - **WAM:** the [LeWAM branch artifacts](lewam-results.md#calibration-and-rgb-retention-for-future-object-scoring)
   now include calibration and optionally save each aligned RGB prediction
-  for independent object scoring. They still lack a validated 3-D
-  readout. The patched LeWAM wheel passed 46 upstream tests and the
+  for independent object scoring. The frozen RGB cube readout passed
+  its recorded-frame floor on 50 independent parents. On one development
+  parent, LeWAM lost to copy-last for both RGB and readout displacement.
+  Forecast quality remains open. The patched LeWAM wheel passed 46 upstream tests and the
   combined patched-wheel placement/forecast check passed 69 with three
   skips on the shared interpreter. A candidate resolution with both
   local wheels added only `lerobot-policy-wam` and `cosmo-small-wam`;

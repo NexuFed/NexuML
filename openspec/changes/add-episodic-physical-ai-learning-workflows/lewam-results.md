@@ -453,3 +453,34 @@ capture had 3/10 raised frames within 25 mm. All counts include
 occluded frames; a nonempty red mask does not establish a correct box.
 The readout did not advance to forecast scoring. Both quality gates
 stay open.
+
+### Frozen RGB readout: development validation
+
+Fit the same small front-RGB regressor twice with 832 optimizer updates
+and seed 73. The first fit used 3,317 labeled frames from starts
+1100–1154. The follow-up added starts 1255–1304, reaching 6,236 frames.
+Only measured cube-center labels entered training; inference takes
+front RGB alone. On 50 separate recorded parents (1365–1414), the
+expanded readout placed 2,822/2,891 frames within 25 mm, including
+454/487 lifted frames, and had 7.82 mm median error. The original
+readout gave 2,635/2,891, 385/487 and 11.99 mm. The expanded readout
+passed the predeclared demonstration-frame floor of 90% overall,
+90% lifted and median at most 10 mm.
+
+With the readout frozen, run the archived joint model on development
+parent 166, using the same noise for recorded, open, push and hold
+and their shuffled and ignored controls. Predicted displacement uses
+the difference between the readout on the predicted image and on the
+shared start image. At 350/400 ms, conditional displacement errors
+spanned 70–161 mm versus 0.3–57 mm for copy-last; copy-last won all
+eight comparisons. Applying the readout to measured future RGB gave
+3–21 mm errors. Conditional RGB also lost every camera/horizon
+comparison to copy-last. This is one development parent with
+correlated branches, not an independent forecast qualification.
+No held-out forecast or test parent was used.
+
+`qualification-follow-up/wam-readout-first` and
+`qualification-follow-up/wam-readout-expanded` under the
+[handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md)
+contain the frozen weights, per-frame measurements, launch scripts,
+checkpoint and trace identities, and reports.
