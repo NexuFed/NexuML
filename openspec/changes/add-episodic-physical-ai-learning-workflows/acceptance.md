@@ -953,6 +953,11 @@ planar/yaw errors 0.433 m/s and 0.541 rad/s exceeded both limits.
 Verified 100 outcomes, restoration, both actor exports and all 14
 optimizer entries. No repeats or reserved scoring.
 
+Fourfold tracking weights (`raysubmit_cGcqDQdYUrJM43JK`): 0/50
+at both budgets. Final episodes stayed upright, but mean yaw error
+increased +0.366 rad/s [0.294, 0.443] versus zero-bonus PPO on shared
+reset seeds. Verified the full 100 native outcomes. 12.12 stays open.
+
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
 Independent jaw-frame and dwell replay reproduced all 100 seed-17
@@ -1065,6 +1070,13 @@ Larger placement captures ran concurrently on separate Ray GPU workers.
 Verified 32 CUDA blocks, 1,024 distinct attempts each and native dwell.
 Region retained 953 episodes (108,835 ticks), tray 871 (102,355).
 These are demonstrations, not learned placement scores.
+
+Larger placement ACT (`scripted/{region,tray}-large-transfer-act-17.jsonl`):
+region 15→27/50 and tray 16→25/50 on identical starts. At the
+shared 12,288-update budget versus smaller transfer, −12 points
+[−30, 6] and +4 [−8, 16], respectively. Verified both reader totals,
+194 loaded tensors, all 200 outcomes and 18,720 failed ticks.
+Both missed 35/50; 12.6 and 12.7 stay open.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
