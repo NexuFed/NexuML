@@ -991,6 +991,13 @@ The paired G1 command probe verified 48 outcomes. Keeping commands
 visible reduced planar error by 0.043 m/s [0.019, 0.075] versus
 masking; yaw change +0.049 rad/s [−0.046, 0.165]. Both actors
 survived all starts and neither met both command limits.
+On eight separate development starts, the zero-bonus actor's mean
+forward speed stayed below 0.12 m/s in every command segment.
+Actual versus masked yaw error decreased by 0.161 rad/s
+[0.042, 0.321], but neither mode passed any start. Verified 16,000
+native ticks and 33.30% normalized action saturation with commands.
+Widening the action target scale to 0.375 rad failed the soft-limit
+check before scoring. See `velocity-command-signed-dev.jsonl`.
 
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
