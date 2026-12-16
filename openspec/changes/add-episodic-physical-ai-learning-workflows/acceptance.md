@@ -544,6 +544,10 @@ paired changes were +8 [−6, 22] and −10 [−22, 2] points. Verified
 both exports, 107 optimizer entries per endpoint and 6,600 failed
 ticks (`scripted/push-goal-act-17.jsonl`). Final score below 35/50;
 no repeats or reserved scoring.
+From-scratch visual push PPO scored 0/50 after 262,144 native
+frames on the same starts. Median peak cube travel was 50.0 mm.
+Verified 6,000 failure ticks, both optimizers and exact actor
+checkpoint/export parity (`scripted/push-visual-ppo-17.jsonl`).
 
 The seed-17 qualified visual lift actor lifted on all 16 region
 development starts, but settled none (`region-visual-transfer-dev.jsonl`).
