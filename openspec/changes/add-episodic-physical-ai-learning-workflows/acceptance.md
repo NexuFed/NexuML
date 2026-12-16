@@ -8,6 +8,72 @@ original commands, patch order, package revisions, licenses and regression
 selections. Results below retain their run revisions in the linked reports;
 the snapshot is not a claim that every job was rerun on these heads.
 
+## Robotics handoff verification
+
+Review baselines: NexuML `b5f751a6` versus CI base `9e084086`,
+NexuLibrary `836fce1`, NexuMLTutorial `14bdb93`. The local
+implementation is NexuML `92263c6f` and NexuLibrary `8578529` plus
+the mixed-push correction `1e505ae` and live-control proof `e828641`.
+D9 stays in force.
+
+**Software.** The same Python 3.12 interpreter, dependency search path
+and CPU-only `pytest --cov=nexuml --cov=nexuml_library --tb=short`
+suite produced 3,760 passed, 166 skipped and seven failed on base;
+3,807 passed, 166 skipped and two failed on the branch. Both remaining
+failures are in `test_torch_adapter.py`: registry identity and a
+fresh-process Torch import. Without the Classic fallback path, the
+fresh-process check passes on both revisions; the registry check still
+fails on both. The five inherited Ray-placement/media failures are fixed
+in the branch suite. The production TorchRL collector shutdown check
+remains enforced; the placement test exercises the path after admission.
+The media diagnostics name installable dependencies directly.
+
+Static checking on the same Python and Classic search path dropped from
+151 errors and 17 warnings at the original branch anchor to 34 errors
+and 17 warnings. The final diagnostic messages match the base multiset
+exactly after removing line/column numbers. Focused final NexuML tests:
+409 passed, 37 skipped, 64 subtests passed. NexuLibrary task and training
+tests: 143 passed, 16 skipped. Its full lint still reports the existing
+`F402` in `src/nexulibrary/layers/model/vit.py`; changed files pass its
+CI lint selection. NexuML lint, format, lock, docs, and strict OpenSpec
+validation pass.
+
+Pendulum TD3 and SAC now enter the normal acceptance inventory. Both ran
+to a real SIGTERM at 64 frames, resumed to 1,024 frames (186 and 372
+optimizer steps), exported actors with matching trainer weights, and
+scored two independent 200-tick evaluation episodes. Exhausted resumes
+did not alter the checkpoints. This checks execution and restore,
+not policy quality.
+
+**Local native runtime.** Both directions of each G1 and SO-101 mapping
+mismatch fail during exported `evaluate` and `play` admission. Matching
+exports completed native steps; the five-case admission suite also rejects
+a live arm-scale discrepancy under nominal metadata. Capture, mixed-lane
+resets and first-tick contacts, Arena setup/rollout/close and brightness admission, historical
+action-setting comparisons, and the region/tray, single-order SmolVLA,
+sequence and G1 diagnostics are in
+[NexuLibrary's native checks](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
+Those checks use the shared Isaac Lab 3.0 lock. The hosted Isaac CI failure
+was an Ubuntu package-download failure before simulator execution. The
+workflow now obtains headers from writable uv-managed Python; the hosted
+Isaac and Python 3.13 jobs have not been rerun. The lock still has
+11 installed metadata mismatches, and the WAM Git revisions are pending
+publication. The live Ray head reports 2.57.0 versus locked 2.58.1, a Ray Train
+blocker. The job dashboard lists no running or pending submissions at
+the latest check; this is not worker qualification. There is still no
+local human input device for simulated teleoperation.
+
+**Learned push (12.4 remains open).** The frozen 24/4 actor's historical
+seed-17 score remains 27/50. On matched clear long starts the fixed teacher
+made contact but failed to deliver red into the goal radius. A fresh
+16-start follow-up settled 1/16 each with fixed and speed-capped sweeps,
+with one gain and one loss. See the
+[NexuLibrary push diagnostic](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md)
+for the collection audit, failures, contact traces and paired results.
+Improve the teacher's delivery before a matched-budget fit. The 35/50
+screen and later scoring prerequisites stay unchanged. No learned-quality
+or runtime gate closed in this handoff.
+
 ## Reproduce the environment
 
 Linux x86-64, Python 3.12, local RTX 4080 SUPER (16 GiB).
