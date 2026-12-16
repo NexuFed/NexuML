@@ -1223,6 +1223,12 @@ brightness effects were −1.33 [−4.67, 2.67] and −2 [−6, 2.67] points.
 Isolated reload of each student produced finite six-channel commands
 from front RGB, joint positions and velocities without a teacher package.
 
+Visual PPO follow-up (`482166d`): the original seed-17 student had
+Gaussian scales 0.416–0.721 on eight synthetic input probes. Verified
+0.02 initialization with bit-identical deterministic actions, strict
+reload and unchanged means. A training-only attempt rejected the
+evaluation logger override before fitting; retained the failed log.
+
 NexuLibrary `21c4935` exports the parent student directly when a run
 directory is supplied. The resolved scenario matched the training
 wrapper. Verified the documented overrides and all 12 visual lift and
