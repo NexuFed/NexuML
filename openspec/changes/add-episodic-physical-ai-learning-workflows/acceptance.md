@@ -957,6 +957,8 @@ Fourfold tracking weights (`raysubmit_cGcqDQdYUrJM43JK`): 0/50
 at both budgets. Final episodes stayed upright, but mean yaw error
 increased +0.366 rad/s [0.294, 0.443] versus zero-bonus PPO on shared
 reset seeds. Verified the full 100 native outcomes. 12.12 stays open.
+Both recovered checkpoints matched their exported actors and retained
+all 14 finite optimizer states after resume.
 
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
@@ -1077,6 +1079,9 @@ shared 12,288-update budget versus smaller transfer, −12 points
 [−30, 6] and +4 [−8, 16], respectively. Verified both reader totals,
 194 loaded tensors, all 200 outcomes and 18,720 failed ticks.
 Both missed 35/50; 12.6 and 12.7 stay open.
+Recovered both trainer and export packages per task and verified their
+hashes, restored optimizer and exact update budgets. Diagnose release
+misses separately on already scored validation starts.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
