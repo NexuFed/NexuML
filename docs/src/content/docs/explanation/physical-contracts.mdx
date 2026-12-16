@@ -79,6 +79,13 @@ physically qualified artifacts. Absence is not a claim that hardware, calibratio
 or sensor mapping is correct. The historical EA SO-101 definition retains its
 original identity; executing it still requires its original source profile.
 
+For custom Isaac controls, an action field's `mapping_id` identifies a specific
+native mapping. The adapter binds an `IsaacBindings.action_mapping` factory to
+verify that mapping against the live task before control begins. For example,
+G1 motion-reference offsets and default-joint offsets use distinct identities
+even with the same joints, command range, and rate. Reset seeds and camera
+brightness are evaluation conditions; they do not change the control identity.
+
 Temporal execution, action-chunk scheduling, privileged inputs, learned processors,
 and caller-owned inference state are
 separate extensions. No hidden state, resampling, unit conversion, calibration

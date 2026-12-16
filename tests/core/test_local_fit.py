@@ -3,7 +3,7 @@
 from dataclasses import asdict
 import importlib
 import json
-from typing import Any
+from typing import Any, TypedDict
 
 import pandas as pd
 import pytest
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from tensordict import TensorDict
 
 from nexuml.core.compiler import compile
-from nexuml.core.components import DataSourceDefinition
+from nexuml.core.components import DataSourceDefinition, EnvironmentDefinition
 from nexuml.core.discovery import data_source
 from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.policy import CompiledPolicy
@@ -24,6 +24,7 @@ from nexuml.core.types import (
     LayerSpec,
     PipelineSpec,
     PolicySpec,
+    ReinforcementLearningSpec,
     ScenarioSpec,
     TrainingSpec,
 )
@@ -95,7 +96,18 @@ def _interactive_example():
     return scenario, actor.state_dict()
 
 
-def _weighted_interactive_request():
+class WeightedRequest(TypedDict):
+    trusted_recipe: ScenarioSpec
+    initial_tensors: dict[str, torch.Tensor]
+    model_manifest: dict[str, Any]
+    global_version: str
+    budget: dict[str, int]
+    seed: int
+    environment_tasks: dict[str, EnvironmentDefinition]
+    environment_sampling: EnvironmentSamplingSpec
+
+
+def _weighted_interactive_request() -> WeightedRequest:
     scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=2)
     scenario.training.collector = scenario.training.collector.model_copy(
         update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
@@ -126,7 +138,7 @@ def test_weighted_interactive_admission_precedes_environment_allocation(monkeypa
     recipe = args["trusted_recipe"]
     tasks = args["environment_tasks"]
     if reason == "units":
-        contract = tasks["short"].contract
+        contract = tasks["short"].describe()
         data = contract.model_dump()
         data["actions"]["action"]["physical"]["units"] = ("deg",)
         tasks["short"] = tasks["short"].model_copy(
@@ -137,9 +149,9 @@ def test_weighted_interactive_admission_precedes_environment_allocation(monkeypa
         tasks.pop("short")
         expected = "unauthorized task"
     elif reason == "placement":
-        recipe.training.collector = recipe.training.collector.model_copy(
-            update={"backend": "process"}
-        )
+        training = recipe.training
+        assert isinstance(training, ReinforcementLearningSpec)
+        training.collector = training.collector.model_copy(update={"backend": "process"})
         expected = "fresh direct synchronous"
     elif reason == "budget":
         args["budget"] = {"frames": 192}
@@ -174,6 +186,7 @@ def test_weighted_environment_rounds_whole_batches_with_stable_ties(monkeypatch)
         unit="transition", weights={"short": 0.1, "long": 0.3}, rounding="largest_remainder"
     )
     training = recipe.training.model_copy(update={"seed": args["seed"]})
+    assert recipe.interaction is not None
     segments, frames = _environment_batches(
         recipe.interaction.environment, tasks, with_rounding, training, "cpu"
     )
@@ -278,6 +291,7 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     assert result.episodes == 96
     assert set(result.updated_tensors) == set(args["initial_tensors"])
     evaluation = args["trusted_recipe"].model_copy(deep=True)
+    assert evaluation.interaction is not None and evaluation.policy_evaluation is not None
     evaluation.interaction.evaluation_environment = args["environment_tasks"]["short"]
     evaluation.policy_evaluation = evaluation.policy_evaluation.model_copy(
         update={"episodes": 2, "seed": 122}
@@ -294,14 +308,13 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     successor = local_fit_manifest(
         args["trusted_recipe"], result.updated_tensors, global_version="round-2"
     )
-    another = local_fit(
-        **{
-            **args,
-            "initial_tensors": result.updated_tensors,
-            "model_manifest": successor,
-            "global_version": "round-2",
-        }
-    )
+    another_request: WeightedRequest = {
+        **args,
+        "initial_tensors": result.updated_tensors,
+        "model_manifest": successor,
+        "global_version": "round-2",
+    }
+    another = local_fit(**another_request)
     assert starts == [
         args["model_manifest"]["base"]["tensor_sha256"],
         successor["base"]["tensor_sha256"],

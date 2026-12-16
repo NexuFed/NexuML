@@ -259,9 +259,13 @@ class TaskBatchCollector:
 
     @property
     def policy(self):
+        if self._active is None:
+            raise RuntimeError("Task collector has no active segment")
         return self._active.policy
 
     def update_policy_weights_(self, weights):
+        if self._active is None:
+            raise RuntimeError("Task collector has no active segment")
         self._active.update_policy_weights_(weights)
 
     def __iter__(self):

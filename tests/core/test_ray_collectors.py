@@ -869,6 +869,10 @@ def test_ray_placement_never_falls_back_to_local(
     import ray
     from ray._private import services
 
+    from nexuml.reinforcement import ray_collector
+
+    # Exercise placement after version admission; the real guard has its own test.
+    monkeypatch.setattr(ray_collector, "version", lambda name: "0.14.0")
     monkeypatch.delenv("RAY_ADDRESS", raising=False)
     if env_address is not None:
         monkeypatch.setenv("RAY_ADDRESS", env_address)

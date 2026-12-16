@@ -1204,7 +1204,16 @@ class ScenarioSpec(SpecModel):
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
 
     @model_validator(mode="after")
-    def validate_offline_snapshots(self) -> Self:
+    def _validate_offline_snapshots(self) -> Self:
+        self.validate_offline_snapshots()
+        return self
+
+    def validate_offline_snapshots(self) -> None:
+        """Check snapshot options again after mutable scenario edits.
+
+        Raises:
+            ValueError: If snapshot evaluation is unavailable or incompatible.
+        """
         if isinstance(self.training, TrainingSpec) and self.training.snapshot_every_n_steps:
             spec = self.policy_evaluation
             if not spec or not spec.episodes or not (spec.process or spec.ray):
@@ -1215,7 +1224,6 @@ class ScenarioSpec(SpecModel):
                 raise ValueError("Use play for offline policy recordings")
             if spec.ray and spec.ray.py_executable:
                 raise ValueError("Offline snapshots use the existing Ray Python environment")
-        return self
 
     @model_validator(mode="after")
     def validate_reinforcement(self) -> Self:

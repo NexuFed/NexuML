@@ -343,9 +343,9 @@ def test_tensorboard_requires_active_compatible_writer(tmp_path, writer):
 @pytest.mark.parametrize(
     "missing,format_name,diagnostic",
     [
-        ("PIL", "gif", "nexuml\\[rendering\\]"),
-        ("imageio", "mp4", "nexuml\\[video\\]"),
-        ("imageio_ffmpeg", "both", "nexuml\\[video\\]"),
+        ("PIL", "gif", "pip install Pillow"),
+        ("imageio", "mp4", r"pip install 'imageio\[ffmpeg\]'"),
+        ("imageio_ffmpeg", "both", r"pip install 'imageio\[ffmpeg\]'"),
     ],
 )
 def test_missing_prerequisite_fails_preflight(monkeypatch, missing, format_name, diagnostic):

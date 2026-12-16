@@ -229,7 +229,8 @@ def test_training_only_stage_extends_checkpoint_budget_without_a_policy(tmp_path
     )
     resumed.fit()
     assert resumed.runtime.policy is None
-    assert resumed.pipeline.resolved_config.training.max_steps == 4
+    training = resumed.pipeline.resolved_config.training
+    assert isinstance(training, TrainingSpec) and training.max_steps == 4
     assert resumed.trainer.global_step == 4
     assert all(int(state["step"]) == 4 for state in resumed.trainer.optimizers[0].state.values())
 
@@ -317,7 +318,8 @@ for source in (root / 'policy', root / 'policy/pipeline.package'):
     )
     resumed.fit()
     assert resumed.scenario.exports == continuation.exports
-    assert resumed.pipeline.resolved_config.training.max_steps == 5
+    training = resumed.pipeline.resolved_config.training
+    assert isinstance(training, TrainingSpec) and training.max_steps == 5
     assert resumed.runtime.policy is not None
     assert resumed.trainer.global_step == 5
     assert not torch.equal(resumed.runtime.policy(observation)["action"], expected)

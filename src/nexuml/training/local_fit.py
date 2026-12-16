@@ -516,7 +516,7 @@ def _fit_interactive(
     preflight_rl_training(env, effective, device=device)
     segments, planned = [], None
     scene_sampling = None
-    task_provenance = {}
+    task_provenance: dict[str, object] = {}
     if environment_tasks is not None:
         segments, planned = _environment_batches(
             env, environment_tasks, environment_sampling, effective, device

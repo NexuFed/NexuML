@@ -17,7 +17,7 @@ from torch.distributions import (
 
 from nexuml.core.components import ActionAdapterDefinition
 from nexuml.core.discovery import action_adapter
-from nexuml.core.types import InteractionContract
+from nexuml.core.types import InteractionContract, TensorFieldContract
 
 
 class BoundedNormal(Independent):
@@ -159,8 +159,10 @@ class GaussianActionAdapter(ActionAdapterDefinition):
 
 class _GaussianAdapter(nn.Module):
     distribution_class = BoundedNormal
+    low: torch.Tensor
+    high: torch.Tensor
 
-    def __init__(self, definition, field):
+    def __init__(self, definition: GaussianActionAdapter, field: TensorFieldContract):
         super().__init__()
         self.parameter_keys = {"loc": definition.loc_key, "scale": definition.scale_key}
         self.action_key = definition.action_key

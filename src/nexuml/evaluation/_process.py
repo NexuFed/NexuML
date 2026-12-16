@@ -274,19 +274,21 @@ class ProcessEvaluation:
 
         metadata = json.loads((self.root / "media.json").read_text())
         frames = np.load(self.root / "frames.npy", allow_pickle=False, mmap_mode="r")
+        frame = self.frame
         if (
-            frames.ndim != 4
+            frame is None
+            or frames.ndim != 4
             or frames.dtype != np.uint8
             or frames.shape[-1] != 3
             or not 0 < len(frames) <= self.video.max_frames
             or not 0 < min(frames.shape[1:3]) <= max(frames.shape[1:3]) <= self.video.max_size
             or metadata["captured_frames"] != len(frames)
-            or metadata["frame_step"] != self.frame
+            or metadata["frame_step"] != frame
             or metadata["provenance"]["source_policy_files_sha256"]
             != report["episode_report"]["source_policy_files_sha256"]
         ):
             raise RuntimeError("Snapshot evaluator returned invalid media")
-        log_evaluation_media(loggers, list(frames), metadata, self.video, step=self.frame)
+        log_evaluation_media(loggers, list(frames), metadata, self.video, step=frame)
 
 
 if __name__ == "__main__":

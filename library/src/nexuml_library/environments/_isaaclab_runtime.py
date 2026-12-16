@@ -690,6 +690,8 @@ class _IsaacLabRuntime:
             if tuple(space.shape) != self._observation_fields[key].shape:
                 raise ValueError("Native Isaac observation dimensions/device contract mismatch")
         self._validate_sensors()
+        if self._bindings.verify_action_mapping(env, action_field):
+            return
         if self._bindings.direct_controls is not None:
             if not self._direct:
                 raise ValueError("Procedural control verification requires a native direct task")
@@ -716,8 +718,6 @@ class _IsaacLabRuntime:
 
     def _validate_bound_controls(self):
         field = self.contract.actions[self._bindings.action]
-        if field.mapping_id is not None:
-            raise ValueError("A non-affine control mapping needs a native task verifier")
         physical = field.physical
         if physical is None:
             return

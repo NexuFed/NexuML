@@ -169,6 +169,7 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         for factory in (
             self.task_config,
             self.arena_factory,
+            self.bindings.action_mapping,
             self.bindings.direct_controls,
             self.bindings.verify_group_controls,
         ):

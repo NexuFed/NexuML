@@ -44,6 +44,8 @@ RECIPES = frozenset(
     {
         "cartpole-ppo",
         "pendulum-ppo",
+        "pendulum-sac",
+        "pendulum-td3",
         "visual-cartpole-ppo",
         "mujoco-cartpole-ppo",
         "mujoco-reacher-ppo",
@@ -945,7 +947,7 @@ def _prepare_recipe(config_path, root, options):
         raise Blocked("supplied local resolved scenario YAML is absent on the worker")
     config = ResolvedConfig.load(config_path)
     if config.name not in RECIPES or options.get("recipe", config.name) != config.name:
-        raise Blocked("recipe must match one of the fixed 21 matrix recipe names")
+        raise Blocked("recipe must match one of the fixed matrix recipe names")
     if config.name == "ros2-gazebo-joint-reach-ppo":
         raise Blocked(
             "Gazebo acceptance needs the prepared simulation-only world, controllers, "

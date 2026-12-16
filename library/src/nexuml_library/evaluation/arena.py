@@ -421,6 +421,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                 spectator_type = cfg.sim.visualizer_cfgs[0].class_type
 
             viewer_options["configure_viewer"] = configure_viewer
+        started = perf_counter()
         job.enter_context(
             app.launch_simulation(
                 None,
@@ -451,13 +452,16 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
         rows: list[dict[str, Any]] = []
         selected_failure = None
         conditions = {}
-        rollout_seconds = 0.0
+        setup_seconds = perf_counter() - started
+        rollout_seconds = close_seconds = 0.0
         torch.cuda.reset_peak_memory_stats(device)
         with TemporaryDirectory(prefix="nexuml-arena-") as directory:
             for index, (condition, seed) in enumerate(self.conditions.items()):
+                started = perf_counter()
                 built: Any = self.factory.build(
                     condition=condition, seed=seed, device=str(device), **viewer_options
                 )
+                setup_seconds += perf_counter() - started
                 env, actual = built
                 try:
                     if viewer_options:
@@ -483,7 +487,9 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
                         error.add_note(f"Arena condition cleanup also failed: {cleanup}")
                     raise
                 else:
+                    started = perf_counter()
                     close_environment(env)
+                    close_seconds += perf_counter() - started
                 successes = sum(row["success"] for row in trials)
                 conditions[condition] = {
                     "seed": seed,
@@ -509,6 +515,11 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
             "completed_episodes": len(rows),
             "deterministic": spec.deterministic,
             "conditions": conditions,
+            "timing_seconds": {
+                "setup": setup_seconds,
+                "rollout": rollout_seconds,
+                "close_conditions": close_seconds,
+            },
             "episodes": rows,
             "selected_failure": selected_failure,
             "metrics": run_metrics,

@@ -1,17 +1,24 @@
 """Soft actor-critic with a learned entropy temperature."""
 
+from __future__ import annotations
+
 from importlib import import_module
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, cast
 
 import torch
 from pydantic import Field
-from tensordict.nn import InteractionType
+from tensordict.nn import InteractionType, TensorDictModule
 from torch import nn
 
 from nexuml.core.components import RLAlgorithmBuildContext
 from nexuml.core.discovery import rl_algorithm
 
+from ._replay import ReplayLearner, ReplayRuntime
 from .ppo import _ActorParameters
-from .td3 import ReplayLearner, ReplayRuntime
+
+if TYPE_CHECKING:
+    from torchrl.objectives import SACLoss
 
 
 @rl_algorithm("SAC")
@@ -21,15 +28,19 @@ class SAC(ReplayLearner):
     alpha_lr: float = Field(default=3e-4, gt=0)
 
     def build(self, context: RLAlgorithmBuildContext) -> nn.Module:
-        critic, keys = self.critic(context)
-        adapter = context.policy.action_adapter
+        critic, keys, adapter = self.critic(context)
         actor = import_module("torchrl.modules").ProbabilisticActor(
-            _ActorParameters(
-                context.policy,
-                list(context.contract.observations),
-                list(adapter.parameter_keys.values()),
+            # TorchRL accepts keyed TensorDictModuleBase actors; preserve the pipeline path.
+            cast(
+                TensorDictModule,
+                _ActorParameters(
+                    context.policy,
+                    list(context.contract.observations),
+                    list(adapter.parameter_keys.values()),
+                ),
             ),
-            in_keys=adapter.parameter_keys,
+            # The documented keyword mapping is missing from TorchRL's annotation.
+            in_keys=cast(Sequence[str], adapter.parameter_keys),
             out_keys=[adapter.action_key],
             distribution_class=adapter.distribution_class,
             distribution_kwargs=adapter.distribution_kwargs,
@@ -44,6 +55,9 @@ class SAC(ReplayLearner):
 
 
 class _SAC(ReplayRuntime):
+    definition: SAC
+    loss: SACLoss
+
     def configure_optimizers(self):
         return [
             *super().configure_optimizers(),

@@ -110,6 +110,7 @@ class SceneTaskSampling:
         self._expected = None
 
     def _selection(self, observations):
+        assert self._allowed is not None
         choices = len(self.plan.choices)
         assignment = observations[self._observation][:, self._offset : self._offset + choices]
         selected = assignment == 1
@@ -138,6 +139,7 @@ class SceneTaskSampling:
         self._record_selection(observations, mask)
 
     def _record_selection(self, observations, mask):
+        assert self._counts is not None
         selected = self._selection(observations)
         if self._active is not None and torch.any((self._active != selected) & ~mask[:, None]):
             raise ValueError("Native scene changed a task before its episode reset")

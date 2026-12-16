@@ -41,6 +41,7 @@ class LeRobotDiffusion(LayerDefinition):
 
 class _DiffusionRuntime(_ChunkRuntime):
     time_axis = True
+    initial_noise: torch.Tensor
 
     @staticmethod
     def window(horizon):

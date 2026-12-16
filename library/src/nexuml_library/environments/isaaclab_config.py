@@ -138,6 +138,7 @@ class IsaacBindings(SpecModel):
     direct_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    action_mapping: FactorySpec | None = Field(default=None, exclude_if=lambda value: value is None)
     verify_group_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -157,7 +158,13 @@ class IsaacBindings(SpecModel):
                 group.playback_options for group in self.groups.values()
             ):
                 raise ValueError("Native task reset options require single-agent playback")
-            if self.direct_controls or any(group.direct_controls for group in self.groups.values()):
+            if (
+                self.direct_controls
+                or self.action_mapping
+                or any(
+                    group.direct_controls or group.action_mapping for group in self.groups.values()
+                )
+            ):
                 raise ValueError(
                     "Procedural control verification requires a single-agent direct task"
                 )
@@ -167,9 +174,30 @@ class IsaacBindings(SpecModel):
             raise ValueError("Native bindings require observations or groups")
         if self.manager_action_term and (self.groups or self.direct_controls):
             raise ValueError("A manager action term requires single-agent manager bindings")
+        if self.action_mapping and (self.direct_controls or self.manager_action_term):
+            raise ValueError("A native mapping verifier owns all bound action terms")
         if any(group.manager_action_term for group in self.groups.values()):
             raise ValueError("A grouped binding cannot select a manager action term")
         return self
+
+    def verify_action_mapping(self, native, field) -> bool:
+        """Check custom native controls before any policy action.
+
+        Returns:
+            Whether the custom verifier checked the bound action.
+
+        Raises:
+            ValueError: If the runtime cannot confirm the declared mapping.
+        """
+        if self.action_mapping is None and field.mapping_id is None:
+            return False
+        if (
+            self.action_mapping is None
+            or field.mapping_id is None
+            or self.action_mapping.build(native) != field.mapping_id
+        ):
+            raise ValueError("Native action mapping differs from the declared contract")
+        return True
 
 
 class WebRTCSpec(SpecModel):
