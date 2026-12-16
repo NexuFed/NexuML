@@ -535,6 +535,9 @@ encoding; the simulator computes it directly from the live RGB.
 Ray `raysubmit_2fBE9nqxRYadq4m7` timed out before the supervisor
 started. All 16 original recording blocks and the cohort manifest
 were recovered and hash-verified for the local comparison.
+Both readers exported 47,700 frames with the exact 519/8 episode
+split. Checked all frame identities and the first and last windows
+of each episode for exact goal, action and padding parity.
 
 The seed-17 qualified visual lift actor lifted on all 16 region
 development starts, but settled none (`region-visual-transfer-dev.jsonl`).
