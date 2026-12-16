@@ -1300,7 +1300,16 @@ versus PPO with inherited scales. Repeats 42/73 scored 47/50 and 49/50
 (`scripted/lift-visual-low-ppo-repeats.jsonl`). Across training seeds
 123→146/150, +15.33 points [8.67, 22] by shared reset seed. Verified
 isolated actor inputs, completion events, separate playback and all 395
-failed ticks. Task 13.4 awaits independent scoring.
+failed ticks.
+
+13.4 passed (`scripted/lift-visual-low-ppo-reserved.jsonl`). For seeds
+17/42/73, benchmark 47/47/47, confirmation 49/46/45, control 46/48/49,
+lateral 45/46/46 and brightness 45/48/43 of 50. Verified 697/750
+successes, contact references, paired starts, native events, Wilson
+intervals, package identities and all 6,217 failed ticks. Lateral and
+brightness effects were −4 [−10.67, 1.33] and −4.67 [−10.67, 0.67]
+points. Actor inputs are front RGB and joint positions/velocities;
+separate playbacks are retained.
 
 NexuLibrary `21c4935` exports the parent student directly when a run
 directory is supplied. The resolved scenario matched the training
