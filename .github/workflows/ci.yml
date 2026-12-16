@@ -320,6 +320,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             g++ libegl1 libgl1 libxrandr2 libxt6t64
       - name: Install the locked Physical AI workspace
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/nexuml-isaac-python
         run: uv run --no-project --python 3.12 scripts/sync_physical_ai.py "$UV_PROJECT_ENVIRONMENT" --dev
       - name: Step and reset Isaac Lab CartPole on GPU without a visualizer
         env:
