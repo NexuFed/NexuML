@@ -1232,7 +1232,11 @@ With that override restricted to evaluation, seed 17 scored 50/50
 (`scripted/lift-visual-low-ppo-17.jsonl`) after 1,048,576 PPO visits.
 Verified all native completion events and separate playback. Paired
 by reset seed, +16 points [6, 26] versus the student and +100 [100, 100]
-versus PPO with inherited scales. Repeats and reserved scoring required.
+versus PPO with inherited scales. Repeats 42/73 scored 47/50 and 49/50
+(`scripted/lift-visual-low-ppo-repeats.jsonl`). Across training seeds
+123→146/150, +15.33 points [8.67, 22] by shared reset seed. Verified
+isolated actor inputs, completion events, separate playback and all 395
+failed ticks. Task 13.4 awaits independent scoring.
 
 NexuLibrary `21c4935` exports the parent student directly when a run
 directory is supplied. The resolved scenario matched the training
