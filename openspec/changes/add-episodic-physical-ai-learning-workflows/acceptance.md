@@ -1228,6 +1228,11 @@ Gaussian scales 0.416–0.721 on eight synthetic input probes. Verified
 0.02 initialization with bit-identical deterministic actions, strict
 reload and unchanged means. A training-only attempt rejected the
 evaluation logger override before fitting; retained the failed log.
+With that override restricted to evaluation, seed 17 scored 50/50
+(`scripted/lift-visual-low-ppo-17.jsonl`) after 1,048,576 PPO visits.
+Verified all native completion events and separate playback. Paired
+by reset seed, +16 points [6, 26] versus the student and +100 [100, 100]
+versus PPO with inherited scales. Repeats and reserved scoring required.
 
 NexuLibrary `21c4935` exports the parent student directly when a run
 directory is supplied. The resolved scenario matched the training
