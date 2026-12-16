@@ -1026,6 +1026,13 @@ it reached 14/50 (+24 points [12, 38] versus its parent). Verified
 identical starts, 13,440 failed ticks and playback. Below 35/50;
 12.7 remains open.
 
+Strict lift initialization (`cea4748`, 54 curriculum tests passed,
+eight skipped) with a lower learning rate reached 4→21/50 region
+placements (`scripted/region-transfer-act-17.jsonl`). At 12,288 updates
+versus scratch, lift rose 16→39 and placement 7→21 (+28 points
+[10, 46]). Verified 12,000 failed ticks and playback. Below 35/50;
+12.6 remains open.
+
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
 signed blue displacements measured at tick 150 with a subsequent
