@@ -1087,6 +1087,10 @@ Region reproduced 12/12 outcomes; tray reproduced 10/13. Across
 the 20 replay failures, 16 never entered the target with a previously
 held cube and open jaws, and four never met the held-and-open
 requirement. Original scores retained; no qualification change.
+Scripted delivery after a learned grasp scored 10/16 versus 8/16 for
+region and 8/16 versus 7/16 for tray. Initial poses matched; handoff
+states differed. Both paired intervals include zero. No learned
+qualification change.
 
 Continuous sequence (`ba2c262`): validated 250 resets, scripted
 29/50 uninterrupted successes, 5/8 camera pilot successes and both
