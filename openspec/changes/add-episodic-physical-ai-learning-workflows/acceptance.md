@@ -959,6 +959,10 @@ increased +0.366 rad/s [0.294, 0.443] versus zero-bonus PPO on shared
 reset seeds. Verified the full 100 native outcomes. 12.12 stays open.
 Both recovered checkpoints matched their exported actors and retained
 all 14 finite optimizer states after resume.
+The paired G1 command probe verified 48 outcomes. Keeping commands
+visible reduced planar error by 0.043 m/s [0.019, 0.075] versus
+masking; yaw change +0.049 rad/s [−0.046, 0.165]. Both actors
+survived all starts and neither met both command limits.
 
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
