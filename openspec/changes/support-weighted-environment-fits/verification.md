@@ -18,6 +18,15 @@ That path allocates whole rollout batches and supports transition weights only.
 Isaac rejects combinations that require reopening a different native scene.
 Episode-count budgets are unsupported.
 
+For a fixed scene, a coordinator can provide `planned_lanes` with the
+requested weights. The learner checks that every lane is assigned to an
+authorized task, then uses those counts without reallocating. Reset sampling
+and allocation across separate environments do not take assigned lanes.
+Scene tests exercised zero-slot goals and invalid totals. A fixed-lane fit
+from installed wheels on the unchanged Isaac image realized 1,200/150/150
+transitions over 3 rollouts, 12 optimizer steps and 10 completed episodes.
+Receipt: `/tmp/opencode/n255-assigned-lanes-isaac.88w3wk/receipt.json`.
+
 Preflight checks the actor and action/observation/critic contracts, placement,
 and each scheduled segment before opening collectors. One learner applies the
 existing PPO update. Its receipt separates planned and actual transitions,

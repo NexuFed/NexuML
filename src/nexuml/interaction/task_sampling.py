@@ -12,11 +12,14 @@ from nexuml.core.types import SpecModel
 
 
 class EnvironmentSamplingSpec(SpecModel):
-    """Relative mass per authorized task in resets or physical transitions."""
+    """Relative task weights and optional assigned lanes for a fixed scene."""
 
     unit: Literal["transition", "reset"]
     weights: dict[str, Annotated[FiniteFloat, Field(ge=0)]]
     rounding: Literal["exact", "largest_remainder"] = "exact"
+    planned_lanes: dict[str, Annotated[StrictInt, Field(ge=0)]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("weights")
     @classmethod
@@ -29,6 +32,12 @@ class EnvironmentSamplingSpec(SpecModel):
     def _check_rounding(self):
         if self.unit == "reset" and self.rounding != "exact":
             raise ValueError("Reset sampling draws at episode start and does not round quotas")
+        if self.planned_lanes is not None and (
+            self.unit != "transition"
+            or self.planned_lanes.keys() != self.weights.keys()
+            or any(count and not self.weights[name] for name, count in self.planned_lanes.items())
+        ):
+            raise ValueError("Planned lanes require a transition assignment to matching tasks")
         return self
 
 
@@ -90,7 +99,11 @@ class SceneTaskSampling:
         weights = tuple(spec.weights.get(task, 0.0) for task in contract.choices)
         slots = None
         if spec.unit == "transition":
-            quotas = allocate_task_quotas(spec.weights, width, exact=spec.rounding == "exact")
+            quotas = spec.planned_lanes
+            if quotas is None:
+                quotas = allocate_task_quotas(spec.weights, width, exact=spec.rounding == "exact")
+            elif sum(quotas.values()) != width:
+                raise ValueError("Planned lanes must account for the entire scene width")
             order = [
                 i for i, task in enumerate(contract.choices) for _ in range(quotas.get(task, 0))
             ]

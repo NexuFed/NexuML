@@ -587,6 +587,8 @@ def _environment_batches(env, tasks, sampling, training, device):
     sampling = EnvironmentSamplingSpec.model_validate(sampling.model_dump())
     if sampling.unit != "transition":
         raise ValueError("Reset task sampling requires an installed scene")
+    if sampling.planned_lanes is not None:
+        raise ValueError("Planned lanes require sampling inside one installed scene")
     if sampling.weights.keys() - tasks.keys():
         raise ValueError("Environment sampling requests an unauthorized task")
     contract = env.describe()

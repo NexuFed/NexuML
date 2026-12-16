@@ -45,6 +45,28 @@ def test_transition_weights_assign_whole_slots_before_any_reset():
     assert [row["frames"] for row in sampling.receipt(10, 0).values()] == [8, 1, 1]
 
 
+def test_scene_uses_assigned_lanes_and_checks_the_width(monkeypatch):
+    request = EnvironmentSamplingSpec(
+        unit="transition",
+        weights={"short": 95, "long": 3, "unused": 2},
+        rounding="largest_remainder",
+        planned_lanes={"short": 8, "long": 0, "unused": 0},
+    )
+    with pytest.raises(ValueError, match="entire scene width"):
+        SceneTaskSampling(CONTRACT, request, 10, 7)
+
+    def reallocates(*args, **kwargs):
+        raise AssertionError("scene must use its assigned lanes")
+
+    monkeypatch.setattr("nexuml.interaction.task_sampling.allocate_task_quotas", reallocates)
+    sampling = SceneTaskSampling(CONTRACT, request, 8, 7)
+    assert sampling.plan.slots == (0,) * 8
+    initial = _observations(*sampling.plan.slots)
+    sampling.reset(initial, torch.ones(8, dtype=torch.bool))
+    sampling.step(initial, torch.zeros(8, dtype=torch.bool))
+    assert [row["frames"] for row in sampling.receipt(8, 0).values()] == [8, 0, 0]
+
+
 @pytest.mark.parametrize(
     ("next_choices", "message"),
     [((2, 1), "authorized one-hot"), ((1, 1), "before its episode reset")],
