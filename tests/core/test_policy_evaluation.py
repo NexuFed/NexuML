@@ -48,6 +48,25 @@ def test_rewardless_offline_task_reports_outcomes_without_inventing_returns(outc
     assert FakeEnvironment.instances[-1].closed
 
 
+def test_held_out_scene_task_uses_one_fixed_lane_and_an_explicit_seed(outcome_task, monkeypatch):
+    from nexuml.interaction.task_sampling import SceneTaskContract
+
+    scenario, policy = outcome_task
+    scene = SceneTaskContract(choices=("short", "long"), observation="goal", offset=0)
+    monkeypatch.setattr(FakeEnvironment, "describe_scene_tasks", lambda _: scene)
+    scenario.policy_evaluation.seed = 122
+    with pytest.raises(ValueError, match="installed task"):
+        evaluate_policy(policy, scenario, scene_task="unknown")
+    assert FakeEnvironment.contexts == []
+
+    result = evaluate_policy(policy, scenario, scene_task="long")
+    (context,) = FakeEnvironment.contexts
+    assert context.purpose == "eval" and context.scene_sampling.plan.slots == (1,)
+    assert context.seed == 122
+    assert result["eval/policy/episodes"] == 2
+    assert FakeEnvironment.instances[-1].closed
+
+
 def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task, monkeypatch):
     scenario, policy = outcome_task
     factory = FakeEnvironment.factory
