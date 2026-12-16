@@ -136,7 +136,7 @@ Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row b
 
 - [x] 12.1 Qualify learned five-joint reach on distinct goals and all three legacy targets.
 - [x] 12.2 Qualify Cartesian pre-grasp position, orientation and dwell.
-- [ ] 12.3 Qualify correct-object grasp-frame reach and dwell.
+- [x] 12.3 Qualify correct-object grasp-frame reach and dwell.
 - [ ] 12.4 Qualify goal-directed pushing without pickup.
 - [x] 12.5 Verify independent visual separated-lift qualification against D9 and the final shared runtime; reuse compatible ACT evidence.
 - [ ] 12.6 Qualify released and settled region placement.

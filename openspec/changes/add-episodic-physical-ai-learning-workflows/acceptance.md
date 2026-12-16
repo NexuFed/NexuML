@@ -976,8 +976,16 @@ three passed validation (46/50, 50/50, 50/50) and separate playback.
 Against the original lift actors, +3.33 points [−0.67, 7.33] over
 50 shared layouts. Verified all 480 failure ticks. Independent jaw-center
 replay checked 2,348 ticks and reproduced all 50 seed-17 outcomes;
-four completion times differed by up to seven ticks. Task 12.3 still
-requires independent scoring.
+four completion times differed by up to seven ticks.
+
+12.3 passed on fresh `camera-2` starts (`scripted/corrected-object-reserved.jsonl`):
+benchmark 44/45/47, confirmation 47/48/47, control 48/45/46,
+lateral 45/44/46 and brightness 47/49/47 out of 50 for seeds 17/42/73.
+All exceeded the respective 43/38 floors. Verified 695/750 successes,
+native events, contact and source-pose checks, package identities,
+Wilson intervals and 6,600 failed ticks. Paired lateral and brightness
+effects were −2.67 [−8, 2] and +2.67 [−2, 8] points. Preserved the
+incomplete seed-17 lateral staging failure before a full rerun.
 
 Forward stacking `5721b7d` adds a
 24-command scratch comparison with matched training and evaluation
