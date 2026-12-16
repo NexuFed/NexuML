@@ -947,6 +947,12 @@ at both budgets. Falls fell from 26 to 19; every final survivor
 missed both velocity limits. Verified 100 outcomes, restoration,
 optimizer counters and both exports. No repeats; 12.12 stays open.
 
+Zero entropy bonus (`raysubmit_GsYYWnDrSebFhjxJ`): 0/50 at both
+budgets. All 50 final episodes survived 1,000 ticks, but minimum
+planar/yaw errors 0.433 m/s and 0.541 rad/s exceeded both limits.
+Verified 100 outcomes, restoration, both actor exports and all 14
+optimizer entries. No repeats or reserved scoring.
+
 Camera reach (`dffafe8`): 300 pre-grasp validation outcomes, 42/42/43
 to 49/50/48 out of 50 after resume, all final playbacks passed.
 Independent jaw-frame and dwell replay reproduced all 100 seed-17
