@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -62,6 +63,9 @@ def test_load_python_module(tmp_path):
     path.write_text("x = 42\n")
     module = _load_python_module(path, path.read_text())
     assert module.x == 42
+    spec = find_spec(module.__name__)
+    assert spec is not None
+    assert spec.origin == str(path)
 
 
 def test_export_prefers_constant(tmp_path):

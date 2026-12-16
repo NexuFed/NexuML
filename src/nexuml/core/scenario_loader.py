@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import sys
 from dataclasses import dataclass, field
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
@@ -43,9 +44,10 @@ def _module_name_for_path(path: Path, source: str) -> str:
 
 def _load_python_module(path: Path, source: str) -> ModuleType:
     module_name = _module_name_for_path(path, source)
-    module = ModuleType(module_name)
-    module.__file__ = str(path)
-    module.__package__ = ""
+    spec = spec_from_file_location(module_name, path)
+    if spec is None:
+        raise ValueError(f"Cannot load Python module from {path}")
+    module = module_from_spec(spec)
     sys.modules.pop(module_name, None)
     sys.modules[module_name] = module
     added_sys_paths: list[str] = []
