@@ -507,6 +507,9 @@ the same 519 demonstrations and update budgets as the eight-command fit.
 Longer push ACT (`scripted/push-long-act-17.jsonl`) scored 19→27/50.
 At 52,620 updates versus eight commands, +8 points [−4, 20] on
 identical starts. Verified 6,480 failed ticks. Below 35/50; 12.4 stays open.
+Diagnostic replay `raysubmit_D5M4YwRUedR5Znk4` timed out before the
+driver started while the GPU worker failed initialization. It produced
+no score. The identical final actor was queued for local replay.
 
 Forward stack transfer (`scripted/stack-transfer-17.jsonl`): strict
 lift initialization and lower LR yielded 0/50 → 8/50 at 6,936 →
