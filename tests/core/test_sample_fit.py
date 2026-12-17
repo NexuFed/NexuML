@@ -517,22 +517,16 @@ def _configure_continuation(args, optimizer_name):
 def test_segmented_sample_fit_matches_uninterrupted_epochs(request_args):
     _configure_continuation(request_args, "AdamW")
     recipe = request_args["trusted_recipe"]
-    first, checkpoint = fit_sample_checkpoint(
-        **{**request_args, "budget": {"epochs": 1}}, previous=None
-    )
-    resumed, successor = fit_sample_checkpoint(
-        **{
-            **request_args,
-            "initial_tensors": first.updated_tensors,
-            "model_manifest": local_fit_manifest(recipe, first.updated_tensors),
-            "budget": {"epochs": 1},
-            "seed": request_args["seed"] + 1,
-        },
-        previous=checkpoint,
-    )
-    uninterrupted, control = fit_sample_checkpoint(
-        **{**request_args, "budget": {"epochs": 2}}, previous=None
-    )
+    one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
+    first, checkpoint = fit_sample_checkpoint(**one_epoch, previous=None)
+    resumed_args: dict[str, Any] = {
+        **one_epoch,
+        "initial_tensors": first.updated_tensors,
+        "model_manifest": local_fit_manifest(recipe, first.updated_tensors),
+        "seed": request_args["seed"] + 1,
+    }
+    resumed, successor = fit_sample_checkpoint(**resumed_args, previous=checkpoint)
+    uninterrupted, control = fit_sample_checkpoint(**request_args, previous=None)
 
     torch.testing.assert_close(
         resumed.updated_tensors, uninterrupted.updated_tensors, rtol=0, atol=0
@@ -882,7 +876,7 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
         return train_step(module, (x, y), batch_idx)
 
     monkeypatch.setattr(NexuLightningModule, "training_step", update_buffers)
-    args = {
+    args: dict[str, Any] = {
         **request_args,
         "initial_tensors": base,
         "model_manifest": manifest,
@@ -899,9 +893,8 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
     state = {**initial.updated_tensors, scale: torch.tensor(11.0)}
     manifest = local_fit_manifest(scenario, state, sample_scope=scope)
     before.clear()
-    resumed, successor = fit_sample_checkpoint(
-        **{**args, "initial_tensors": state, "model_manifest": manifest}, previous=checkpoint
-    )
+    resumed_args: dict[str, Any] = {**args, "initial_tensors": state, "model_manifest": manifest}
+    resumed, successor = fit_sample_checkpoint(**resumed_args, previous=checkpoint)
     assert before == [(2, 11), (3, 12)]
     assert resumed.updated_tensors[visits] == 0
     assert resumed.updated_tensors[scale] == 13
