@@ -32,8 +32,22 @@ verifies their installed values at admission and rejects a completed fit if
 it changes one. Undeclared buffers still fail before optimization. A
 buffered-layer fixture used its declared calibration in training, preserved
 the exact value and rejected a deliberate mutation. The sample, local-fit
-and export tests passed 141 tests with one skip. Locally retained and
-explicitly returned mutable buffers remain open.
+and export tests passed 141 tests with one skip.
+
+For sample pipelines, `PipelineLayer.sample_mutable_buffers` explicitly
+declares which persistent buffers are `local` and which are `returned`.
+The shared snapshot must carry the installed initial value for a local
+buffer. Its learned value is restored only from the private checkpoint;
+evaluation starts from the approved shared snapshot. A returned buffer
+must be floating point, starts from the caller's supplied tensor and is
+included in the numeric result. A changing integer counter and floating
+training scale exercised both policies, a new assigned scale, a denied
+private-counter override and independent evaluation. Separate shuffled
+AdamW controls matched two uninterrupted epochs against two one-epoch
+segments exactly, including weights, private slots, scheduler and RNG
+tensors. The standalone sample and local-fit gate passed 127 tests with
+three skips. This does not qualify prepared-export or federation policies
+for mutable buffers.
 
 ## Numerical snapshot and objective migration
 

@@ -145,6 +145,7 @@ class _SampleContinuation(L.Callback):
         self.successor: SampleCheckpoint | None = None
         self.identity = identity
         self.implementation = None
+        self.local_buffers = ()
         if previous is not None and (
             type(previous) is not SampleCheckpoint
             or previous.profile != _FORMAT
@@ -156,10 +157,11 @@ class _SampleContinuation(L.Callback):
         ):
             raise ValueError("Incompatible private sample checkpoint profile or progress")
 
-    def bind_implementation(self, fingerprint):
+    def bind_implementation(self, fingerprint, local_buffers):
         if self.previous is not None and self.previous.implementation_sha256 != fingerprint:
             raise ValueError("Private sample learner implementation changed")
         self.implementation = fingerprint
+        self.local_buffers = local_buffers
 
     def on_fit_start(self, trainer, pl_module):
         if self.previous is None:
@@ -179,6 +181,15 @@ class _SampleContinuation(L.Callback):
             _validate_optimizer_state(optimizer, state["optimizer"])
             if not config.scheduler.state_dict().keys() <= state["scheduler"].keys():
                 raise ValueError("Incomplete private scheduler state")
+            local = state.get("local_buffers", {})
+            if set(local) != set(self.local_buffers):
+                raise ValueError("Private sample buffer inventory differs")
+            buffers = dict(pl_module.pipeline.named_buffers())
+            for name, tensor in local.items():
+                target = buffers[name]
+                if tensor.shape != target.shape or tensor.dtype != target.dtype:
+                    raise ValueError("Incompatible private sample buffer")
+                target.copy_(tensor)
             optimizer.load_state_dict(state["optimizer"])
             config.scheduler.load_state_dict(state["scheduler"])
             _restore_rng(state, device)
@@ -199,6 +210,9 @@ class _SampleContinuation(L.Callback):
             "sampler_rng": trainer.datamodule.train_generator.get_state(),
             **_capture_rng(device),
         }
+        if self.local_buffers:
+            buffers = dict(pl_module.pipeline.named_buffers())
+            state["local_buffers"] = {name: buffers[name] for name in self.local_buffers}
         tensors: dict[str, torch.Tensor] = {}
         assert self.implementation is not None
         self.successor = SampleCheckpoint(

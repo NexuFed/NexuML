@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import ClassVar, cast
+from typing import ClassVar, Literal, cast
 
 import torch
 from tensordict import TensorDict
@@ -38,6 +38,8 @@ class PipelineLayer(torch.nn.Module):
 
     # Persistent buffers whose values are part of the installed sample learner contract.
     sample_immutable_buffers: ClassVar[tuple[str, ...]] = ()
+    # Local buffers only leave the learner in its private checkpoint.
+    sample_mutable_buffers: ClassVar[dict[str, Literal["local", "returned"]]] = {}
 
     def __init__(
         self,

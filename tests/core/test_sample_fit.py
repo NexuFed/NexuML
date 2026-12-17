@@ -514,6 +514,34 @@ def _configure_continuation(args, optimizer_name):
     scenario.data.loader.shuffle_train = optimizer_name != "Adam"
 
 
+def test_segmented_sample_fit_matches_uninterrupted_epochs(request_args):
+    _configure_continuation(request_args, "AdamW")
+    recipe = request_args["trusted_recipe"]
+    first, checkpoint = fit_sample_checkpoint(
+        **{**request_args, "budget": {"epochs": 1}}, previous=None
+    )
+    resumed, successor = fit_sample_checkpoint(
+        **{
+            **request_args,
+            "initial_tensors": first.updated_tensors,
+            "model_manifest": local_fit_manifest(recipe, first.updated_tensors),
+            "budget": {"epochs": 1},
+            "seed": request_args["seed"] + 1,
+        },
+        previous=checkpoint,
+    )
+    uninterrupted, control = fit_sample_checkpoint(
+        **{**request_args, "budget": {"epochs": 2}}, previous=None
+    )
+
+    torch.testing.assert_close(
+        resumed.updated_tensors, uninterrupted.updated_tensors, rtol=0, atol=0
+    )
+    assert (successor.epochs, successor.steps) == (control.epochs, control.steps) == (2, 4)
+    assert successor.state == control.state
+    torch.testing.assert_close(successor.tensors, control.tensors, rtol=0, atol=0, equal_nan=False)
+
+
 @pytest.mark.parametrize(
     ("optimizer_name", "device"),
     [
@@ -812,6 +840,78 @@ def test_sample_fit_enforces_declared_immutable_layer_buffers(request_args, monk
         with pytest.raises(ValueError, match="must match the installed immutable model buffers"):
             local_fit(**request_args)
     assert state[name] == 2
+
+
+def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypatch):
+    import importlib
+
+    def with_buffers(scenario):
+        pipeline = compile(scenario)
+        _, _, layer = next(iter(pipeline.iter_layers()))
+        monkeypatch.setattr(
+            type(layer), "sample_mutable_buffers", {"visits": "local", "scale": "returned"}
+        )
+        layer.register_buffer("visits", torch.tensor(0))
+        layer.register_buffer("scale", torch.tensor(2.0))
+        return pipeline
+
+    for path in ("nexuml.training.local_fit", "nexuml.training.lightning"):
+        monkeypatch.setattr(importlib.import_module(path), "compile", with_buffers)
+    scenario = request_args["trusted_recipe"]
+    base = with_buffers(scenario).state_dict()
+    scope = request_args["sample_scope"]
+    manifest = local_fit_manifest(scenario, base, sample_scope=scope)
+    names = {field["role"]: name for name, field in manifest["manifest"]["tensors"].items()}
+    visits, scale = names["local_buffer"], names["returned_buffer"]
+    train_step = NexuLightningModule.training_step
+    before = []
+
+    def update_buffers(module, batch, batch_idx):
+        _, _, layer = next(iter(module.pipeline.iter_layers()))
+        buffers = dict(layer.named_buffers())
+        before.append((int(buffers["visits"]), float(buffers["scale"])))
+        buffers["visits"].add_(1)
+        buffers["scale"].add_(1)
+        x, y = batch
+        x = x.apply(lambda tensor: tensor * buffers["scale"])
+        return train_step(module, (x, y), batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", update_buffers)
+    args = {
+        **request_args,
+        "initial_tensors": base,
+        "model_manifest": manifest,
+        "budget": {"epochs": 1},
+    }
+    initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
+    assert before == [(0, 2), (1, 3)]
+    assert initial.updated_tensors[visits] == 0
+    assert initial.updated_tensors[scale] == 4
+    state = {**initial.updated_tensors, scale: torch.tensor(11.0)}
+    manifest = local_fit_manifest(scenario, state, sample_scope=scope)
+    before.clear()
+    resumed, successor = fit_sample_checkpoint(
+        **{**args, "initial_tensors": state, "model_manifest": manifest}, previous=checkpoint
+    )
+    assert before == [(2, 11), (3, 12)]
+    assert resumed.updated_tensors[visits] == 0
+    assert resumed.updated_tensors[scale] == 13
+    assert _unpack(successor.state["local_buffers"], dict(successor.tensors))[visits] == 4
+    with pytest.raises(ValueError, match="installed immutable model buffers"):
+        local_fit_manifest(scenario, {**state, visits: torch.tensor(9)}, sample_scope=scope)
+
+    snapshot = resumed.updated_tensors
+    val = SampleScope(scope.source_revision, "val")
+    evaluation = evaluate_view(
+        scenario,
+        snapshot,
+        SampleView(scope.source_revision, "val", (1, 0)),
+        sample_scope=val,
+        model_manifest=local_fit_manifest(scenario, snapshot, sample_scope=val),
+        seed=3,
+    )
+    assert evaluation.samples == 2
+    assert before == [(2, 11), (3, 12)]
 
 
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])

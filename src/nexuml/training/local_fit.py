@@ -252,15 +252,20 @@ def local_fit_manifest(
     ``trainable_names`` may select only originally trainable parameters by exact name.
     Dataset recipes default to ``state_scope="pipeline"`` and may opt into ``"actor"``.
     Interactive recipes require complete named actor state.
-    Unsupported recipes, initial states or scopes raise ``ValueError``.
+    Pass ``sample_scope`` to include the installed sample buffer policies.
 
     Returns:
         A numeric-state schema with content-pinned architecture and base identity.
+
+    Raises:
+        ValueError: If the recipe, numeric state or scope is unsupported.
     """
     interactive = isinstance(trusted_recipe, ScenarioSpec) and isinstance(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     scope = _resolve_state_scope(interactive, state_scope)
+    if sample_scope is not None and (interactive or scope != "pipeline"):
+        raise ValueError("A sample manifest requires a dataset pipeline")
     if interactive:
         _check_interactive_recipe(trusted_recipe)
     else:
@@ -440,9 +445,13 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
     if set(state) - (parameters.keys() | buffers.keys()):
         raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
+    mutable = _sample_buffer_roles(pipeline) if sample_view else {}
+    fixed_buffers = persistent_buffers - {
+        name for name, role in mutable.items() if role == "returned_buffer"
+    }
     if (actor or sample_view or config.data.loader.episode_sampling is not None) and (
-        _state_hash({name: initial_tensors[name] for name in persistent_buffers})
-        != _state_hash({name: state[name] for name in persistent_buffers})
+        _state_hash({name: initial_tensors[name] for name in fixed_buffers})
+        != _state_hash({name: state[name] for name in fixed_buffers})
     ):
         raise ValueError("Shared buffers must match the installed immutable model buffers")
     trainable = _apply_trainable_scope(model, trainable_names)
@@ -481,6 +490,7 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
             "inputs": None if actor else data["input_contracts"],
             "input_shapes": None if actor else data["input_shapes"],
             "num_classes": None if actor else data["num_classes"],
+            **({"sample_buffer_roles": mutable} if mutable else {}),
         }
     )
     return {
@@ -500,7 +510,7 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
                         if name in trainable
                         else "frozen_parameter"
                         if name in parameters
-                        else "frozen_buffer"
+                        else mutable.get(name, "frozen_buffer")
                     ),
                 }
                 for name, value in state.items()
@@ -529,7 +539,7 @@ def _validate_update(updated, base, expected):
     frozen = [
         name
         for name, field in expected["manifest"]["tensors"].items()
-        if field["role"] != "trainable_parameter"
+        if field["role"] not in ("trainable_parameter", "returned_buffer")
     ]
     if _state_hash({name: updated[name] for name in frozen}) != _state_hash(
         {name: base[name] for name in frozen}
@@ -1328,6 +1338,11 @@ def _fit_dataset(
         for name, field in expected["manifest"]["tensors"].items()
         if field["role"] == "trainable_parameter"
     )
+    local_buffers = tuple(
+        name
+        for name, field in expected["manifest"]["tensors"].items()
+        if field["role"] == "local_buffer"
+    )
     with TemporaryDirectory(prefix="nexuml-local-fit-") as private_run:
         session = NexuSession(
             scenario,
@@ -1367,7 +1382,7 @@ def _fit_dataset(
         callbacks = getattr(session.trainer, "callbacks")
         callbacks.append(consumption)
         if sample_continuation is not None:
-            sample_continuation.bind_implementation(implementation)
+            sample_continuation.bind_implementation(implementation, local_buffers)
             callbacks.append(sample_continuation)
         if sample_view is not None:
             # Setup probes and model construction must not advance the training stream.
@@ -1443,11 +1458,15 @@ def _fit_dataset(
                     if value is not None
                 },
             }
+        fitted = session.pipeline.state_dict()
+        if any(not torch.isfinite(fitted[name]).all() for name in local_buffers):
+            raise ValueError("Local fit produced a nonfinite private buffer")
         updated = dict(state)
         updated.update(
             {
                 prefix + name: value.detach().cpu().contiguous().clone()
-                for name, value in session.pipeline.state_dict().items()
+                for name, value in fitted.items()
+                if name not in local_buffers
             }
         )
     _validate_update(updated, state, expected)
@@ -1479,21 +1498,48 @@ def _fit_dataset(
 
 
 def _check_sample_pipeline(pipeline):
-    immutable = set()
     for _, _, layer in pipeline.iter_layers():
         if (
             isinstance(layer, PostTrainFitLayer)
             or type(layer).on_fit_end is not PipelineLayer.on_fit_end
         ):
             raise ValueError("Sample fits cannot use layers that require post-training mutation")
-        if layer.sample_immutable_buffers:
-            buffers = dict(layer.named_buffers())
-            names = set(layer.sample_immutable_buffers)
-            if not names <= (buffers.keys() & layer.state_dict().keys()):
-                raise ValueError("Sample immutable buffers must be named persistent layer buffers")
-            immutable.update(id(buffers[name]) for name in names)
-    if any(id(buffer) not in immutable for buffer in pipeline.buffers()):
+
+
+def _sample_buffer_roles(pipeline):
+    qualified = {}
+    for _, _, layer in pipeline.iter_layers():
+        names = set(layer.sample_immutable_buffers)
+        mutable = layer.sample_mutable_buffers
+        if not (names or mutable):
+            continue
+        buffers = dict(layer.named_buffers())
+        if names & mutable.keys() or not (names | mutable.keys()) <= (
+            buffers.keys() & layer.state_dict().keys()
+        ):
+            raise ValueError("Sample buffer declarations must name distinct persistent buffers")
+        for name in names:
+            qualified[id(buffers[name])] = "frozen_buffer"
+        for name, role in mutable.items():
+            buffer = buffers[name]
+            if (
+                role not in ("local", "returned")
+                or buffer.requires_grad
+                or (role == "returned" and not buffer.is_floating_point())
+            ):
+                raise ValueError(
+                    "Sample mutable buffers require an explicit policy, no gradients, "
+                    "and floating-point tensors when returned"
+                )
+            qualified[id(buffer)] = f"{role}_buffer"
+    buffers = dict(pipeline.named_buffers())
+    if any(id(buffer) not in qualified for buffer in buffers.values()):
         raise ValueError("Sample fits require a pipeline without unqualified model buffers")
+    return {
+        name: qualified[id(buffer)]
+        for name, buffer in buffers.items()
+        if qualified[id(buffer)] != "frozen_buffer"
+    }
 
 
 @dataclass(frozen=True)
