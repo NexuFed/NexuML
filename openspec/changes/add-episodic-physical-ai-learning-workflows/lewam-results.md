@@ -313,6 +313,32 @@ Shuffling a constant hold changes nothing. **Neither RGB nor latent
 predictions beat copying in any of 128 comparisons.** Sensitivity to
 commands did not yield useful forecasts.
 
+### Paired RGB error on the eight lift starts
+
+The [paired report](https://github.com/NexuFed/NexuLibrary/blob/a752da5c1fb21cb44e550b5db5b74a143e2dd0fb/reports/robotics/so101/lewam-lift-rgb-paired.json)
+uses the original validation recordings above. Reproduce it from the
+NexuLibrary root without a simulator or checkpoint reload.
+
+```bash
+python tests/robotics/benchmarks/so101_counterfactual.py compare-rgb \
+  reports/robotics/so101/lewam-lift-branches.jsonl paired.json
+```
+
+Average the four interventions within each parent, then resample the
+eight parents together across all controls, cameras and horizons
+(10,000 draws, RNG 73). Positive differences favor the conditional model.
+
+| Camera | Horizon | Copy-last minus conditional RGB MSE | Paired 95% interval |
+|---|---:|---:|---:|
+| Front | 350 ms | −0.31339 | [−0.31433, −0.31234] |
+| Front | 400 ms | −0.35220 | [−0.35267, −0.35168] |
+| Wrist | 350 ms | −0.20272 | [−0.20438, −0.20126] |
+| Wrist | 400 ms | −0.15146 | [−0.15418, −0.14811] |
+
+Copy-last wins in every cell. All four shuffled-command intervals
+include zero. This reanalysis supplies no new parents or displacement
+estimates. D9 still requires independent forecast and closed-loop tests.
+
 ### Historical stack
 
 NexuLibrary `c5c93d2`, `reports/robotics/so101/lewam-counterfactual.json`

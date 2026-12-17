@@ -8,6 +8,43 @@ original commands, patch order, package revisions, licenses and regression
 selections. Results below retain their run revisions in the linked reports;
 the snapshot is not a claim that every job was rerun on these heads.
 
+## Follow-up verification on 2026-12-17
+
+The checklist remains at **86/114**. The D9 protocol and `uv.lock`
+(SHA-256 `e6802d920da1f99e07b836acc9952ec796f70abdc78e13ea796e95a86e2c3fc2`)
+are unchanged. These results supplement the existing archive.
+
+- NexuML [dc50641a](https://github.com/NexuFed/NexuML/actions/runs/50009692745)
+  passed hosted Python 3.12–3.14. Kubernetes job and resource checks
+  passed on both the minimum and locked clients, including serialization
+  of the reviewed Job, RayJob and PyTorchJob dry runs. Hosted type errors
+  fell from 32 to zero. The static job still failed on 16 warnings.
+  The follow-up removes redundant casts and updates renamed diagnostic
+  names without changing the CI policy. The Isaac job ended during
+  installation, before the GPU check. GitHub returned no job log.
+- NexuLibrary [4accecf2](https://github.com/NexuFed/NexuLibrary/commit/4accecf24cffa02950304ee39c8e387d9b13cc17)
+  passed 297 robotics tests with 23 skips on CPU with LeRobot. Four
+  skipped cases passed separately after staging the simulator and
+  controller dependencies. Virtual analog trigger and bimanual inputs
+  passed. The native Newton G1 test reproduced frame 1 on automatic
+  reset with the previous implementation, then passed both original
+  and full-clip modes with the [reset fix](https://github.com/NexuFed/NexuLibrary/commit/b39ed5bee52e4282ac7890afc8612d7ff3d20933).
+  These are CPU checks with selected dependencies. The unified worker,
+  live human intervention and learned tracking gates remain open.
+- A native Newton CPU development comparison on the same eight
+  clear long starts settled 0/8 with the original closed jaw and
+  4/8 with [transverse yaw](https://github.com/NexuFed/NexuLibrary/blob/f7c03721b0de1207c59b1a4954c4c66cf0ec8d93/reports/robotics/so101/push-development-diagnostic.md#transverse-jaw-development-probe).
+  Both ran without cameras, directly through Isaac Lab. These are
+  repeated diagnostic starts. Keep the original collection settings,
+  ACT package and validation screen unchanged pending qualification.
+- [Paired LeWAM RGB errors](lewam-results.md#paired-rgb-error-on-the-eight-lift-starts)
+  favor copying at every measured camera and horizon. All four
+  shuffled-action intervals cross zero.
+- NexuMLTutorial [c81ed95a](https://github.com/NexuFed/NexuMLTutorial/commit/c81ed95adce1994f84939d76fc79876a3222fc6e)
+  covers SAC and TD3 continuation, Arena report identity and virtual
+  versus live G1 controller recording. The local tutorial suite passed
+  29 tests with CUDA and ONNX skipped.
+
 ## Robotics handoff verification
 
 Review baselines: NexuML `b5f751a6` versus CI base `9e084086`,

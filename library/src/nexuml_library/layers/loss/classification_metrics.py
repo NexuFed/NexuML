@@ -182,8 +182,8 @@ class _ClassificationMetricsRuntime(PipelineLayer):
         labels = labels.to(preds.device)
         for key, metric in metrics.items():
             metric.to(preds.device)
-            metric.update(preds, labels)  # ty: ignore[call-non-callable]
-            x[key] = metric.compute().detach().expand(x.batch_size)  # ty: ignore[call-non-callable]
+            metric.update(preds, labels)  # ty: ignore[not-callable]
+            x[key] = metric.compute().detach().expand(x.batch_size)  # ty: ignore[not-callable]
         return x, y
 
     def get_epoch_metrics(self, stage: str) -> dict[str, torch.Tensor]:
@@ -192,17 +192,17 @@ class _ClassificationMetricsRuntime(PipelineLayer):
         )
         if metrics is None:
             return {}
-        return {key: metric.compute().detach() for key, metric in metrics.items()}  # ty: ignore[call-non-callable]
+        return {key: metric.compute().detach() for key, metric in metrics.items()}  # ty: ignore[not-callable]
 
     def on_validation_start(self):
         super().on_validation_start()
         for metric in self.val_metrics.values():
-            metric.reset()  # ty: ignore[call-non-callable]
+            metric.reset()  # ty: ignore[not-callable]
 
     def on_test_start(self):
         super().on_test_start()
         for metric in self.test_metrics.values():
-            metric.reset()  # ty: ignore[call-non-callable]
+            metric.reset()  # ty: ignore[not-callable]
 
     def forward_tensor(self, x: torch.Tensor, y: torch.Tensor | None = None) -> torch.Tensor:
         raise NotImplementedError
