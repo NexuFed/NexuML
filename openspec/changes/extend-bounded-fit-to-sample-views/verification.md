@@ -48,8 +48,11 @@ segments exactly, including weights, private slots, scheduler and RNG
 tensors. The follow-up rejects an altered private shape or dtype before
 returning a successor. It also checks denied declarations and observes the
 actual local and returned values during isolated evaluation. The standalone
-sample and local-fit gate passed 133 tests with three skips. This does not
-qualify prepared-export or federation policies for mutable buffers.
+sample and local-fit gate passed 133 tests with three skips. Prepared
+workers use the same validated layer declarations to retain the installed
+shared value for private buffers and return explicitly declared numeric
+buffers. Their reset-mode matched fit is documented in NexuFL's native
+backend verification; prepared fits do not restore these private buffers.
 
 ## Numerical snapshot and objective migration
 

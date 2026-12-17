@@ -41,6 +41,37 @@ class PipelineLayer(torch.nn.Module):
     # Local buffers only leave the learner in its private checkpoint.
     sample_mutable_buffers: ClassVar[dict[str, Literal["local", "returned"]]] = {}
 
+    def declared_sample_buffers(self) -> dict[str, str]:
+        """Return validated buffer roles using names relative to this layer.
+
+        Raises:
+            ValueError: If a declaration does not describe supported persistent state.
+        """
+        immutable = set(self.sample_immutable_buffers)
+        mutable = self.sample_mutable_buffers
+        if not (immutable or mutable):
+            return {}
+        buffers = dict(self.named_buffers())
+        if immutable & mutable.keys() or not (immutable | mutable.keys()) <= (
+            buffers.keys() & self.state_dict().keys()
+        ):
+            raise ValueError("Sample buffer declarations must name distinct persistent buffers")
+        for name, role in mutable.items():
+            buffer = buffers[name]
+            if (
+                role not in ("local", "returned")
+                or buffer.requires_grad
+                or (role == "returned" and not buffer.is_floating_point())
+            ):
+                raise ValueError(
+                    "Sample mutable buffers require an explicit policy, no gradients, "
+                    "and floating-point tensors when returned"
+                )
+        return {
+            **dict.fromkeys(immutable, "frozen_buffer"),
+            **{name: f"{role}_buffer" for name, role in mutable.items()},
+        }
+
     def __init__(
         self,
         input_sizes: dict[str, tuple],

@@ -1511,29 +1511,10 @@ def _check_sample_pipeline(pipeline):
 def _sample_buffer_roles(pipeline):
     qualified = {}
     for _, _, layer in pipeline.iter_layers():
-        names = set(layer.sample_immutable_buffers)
-        mutable = layer.sample_mutable_buffers
-        if not (names or mutable):
-            continue
-        buffers = dict(layer.named_buffers())
-        if names & mutable.keys() or not (names | mutable.keys()) <= (
-            buffers.keys() & layer.state_dict().keys()
-        ):
-            raise ValueError("Sample buffer declarations must name distinct persistent buffers")
-        for name in names:
-            qualified[id(buffers[name])] = "frozen_buffer"
-        for name, role in mutable.items():
-            buffer = buffers[name]
-            if (
-                role not in ("local", "returned")
-                or buffer.requires_grad
-                or (role == "returned" and not buffer.is_floating_point())
-            ):
-                raise ValueError(
-                    "Sample mutable buffers require an explicit policy, no gradients, "
-                    "and floating-point tensors when returned"
-                )
-            qualified[id(buffer)] = f"{role}_buffer"
+        roles = layer.declared_sample_buffers()
+        if roles:
+            buffers = dict(layer.named_buffers())
+            qualified.update((id(buffers[name]), role) for name, role in roles.items())
     buffers = dict(pipeline.named_buffers())
     if any(id(buffer) not in qualified for buffer in buffers.values()):
         raise ValueError("Sample fits require a pipeline without unqualified model buffers")
