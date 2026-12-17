@@ -1387,11 +1387,15 @@ def _fit_dataset(
         scenario = scenario.model_copy(
             update={"interaction": None, "policy": None, "policy_evaluation": None}
         )
-    pipeline_state = {
-        name.removeprefix(prefix): tensor
-        for name, tensor in state.items()
-        if name.startswith(prefix)
-    }
+    pipeline_state = (
+        {
+            name.removeprefix(prefix): tensor
+            for name, tensor in state.items()
+            if name.startswith(prefix)
+        }
+        if scope == "actor"
+        else state
+    )
     trainable = tuple(
         name.removeprefix(prefix)
         for name, field in expected["manifest"]["tensors"].items()
@@ -1420,7 +1424,8 @@ def _fit_dataset(
             if actual != expected:
                 raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
-        _apply_trainable_scope(session.pipeline, trainable)
+        if sample_view is None:
+            _apply_trainable_scope(session.pipeline, trainable)
         module = session.lightning_module
         assert isinstance(module, NexuLightningModule)
         module.additional_objective = additional_objective

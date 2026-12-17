@@ -451,7 +451,9 @@ def test_invalid_additional_objective_fails_before_source_reads(request_args):
     assert not RowDataset.reads
 
 
-def test_additional_objective_sees_only_authorized_trainables(request_args):
+def test_additional_objective_sees_only_authorized_trainables(request_args, monkeypatch):
+    import importlib
+
     state = request_args["initial_tensors"]
     names = tuple(dict(compile(request_args["trusted_recipe"]).named_parameters()))
     assert len(names) > 1
@@ -466,7 +468,17 @@ def test_additional_objective_sees_only_authorized_trainables(request_args):
         seen.append(tuple(parameters))
         return sum(parameter.square().sum() for parameter in parameters.values())
 
+    local_fit_module = importlib.import_module("nexuml.training.local_fit")
+    apply_scope = local_fit_module._apply_trainable_scope
+    scoped = []
+
+    def record_scope(model, names):
+        scoped.append(model)
+        return apply_scope(model, names)
+
+    monkeypatch.setattr(local_fit_module, "_apply_trainable_scope", record_scope)
     result = local_fit(**request_args, additional_objective=objective)
+    assert len(scoped) == 2 and scoped[0] is not scoped[1]
     assert seen and all(names == selected for names in seen)
     for name in set(state) - set(selected):
         torch.testing.assert_close(result.updated_tensors[name], state[name], rtol=0, atol=0)
