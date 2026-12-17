@@ -50,3 +50,12 @@ was rejected against the installed recipe. The approved fit changed only the
 named action-head weight, and all other tensors, including normalization buffers,
 were bitwise unchanged. A new policy runtime loaded the complete result and
 produced a finite action on the held-out episode without fitting again.
+
+`LeRobotACT(action_head_lora=ACTActionHeadLoRA(rank=1, alpha=2.0))` adds a
+zero-initialized low-rank residual at the action projection. The recipe
+identifies that insertion point and includes the rank and scale in the
+existing architecture digest. The video fixture verified adapter-only
+updates, a bitwise unchanged frozen state, checkpoint resume, and equal
+inference after reload with the recording unavailable. Using the same
+tensor shapes with a different scale was rejected under the original
+model manifest. This is learner verification with fixture data.

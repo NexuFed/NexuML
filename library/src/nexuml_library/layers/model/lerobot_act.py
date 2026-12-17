@@ -8,14 +8,22 @@ from typing import cast
 
 import numpy as np
 import torch
-from pydantic import Field
+from pydantic import Field, FiniteFloat
 from tensordict import TensorDict
 
 from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.components import LayerBuildContext, LayerDefinition
 from nexuml.core.discovery import layer
+from nexuml.core.types import SpecModel
 from nexuml_library.data.lerobot import LeRobotDataSource
 from nexuml_library.layers.model.lerobot_act_inference import _restore_act_inference
+
+
+class ACTActionHeadLoRA(SpecModel):
+    """Train a low-rank residual on the frozen action projection."""
+
+    rank: int = Field(gt=0, strict=True)
+    alpha: FiniteFloat = Field(gt=0)
 
 
 @layer("LeRobotACT")
@@ -26,6 +34,9 @@ class LeRobotACT(LayerDefinition):
     dim_feedforward: int = Field(default=3200, gt=0)
     n_encoder_layers: int = Field(default=4, gt=0)
     n_vae_encoder_layers: int = Field(default=4, gt=0)
+    action_head_lora: ACTActionHeadLoRA | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     def build(self, context: LayerBuildContext) -> PipelineLayer:
         """Assemble native ACT and its train-only normalization.
@@ -140,14 +151,40 @@ class LeRobotACT(LayerDefinition):
                         )
                     value = torch.as_tensor(statistic, dtype=torch.float32)
                 normalization[f"{key}.{name}"] = value
+        policy = ACTPolicy(config)
+        if self.action_head_lora is not None:
+            action_head = getattr(policy.model, "action_head", None)
+            if not isinstance(action_head, torch.nn.Linear):
+                raise ValueError("ACT LoRA requires the installed linear action head")
+            policy.requires_grad_(False)
+            policy.model.add_module(
+                "action_head", _ActionHeadLoRA(action_head, self.action_head_lora)
+            )
         return _LeRobotACTRuntime(
-            policy=ACTPolicy(config),
+            policy=policy,
             normalizer=NormalizerProcessorStep(features=features, norm_map=modes),
             unnormalizer=UnnormalizerProcessorStep(features=features, norm_map=modes),
             normalization=normalization,
             chunk_shape=(len(offsets), *action_shape),
             **context.runtime_kwargs(),
         )
+
+
+class _ActionHeadLoRA(torch.nn.Module):
+    def __init__(self, base: torch.nn.Linear, spec: ACTActionHeadLoRA):
+        super().__init__()
+        if spec.rank > min(base.in_features, base.out_features):
+            raise ValueError("ACT LoRA rank exceeds the action head dimensions")
+        self.weight = base.weight
+        self.bias = base.bias
+        self.lora_a = torch.nn.Linear(base.in_features, spec.rank, bias=False)
+        self.lora_b = torch.nn.Linear(spec.rank, base.out_features, bias=False)
+        torch.nn.init.zeros_(self.lora_b.weight)
+        self.scale = spec.alpha / spec.rank
+
+    def forward(self, features):
+        frozen = torch.nn.functional.linear(features, self.weight, self.bias)
+        return frozen + self.scale * self.lora_b(self.lora_a(features))
 
 
 class _LeRobotACTRuntime(PipelineLayer):

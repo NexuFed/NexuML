@@ -213,7 +213,8 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
-def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network):
+@pytest.mark.parametrize("lora", [False, True])
+def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network, lora):
     from lerobot.processor import TransitionKey
     from lightning.pytorch import Callback
 
@@ -235,7 +236,11 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-    from nexuml_library.layers.model.lerobot_act import LeRobotACT, _LeRobotACTRuntime
+    from nexuml_library.layers.model.lerobot_act import (
+        ACTActionHeadLoRA,
+        LeRobotACT,
+        _LeRobotACTRuntime,
+    )
 
     inputs = ("observation.state", "observation.images.wrist")
     source = _source(
@@ -276,6 +281,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
                             dim_feedforward=64,
                             n_encoder_layers=1,
                             n_vae_encoder_layers=1,
+                            action_head_lora=ACTActionHeadLoRA(rank=1, alpha=2.0) if lora else None,
                         ),
                         keys_in=list(inputs),
                         keys_out=["action_chunk", "act_loss"],
@@ -299,11 +305,24 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
             trainer.should_stop = True
 
     getattr(session.trainer, "callbacks").append(StopAfterFirstEpoch())
-    weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
+    head = "stages.model.00_LeRobotACT.policy.model.action_head"
+    weight_name = f"{head}.lora_b.weight" if lora else f"{head}.weight"
+    if lora:
+        assert {
+            name for name, value in session.pipeline.named_parameters() if value.requires_grad
+        } == {
+            f"{head}.lora_a.weight",
+            weight_name,
+        }
+        projection = session.pipeline.state_dict()[f"{head}.weight"].clone()
     initial = session.pipeline.state_dict()[weight_name].clone()
     session.fit()
     after_fit = session.pipeline.state_dict()[weight_name].cpu().clone()
     assert not torch.equal(initial, after_fit)
+    if lora:
+        torch.testing.assert_close(
+            session.pipeline.state_dict()[f"{head}.weight"].cpu(), projection.cpu(), rtol=0, atol=0
+        )
     saved = tmp_path / "act.ckpt"
     session.trainer.save_checkpoint(saved)
     resumed = NexuSession.from_trainer_checkpoint(saved, **settings)
@@ -362,8 +381,28 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         name: tensor.detach().cpu().clone()
         for name, tensor in session.pipeline.state_dict().items()
     }
-    trainable = (weight_name,)
+    trainable = (f"{head}.lora_a.weight", weight_name) if lora else (weight_name,)
     manifest = local_fit_manifest(weighted, initial_tensors, trainable_names=trainable)
+    if lora:
+        incompatible = weighted.model_copy(deep=True)
+        layer = incompatible.pipeline.stages["model"][0]
+        incompatible.pipeline.stages["model"][0] = layer.model_copy(
+            update={
+                "component": layer.component.model_copy(
+                    update={"action_head_lora": ACTActionHeadLoRA(rank=1, alpha=3.0)}
+                )
+            }
+        )
+        with pytest.raises(ValueError, match="approved base differs"):
+            local_fit(
+                trusted_recipe=incompatible,
+                initial_tensors=initial_tensors,
+                model_manifest=manifest,
+                local_data=incompatible.data,
+                trainable_names=trainable,
+                budget={"steps": 1},
+                seed=7,
+            )
     stats = next(name for name in initial_tensors if ".train_stat_" in name)
     with pytest.raises(ValueError, match="installed immutable model buffers"):
         local_fit_manifest(
