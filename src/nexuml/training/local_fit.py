@@ -1029,8 +1029,10 @@ def local_fit(
     It must preserve their count and position and is not part of private recovery.
     Pass ``sample_optimizer`` to retain only optimizer slots and group settings
     after a successful fit. The caller still assigns the model, view and seeds.
-    A resumed optimizer retains its current rate; any explicit rate must
-    agree with the history's configured rate.
+    The saved group rate is restored before a fresh scheduler starts; its
+    initial adjustment can change the first update rate. Set ``keep_scheduler``
+    on the history to resume the epoch schedule. Any explicit rate must agree
+    with the history's configured rate.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved manifest. The caller owns the

@@ -558,11 +558,20 @@ def _configure_continuation(args, optimizer_name):
     scenario.data.loader.shuffle_train = optimizer_name != "Adam"
 
 
-def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(request_args):
+@pytest.mark.parametrize(
+    "factory,settings,initial_factor",
+    [
+        ("StepLR", {"step_size": 2, "gamma": 0.5}, 1.0),
+        ("ConstantLR", {"factor": 0.5, "total_iters": 5}, 0.5),
+    ],
+)
+def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(
+    request_args, factory, settings, initial_factor
+):
     scenario = request_args["trusted_recipe"]
     _configure_continuation(request_args, "AdamW")
     scenario.training.scheduler = SchedulerSpec(
-        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 2, "gamma": 0.5}
+        factory=f"torch.optim.lr_scheduler:{factory}", kwargs=settings
     )
     one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
     history = SampleOptimizerHistory()
@@ -579,9 +588,10 @@ def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(request_args):
     assert history.state_dict is not None
     assert {float(slot["step"]) for slot in history.state_dict["state"].values()} == {4.0}
     assert {float(slot["step"]) for slot in previous["state"].values()} == {2.0}
-    assert history.state_dict["param_groups"][0]["lr"] == previous["param_groups"][0]["lr"]
+    expected_rate = previous["param_groups"][0]["lr"] * initial_factor
+    assert history.state_dict["param_groups"][0]["lr"] == expected_rate
     assert resumed.provenance["optimizer_mode"] == "optimizer_continuation"
-    assert resumed.provenance["lr_changes"] == first.provenance["lr_changes"]
+    assert resumed.provenance["lr_changes"] == [{"step": 0, "rates": [expected_rate]}]
     assert resumed.provenance["sampler_seed"] == first.provenance["sampler_seed"]
     wrong_order = SampleOptimizerHistory(previous, (("wrong",),), history.optimizer_type)
     with pytest.raises(ValueError, match="parameter order changed"):
