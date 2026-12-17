@@ -17,3 +17,7 @@ The fit SHALL identify its base, processor, trainable names, frozen-state checks
 #### Scenario: A visual adapter is trained
 - **WHEN** one exact optimizer-step budget finishes on weighted demonstrations
 - **THEN** the returned state reloads, declared frozen tensors are unchanged, and inference on a held-out task runs without another optimizer update.
+
+#### Scenario: Behavior cloning stops before the requested windows are exhausted
+- **WHEN** an authorized demonstration view requests windows without replacement and reaches its optimizer-step cap
+- **THEN** the learner SHALL distinguish the scheduled windows from actual consumption and completed steps. It SHALL preserve the frozen base and support independent reload without starting a simulator during training.

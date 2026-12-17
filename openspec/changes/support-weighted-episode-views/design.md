@@ -22,3 +22,11 @@ Use the native data pipeline for weighted episodes/windows. Do not repartition s
 ## Migration plan
 
 An unweighted complete binding follows the existing order and receipts. Admit a weighted binding only for a source/loader that supports its unit. Qualify against NexuLibrary's SO-101 reference without making it a mandatory dependency.
+
+### Small imitation learning control
+
+Use the existing push behavior cloning recipe on disjoint approved training views.
+Request 16 windows without replacement per view, with a two-step cap. Verify observed
+reads and counts, preserve full numerical state locally and evaluate separately.
+Mixed-task sampling remains a regression check. Software acceptance depends on correct
+sampling, updates and reload. Further ACT, SmolVLA and WAM research is independent.

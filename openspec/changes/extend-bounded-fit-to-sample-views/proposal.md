@@ -12,6 +12,12 @@ The existing numeric fit accepts complete episode bindings or constrained intera
 - Evaluate a supplied snapshot on a held-out view independently of training. Preserve standalone execution and current actor/episode handoff.
 - Make reset, work counts, cancellation and release observable; reject unsupported continuation or learning-affecting configuration before fitting.
 
+## Completion scope
+
+Simplify the shared numerical boundary in place. The three workload types use
+the same public handoff with distinct work units. Preserve the standalone API
+and the qualified private checkpoint contract during the refactor.
+
 ## Capabilities
 
 ### New Capabilities

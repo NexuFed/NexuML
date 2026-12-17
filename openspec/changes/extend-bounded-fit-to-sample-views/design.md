@@ -20,6 +20,20 @@ Remove `proximal_weight`, `_bind_proximal_objective` and dedicated proximal refe
 
 The SDK returns validated trained tensors, numerical metrics, realized consumption and optional local checkpoint handles. It does not choose uploads, compute transport deltas, mix or aggregate participants, interpret roles or decide acceptance. No server, worker registration, client IDs or rounds are required. The NexuFL client binds those concerns outside this package.
 
+### Keep the bounded interface small
+
+Keep the public numerical fit, manifest, evaluation and checkpoint entry points.
+In `src/nexuml/training/local_fit.py`, separate shared snapshot and tensor validation
+from dataset execution and interactive collection. Reuse existing data, session,
+evaluation and continuation modules. Extract internal functions or focused modules
+only where this removes duplication or makes an ownership boundary explicit.
+Keep one definition of each invariant. Preserve numerical ordering, caller-facing
+imports, digest semantics, optimizer ownership, RNG isolation and close behavior.
+
+Verify equivalent inputs and outputs for supervised samples, capped demonstration
+windows and fresh PPO transitions. The caller chooses what to transmit and how to
+aggregate it. No method, client, campaign or server identifiers enter this API.
+
 ### Settings, sources and runtime
 
 Expose supported local input modes, budgets, overrides and state behaviors through the existing public numerical interface. The installed caller maps these to its own capabilities. Preserve explicit optimizer and scheduler settings, ordering, seed, sampler, batch size, LR and stop semantics. Support source-native generation under bounded work without assuming every source has an index or known length. Provide an optional source-owned description of readable roots and required files for relocatable finite sources. Keep placement, copying and credentials outside the training API. Verify split identity after relocation.

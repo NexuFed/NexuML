@@ -2,7 +2,11 @@
 
 ### Requirement: Local learning consumes one common versioned actor
 
-Dataset-only pipeline fits and complete-actor fits SHALL use one numeric shared-model contract: state scope, ordered architecture and model semantics, named tensor roles/shapes/dtypes, approved trainable subset and exact initial-state digest. Exact snapshot content SHALL suffice for interactive, supervised and episode fits. A local snapshot identifier MAY be used for attribution. No federation version or role SHALL be required or interpreted. Local recipe, data authorization and implementation provenance SHALL remain separate from compatibility. Matching shapes alone SHALL NOT authorize a fit.
+Dataset-only pipeline and complete-actor fits SHALL share one numeric contract covering state scope, ordered architecture, model semantics, named tensor roles, shapes and dtypes, approved trainable subset and exact initial-state digest. Compatibility SHALL remain separate from local recipe, data authorization and implementation provenance. Matching shapes alone SHALL NOT authorize a fit.
+
+#### Scenario: A learner starts from an approved snapshot
+- **WHEN** an interactive, supervised or episode fit receives the exact approved snapshot content
+- **THEN** that content SHALL suffice to identify the initial state. A local identifier MAY attribute the snapshot. The learner SHALL NOT require or interpret a federation version or role.
 
 #### Scenario: Different providers receive one global actor
 - **WHEN** compatible clients receive the same approved actor and initial tensors but distinct trusted local recipes
@@ -79,3 +83,7 @@ Bounded operations SHALL expose supported input, objective, budget, override and
 #### Scenario: The pipeline contains buffers
 - **WHEN** a model includes declared immutable and locally retained buffers
 - **THEN** enforce their respective policies, reject unsupported mutations and preserve inference isolation and explicit continuation.
+
+#### Scenario: Standalone callers use different work units
+- **WHEN** existing sample, episode and interactive callers fit and reload compatible numeric state
+- **THEN** they SHALL retain their public entry points and report the actual work in their own units. Each supported evaluator SHALL run independently without an external scheduler, federation package or update-delta contract.

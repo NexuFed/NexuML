@@ -10,7 +10,7 @@
 
 - [x] 2.1 Pass the sampler into the existing fit pipeline; assert actual optimizer steps, window visits, episode counts and stop reason against the observed data stream.
 - [x] 2.2 Verify frozen base, processor and named trainables before and after a real offline update, reload the full state and evaluate independently. Document the distinction between local trainable selection and wire-level subset exchange.
-- [ ] 2.3 Exercise exclusive and 80/10/10 mixes with the qualified Library reference; record observed proportions and held-out results, and check legacy unweighted complete-episode bindings still work.
+- [ ] 2.3 Exercise exclusive and 80/10/10 draws with a small authorized recorded cohort or matching existing evidence. Verify weighted, unweighted and capped behavior, actual exposure, held-out isolation and reload. The two-owner push BC demonstration only needs the exclusive push view. Keep the mixed-view regression separate from the user example. No new visual policy or transfer sweep is required.
 
 ## 3. Requalify the common bounded learner
 
