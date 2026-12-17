@@ -2,10 +2,14 @@
 
 ## Current merge decision
 
-**Hold pending software and operator readiness.** The twelve [readiness tasks](tasks.md#14-software-readiness)
-are independent of the original 28 open tasks and the [D9 quality protocol](design.md#d9-what-counts-as-a-working-scenario).
+**Hold pending operator readiness.** Ten of the twelve [readiness tasks](tasks.md#14-software-readiness)
+are complete. The laptop check (§15.4) and unaided second-operator walkthrough
+(§15.6) are open. The original 28 open tasks and the
+[D9 quality protocol](design.md#d9-what-counts-as-a-working-scenario) are separate.
 
-The dated entries below preserve their original counts and findings. The newer [CI run](https://github.com/NexuFed/NexuML/actions/runs/50013135980) passed static analysis and Isaac but failed both Studio installation jobs. No new runtime or learned result is claimed here.
+The historical entries preserve their original counts and findings. The
+[original merge-review CI run](https://github.com/NexuFed/NexuML/actions/runs/50013135980)
+passed static analysis and Isaac but failed both Studio installation jobs.
 
 ### Studio wheel installation
 
@@ -14,9 +18,9 @@ Twelve local Studio packaging checks passed, including validation against
 `pyproject.toml`. Independently built core and public-library wheels passed
 `scripts/studio-test-runtime.py` in both fresh `tool` and `project` modes.
 Each started its installed API, answered the authenticated runtime handshake,
-and completed shutdown. The existing hosted browser/package matrix is enabled;
-its final status is tracked separately in §14.6. Local logs and wheel digests
-are in `merge-readiness/studio` beside the qualification archive.
+and completed shutdown. Both hosted installation modes repeated the isolated
+runtime check and passed 21 packaged browser tests apiece. Local logs and
+wheel digests are in `merge-readiness/studio` beside the qualification archive.
 
 ### Operator receipts
 
@@ -113,18 +117,29 @@ show that the lifecycle runs. Use the existing
 for success at the longer training budgets; the bounded outcomes do not
 reproduce those success rates.
 
+The [private handoff](https://github.com/NexuFed/NexuLibrary/blob/d379007/reports/robotics/implementation-handoff-checks.md#merge-readiness-receipts-december-17)
+indexes the archived tracking copies and checksums. Downloads by original run
+ID matched all twelve reports and source records, 33 Arena episode files, and
+eight camera MP4s byte-for-byte. The digests of the twelve actual packages
+matched their reports. G1 has native metrics and per-episode results in its
+generic evaluation report. The verified historical ACT package is archived
+at `merge-readiness/known-packages/act/policy/` for the operator walkthrough.
+
 The local Python 3.12 execution and packaging suite passed 1,209 tests
-and 605 subtests (nine skipped); NexuLibrary's full Python run passed
-317 tests (23 skipped), with 70 targeted current tests passing (eight
-skipped), then 135 focused tests passing (13 skipped) after the type fixes.
-The private static comparison dropped from 744 to 427 diagnostics; the
-private type check is not clean. NexuMLTutorial passed 31 tests on the
+and 605 subtests (nine skipped). NexuLibrary's CI test selection passed
+322 tests (23 skipped). Its static comparison dropped from 744 to 412
+diagnostics with no new error messages. NexuMLTutorial passed 31 tests on the
 typed recipe; `326a193` also fixes the Ray tutorial's output path. Wheels for all
 three repositories and the public library built successfully; the workspace
 lock hash remains `e6802d920da1f99e07b836acc9952ec796f70abdc78e13ea796e95a86e2c3fc2`.
-The [hosted code run](https://github.com/NexuFed/NexuML/actions/runs/50042547226)
-is the source for final CI state. Local Viser system probes passed 14 cases
-before the last five were blocked by the test's 4 GiB workspace disk floor.
+The [hosted source run at `f702a01f`](https://github.com/NexuFed/NexuML/actions/runs/50046859946)
+passed all 14 jobs, including static, native Isaac, RL, docs, release
+identity, packaging, and both Studio modes. Python 3.12 passed 3,729 tests
+(207 skipped); 3.13 and 3.14 each passed 3,665 (271 skipped). The raw job
+receipts are in `merge-readiness/validation/hosted-final.json` and the
+`hosted-f702a01f-job-*.log` files.
+All 19 local Viser system probes passed across two runs: the five that
+initially hit the 4 GiB disk floor passed after sufficient space returned.
 The broad local run on JuiceFS included failures from the removed Viser
 fixture argument, filesystem behavior and optional dependency differences.
 The spectator mock now follows the new signature. The execution/packaging
@@ -132,6 +147,11 @@ rerun and the API cases passed on local scratch. The DALI test now opts into
 its dependency, and the registry test checks the built-in modules without
 rejecting private extensions. The final focused run passed 268 tests and
 skipped only the DALI case in the Physical AI environment.
+The subsequent broad local run with temporary shared-memory scratch did
+not complete within one hour. A rerun of the guard, public workflow, S3
+WebDataset and registry cases on local disk passed 96 tests and 96 subtests
+(one skip). The hosted Python 3.12 regression passed under its own locked
+test profile.
 
 ### Remaining human checks
 

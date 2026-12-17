@@ -75,8 +75,9 @@ Start only after §§14–15 and the associated review are complete. Reuse [SO-1
 ## Follow-up review
 
 1. `cf2f1df2` exercises the published Studio extra. Both fresh local
-   installs started and shut down; the hosted package matrix remains part
-   of §14.6.
+   installs started and shut down. Both hosted package modes passed on
+   [`f702a01f`](https://github.com/NexuFed/NexuML/actions/runs/50046859946),
+   including the packaged browser checks.
 2. Executable SO-101 and G1 recipes now declare their inputs in Python,
    including the public cloning example. Regression coverage checks hostile
    inherited values, worker reconstruction, independent suite builds and
