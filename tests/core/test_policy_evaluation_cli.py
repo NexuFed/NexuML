@@ -87,7 +87,7 @@ def test_replay_moves_portable_cpu_policy_only_with_explicit_device(
     if explicit_device:
         command += ["--device", expected]
     result = runner.invoke(app, command)
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == (0 if episodes else 2), result.output
     assert placements == expected_placements
     assert all(parameter.device.type == "cpu" for parameter in policy.parameters())
 
@@ -629,9 +629,13 @@ def test_failure_finalizes_all_loggers_without_masking_primary(
     assert result.output.index("Evaluation failed:") < result.output.index("close failure")
 
 
-def test_finalization_failure_is_not_success(replay_source, native_logging):
+def test_finalization_failure_is_not_success(replay_source, native_logging, monkeypatch):
     native_logging.loggers = [RecordingLogger(RuntimeError("close failure")), RecordingLogger()]
-    result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=0"])
+    monkeypatch.setattr(
+        "nexuml.evaluation.policy.evaluate_policy",
+        lambda *args, **kwargs: {"eval/rl/episodes": 1.0},
+    )
+    result = runner.invoke(app, ["evaluate", "package"])
     assert result.exit_code != 0
     assert "close failure" in result.output and "Evaluation complete" not in result.output
     assert all(logger.statuses == ["success"] for logger in native_logging.loggers)

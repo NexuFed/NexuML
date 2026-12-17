@@ -225,7 +225,7 @@ def test_finished_viewer_notice_uses_completed_scenario_without_enabling_replay(
     assert ("Configured training viewer: run finished" in text) == ("train" in purposes)
     if "train" in purposes:
         assert "not stalled training" in text
-        assert "separate evaluation" in text and "explicit evaluation-viewer opt-in" in text
+        assert "play the export in a development scenario" in text and "viewer opt-in" in text
         assert "approved private worker route" in text
     assert len(calls) == 1
     assert viewer.purposes == purposes
@@ -342,18 +342,24 @@ def test_resolved_worker_config_logs_plain_checkpoint_options():
     assert logged["callbacks"][0]["kwargs"] == {"save_top_k": 0, "save_last": True}
 
 
-def test_finished_remote_viewer_reports_explicit_replay_for_the_export(tmp_path, monkeypatch):
+def test_finished_remote_viewer_separates_playback_from_unconfigured_scoring(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import nexuml.execution as execution
 
     package = tmp_path / "policy with spaces"
     metadata = package / "metadata.json"
     scenario = ScenarioSpec(name="finished", logging=None)
-    environment = SimpleNamespace(viewer=SimpleNamespace(purposes=("train",)))
+    environment = SimpleNamespace(
+        viewer=SimpleNamespace(purposes=("train",)), validate_playback=lambda _: None
+    )
     module = SimpleNamespace(
         frames=64,
         fit_device="cuda:0",
-        scenario=SimpleNamespace(interaction=SimpleNamespace(environment=environment)),
+        scenario=SimpleNamespace(
+            interaction=SimpleNamespace(environment=environment),
+            policy=object(),
+            policy_evaluation=SimpleNamespace(episodes=0),
+        ),
     )
     result = SimpleNamespace(
         lightning_module=module,
@@ -365,18 +371,18 @@ def test_finished_remote_viewer_reports_explicit_replay_for_the_export(tmp_path,
 
     finished = runner.invoke(main.app, ["train", "finished"])
     assert finished.exit_code == 0
-    line = next(line for line in finished.output.splitlines() if "Submitter replay:" in line)
-    assert shlex.split(line.partition("Submitter replay: ")[2]) == [
+    line = next(line for line in finished.output.splitlines() if "Worker-local playback:" in line)
+    assert shlex.split(line.partition("Worker-local playback: ")[2]) == [
         "nexuml",
-        "evaluate",
+        "play",
         str(package),
-        "--config",
-        "$NEXUML_REPLAY_CONFIG",
         "--device",
         "cuda:0",
-        "-O",
-        'interaction.evaluation_environment.viewer.purposes=["eval"]',
+        "--steps",
+        "120",
     ]
+    assert "Worker-local evaluation:" not in finished.output
+    assert "PATH_TO_EVALUATION_SCENARIO.py" in finished.output
     assert environment.viewer.purposes == ("train",)
 
 

@@ -210,6 +210,23 @@ def test_rl_package_scoring_overrides_preserve_training_seed(
 
 
 @pytest.mark.parametrize(
+    "name, extra, message",
+    [
+        ("rl", [], "Evaluation skipped: zero episodes configured."),
+        ("offline", ["-O", "policy_evaluation.episodes=0"], "Evaluation skipped: zero episodes"),
+        ("offline-no-evaluation", [], "Evaluation requires scenario.policy_evaluation"),
+    ],
+)
+def test_unconfigured_policy_evaluation_cannot_report_success(
+    name, extra, message, independent_packages, native_logging, runtime_builds
+):
+    result = runner.invoke(app, ["evaluate", str(independent_packages[name]), *extra])
+    assert result.exit_code != 0 and message in " ".join(result.output.split())
+    assert "--scenario-file" in result.output and "Evaluation complete" not in result.output
+    assert not runtime_builds and not native_logging.configs
+
+
+@pytest.mark.parametrize(
     "override,diagnostic",
     [
         ("policy_evaluation.episodes=-1", "greater than or equal to 0"),
@@ -343,11 +360,12 @@ def test_policy_placement_uses_selected_episode_budget_without_disabled_allocati
     if explicit_device:
         command += ["--device", "cpu"]
     result = runner.invoke(app, command)
-    assert result.exit_code == 0, (result.output, result.exception)
+    assert result.exit_code == (0 if episodes else 2), (result.output, result.exception)
     assert placements == (["cpu"] if explicit_device and episodes else [])
-    assert native_logging.loggers[0].metrics[0][0] == (
-        {"eval/rl/return_mean": 1.0} if episodes else {}
-    )
+    if episodes:
+        assert native_logging.loggers[0].metrics[0][0] == {"eval/rl/return_mean": 1.0}
+    else:
+        assert native_logging.loggers[0].metrics == []
 
 
 @pytest.mark.parametrize("compatible", [False, True])
@@ -402,7 +420,7 @@ def test_selected_block_controls_media_preflight_and_native_logger_sink(
         assert scenario.policy_evaluation.video.enabled
         assert scenario.logging.tensorboard.log_dir == "unused-fake-sink"
         media_sink(frames, metadata)
-        return {}
+        return {"eval/rl/episodes": 1.0}
 
     monkeypatch.setattr("nexuml.tracking.logger.preflight_evaluation_media", preflight)
     monkeypatch.setattr("nexuml.tracking.logger.log_evaluation_media", media)

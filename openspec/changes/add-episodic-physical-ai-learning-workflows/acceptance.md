@@ -2,9 +2,21 @@
 
 ## Current merge decision
 
-**Pending.** See the [review findings and operator evidence](merge-review.md) and [tasks §§14–15](tasks.md#14-software-readiness). The reviewed baseline had 86 of 114 tasks complete. The twelve new readiness tasks start open, giving **86 of 126** at the time of this amendment. Record readiness separately from the original 28 open items. Update this section with the reviewed revisions, CI links, workflow evidence, remaining blockers and independent review decision as work proceeds.
+**Hold pending software and operator readiness.** The twelve [readiness tasks](tasks.md#14-software-readiness)
+are independent of the original 28 open tasks and the [D9 quality protocol](design.md#d9-what-counts-as-a-working-scenario).
 
 The dated entries below preserve their original counts and findings. The newer [CI run](https://github.com/NexuFed/NexuML/actions/runs/50013135980) passed static analysis and Isaac but failed both Studio installation jobs. No new runtime or learned result is claimed here.
+
+### Studio wheel installation
+
+NexuML `cf2f1df2` changes the smoke install to the published `studio` extra.
+Twelve local Studio packaging checks passed, including validation against
+`pyproject.toml`. Independently built core and public-library wheels passed
+`scripts/studio-test-runtime.py` in both fresh `tool` and `project` modes.
+Each started its installed API, answered the authenticated runtime handshake,
+and completed shutdown. The existing hosted browser/package matrix is enabled;
+its final status is tracked separately in §14.6. Local logs and wheel digests
+are in `merge-readiness/studio` beside the qualification archive.
 
 ## Historical baseline
 

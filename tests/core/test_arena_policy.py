@@ -88,6 +88,50 @@ def test_arena_watch_rejects_conflicting_outputs_before_native_launch(sample):
         evaluate_policy(policy, scenario, spectator_port=8081)
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        "suite=benchmark",
+        "revision=2",
+        'conditions={"other":32}',
+        "conditions.development-13=32",
+        "factory.kwargs.perturbation=control",
+    ],
+)
+def test_cli_cannot_override_arena_suite_identity(sample, tmp_path, override):
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+    from nexuml.core.export import export_package
+
+    policy, contract, bindings = sample
+    scenario = physical_ppo()
+    scenario.interaction.evaluation_environment = arena.ArenaBenchmarkEnvironment(
+        suite="development",
+        revision="1",
+        contract=contract,
+        bindings=bindings,
+        factory=FactorySpec.from_factory(native),
+        conditions={"development-13": 13},
+    )
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    config = tmp_path / "score.yaml"
+    config.write_text(ResolvedConfig.from_scenario(scenario).to_yaml())
+    package = export_package(policy, tmp_path / "policy")
+    result = CliRunner().invoke(
+        app,
+        [
+            "evaluate",
+            str(package),
+            "--config",
+            str(config),
+            "-O",
+            f"interaction.evaluation_environment.{override}",
+        ],
+    )
+    assert result.exit_code != 0 and "Field is frozen" in result.output
+
+
 def test_arena_suite_timing_and_uncertainty():
     rows = [{"success": i < 45, "episode_length": 2} for i in range(50)]
     metrics = arena._suite_metrics(rows, list(reversed(range(1, 101))), 4)
@@ -308,7 +352,7 @@ def test_chunk_overlap_excludes_discrete_tail_and_clears_on_reset_or_context_cha
     assert state["has_overlap"].all()
 
 
-def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):
+def test_runtime_identity_records_versions_without_admission_or_optional_curobo(monkeypatch):
     versions = {
         "isaaclab-arena": "0.4.1",
         "isaaclab": "3.0.2",
@@ -317,19 +361,24 @@ def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_p
     }
     monkeypatch.setattr(arena, "version", versions.__getitem__)
     monkeypatch.setattr(arena, "_source_revision", lambda p: "git-id" if p == "isaaclab" else None)
-    monkeypatch.setattr(arena, "find_spec", lambda _: object())
     assert arena._runtime_identity() == {
         "arena": {"version": "0.4.1", "revision": None},
         "isaac_lab": {"version": "3.0.2", "revision": "git-id"},
         "curobo": {"version": "0.9.0", "revision": None},
         "isaac_sim": {"version": "6.2.1.0", "revision": None},
     }
-    monkeypatch.setattr(arena, "find_spec", lambda _: None)
-    with pytest.raises(RuntimeError, match="no curobo import package"):
-        arena._runtime_identity()
     versions["isaaclab"] = "2.3.0"
-    with pytest.raises(RuntimeError, match="requires Isaac Lab 3.0"):
-        arena._runtime_identity()
+
+    def optional_version(package):
+        if package in ("nvidia-curobo", "isaacsim"):
+            raise arena.PackageNotFoundError(package)
+        return versions[package]
+
+    monkeypatch.setattr(arena, "version", optional_version)
+    identity = arena._runtime_identity()
+    assert identity["isaac_lab"]["version"] == "2.3.0"
+    assert identity["curobo"] == {"version": None, "revision": None}
+    assert identity["isaac_sim"] == {"version": None, "revision": None}
 
 
 @pytest.mark.parametrize("records", ["valid", "duplicate", "unknown_success", "missing"])

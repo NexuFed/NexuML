@@ -436,3 +436,26 @@ Newton evaluation at 166. Each worker ran separately from the learner.
   task success. This qualifies scheduling, not grasp quality. Unpublished
   WAM dependencies and unqualified pretrained assets prevent full VLA/WAM
   runs. An autoencoder or other training-only stage cannot supply a policy.
+## Merge-readiness compatibility checks
+
+The locked Lab, Sim and Arena versions are recorded as runtime provenance.
+Shared Arena setup imports the native experiment support it needs; individual
+tasks provide their own dependencies and control mappings. Version strings
+and cuRobo package presence are not shared admission checks.
+
+The spectator still checks the exact upstream implementations it relies on:
+Isaac scene providers and managers for display-only reads, the Newton/Viser
+viewer for local geometry and lifecycle, and Viser's HTTP/WebSocket server and
+frontend startup for binding and cleanup. A changed implementation needs review
+before enabling the spectator. The bundled frontend, explicit loopback bind,
+disabled sharing and cleanup on construction failure remain required. These
+checks do not constrain headless scoring.
+
+The first NexuCluster readiness worker connected and reconnected using
+Chromium software WebGL over loopback `kubectl port-forward`. The browser
+received 228 and 246 updates after connecting and reconnecting, respectively.
+The simulator logged 154 complete episodes in 1,700 paced control ticks.
+Viser shut down and the bind test recovered the worker port. The enclosing
+75-second timeout returned 124 despite the completed playback receipt.
+This tests the private route from the engineering host; the laptop check is
+still open.

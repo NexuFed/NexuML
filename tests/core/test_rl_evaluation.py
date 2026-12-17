@@ -607,7 +607,7 @@ def test_invalid_rendering_prerequisites(fake, monkeypatch, error):
     elif error == "empty":
         runtime.frame = np.zeros((0, 1, 3), dtype=np.uint8)
     elif error == "dtype":
-        runtime.frame = runtime.frame.astype(np.float32)
+        monkeypatch.setattr(runtime, "frame", runtime.frame.astype(np.float32))
     else:
         monkeypatch.setattr(runtime, "render_frame", None)
     monkeypatch.setattr(FakeEnvironment, "factory", lambda: runtime)

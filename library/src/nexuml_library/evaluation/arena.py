@@ -5,7 +5,6 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, distribution, version
-from importlib.util import find_spec
 import json
 from math import ceil, isclose
 import os
@@ -293,27 +292,26 @@ def _runtime_identity() -> dict[str, dict[str, str | None]]:
         "curobo": "nvidia-curobo",
         "isaac_sim": "isaacsim",
     }
-    versions = {name: version(package) for name, package in packages.items()}
-    if not versions["isaac_lab"].startswith("3.0.") or not versions["isaac_sim"].startswith("6.2."):
-        raise RuntimeError("Arena SO-101 requires Isaac Lab 3.0 and Isaac Sim 6.2")
-    if find_spec("curobo") is None:
-        raise RuntimeError("Installed nvidia-curobo has no curobo import package")
-    return {
-        name: {"version": versions[name], "revision": _source_revision(package)}
-        for name, package in packages.items()
-    }
+    identity = {}
+    for name, package in packages.items():
+        try:
+            identity[name] = {"version": version(package), "revision": _source_revision(package)}
+        except PackageNotFoundError:
+            identity[name] = {"version": None, "revision": None}
+    return identity
 
 
 @environment("ArenaBenchmarkEnvironment")
 class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
     """A trusted, named Arena suite with explicit worker-side composition and starts."""
 
-    suite: str = Field(min_length=1, pattern=r"\S")
-    revision: str = Field(min_length=1, pattern=r"\S")
-    contract: InteractionContract
-    bindings: IsaacBindings
-    factory: FactorySpec
-    conditions: dict[str, int] = Field(min_length=1)
+    # Select a suite by constructing its complete benchmark, not relabeling existing starts.
+    suite: str = Field(min_length=1, pattern=r"\S", frozen=True)
+    revision: str = Field(min_length=1, pattern=r"\S", frozen=True)
+    contract: InteractionContract = Field(frozen=True)
+    bindings: IsaacBindings = Field(frozen=True)
+    factory: FactorySpec = Field(frozen=True)
+    conditions: dict[str, int] = Field(min_length=1, frozen=True)
     kit_viewer: bool = False
     record_camera_video: bool = Field(default=False, exclude_if=lambda value: not value)
 
@@ -399,7 +397,7 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
             app = import_module("isaaclab.app")
         except (PackageNotFoundError, ImportError) as error:
             raise RuntimeError(
-                "Arena requires a prepared Isaac Lab 3.0 / Arena 0.4 runtime"
+                "Arena requires Isaac Lab and Isaac Lab-Arena's native experiment runtime"
             ) from error
         if os.environ.get("LIVESTREAM", "0") != "0":
             raise RuntimeError(

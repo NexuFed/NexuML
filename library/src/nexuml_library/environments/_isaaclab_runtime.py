@@ -472,7 +472,6 @@ def _create_environment(owner, definition, context):
             viewer,
             context.num_envs,
             controls=owner.playback_controls,
-            kit=has_kit(),
         )
         owner._spectator_type = cfg.sim.visualizer_cfgs[0].class_type
     owner._context_class = import_module("isaaclab.sim").SimulationContext

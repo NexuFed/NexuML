@@ -136,7 +136,10 @@ def resolve_policy_evaluation(
     if scenario.interaction is None or scenario.policy is None:
         raise ValueError("Policy evaluation requires scenario.interaction and scenario.policy")
     if scenario.policy_evaluation is None:
-        raise ValueError("Evaluation requires scenario.policy_evaluation")
+        raise ValueError(
+            "Evaluation requires scenario.policy_evaluation; supply the matching "
+            "--scenario-file or a config with a positive episode budget."
+        )
     spec = PolicyEvaluationSpec.model_validate(lower_model(scenario.policy_evaluation))
     seed = spec.seed
     if seed is None and isinstance(scenario.training, ReinforcementLearningSpec):

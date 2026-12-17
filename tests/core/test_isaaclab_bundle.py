@@ -1,7 +1,7 @@
-"""The official SDK bundle is qualified without inventing pip metadata."""
+"""Private spectator guards apply to the fork, not the simulator version."""
 
+import json
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError
 from types import SimpleNamespace
 
 import pytest
@@ -9,58 +9,60 @@ import pytest
 from nexuml_library.environments import _isaaclab_viser as viewer
 
 
-def test_pip_simulator_keeps_its_existing_version_check(monkeypatch):
-    monkeypatch.setattr(viewer, "distribution", lambda name: SimpleNamespace(version="6.2.0.0"))
-    monkeypatch.setattr(viewer, "find_spec", lambda name: pytest.fail("Do not fall back from pip"))
-    viewer._qualify_isaacsim()
-    monkeypatch.setattr(viewer, "distribution", lambda name: SimpleNamespace(version="6.1.0.0"))
-    with pytest.raises(RuntimeError, match="Unqualified spectator distribution"):
-        viewer._qualify_isaacsim()
-
-
 @pytest.fixture
-def bundle(tmp_path, monkeypatch):
-    def missing_distribution(name):
-        raise PackageNotFoundError(name)
+def installations(tmp_path, monkeypatch):
+    hashes = {}
+    for package in ("isaaclab", "newton", "viser"):
+        relative = f"{package}/private.py"
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(package)
+        hashes[package] = {relative: sha256(path.read_bytes()).hexdigest()}
+    # The Viser guard requires an installed, nonempty bundled frontend.
+    root = tmp_path / "site-packages"
+    index = root / "viser/client/build/index.html"
+    index.parent.mkdir(parents=True)
+    index.write_text("frontend")
 
-    root = tmp_path / "isaac-sim"
-    origin = root / "python_packages/isaacsim/__init__.py"
-    origin.parent.mkdir(parents=True)
-    origin.write_text("# Static bundle identity fixture.\n")
-    (root / "VERSION").write_text(viewer._SIM_BUNDLE_VERSION + "\n")
-    monkeypatch.setattr(viewer, "distribution", missing_distribution)
-    monkeypatch.setattr(viewer, "find_spec", lambda name: SimpleNamespace(origin=str(origin)))
-    monkeypatch.setattr(viewer, "_SIM_BUNDLE_INIT_SHA256", sha256(origin.read_bytes()).hexdigest())
-    return root, origin
+    def distribution(name):
+        return SimpleNamespace(
+            version="any-version",
+            locate_file=lambda relative: (root if relative == "viser" else tmp_path) / relative,
+            read_text=lambda _: "{}",
+        )
+
+    monkeypatch.setattr(viewer, "_SOURCE_HASHES", hashes)
+    monkeypatch.setattr(viewer, "distribution", distribution)
+    return hashes, index
 
 
-def test_exact_vendor_bundle_is_accepted(bundle):
-    viewer._qualify_isaacsim()
+def test_private_fork_accepts_other_versions_and_kit_modes(installations):
+    viewer._qualify_installation()
 
 
-@pytest.mark.parametrize("mutation", ["version", "payload", "missing-version", "missing-payload"])
-def test_changed_or_incomplete_vendor_bundle_is_rejected(bundle, mutation):
-    root, origin = bundle
-    if mutation == "version":
-        (root / "VERSION").write_text("6.2.0-unqualified-build")
-    elif mutation == "payload":
-        origin.write_text("# Changed vendor entrypoint.\n")
-    elif mutation == "missing-version":
-        (root / "VERSION").unlink()
+def test_changed_private_fork_rejected(installations):
+    hashes, _ = installations
+    hashes["viser"]["viser/private.py"] = "0" * 64
+    with pytest.raises(RuntimeError, match="Unqualified spectator source"):
+        viewer._qualify_installation()
+
+
+@pytest.mark.parametrize("frontend", ["missing", "empty", "editable"])
+def test_unqualified_frontend_rejected(installations, monkeypatch, frontend):
+    _, index = installations
+    if frontend == "missing":
+        index.unlink()
+    elif frontend == "empty":
+        index.write_text("")
     else:
-        origin.unlink()
-    with pytest.raises(RuntimeError, match="Isaac Sim SDK bundle"):
-        viewer._qualify_isaacsim()
+        original = viewer.distribution
 
+        def editable(name):
+            dist = original(name)
+            if name == "viser":
+                dist.read_text = lambda filename: json.dumps({"dir_info": {"editable": True}})
+            return dist
 
-@pytest.mark.parametrize("origin", [None, "/unrelated/isaacsim/__init__.py"])
-def test_missing_or_shadowed_bundle_origin_is_rejected(bundle, monkeypatch, origin):
-    monkeypatch.setattr(viewer, "find_spec", lambda name: SimpleNamespace(origin=origin))
-    with pytest.raises(RuntimeError, match="Isaac Sim SDK bundle"):
-        viewer._qualify_isaacsim()
-
-
-def test_missing_bundle_module_is_rejected(bundle, monkeypatch):
-    monkeypatch.setattr(viewer, "find_spec", lambda name: None)
-    with pytest.raises(RuntimeError, match="Isaac Sim SDK bundle"):
-        viewer._qualify_isaacsim()
+        monkeypatch.setattr(viewer, "distribution", editable)
+    with pytest.raises(RuntimeError, match="noneditable bundled Viser frontend"):
+        viewer._qualify_installation()

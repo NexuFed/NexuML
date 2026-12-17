@@ -414,14 +414,15 @@ def _print_training_receipt(result: Any) -> None:
     completed_device = getattr(module, "device", None)
     if completed_device is not None:
         console.print(f"  Module device after completion: {completed_device}", markup=False)
-    interaction = getattr(getattr(module, "scenario", None), "interaction", None)
+    scenario = getattr(module, "scenario", None)
+    interaction = getattr(scenario, "interaction", None)
     viewer = getattr(getattr(interaction, "environment", None), "viewer", None)
     training_viewer = frames is not None and "train" in getattr(viewer, "purposes", ())
     if training_viewer:
         console.print("  Configured training viewer: run finished, not stalled training.")
         console.print(
-            "  Viewing again requires a separate evaluation with an explicit "
-            "evaluation-viewer opt-in and an approved private worker route."
+            "  To watch again, play the export in a development scenario with explicit "
+            "viewer opt-in and an approved private worker route."
         )
     checkpoints = {
         Path(path)
@@ -436,6 +437,11 @@ def _print_training_receipt(result: Any) -> None:
         console.print(f"  Resumable trainer checkpoint: {checkpoint_path}", markup=False)
         command = shlex.join(["nexuml", "train", "--trainer-checkpoint", str(checkpoint_path)])
         console.print(f"  Worker-local resume: {command}", markup=False, soft_wrap=True)
+    if checkpoints:
+        console.print(
+            "  Resume an interrupted budget. To extend a finished fit, increase the "
+            "cumulative budget and set a fresh export path."
+        )
     packages = {
         Path(artifact["path"]).parent
         for artifact in getattr(result, "artifacts", [])
@@ -444,22 +450,31 @@ def _print_training_receipt(result: Any) -> None:
     for package in sorted(packages):
         console.print(f"  Complete inference package: {package}")
         device_args = ["--device", fit_device or "cpu"]
-        command = shlex.join(["nexuml", "evaluate", str(package), *device_args])
-        console.print(f"  Worker-local evaluation: {command}", markup=False, soft_wrap=True)
-        if training_viewer and os.environ.get("RAY_JOB_CONFIG_JSON_ENV_VAR"):
-            console.print(
-                "  Set NEXUML_REPLAY_CONFIG to a trusted ray-jobs-sdk config with a "
-                "compatible evaluation environment, viewer, and nonzero episode budget."
-            )
-            evaluation_args = shlex.join(
-                [*device_args, "-O", 'interaction.evaluation_environment.viewer.purposes=["eval"]']
-            )
-            console.print(
-                f"  Submitter replay: nexuml evaluate {shlex.quote(str(package.resolve()))} "
-                f'--config "$NEXUML_REPLAY_CONFIG" {evaluation_args}',
-                markup=False,
-                soft_wrap=True,
-            )
+        evaluate = ["nexuml", "evaluate", str(package), *device_args]
+        if interaction is not None and getattr(scenario, "policy", None) is not None:
+            playback = interaction.environment
+            try:
+                playback.validate_playback("headless")
+            except ValueError:
+                console.print("  Playback needs a compatible development scenario.")
+            else:
+                command = shlex.join(
+                    ["nexuml", "play", str(package), *device_args, "--steps", "120"]
+                )
+                console.print(f"  Worker-local playback: {command}", markup=False, soft_wrap=True)
+                console.print("  For Viser, use the matching play-enabled development scenario.")
+            evaluation = getattr(scenario, "policy_evaluation", None)
+            if evaluation is None or evaluation.episodes <= 0:
+                console.print(
+                    "  Independent scoring requires the matching evaluation scenario with a "
+                    "positive episode budget."
+                )
+                evaluate.extend(["--scenario-file", "PATH_TO_EVALUATION_SCENARIO.py"])
+                console.print(f"  Evaluation template: {shlex.join(evaluate)}", markup=False)
+                continue
+        console.print(
+            f"  Worker-local evaluation: {shlex.join(evaluate)}", markup=False, soft_wrap=True
+        )
     if checkpoints or packages:
         console.print(
             "  These are worker-local commands. From the submitter, select a trusted "
@@ -826,7 +841,12 @@ def _evaluate_local(
     )
     from nexuml.core.serialization import lower_model, restore_model_data
     from nexuml.core.types import ScenarioSpec
-    from nexuml.tracking.logger import create_loggers, log_artifact, log_text_artifact
+    from nexuml.tracking.logger import (
+        create_loggers,
+        log_artifact,
+        log_text_artifact,
+        mlflow_run_id,
+    )
     from nexuml.evaluation.policy import evaluate_policy, resolve_policy_evaluation
 
     # Kit can exit the process when its job scope closes. Remove the temporary
@@ -898,8 +918,15 @@ def _evaluate_local(
             )
             if is_policy:
                 definition, evaluation, _ = resolve_policy_evaluation(scenario)
+                if evaluation.episodes == 0:
+                    console.print(
+                        "[yellow]Evaluation skipped: zero episodes configured. "
+                        "Supply the matching --scenario-file or a config with a positive "
+                        "policy_evaluation.episodes budget.[/yellow]"
+                    )
+                    raise SystemExit(2)
                 job.enter_context(definition.job_scope())
-                if device is not None and evaluation.episodes:
+                if device is not None:
                     policy.to(device)
             source_frames = metadata.get("training_frames")
             if type(source_frames) is not int or source_frames < 0:
@@ -951,7 +978,8 @@ def _evaluate_local(
                                 )
                             }
                         )
-            loggers = create_loggers(logging_spec, run_name=f"{scenario.name}-evaluation")
+            evaluation_name = supplied.name if supplied is not None else scenario.name
+            loggers = create_loggers(logging_spec, run_name=f"{evaluation_name}-evaluation")
             media_sink = None
             if is_policy and evaluation.video.enabled:
                 from nexuml.tracking.logger import log_evaluation_media, preflight_evaluation_media
@@ -968,18 +996,14 @@ def _evaluate_local(
                     loggers, ResolvedConfig.from_scenario(scenario).to_yaml(), "config.yaml"
                 )
             if is_policy:
-                episode_report_sink = None
                 artifact_sink = None
                 if loggers and isinstance(definition, BenchmarkEnvironmentDefinition):
 
                     def artifact_sink(path, destination):
                         log_artifact(loggers, path, artifact_path=destination)
 
-                # Benchmarks already produce a complete report, even without MLflow.
-                if loggers and (
-                    isinstance(definition, BenchmarkEnvironmentDefinition)
-                    or (scenario.logging is not None and scenario.logging.mlflow is not None)
-                ):
+                episode_report_sink = None
+                if loggers:
 
                     def episode_report_sink(report):
                         log_text_artifact(
@@ -996,6 +1020,8 @@ def _evaluate_local(
                     spectator_port=spectator_port,
                     **({"artifact_sink": artifact_sink} if artifact_sink is not None else {}),
                 )
+                if not metrics or metrics.get("eval/rl/episodes") == 0:
+                    raise ValueError("Policy evaluation returned no completed episodes")
             else:
                 from nexuml.evaluation.dataset import evaluate_model
                 from nexuml.core.pipeline import CompiledPipeline
@@ -1034,7 +1060,18 @@ def _evaluate_local(
         )
         console.print(f"  {label}: {metrics}")
         if is_policy:
+            console.print(
+                f"  Evaluation scenario: {evaluation_name}; environment: "
+                f"{definition.component_name}",
+                markup=False,
+            )
             _print_policy_evaluation_summary(metrics, evaluation, source_frames)
+            if evaluation_run_id := mlflow_run_id(loggers):
+                console.print(
+                    f"  MLflow evaluation run: {evaluation_run_id}; "
+                    "episode report: evaluation-episodes.json",
+                    markup=False,
+                )
         _print_worker_identity("evaluate")
 
 
