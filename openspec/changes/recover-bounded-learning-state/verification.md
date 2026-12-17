@@ -66,6 +66,11 @@ the current `0.005` group rate and advances the same AdamW counters from two
 to four. Sample and local-fit CPU tests passed 141 checks with three skips;
 lint, format and types passed.
 
+The standalone sample receipt identifies the actual optimizer and scheduler
+instances and the bounded precision setting alongside the effective
+float32 matmul mode. This is diagnostic provenance; the fit still returns
+the same numeric update and no private optimizer tensors.
+
 ## Private continuation at a PPO fit boundary
 
 `fit_interactive_checkpoint(..., selection=InteractiveContinuation(...),

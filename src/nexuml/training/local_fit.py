@@ -1461,11 +1461,16 @@ def _fit_dataset(
                 eligible_samples=float(len(sample_view.indices)),
                 consumed_samples=float(consumption.samples),
             )
+            (optimizer,) = session.trainer.optimizers
+            (schedule,) = session.trainer.lr_scheduler_configs
             fit_receipt = {
                 "stop_reason": "step_limit" if hit_steps else "epoch_limit",
                 "lr_changes": consumption.lr_changes,
                 "batch_size": session.data_module.loader_spec.batch_size,
                 "shuffle": session.data_module.loader_spec.shuffle_train,
+                "optimizer": type(optimizer).__name__,
+                "scheduler": type(schedule.scheduler).__name__,
+                "precision": scenario.training.precision,
                 "matmul_precision": torch.get_float32_matmul_precision(),
                 "sampler_seed": (
                     loader_seed

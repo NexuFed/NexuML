@@ -568,6 +568,10 @@ def test_optimizer_history_rejects_changed_explicit_learning_rate(request_args, 
     history = SampleOptimizerHistory(keep_scheduler=keep_scheduler)
     one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
     first = local_fit(**one_epoch, learning_rate=0.01, sample_optimizer=history)
+    assert first.provenance["optimizer"] == "AdamW"
+    assert first.provenance["scheduler"] == "StepLR"
+    assert first.provenance["precision"] == "32-true"
+    assert first.provenance["matmul_precision"] == "highest"
     previous = history.state_dict
     assert previous is not None
     assert previous["param_groups"][0]["lr"] == 0.005
