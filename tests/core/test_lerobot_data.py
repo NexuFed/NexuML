@@ -775,6 +775,25 @@ class TestLocalLeRobot:
         with pytest.raises(ValueError, match="episode 2 has invalid frame indices"):
             source.build()
 
+    @pytest.mark.parametrize(("column", "offset"), [("frame_index", 1), ("timestamp", 0.1)])
+    def test_curated_windows_require_complete_raw_episodes(self, local_dataset, column, offset):
+        parquet = pytest.importorskip("pyarrow.parquet")
+        compute = pytest.importorskip("pyarrow.compute")
+        path = next(local_dataset.glob("data/*/*.parquet"))
+        table = parquet.read_table(path)
+        field = table.schema.field(column)
+        shifted = compute.add(table[column], offset).cast(field.type)
+        parquet.write_table(
+            table.set_column(table.schema.get_field_index(column), field, shifted), path
+        )
+        source = _source(
+            local_dataset,
+            delta_timestamps={"action": (0.0, 0.1)},
+            imitation_eligible_key="eligible",
+        )
+        with pytest.raises(ValueError, match="must be complete before curation"):
+            source.build()
+
     def test_samples_clone_maintained_reader_tensors(self, local_dataset, monkeypatch):
         dataset = _source(local_dataset).build()
         get_item = dataset.reader.get_item

@@ -561,7 +561,8 @@ def test_epoch_budget_uses_existing_session(tmp_path):
     assert result.metrics["consumed_windows"] == 16
 
 
-def test_bounded_episode_fit_accepts_ordered_curated_windows(tmp_path, monkeypatch):
+@pytest.mark.parametrize("curated", [False, True])
+def test_bounded_episode_fit_accepts_only_curated_sparse_windows(tmp_path, monkeypatch, curated):
     args = request(tmp_path)
     original = UnitEpisodes.build
 
@@ -570,10 +571,14 @@ def test_bounded_episode_fit_accepts_ordered_curated_windows(tmp_path, monkeypat
         assert dataset.meta is not None
         retained = dataset.meta[dataset.meta["frame_index"].isin((1, 3))]
         dataset = dataset.clone_with_meta(retained)
-        dataset.has_curated_episode_windows = True
+        dataset.has_curated_episode_windows = curated
         return dataset
 
     monkeypatch.setattr(UnitEpisodes, "build", curate)
+    if not curated:
+        with pytest.raises(ValueError, match="complete ordered frames"):
+            local_fit(**args)
+        return
     result = local_fit(**args)
     assert result.train_windows == 4 and result.episodes == 2
     assert result.metrics["optimizer_steps"] == 3
