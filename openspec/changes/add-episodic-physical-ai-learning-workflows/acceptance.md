@@ -106,10 +106,19 @@ remain in force.
   native-transition and Arena checks. The hosted Isaac job completed
   successfully on `036284ac`. The trusted scenario-file callback fix
   also passed 276 focused tests and a native PPO checkpoint/resume.
-  Hosted static reported 32 errors and 17 warnings, versus 33 and 17
-  on base. Matching diagnostics by file, severity, code and exact
-  message found no branch additions. That hosted run's Python matrix
-  was cancelled by the subsequent push.
+  The earlier run's Python matrix was cancelled by a subsequent push.
+  On [the follow-up run for `91ba70b1`](https://github.com/NexuFed/NexuML/actions/runs/49938439594),
+  native Isaac and Python 3.12, 3.13 and 3.14 passed. Hosted Python
+  3.13 reported 3,661 passed and 271 skipped. Static still reported
+  32 errors and 17 warnings, versus 33 and 17 on base. Comparing file,
+  severity, code and exact message found no branch additions. That
+  static failure still failed the aggregate CI check.
+- **Runtime:** a [NexuCluster job](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/implementation-handoff-checks.md#nexucluster-locked-runtime)
+  installed the unchanged `physical-ai` lock into one environment and
+  scored two G1 locomotion packages concurrently, one per allocated GPU.
+  The cached NVIDIA base and verified `imgui` build reached native
+  execution despite the private Harbor pull timeout. This is Kubernetes
+  runtime evidence; the Ray worker and WAM installation gates remain open.
 - **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
   favored the open jaw by 4/16 to 1/16, with a paired interval spanning
   zero and more distractor contacts. Keep the existing default and the
@@ -121,12 +130,16 @@ remain in force.
 - **SmolVLA:** on [single-order development resets](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#smolvla-closure-gating-diagnostic),
   a simulator-only closure gate gave the same 1/8 lift outcome. Preventing
   five premature closures did not bring the tool into the approach
-  radius on any of those starts. Learned lift and paired language remain
-  open.
-- **Diffusion:** the [denoising-step control](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#ddim-denoising-step-control)
+  radius on any of those starts. The [offline camera comparison](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/so101/curriculum-controls.md#smolvla-camera-pairing-and-jaw-timing)
+  found that both correctly paired views improved early arm commands,
+  while the matched model still mistimed nine of 64 commands around
+  closure. Learned lift and paired language remain open.
+- **Diffusion:** the [denoising-step control and checkpoint replay](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/so101/curriculum-controls.md#ddim-denoising-step-control)
   kept all 467 recorded-validation jaw decisions unchanged and increased
-  arm command error when moving from 10 to 20 steps. The frozen
-  12/50 closed-loop result and separate qualification gate remain unchanged.
+  arm command error when moving from 10 to 20 steps. The exact
+  69,111-update checkpoint restored bit-exact CPU actions, and its
+  re-export matched the prior development score and outcomes (1/8)
+  via native Arena. The frozen 12/50 validation result remains unchanged.
 - **G1:** [the recovered teacher and student](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
   both scored 0/8 on matched development seeds with four changing
   commands. The student completed one full episode and missed both
@@ -135,10 +148,18 @@ remain in force.
   A [matched forward-only training screen](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#forward-only-curriculum-on-matched-starts)
   did not improve forward command response on eight fresh development
   starts, so it did not advance to changing commands or distillation.
+  The [matched-budget RSL-RL reference](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/unitree_g1/ppo-scale.md#native-rsl-rl-walking-reference)
+  also missed the survival screen (1/8 at each forward command).
   The separate [full-clip tracking diagnosis](../../../../NexuLibrary/reports/robotics/unitree_g1/motion-tracking.md#full-clip-wrist-and-anchor-diagnosis)
   attributes the first wrist failures to both low torso height and
   additional wrist error relative to the torso. Removing reset jitter
   did not eliminate failure in the single diagnostic control.
+- **G1 manipulation:** two [additional IK-Abs parents](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/unitree_g1/autodata.md#additional-ik-abs-parents)
+  produced four successful and four failed scripted episodes. The
+  base moved 104–141 mm despite zero planar commands. The expanded
+  518-update ACT fit reduced mean right wrist error from 120 to 109 mm
+  on matched offline frames; its raw left quaternion norm error grew.
+  Stationary-base behavior and Pink/AGILE Apple-to-Plate remain open.
 - **Lift teacher:** the original [privileged PPO teacher results](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#reserved-state-teacher-qualification)
   meet the SO-101 teacher floors for all three seeds. The current-lock
   confirmation rerun `raysubmit_yC8FZGqvsMxNwbGG` did not enter the
