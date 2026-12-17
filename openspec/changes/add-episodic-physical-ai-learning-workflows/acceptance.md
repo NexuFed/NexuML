@@ -168,7 +168,21 @@ including rejection of late action-window overrides. NexuLibrary passed
 329 tests (23 skipped) and its CI lint selection. Typing reported 406
 diagnostics versus 412 before the follow-up, with no new errors.
 NexuMLTutorial passed 31 tests after installation. The joint and ACT
-commands are in the [maintained quickstart](https://github.com/NexuFed/NexuLibrary/blob/441abde/configs/robotics/README.md).
+commands are in the [verified quickstart](https://github.com/NexuFed/NexuLibrary/blob/7694225/configs/robotics/README.md).
+[Hosted CI at `8ed87622`](https://github.com/NexuFed/NexuML/actions/runs/50172956065)
+passed all 14 jobs, including Python 3.12–3.14, native Isaac, packaging,
+and both Studio installation modes.
+
+The [clean-worker receipts](https://github.com/NexuFed/NexuLibrary/blob/7694225/reports/robotics/implementation-handoff-checks.md#additional-review-maintained-ppo-and-act-recipes)
+verify fit, resume, export, paced playback, and scoring from the maintained
+files. Bounded joint PPO resumed 160 → 320 optimizer steps; ACT resumed
+8 → 16 using the existing video launcher after the plain ACT command on
+the first worker lacked shared FFmpeg. Each bounded fit played three
+episodes and scored 0/3 independently. The archived joint reference
+scored 3/3 watched. The archived ACT reference scored 3/3 both headless and
+watched on identical starts and poses, with one extra watched tick on
+start 168. This is outcome parity for those starts; exact ACT trajectory
+parity was not established.
 
 ### Remaining human checks
 
@@ -177,6 +191,8 @@ from a clean checkout. Use separate run directories for continuous joint PPO
 and separated camera ACT. Train directly with `joint_reach/continuous.py`
 and `pick_lift_spaced/act.py`; the matching development scores use
 `joint_reach/evaluation.py` and `pick_lift_spaced/camera_evaluation.py`.
+Use `scripts/physical_ai_video.sh` for both offline ACT training commands
+as shown in the quickstart.
 For each, save the printed checkpoint, policy
 digest and playback start, observe several whole episodes, then record the
 independent Arena run ID and measured successes from the same package.
