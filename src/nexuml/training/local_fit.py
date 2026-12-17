@@ -1488,6 +1488,7 @@ def evaluate_view(
     seed: int,
     device: str = "cpu",
     trainable_names: tuple[str, ...] | None = None,
+    batch_size: int | None = None,
 ) -> SampleEvaluation:
     """Evaluate an approved snapshot with the recipe's test metric lifecycle.
 
@@ -1500,6 +1501,8 @@ def evaluate_view(
     _check_recipe(trusted_recipe, sample_view=True)
     _validate_sample_request(trusted_recipe, sample_scope, view, ("val", "test"))
     _require_manifest(model_manifest)
+    if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
+        raise ValueError("Evaluation batch size must be a positive integer")
     accelerator, devices = _device_and_seed(device, seed)
     with _fit_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
         expected = local_fit_manifest(
@@ -1509,8 +1512,11 @@ def evaluate_view(
             sample_scope=sample_scope,
         )
         base = _approved_base(model_manifest, expected, snapshot)
+        scenario = trusted_recipe.model_copy(deep=True)
+        if batch_size is not None:
+            scenario.data.loader.batch_size = batch_size
         session = NexuSession(
-            trusted_recipe.model_copy(deep=True),
+            scenario,
             accelerator=accelerator,
             devices=devices,
             log_dir=root,

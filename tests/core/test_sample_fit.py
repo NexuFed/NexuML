@@ -325,6 +325,20 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     assert evaluation_precisions[-1] == precision
     assert result.metrics["test/loss"] == pytest.approx(expected["test/loss"])
     torch.testing.assert_close(predictions[0], predictions[1][list(view.indices)])
+    original_batch = scenario.data.loader.batch_size
+    predictions.clear()
+    custom_batches = evaluate_view(
+        scenario,
+        snapshot,
+        view,
+        sample_scope=SampleScope("rows-v1", "val"),
+        model_manifest=manifest,
+        seed=6,
+        batch_size=1,
+    )
+    assert [len(prediction) for prediction in predictions] == [1, 1, 1]
+    assert custom_batches.samples == result.samples
+    assert scenario.data.loader.batch_size == original_batch
 
 
 @pytest.mark.parametrize(
