@@ -106,6 +106,10 @@ remain in force.
   native-transition and Arena checks. The hosted Isaac job completed
   successfully on `036284ac`. The trusted scenario-file callback fix
   also passed 276 focused tests and a native PPO checkpoint/resume.
+  Hosted static reported 32 errors and 17 warnings, versus 33 and 17
+  on base. Matching diagnostics by file, severity, code and exact
+  message found no branch additions. That hosted run's Python matrix
+  was cancelled by the subsequent push.
 - **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
   favored the open jaw by 4/16 to 1/16, with a paired interval spanning
   zero and more distractor contacts. Keep the existing default and the
@@ -145,8 +149,12 @@ remain in force.
   the exact historical exports and trainer checkpoints. The original
   packages predate semantic action admission. The [verified re-export](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#re-export-for-current-native-action-admission)
   keeps the original tensors and adds the verified native mapping.
-  Seed 17 reproduced 49/50 on confirmation under the current lock.
-  Current-worker proof and the linked G1 tasks remain open.
+  The local current-lock rerun matched all 300 historical benchmark and
+  confirmation outcomes and reached 46/50, 50/50 and 49/50 on the
+  lateral suite. One lateral result and three paired control results
+  changed, including a 44/50 seed-73 control. All 600 outcomes and
+  their provenance are retained. Current-worker proof and the linked
+  G1 tasks remain open.
 - **WAM:** the [LeWAM branch artifacts](lewam-results.md#calibration-and-rgb-retention-for-future-object-scoring)
   now include calibration and optionally save each aligned RGB prediction
   for independent object scoring. The frozen RGB cube readout passed

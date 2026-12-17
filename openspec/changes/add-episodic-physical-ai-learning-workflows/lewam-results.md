@@ -495,6 +495,17 @@ The decoder retained some object motion; most of the RGB error in this
 probe arose before decoding. This comparison uses future frames only
 to diagnose reconstruction and does not qualify a forecast.
 
+On the same development parent, initialize the raw model at diffusion
+timestep 30 from the encoded last observed RGB plus matching noise
+and apply ten native updates to zero. This uses only past RGB for the
+initialization. Mean front/wrist MSE dropped from 0.155/0.120 at the
+full-noise endpoint to 0.00312/0.00316, but both exceeded copy-last
+(0.00139/0.00288). Displacement error fell from 77.45 to 52.89 mm,
+versus 24.87 mm for copy-last and 51.41 mm when ignoring actions.
+Copy-last won all eight displacement and all sixteen RGB comparisons.
+The result does not justify changing the sampler or scoring held-out
+forecasts.
+
 `qualification-follow-up/wam-readout-first` and
 `qualification-follow-up/wam-readout-expanded` under the
 [handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md)
