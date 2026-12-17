@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from io import BytesIO
+from math import prod
 from typing import cast
 
 import numpy as np
@@ -35,6 +36,9 @@ class LeRobotACT(LayerDefinition):
     n_encoder_layers: int = Field(default=4, gt=0)
     n_vae_encoder_layers: int = Field(default=4, gt=0)
     action_head_lora: ACTActionHeadLoRA | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    normalization_stats: dict[str, tuple[FiniteFloat, ...]] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 
@@ -109,7 +113,7 @@ class LeRobotACT(LayerDefinition):
                 ):
                     raise ValueError(f"ACT input {key!r} does not match the recorded feature")
             action_shape = tuple(recorded["action"].shape)
-            stats = dataset.train_stats()
+            stats = dataset.train_stats() if self.normalization_stats is None else {}
         if len(action_shape) != 1:
             raise ValueError("ACT requires vector actions")
         outputs = {"action": PolicyFeature(FeatureType.ACTION, action_shape)}
@@ -136,7 +140,15 @@ class LeRobotACT(LayerDefinition):
             if feature.type == FeatureType.VISUAL:
                 shape = (shape[0], 1, 1)
             for name in ("mean", "std"):
-                if restore is not None:
+                statistic_key = f"{key}.{name}"
+                if self.normalization_stats is not None:
+                    approved = self.normalization_stats.get(statistic_key)
+                    if approved is None or len(approved) != prod(shape):
+                        raise ValueError(f"Invalid approved ACT statistic for {statistic_key!r}")
+                    value = torch.tensor(approved, dtype=torch.float32).reshape(shape)
+                    if not torch.isfinite(value).all() or name == "std" and (value < 0).any():
+                        raise ValueError(f"Invalid approved ACT statistic for {statistic_key!r}")
+                elif restore is not None:
                     value = torch.zeros(shape, dtype=torch.float32)
                 else:
                     statistic = stats.get(key, {}).get(name)
@@ -150,7 +162,12 @@ class LeRobotACT(LayerDefinition):
                             f"ACT training episodes lack valid {name} statistics for {key!r}"
                         )
                     value = torch.as_tensor(statistic, dtype=torch.float32)
-                normalization[f"{key}.{name}"] = value
+                normalization[statistic_key] = value
+        if (
+            self.normalization_stats is not None
+            and self.normalization_stats.keys() != normalization.keys()
+        ):
+            raise ValueError("Approved ACT statistics must match the installed feature keys")
         policy = ACTPolicy(config)
         if self.action_head_lora is not None:
             action_head = getattr(policy.model, "action_head", None)

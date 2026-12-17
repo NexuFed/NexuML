@@ -246,6 +246,15 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     source = _source(
         local_video_dataset, input_keys=inputs, delta_timestamps={"action": (0.0, 0.1)}
     )
+    normalization = None
+    if lora:
+        source = source.model_copy(update={"split_episodes": {"train": (0, 2), "test": (1,)}})
+        training_stats = source.build().train_stats()
+        normalization = {
+            f"{key}.{statistic}": tuple(training_stats[key][statistic].flatten().tolist())
+            for key in (*inputs, "action")
+            for statistic in ("mean", "std")
+        }
     shapes = {inputs[0]: (2,), inputs[1]: (3, 32, 32)}
     contract = InteractionContract(
         observations={
@@ -282,6 +291,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
                             n_encoder_layers=1,
                             n_vae_encoder_layers=1,
                             action_head_lora=ACTActionHeadLoRA(rank=1, alpha=2.0) if lora else None,
+                            normalization_stats=normalization,
                         ),
                         keys_in=list(inputs),
                         keys_out=["action_chunk", "act_loss"],
@@ -384,6 +394,13 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     trainable = (f"{head}.lora_a.weight", weight_name) if lora else (weight_name,)
     manifest = local_fit_manifest(weighted, initial_tensors, trainable_names=trainable)
     if lora:
+        other = weighted.model_copy(deep=True)
+        other_view = view.model_copy(update={"episodes": (0,)})
+        other.data.datasets[0].source = source.model_copy(update={"episode_view": other_view})
+        other.data.loader.episode_sampling = EpisodeSamplingSpec(
+            unit="window", weights={"test-task-0": 1.0}, draws=2, seed=7, replacement="without"
+        )
+        assert local_fit_manifest(other, initial_tensors, trainable_names=trainable) == manifest
         incompatible = weighted.model_copy(deep=True)
         layer = incompatible.pipeline.stages["model"][0]
         incompatible.pipeline.stages["model"][0] = layer.model_copy(

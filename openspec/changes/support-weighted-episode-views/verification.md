@@ -59,3 +59,11 @@ updates, a bitwise unchanged frozen state, checkpoint resume, and equal
 inference after reload with the recording unavailable. Using the same
 tensor shapes with a different scale was rejected under the original
 model manifest. This is learner verification with fixture data.
+
+An ACT recipe can supply approved `normalization_stats` from the frozen
+base. Use keys such as `observation.state.mean` and `action.std`, with
+flattened values in feature order (one value per channel for an image).
+The approved statistics bind the recipe and stay constant as private
+episode grants change. Omitting them keeps training-cohort normalization.
+Two disjoint video fixture views compiled the same bounded model contract;
+the ordinary immutable-buffer check still rejected changed normalization.
