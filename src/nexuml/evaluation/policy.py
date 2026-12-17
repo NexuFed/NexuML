@@ -138,6 +138,33 @@ def resolve_policy_evaluation(
     return definition, spec, seed
 
 
+def load_offline_policy(
+    scenario: ScenarioSpec, tensors: Mapping[str, torch.Tensor]
+) -> CompiledPolicy:
+    """Restore a bounded supervised pipeline for inference without a data loader.
+
+    Returns:
+        The deployable policy reconstructed from the supplied pipeline tensors.
+
+    Raises:
+        ValueError: If policy declarations are missing or leave inference weights unowned.
+    """
+    from nexuml.core.compiler import compile
+    from nexuml.core.types import TrainingSpec
+    from nexuml.training.lightning import _offline_policy
+
+    if not isinstance(scenario.training, TrainingSpec):
+        raise ValueError("Offline policy restoration requires a supervised scenario")
+    pipeline = compile(scenario, restore_policy=True)
+    policy = _offline_policy(pipeline)
+    if policy is None:
+        raise ValueError("Offline restoration requires a complete policy definition")
+    if policy.processor is not None and policy.processor.state_dict():
+        raise ValueError("Offline restoration requires a processor without unowned weights")
+    pipeline.load_state_dict(tensors, strict=True)
+    return policy
+
+
 def evaluate_policy(
     policy: CompiledPolicy,
     scenario: ScenarioSpec,

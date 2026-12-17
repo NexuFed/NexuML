@@ -405,6 +405,13 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     restored.policy.eval()
     with torch.inference_mode():
         torch.testing.assert_close(restored.policy(x.clone())["action"], expected[:, 0])
+    from nexuml.evaluation.policy import load_offline_policy
+
+    reconstructed = load_offline_policy(scenario, update.updated_tensors)
+    with torch.inference_mode():
+        torch.testing.assert_close(
+            reconstructed.eval()(x.clone())["action"], independently_predicted
+        )
     result = subprocess.run(
         [
             sys.executable,
