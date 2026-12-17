@@ -752,8 +752,7 @@ def test_exact_spectator_selection_and_partial_native_ownership(
     count = 1 if purpose == "eval" else 3
     native_launch.native.num_envs = count
 
-    def configure(cfg, spec, num_envs, *, controls=None, kit):
-        assert kit is False
+    def configure(cfg, spec, num_envs, *, controls=None):
         assert spec.port == 8080 and num_envs == count
         if enable_controls and purpose == "play":
             assert controls is not None and controls.num_envs == count and controls.selected_reset

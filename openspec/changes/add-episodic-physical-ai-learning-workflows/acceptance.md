@@ -40,6 +40,9 @@ under conflicting SO-101/G1 shell selectors also gave 3/3
 
 The package, `source_package.json`, `evaluation-episodes.json` and all six
 native condition records passed checksum verification after worker deletion.
+Downloads by the original run IDs from the recovered SQLite copies matched
+the pre-deletion downloads byte for byte. The original databases and the
+copies with rebased artifact paths are both retained.
 The [viewing report](viewing-results.md#merge-readiness-compatibility-checks)
 records browser reconnect and port reuse. Playback and scoring used
 different processes; watched scoring matched native reach metrics and
@@ -66,6 +69,88 @@ resumed 8 → 16 steps, played three episodes and scored 0/3
 qualification is separate. The public CartPole tutorial independently
 trained/resumed 16 → 24 steps, exported, scored two episodes and played
 eight complete resets.
+The typed CartPole recipe independently repeated the 16 → 24 update
+continuation and export with a stale experiment environment variable set.
+
+The visual PPO smoke initially failed at allocation because the observation
+builder discarded its native action verifier. The corrected builder retains
+the verifier. A separate seed-17 historical re-export matched the original
+checkpoint, all policy tensors and deterministic probe commands exactly,
+declared the verified full-range binary action mapping and scored 2/3
+(`259141ba55c644b9b3e2467f9c6c32fa`, package `cc60dd2e…`), and all three
+separate Viser playback episodes reached the native lift predicate. The
+fresh corrected visual fit changed weights and resumed 512 → 4,096 optimizer
+steps; its 0/3 score is recorded under `cd65561686b6489596b105f3c3b0c534`.
+The original ACT overlap package `467518971c4e432f…` reloaded under
+conflicting selectors and scored 3/3 (`0e9e1522ecff45aca9103fcc2baafd9d`).
+The same package lifted in two of three Viser playback episodes
+(52 and 53 ticks; one 120-tick truncation).
+The older visual policy's
+missing mapping remains a compatibility error against the new contract.
+An earlier off-policy smoke command replaced both the `sac` default and PPO
+branches while generating its scenario. Its resolved learner was PPO. The
+fit and interrupted resume are retained as a failed setup attempt, not SAC
+evidence.
+
+| Workflow | Fresh train → resumed optimizer steps | Fresh independent outcome (three episodes) | Positive package: separate Viser success / independent success |
+|---|---:|---|---|
+| SO-101 joint PPO | 2,560 → 20,480 | 3/3, `ac6300e2367848aab254dc19ed8ffb77` | 3/3 and 3/3 from the same fresh local package |
+| SO-101 joint SAC | 2,976 → 6,048 | 0/3, `a58e9e213f2141e6beb4429caaff4728` | 3/3 and 3/3, `39bec49f…`, `e2ed98caeeb140b0be4db6a7be33bc3c` |
+| SO-101 joint TD3 | 1,488 → 3,024 | 0/3, `4d567a6136e246f983e05e962f894b0b` | 3/3 and 3/3, `f0aa5433…`, `b299d0fcb73647a492d79d8d966fa3c3` |
+| SO-101 visual PPO lift | 512 → 4,096 | 0/3, `cd65561686b6489596b105f3c3b0c534` | 3/3 and 2/3, verified re-export `cc60dd2e…` |
+| SO-101 ACT lift | 8 → 16 | 0/3, `4d9ac71c458a4e1bab3df2789e256ecc` | 2/3 and 3/3, original overlap package `46751897…` |
+| SO-101 Diffusion lift | 8 → 16 | 0/3, `e8c6c2c5c40c4cdc894cd9bea721b2ab` | Bounded workflow check |
+| SO-101 SmolVLA lift | 8 → 16 | 0/3, `4bb75009eeba40108232caed25ddf31f` | Bounded workflow check |
+| G1 velocity PPO | 64 → 128 | One fall; native tracking, `308ee7762cd74d1a9594cff030f486ef` | Bounded workflow check |
+
+Every fresh package played at least three complete paced episodes. The
+positive SAC and TD3 checks used the previously resumed seed-17 packages at
+524,288 frames and their exact checkpoint tensors; `cluster-offpolicy`
+includes the recorded run and the checkpoint/package comparison. Evaluation
+used development conditions for all five positive checks. The short fits
+show that the lifecycle runs. Use the existing
+[learned qualification reports](https://github.com/NexuFed/NexuLibrary/blob/8c69afe/reports/robotics/so101/curriculum-controls.md)
+for success at the longer training budgets; the bounded outcomes do not
+reproduce those success rates.
+
+The local Python 3.12 execution and packaging suite passed 1,209 tests
+and 605 subtests (nine skipped); NexuLibrary's full Python run passed
+317 tests (23 skipped), with 70 targeted current tests passing (eight
+skipped), then 135 focused tests passing (13 skipped) after the type fixes.
+The private static comparison dropped from 744 to 427 diagnostics; the
+private type check is not clean. NexuMLTutorial passed 31 tests on the
+typed recipe; `326a193` also fixes the Ray tutorial's output path. Wheels for all
+three repositories and the public library built successfully; the workspace
+lock hash remains `e6802d920da1f99e07b836acc9952ec796f70abdc78e13ea796e95a86e2c3fc2`.
+The [hosted code run](https://github.com/NexuFed/NexuML/actions/runs/50042547226)
+is the source for final CI state. Local Viser system probes passed 14 cases
+before the last five were blocked by the test's 4 GiB workspace disk floor.
+The broad local run on JuiceFS included failures from the removed Viser
+fixture argument, filesystem behavior and optional dependency differences.
+The spectator mock now follows the new signature. The execution/packaging
+rerun and the API cases passed on local scratch. The DALI test now opts into
+its dependency, and the registry test checks the built-in modules without
+rejecting private extensions. The final focused run passed 268 tests and
+skipped only the DALI case in the Physical AI environment.
+
+### Remaining human checks
+
+On a private GPU worker, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
+from a clean checkout. Use separate run directories for continuous joint PPO
+and separated camera ACT. For each, save the printed checkpoint, policy
+digest and playback start, observe several whole episodes, then record the
+independent Arena run ID and measured successes from the same package.
+Keep the tiny ACT smoke and an ACT success demonstration separate if the
+smoke policy never lifts.
+
+From the laptop, wait for the worker's `Viser host:` line and run
+`kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "pod/$POD" 8081:8081`.
+Open `http://127.0.0.1:8081`, observe resets, close and reopen the tab,
+and stop playback in the worker terminal. Repeat the score with and without
+`--watch 8081`; confirm the package digest and per-condition outcomes match.
+Keep the MLflow IDs and `evaluation-episodes.json`, with the observed
+behavior and any confusing step. This needs a laptop session and an
+unaided second operator; automation has not supplied either.
 
 ## Historical baseline
 

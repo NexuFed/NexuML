@@ -199,6 +199,7 @@ def test_remote_split_only_exposes_its_webdataset_shards():
     assert train.extra["index_paths"] == ["data/shards/train/shard-000000.idx"]
 
 
+@pytest.mark.requires_optional("nvidia.dali")
 def test_dali_streams_s3_shards_and_materializes_indexes(monkeypatch):
     s3 = FakeS3(_remote_dataset_objects())
     dataset = ExportedDataset(

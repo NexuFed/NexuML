@@ -71,3 +71,36 @@ These are eight workflow checks. For the first five workflows require an observe
 ## Optional pick-and-place
 
 Start only after §§14–15 and the associated review are complete. Reuse [SO-101 region placement](https://github.com/NexuFed/NexuLibrary/tree/29310e2c/configs/robotics/so101/pick_place) with camera ACT and `camera_evaluation.py`. Use the existing collection and [placement recipes](https://github.com/NexuFed/NexuLibrary/blob/29310e2c/configs/robotics/README.md#region-and-tray-placement). Demonstrate a continuous grasp, lift, transport, release and 0.5 s of settling in the marked table region. Include a human-speed viewing command and the independent Arena result in MLflow. Record failures honestly. Keep physical tray placement separate. Only D9 evidence can close §§12.6–12.7.
+
+## Follow-up review
+
+1. `cf2f1df2` exercises the published Studio extra. Both fresh local
+   installs started and shut down; the hosted package matrix remains part
+   of §14.6.
+2. Executable SO-101 and G1 recipes now declare their inputs in Python,
+   including the public cloning example. Regression coverage checks hostile
+   inherited values, worker reconstruction, independent suite builds and
+   resolved dataset/action windows.
+3. Independent review found that a nested override could still change Arena
+   conditions or factory arguments under the original suite identity, and
+   that some lift branches ignored explicit inputs. Both now reject those
+   changes at the supported entry point. The Arena tests exercise the real
+   CLI with an exported package.
+4. Training receipt commands identify the resume checkpoint and playback
+   package and explain when the matching scoring recipe is needed.
+   Explicit zero-budget scoring exits before opening a runtime or logger.
+5. Shared Arena setup retains provenance but no longer requires particular
+   SO-101 dependencies. The spectator retains documented private lifecycle
+   guards. A native visual PPO failure exposed a dropped action verifier;
+   the revised builder changes observation bindings without discarding it.
+6. The tutorial uses the shared runtime and published robotics quickstart.
+   Native scores, separate paced playback and download receipts are linked
+   from [acceptance](acceptance.md#operator-receipts). The laptop and second
+   operator still need to run the documented checks.
+
+The independent reviewer checked the core and private code changes and
+tutorial diffs, verified the follow-up fixes statically, and withdrew the
+historical-link concern after the committed document was verified. The
+CartPole Ray path now points to the package its initial fit actually creates,
+and the local continuation uses its own export. The review does not supply
+runtime or human verification.
