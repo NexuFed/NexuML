@@ -39,6 +39,7 @@ from nexuml.training.reinforcement import NexuRLLightningModule
 
 if TYPE_CHECKING:
     from nexuml.training.local_fit import SampleScope, SampleView
+    from nexuml.training.sample_continuation import SampleOptimizerHistory
 
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
 
@@ -73,6 +74,7 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
+        self.sample_optimizer: SampleOptimizerHistory | None = None
         self.capture_batch_losses = False
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
@@ -247,6 +249,8 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
+        if self.sample_optimizer is not None:
+            self.sample_optimizer.restore(self.pipeline, optimizer)
         scheduler = self.pipeline.create_scheduler(optimizer)
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
 

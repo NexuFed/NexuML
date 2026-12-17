@@ -60,6 +60,13 @@ Pass `batch_size` or `learning_rate` to override the installed defaults.
 `sampler_seed` controls shuffle independently from the operation seed. The report
 records effective batch size, shuffle, overrides and batch-mean training loss.
 
+For segmented fits that should carry only optimizer moments, create a
+`SampleOptimizerHistory()` and pass it as `sample_optimizer` on each call.
+Each successful call updates that history. The caller still supplies the model
+snapshot and seeds, and each call creates its scheduler afresh. For full private
+continuation, including the scheduler and RNG streams, use
+`fit_sample_checkpoint` instead.
+
 The recipe keeps its fit-start and train-epoch hooks. Validation, standalone
 finalization, checkpointing and exports do not run inside a bounded fit.
 Recipes with callbacks, validation-driven schedulers, post-training mutation or

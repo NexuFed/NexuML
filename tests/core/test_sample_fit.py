@@ -26,6 +26,7 @@ from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NexuSession,
     NumericalCheckpointStore,
+    SampleOptimizerHistory,
     SampleScope,
     SampleView,
     evaluate_view,
@@ -515,6 +516,37 @@ def _configure_continuation(args, optimizer_name):
         kwargs={"milestones": [1, 2], "gamma": 0.5} if momentum else {"step_size": 1, "gamma": 0.5},
     )
     scenario.data.loader.shuffle_train = optimizer_name != "Adam"
+
+
+def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(request_args):
+    scenario = request_args["trusted_recipe"]
+    _configure_continuation(request_args, "AdamW")
+    scenario.training.scheduler = SchedulerSpec(
+        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 2, "gamma": 0.5}
+    )
+    one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
+    history = SampleOptimizerHistory()
+    first = local_fit(**one_epoch, sample_optimizer=history)
+    previous = history.state_dict
+    assert previous is not None
+    assert {float(slot["step"]) for slot in previous["state"].values()} == {2.0}
+    resumed_args: dict[str, Any] = {
+        **one_epoch,
+        "initial_tensors": first.updated_tensors,
+        "model_manifest": local_fit_manifest(scenario, first.updated_tensors),
+    }
+    resumed = local_fit(**resumed_args, sample_optimizer=history)
+    assert history.state_dict is not None
+    assert {float(slot["step"]) for slot in history.state_dict["state"].values()} == {4.0}
+    assert {float(slot["step"]) for slot in previous["state"].values()} == {2.0}
+    assert history.state_dict["param_groups"][0]["lr"] == previous["param_groups"][0]["lr"]
+    assert resumed.provenance["optimizer_mode"] == "optimizer_continuation"
+    assert resumed.provenance["lr_changes"] == first.provenance["lr_changes"]
+    assert resumed.provenance["sampler_seed"] == first.provenance["sampler_seed"]
+    wrong_order = SampleOptimizerHistory(previous, (("wrong",),), history.optimizer_type)
+    with pytest.raises(ValueError, match="parameter order changed"):
+        local_fit(**resumed_args, sample_optimizer=wrong_order)
+    assert wrong_order.state_dict is previous
 
 
 def test_segmented_sample_fit_matches_uninterrupted_epochs(request_args):

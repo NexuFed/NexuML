@@ -49,6 +49,7 @@ from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
     NumericalCheckpoint,
     SampleCheckpoint,
+    SampleOptimizerHistory,
     _SampleContinuation,
 )
 
@@ -1002,6 +1003,7 @@ def local_fit(
     environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
     environment_sampling: EnvironmentSamplingSpec | None = None,
     additional_objective: AdditionalObjective | None = None,
+    sample_optimizer: SampleOptimizerHistory | None = None,
     _sample_continuation: _SampleContinuation | None = None,
     _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
@@ -1022,6 +1024,8 @@ def local_fit(
     Explicit ``batch_size`` and ``learning_rate`` replace recipe defaults.
     ``sampler_seed`` can set sample-loader randomness independently of ``seed``.
     A trusted ``additional_objective`` may contribute a differentiable scalar loss.
+    Pass ``sample_optimizer`` to retain only optimizer slots and group settings
+    after a successful fit. The caller still assigns the model, view and seeds.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved manifest. The caller owns the
@@ -1041,6 +1045,10 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if sample_optimizer is not None and (not samples or interactive or _sample_continuation):
+        raise ValueError(
+            "Optimizer-only history requires a sample fit without a private checkpoint"
+        )
     if any(value is not None for value in (batch_size, learning_rate, sampler_seed)):
         if not samples or interactive:
             raise ValueError("Batch size, learning rate and sampler seed require a sample view")
@@ -1128,6 +1136,7 @@ def local_fit(
             sample_scope,
             sample_view,
             _sample_continuation,
+            sample_optimizer,
             additional_objective,
             batch_size,
             learning_rate,
@@ -1275,6 +1284,7 @@ def _fit_dataset(
     sample_scope,
     sample_view,
     sample_continuation,
+    sample_optimizer,
     additional_objective,
     batch_size,
     learning_rate,
@@ -1364,6 +1374,7 @@ def _fit_dataset(
         module = session.lightning_module
         assert isinstance(module, NexuLightningModule)
         module.additional_objective = additional_objective
+        module.sample_optimizer = sample_optimizer
         if sample_view is not None:
             module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
@@ -1473,6 +1484,10 @@ def _fit_dataset(
     _validate_update(updated, state, expected)
     if not all(math.isfinite(value) for value in metrics.values()):
         raise ValueError("Local fit produced a nonfinite approved metric")
+    continued_optimizer = sample_optimizer is not None and sample_optimizer.state_dict is not None
+    if sample_optimizer is not None:
+        (optimizer,) = session.trainer.optimizers
+        sample_optimizer.capture(session.pipeline, optimizer)
     return LocalFitResult(
         updated,
         metrics,
@@ -1485,6 +1500,8 @@ def _fit_dataset(
             "objective": "dataset_loss",
             "optimizer_mode": "private_continuation"
             if sample_continuation is not None and sample_continuation.previous is not None
+            else "optimizer_continuation"
+            if continued_optimizer
             else "reset",
             "seed": seed,
             "budget": dict(budget),

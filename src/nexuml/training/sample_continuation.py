@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import random
 from collections import Counter
@@ -29,6 +30,42 @@ class NumericalCheckpoint:
 
 
 SampleCheckpoint = NumericalCheckpoint
+
+
+@dataclass
+class SampleOptimizerHistory:
+    """Caller-owned optimizer state for sample fits with a fresh scheduler and data stream."""
+
+    state_dict: dict[str, Any] | None = None
+    parameter_order: tuple[tuple[str, ...], ...] = ()
+    optimizer_type: type[torch.optim.Optimizer] | None = None
+
+    def restore(self, pipeline, optimizer):
+        state = self.state_dict
+        if state is None:
+            return
+        if self.optimizer_type is not type(optimizer) or self.parameter_order != _parameter_order(
+            pipeline, optimizer
+        ):
+            raise ValueError("Sample optimizer type or parameter order changed")
+        _validate_optimizer_state(optimizer, state, allow_empty=True)
+        optimizer.load_state_dict(copy.deepcopy(state))
+
+    def capture(self, pipeline, optimizer):
+        state = optimizer.state_dict()
+        slots = {
+            index: {
+                name: value.detach().to(device="cpu", copy=True)
+                if isinstance(value, torch.Tensor)
+                else copy.deepcopy(value)
+                for name, value in values.items()
+            }
+            for index, values in state["state"].items()
+        }
+        order = _parameter_order(pipeline, optimizer)
+        self.state_dict = {"state": slots, "param_groups": copy.deepcopy(state["param_groups"])}
+        self.parameter_order = order
+        self.optimizer_type = type(optimizer)
 
 
 def _pack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
@@ -107,7 +144,7 @@ def _parameter_order(module, optimizer):
     )
 
 
-def _validate_optimizer_state(optimizer, saved):
+def _validate_optimizer_state(optimizer, saved, *, allow_empty=False):
     slots = saved["state"]
     parameter_ids = set()
     requires_slots = []
@@ -138,7 +175,7 @@ def _validate_optimizer_state(optimizer, saved):
                 or slot["step"].item() < 1
             ):
                 raise ValueError("Invalid private Adam step")
-    if slots.keys() - parameter_ids or (all(requires_slots) and not slots):
+    if slots.keys() - parameter_ids or (not allow_empty and all(requires_slots) and not slots):
         raise ValueError("Missing or unknown private optimizer slots")
 
 
