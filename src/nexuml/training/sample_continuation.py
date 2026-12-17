@@ -79,7 +79,10 @@ def _unpack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
 
 
 def _capture_rng(device):
-    engine, keys, *position = np.random.get_state()
+    numpy_state = np.random.get_state()
+    if not isinstance(numpy_state, tuple):
+        raise ValueError("Numerical continuation requires the NumPy MT19937 global generator")
+    engine, keys, *position = numpy_state
     return {
         "torch_rng": torch.random.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,

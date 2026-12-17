@@ -101,7 +101,9 @@ class NexuLightningModule(L.LightningModule):
     ) -> tuple[TensorDict, TensorDict | None]:
         return self.pipeline.forward_until(x, y, x_keys=x_keys, y_keys=y_keys)
 
-    def _compute_loss(self, x: TensorDict) -> tuple[torch.Tensor, dict[str, float]]:
+    def _compute_loss(
+        self, x: TensorDict, *, prefix_components: bool = False
+    ) -> tuple[torch.Tensor, dict[str, float]]:
         """Aggregate weighted losses from pipeline output.
 
         Returns:
@@ -118,7 +120,8 @@ class NexuLightningModule(L.LightningModule):
                     losses.append(weight * val_tensor)
                 else:
                     losses.append(weight * val_tensor.mean())
-                loss_dict[loss_key] = (
+                name = f"loss/{loss_key}" if prefix_components else loss_key
+                loss_dict[name] = (
                     val_tensor.item() if val_tensor.dim() == 0 else val_tensor.mean().item()
                 )
 
@@ -133,7 +136,7 @@ class NexuLightningModule(L.LightningModule):
     def training_step(self, batch, batch_idx):
         x, y = batch
         x_out, y_out = self.pipeline(x, y)
-        loss, loss_dict = self._compute_loss(x_out)
+        loss, loss_dict = self._compute_loss(x_out, prefix_components=self.capture_batch_losses)
         if self.additional_objective is not None:
             parameters = {
                 name: parameter
@@ -194,6 +197,8 @@ class NexuLightningModule(L.LightningModule):
             )
 
         if self.capture_batch_losses:
+            if self.additional_objective is None:
+                loss_dict["loss/total"] = loss_dict["loss"]
             return {"loss": loss, "batch_losses": loss_dict}
         return loss
 

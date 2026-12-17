@@ -1394,9 +1394,8 @@ def _fit_dataset(
         metrics = {"optimizer_steps": float(steps)}
         if sample_view is not None:
             metrics.update(
-                (f"train/{key}", consumption.loss_totals[key] / consumption.batches)
-                for key in ("loss", "loss/auxiliary", "loss/total")
-                if key in consumption.loss_totals
+                (f"train/{key}", total / consumption.batches)
+                for key, total in consumption.loss_totals.items()
             )
         else:
             reported = session.trainer.callback_metrics

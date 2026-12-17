@@ -170,6 +170,7 @@ def test_each_budget_uses_only_view_and_counts_partial_batch(
 def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args, monkeypatch):
     scenario = request_args["trusted_recipe"]
     scenario.data.loader.shuffle_train = True
+    scenario.training.loss_keys = {"bc_loss": 0.5}
     rows = request_args["sample_view"].indices
     sampler_seed = 2**63 + 321
     loader = torch.utils.data.DataLoader(
@@ -190,6 +191,8 @@ def test_sample_settings_match_two_epochs_of_a_seeded_loader(request_args, monke
     assert RowDataset.reads == [rows[0], *expected_order]
     assert fit.metrics["optimizer_steps"] == 4
     assert fit.metrics["train/loss"] == pytest.approx(sum(batch_losses) / 4)
+    assert fit.metrics["train/loss/total"] == fit.metrics["train/loss"]
+    assert fit.metrics["train/loss/bc_loss"] == 2 * fit.metrics["train/loss"]
     assert fit.provenance["batch_size"] == 3
     assert fit.provenance["sampler_seed"] == sampler_seed
     assert fit.provenance["lr_changes"][0]["rates"] == [0.005]
