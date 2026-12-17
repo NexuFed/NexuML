@@ -34,11 +34,13 @@ SampleCheckpoint = NumericalCheckpoint
 
 @dataclass
 class SampleOptimizerHistory:
-    """Caller-owned optimizer state for sample fits with a fresh scheduler and data stream."""
+    """Caller-owned optimizer state for a bounded fit with a separately seeded data stream."""
 
     state_dict: dict[str, Any] | None = None
     parameter_order: tuple[tuple[str, ...], ...] = ()
     optimizer_type: type[torch.optim.Optimizer] | None = None
+    keep_scheduler: bool = False
+    scheduler_epoch: int | None = None
 
     def restore(self, pipeline, optimizer):
         state = self.state_dict
@@ -51,7 +53,7 @@ class SampleOptimizerHistory:
         _validate_optimizer_state(optimizer, state, allow_empty=True)
         optimizer.load_state_dict(copy.deepcopy(state))
 
-    def capture(self, pipeline, optimizer):
+    def capture(self, pipeline, optimizer, *, scheduler):
         state = optimizer.state_dict()
         slots = {
             index: {
@@ -66,6 +68,42 @@ class SampleOptimizerHistory:
         self.state_dict = {"state": slots, "param_groups": copy.deepcopy(state["param_groups"])}
         self.parameter_order = order
         self.optimizer_type = type(optimizer)
+        if self.keep_scheduler:
+            self.scheduler_epoch = scheduler.last_epoch
+
+
+def restore_epoch_scheduler(scheduler, epoch, *, optimizer_state=None):
+    """Keep installed scheduler settings and restore only the completed epoch position.
+
+    Raises:
+        ValueError: If the scheduler or saved position is incompatible.
+    """
+    if type(scheduler) not in (
+        torch.optim.lr_scheduler.StepLR,
+        torch.optim.lr_scheduler.MultiStepLR,
+        torch.optim.lr_scheduler.ConstantLR,
+    ):
+        raise ValueError("This scheduler does not support epoch-position continuation")
+    if epoch is None:
+        if optimizer_state is not None:
+            raise ValueError("Continued scheduler requires its epoch position")
+        return
+    if type(epoch) is not int or epoch < 0 or optimizer_state is None:
+        raise ValueError("Invalid scheduler epoch position")
+    groups = scheduler.optimizer.param_groups
+    rates = [group["lr"] for group in optimizer_state["param_groups"]]
+    state = scheduler.state_dict()
+    if not {"last_epoch", "_step_count", "_last_lr"} <= state.keys():
+        raise ValueError("Installed scheduler does not expose a compatible epoch position")
+    if len(rates) != len(groups) or any(
+        type(rate) not in (int, float) or not 0 <= rate < math.inf for rate in rates
+    ):
+        raise ValueError("Invalid scheduler learning rates")
+    scheduler.load_state_dict(
+        {**state, "last_epoch": epoch, "_step_count": epoch + 1, "_last_lr": rates}
+    )
+    for group, rate in zip(groups, rates, strict=True):
+        group["lr"] = rate
 
 
 def _pack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:

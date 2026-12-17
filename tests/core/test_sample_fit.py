@@ -504,6 +504,18 @@ def test_scheduler_progress_is_operation_relative(request_args):
     assert schedule[0]["rates"][0] * 0.5 == schedule[1]["rates"][0]
 
 
+def test_learning_rate_override_keeps_installed_recipe_defaults(request_args):
+    optimizer = request_args["trusted_recipe"].training.optimizer
+    settings = dict(optimizer.kwargs)
+    control = local_fit(**request_args)
+    override_rate = control.provenance["lr_changes"][0]["rates"][0] / 2
+    overridden = local_fit(**request_args, learning_rate=override_rate)
+    default_fit = local_fit(**request_args)
+    assert optimizer.kwargs == settings
+    assert overridden.provenance["lr_changes"][0]["rates"] == [override_rate]
+    assert default_fit.provenance["lr_changes"] == control.provenance["lr_changes"]
+
+
 def _configure_continuation(args, optimizer_name):
     scenario = args["trusted_recipe"]
     momentum = optimizer_name == "SGD"
@@ -559,6 +571,38 @@ def test_optimizer_history_stops_at_step_cap_before_epoch_tick(request_args):
     assert (
         history.state_dict["param_groups"][0]["lr"] == fit.provenance["lr_changes"][0]["rates"][0]
     )
+
+
+@pytest.mark.parametrize(
+    "factory,settings",
+    [
+        ("StepLR", {"step_size": 2, "gamma": 0.5}),
+        ("MultiStepLR", {"milestones": [1, 2], "gamma": 0.5}),
+        ("ConstantLR", {"factor": 0.5, "total_iters": 2}),
+    ],
+)
+def test_optimizer_history_can_continue_epoch_scheduler(request_args, factory, settings):
+    scenario = request_args["trusted_recipe"]
+    _configure_continuation(request_args, "AdamW")
+    scenario.data.loader.shuffle_train = False
+    scenario.training.scheduler = SchedulerSpec(
+        factory=f"torch.optim.lr_scheduler:{factory}", kwargs=settings
+    )
+    one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
+    history = SampleOptimizerHistory(keep_scheduler=True)
+    first = local_fit(**one_epoch, sample_optimizer=history)
+    assert history.scheduler_epoch == 1
+    one_epoch.update(
+        initial_tensors=first.updated_tensors,
+        model_manifest=local_fit_manifest(scenario, first.updated_tensors),
+    )
+    second = local_fit(**one_epoch, sample_optimizer=history)
+    control_history = SampleOptimizerHistory(keep_scheduler=True)
+    control = local_fit(**request_args, sample_optimizer=control_history)
+
+    assert history.scheduler_epoch == control_history.scheduler_epoch == 2
+    torch.testing.assert_close(second.updated_tensors, control.updated_tensors, rtol=0, atol=0)
+    torch.testing.assert_close(history.state_dict, control_history.state_dict, rtol=0, atol=0)
 
 
 def test_segmented_sample_fit_matches_uninterrupted_epochs(request_args):

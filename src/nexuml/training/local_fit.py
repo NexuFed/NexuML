@@ -1310,7 +1310,8 @@ def _fit_dataset(
         sample_scope=sample_scope,
     )
     state = _approved_base(model_manifest, expected, initial_tensors)
-    training = trusted_recipe.training.model_copy(
+    scenario = trusted_recipe.model_copy(deep=True)
+    scenario.training = scenario.training.model_copy(
         update={
             "max_epochs": budget.get("epochs", -1),
             "max_steps": budget.get("steps"),
@@ -1320,9 +1321,8 @@ def _fit_dataset(
             "devices": devices,
             "strategy": "auto",
             "precision": "32-true",
-        }
+        },
     )
-    scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
     if batch_size is not None:
         scenario.data.loader.batch_size = batch_size
         scenario.training.batch_size = batch_size
@@ -1489,7 +1489,8 @@ def _fit_dataset(
     continued_optimizer = sample_optimizer is not None and sample_optimizer.state_dict is not None
     if sample_optimizer is not None:
         (optimizer,) = session.trainer.optimizers
-        sample_optimizer.capture(session.pipeline, optimizer)
+        (scheduler,) = session.trainer.lr_scheduler_configs
+        sample_optimizer.capture(session.pipeline, optimizer, scheduler=scheduler.scheduler)
     return LocalFitResult(
         updated,
         metrics,

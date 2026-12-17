@@ -63,8 +63,10 @@ records effective batch size, shuffle, overrides and batch-mean training loss.
 For segmented fits that should carry only optimizer moments, create a
 `SampleOptimizerHistory()` and pass it as `sample_optimizer` on each call.
 Each successful call updates that history. The caller still supplies the model
-snapshot and seeds, and each call creates its scheduler afresh. For full private
-continuation, including the scheduler and RNG streams, use
+snapshot and seeds, and each call creates its scheduler afresh. For `StepLR`,
+`MultiStepLR`, and `ConstantLR`, `SampleOptimizerHistory(keep_scheduler=True)`
+also carries the epoch position. For full private continuation, including
+the RNG streams, use
 `fit_sample_checkpoint` instead.
 
 The recipe keeps its fit-start and train-epoch hooks. Validation, standalone
