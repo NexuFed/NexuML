@@ -18,6 +18,7 @@ from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
+    ActionChunkSpec,
     DataSpec,
     DatasetSpec,
     EpisodeSamplingSpec,
@@ -997,6 +998,41 @@ def test_episode_receipt_describes_physical_contract_once_without_changing_hash(
     monkeypatch.setattr(IsaacLabEnvironment, "describe", counted_describe)
     assert _episode_receipt(dataset, scenario) == expected
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("horizon", "mask_dtype", "value", "error"),
+    [
+        (2, torch.bool, 0.0, None),
+        (3, None, 0.0, "must have shape"),
+        (2, torch.float32, 0.0, "boolean horizon mask"),
+        (2, torch.bool, float("nan"), "nonfinite values"),
+    ],
+)
+def test_episode_receipt_validates_declared_action_windows(
+    tmp_path, monkeypatch, horizon, mask_dtype, value, error
+):
+    from nexuml.training.local_fit import _episode_receipt
+
+    scenario = recipe(tmp_path, robot=True)
+    scenario.policy.action_chunk = ActionChunkSpec(output_key="action", horizon=2, replan_stride=1)
+    dataset = UnitDataset(scenario.data.datasets[0].source)
+    original = UnitDataset.__getitem__
+
+    def window(dataset, index):
+        x, y = original(dataset, index)
+        y["action"] = y["action"].repeat(horizon, 1)
+        y["action"][-1, 0] = value
+        if mask_dtype is not None:
+            y["action_is_pad"] = torch.zeros(horizon, dtype=mask_dtype)
+        return x, y
+
+    monkeypatch.setattr(UnitDataset, "__getitem__", window)
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
+            _episode_receipt(dataset, scenario)
+    else:
+        assert _episode_receipt(dataset, scenario)[:2] == (8, 2)
 
 
 def test_repeated_fit_revalidates_changed_private_windows(tmp_path, monkeypatch):

@@ -547,13 +547,18 @@ class CompiledPolicy(nn.Module):
 
     @staticmethod
     def _validate_fields(
-        tensors: TensorDict, fields, role: str, *, require_finite: bool = True
+        tensors: TensorDict,
+        fields,
+        role: str,
+        *,
+        require_finite: bool = True,
+        batch_suffix: tuple[int, ...] = (),
     ) -> None:
         for key, field in fields.items():
             if key not in tensors.keys():
                 raise ValueError(f"{role} is missing required field {key!r}")
             tensor = tensors[key]
-            expected_shape = (*tensors.batch_size, *field.shape)
+            expected_shape = (*tensors.batch_size, *batch_suffix, *field.shape)
             if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != expected_shape:
                 raise ValueError(f"{role} {key!r} must have shape {expected_shape}")
             if str(tensor.dtype).removeprefix("torch.") != field.dtype:

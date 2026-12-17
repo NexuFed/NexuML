@@ -871,6 +871,7 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
     if train.empty:
         raise ValueError("Local fit has no eligible training windows")
     contract = recipe.interaction.environment.describe() if recipe.interaction is not None else None
+    chunk = recipe.policy.action_chunk if recipe.policy is not None else None
     if contract is not None:
         recorded = getattr(dataset, "info", {}).get("provenance", {}).get("interaction_contract")
         expected = lower_model(contract)
@@ -886,7 +887,27 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
             if set(x.keys()) != set(contract.observations):
                 raise ValueError("Local data includes undeclared actor inputs")
             CompiledPolicy._validate_fields(x, contract.observations, "Local observation")
-            CompiledPolicy._validate_fields(y, contract.actions, "Local target")
+            batch_suffix = ()
+            if chunk is not None:
+                # Bound policies can train on single actions or on a declared future-action window.
+                for key, field in contract.actions.items():
+                    mask = y.get(f"{key}_is_pad")
+                    target = y.get(key)
+                    if mask is not None or (
+                        isinstance(target, torch.Tensor) and target.ndim > y.ndim + len(field.shape)
+                    ):
+                        batch_suffix = (chunk.horizon,)
+                    if mask is not None and (
+                        not isinstance(mask, torch.Tensor)
+                        or mask.dtype != torch.bool
+                        or mask.shape != (*y.batch_size, chunk.horizon)
+                    ):
+                        raise ValueError(
+                            f"Local target {key + '_is_pad'!r} must be a boolean horizon mask"
+                        )
+            CompiledPolicy._validate_fields(
+                y, contract.actions, "Local target", batch_suffix=batch_suffix
+            )
         for side, values in (("x", x), ("y", y)):
             numeric = dict(values.items())
             for value in numeric.values():

@@ -219,6 +219,7 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     from lightning.pytorch import Callback
 
     from nexuml.core.export import export_package
+    from nexuml.core.serialization import lower_model
     from nexuml.core.types import (
         ActionChunkSpec,
         InteractionContract,
@@ -264,6 +265,10 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         action_space="continuous",
         control_period_s=0.1,
     )
+    info_path = local_video_dataset / "meta" / "info.json"
+    info = json.loads(info_path.read_text())
+    info["provenance"] = {"interaction_contract": lower_model(contract)}
+    info_path.write_text(json.dumps(info))
     scenario = ScenarioSpec(
         name="native_act_smoke",
         data=DataSpec(
@@ -382,7 +387,6 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         source_revision=source.metadata_revision(), split="train", episodes=(2,)
     )
     weighted = scenario.model_copy(deep=True)
-    weighted.interaction = weighted.policy = None
     weighted.data.datasets[0].source = source.model_copy(update={"episode_view": view})
     weighted.data.loader.episode_sampling = EpisodeSamplingSpec(
         unit="window", weights={"test-task-2": 1.0}, draws=2, seed=7, replacement="without"
