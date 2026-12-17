@@ -133,3 +133,10 @@ policy restoration shares policy assembly with training without importing
 Lightning into inference packages. The recovery, categorical and grouped
 inference, and LeRobot regression selection passed 310 tests with three
 skipped hardware cases.
+
+Bounded episode FIT uses training rows for runtime shape and input-contract
+probes as well as for sampling. A dataset with validation rows first
+reproduced a held-out tensor read in the previous wheel. The corrected
+wheel and source each passed 273 checks with three skips, including a
+fixture that raises on any held-out tensor access during FIT. Standalone
+training and independent evaluation retain their own dataset setup.

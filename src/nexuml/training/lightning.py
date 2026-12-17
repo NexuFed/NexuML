@@ -826,7 +826,7 @@ class NexuSession:
                 )
             else:
                 self._runtime = (
-                    create_runtime_artifacts(self.scenario)
+                    create_runtime_artifacts(self.scenario, _bounded_fit=self._bounded_fit)
                     if self._sample_view is None
                     else create_runtime_artifacts(
                         self.scenario,
@@ -1349,6 +1349,7 @@ def create_runtime_artifacts(
     *,
     sample_view: SampleView | None = None,
     sample_scope: SampleScope | None = None,
+    _bounded_fit: bool = False,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
@@ -1378,7 +1379,9 @@ def create_runtime_artifacts(
         L.seed_everything(seed, workers=True)
     if sample_view is None:
         data_module = create_data_module_from_spec(scenario)
-        hydrated_scenario = _hydrate_scenario_from_dataset(scenario, data_module)
+        hydrated_scenario = _hydrate_scenario_from_dataset(
+            scenario, data_module, training_only=_bounded_fit
+        )
     else:
         from nexuml.data.creator import NexuDataCreator
 
@@ -1511,6 +1514,8 @@ def _move_batch_to_device(value: Any, device: torch.device) -> Any:
 def _hydrate_scenario_from_dataset(
     scenario: ScenarioSpec,
     data_module: NexuDataModule,
+    *,
+    training_only: bool = False,
 ) -> ScenarioSpec:
     """Refresh data-related compile hints from the actual dataset view.
 
@@ -1518,7 +1523,7 @@ def _hydrate_scenario_from_dataset(
         Updated ``ScenarioSpec`` with hydrated ``input_shapes`` and
         ``num_classes``.
     """
-    dataset = data_module.dataset
+    dataset = data_module.dataset.get_split("train") if training_only else data_module.dataset
     if len(dataset) == 0:
         return scenario
 

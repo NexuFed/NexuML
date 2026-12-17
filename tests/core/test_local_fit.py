@@ -575,12 +575,20 @@ def test_epoch_budget_uses_existing_session(tmp_path):
 
 def test_episode_fit_uses_only_training_rows_and_preserves_rng(tmp_path, monkeypatch):
     args = request(tmp_path)
+    original_build = UnitEpisodes.build
     original_getitem = UnitDataset.__getitem__
+
+    def held_out_first(source):
+        dataset = original_build(source)
+        assert dataset.meta is not None
+        meta = dataset.meta.sort_values("split", ascending=False, kind="stable")
+        return dataset.clone_with_meta(meta)
 
     def training_row(dataset, index):
         assert dataset.meta.iloc[index]["split"] == "train"
         return original_getitem(dataset, index)
 
+    monkeypatch.setattr(UnitEpisodes, "build", held_out_first)
     monkeypatch.setattr(UnitDataset, "__getitem__", training_row)
     python_rng = random.getstate()
     numpy_rng = np.random.get_state()
