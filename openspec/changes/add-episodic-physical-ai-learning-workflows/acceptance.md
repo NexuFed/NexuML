@@ -153,11 +153,31 @@ WebDataset and registry cases on local disk passed 96 tests and 96 subtests
 (one skip). The hosted Python 3.12 regression passed under its own locked
 test profile.
 
+### Additional review follow-up
+
+The [additional review fixes](merge-review.md#additional-readiness-review)
+keep suite construction independent and exported action windows
+authoritative. Repeated manipulation suite selection preserves exact starts
+and budgets. The joint and camera lift walkthroughs use checked-in recipes
+directly. The quickstart's reference table identifies the successful
+budgets, demonstrations or teacher/parent policies separately from the
+bounded fits and archived playback runs.
+
+The affected NexuML playback, scoring and runtime tests passed 275 cases,
+including rejection of late action-window overrides. NexuLibrary passed
+329 tests (23 skipped) and its CI lint selection. Typing reported 406
+diagnostics versus 412 before the follow-up, with no new errors.
+NexuMLTutorial passed 31 tests after installation. The joint and ACT
+commands are in the [maintained quickstart](https://github.com/NexuFed/NexuLibrary/blob/441abde/configs/robotics/README.md).
+
 ### Remaining human checks
 
 On a private GPU worker, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
 from a clean checkout. Use separate run directories for continuous joint PPO
-and separated camera ACT. For each, save the printed checkpoint, policy
+and separated camera ACT. Train directly with `joint_reach/continuous.py`
+and `pick_lift_spaced/act.py`; the matching development scores use
+`joint_reach/evaluation.py` and `pick_lift_spaced/camera_evaluation.py`.
+For each, save the printed checkpoint, policy
 digest and playback start, observe several whole episodes, then record the
 independent Arena run ID and measured successes from the same package.
 Keep the tiny ACT smoke and an ACT success demonstration separate if the

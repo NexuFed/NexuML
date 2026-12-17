@@ -422,6 +422,8 @@ def test_packaged_scalar_replay_without_training_or_encoders(
     [
         ("pipeline={}", "packaged policy/pipeline"),
         ("policy.action_adapter={}", "packaged policy/pipeline"),
+        ("policy.action_chunk.horizon=16", "packaged policy/pipeline"),
+        ("policy.action_chunk.replan_stride=2", "packaged policy/pipeline"),
         ("training.total_frames=32", "not supported for replay"),
         ("interaction.environment.env_name=Pendulum-v1", "not supported for replay"),
         ("exports=[]", "not supported for replay"),

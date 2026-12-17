@@ -105,3 +105,24 @@ historical-link concern after the committed document was verified. The
 CartPole Ray path now points to the package its initial fit actually creates,
 and the local continuation uses its own export. The review does not supply
 runtime or human verification.
+
+## Additional readiness review
+
+- **Suite reselection:** `select_suite()` used to overwrite its input and
+  retain earlier revision suffixes or perturbations. It now selects on an
+  independent copy, derives a new revision from the task revision and
+  resets the perturbation before applying the selected suite. Tests reuse
+  the same input and reselect from validation and lateral results; they
+  check the exact revision, conditions, perturbation and episode count.
+- **Action-window ownership:** the six affected camera scoring recipes no
+  longer accept `horizon` or `replan_stride`. Training still resolves both
+  with the dataset windows. `play` and `evaluate` restore the exported
+  policy; the scoring recipe chooses the compatible task and starts.
+- **Early returns:** stack paraphrases are checked before visual PPO,
+  asymmetric state and WAM construction. Paired-stack playback order is
+  also checked before building its benchmark.
+- **Walkthroughs:** maintained files cover joint PPO and ACT without
+  source substitution. The joint training recipe authorizes its spectator
+  for playback only; the user still opts in with `--viewer viser`. The
+  quickstart separates bounded fits, successful training configurations
+  and archived policy demonstrations.
