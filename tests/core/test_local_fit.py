@@ -561,6 +561,25 @@ def test_epoch_budget_uses_existing_session(tmp_path):
     assert result.metrics["consumed_windows"] == 16
 
 
+def test_bounded_episode_fit_accepts_ordered_curated_windows(tmp_path, monkeypatch):
+    args = request(tmp_path)
+    original = UnitEpisodes.build
+
+    def curate(source):
+        dataset = original(source)
+        assert dataset.meta is not None
+        retained = dataset.meta[dataset.meta["frame_index"].isin((1, 3))]
+        dataset = dataset.clone_with_meta(retained)
+        dataset.has_curated_episode_windows = True
+        return dataset
+
+    monkeypatch.setattr(UnitEpisodes, "build", curate)
+    result = local_fit(**args)
+    assert result.train_windows == 4 and result.episodes == 2
+    assert result.metrics["optimizer_steps"] == 3
+    assert result.metrics["consumed_windows"] == 12
+
+
 @pytest.mark.parametrize(
     ("budget", "steps", "windows", "completed", "partial", "reason"),
     [

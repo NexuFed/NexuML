@@ -51,6 +51,7 @@ class NexuDataset(torch.utils.data.Dataset):
     worker_start_method: str | None = None
     temporal: TemporalDatasetSpec | None = None
     has_temporal_windows = False
+    has_curated_episode_windows = False
 
     def __init__(
         self,

@@ -67,6 +67,9 @@ class SuperDataset(NexuDataset):
         self.has_temporal_windows = any(
             dataset.has_temporal_windows for dataset in self.meta_data_list.values()
         )
+        self.has_curated_episode_windows = all(
+            dataset.has_curated_episode_windows for dataset in self.meta_data_list.values()
+        )
 
     def _apply_merge_labels(
         self,

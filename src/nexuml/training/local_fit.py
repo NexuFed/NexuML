@@ -841,9 +841,20 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
             raise ValueError("An episode crosses local data partitions")
         frames = episode["frame_index"].tolist()
         times = episode["timestamp"].tolist()
-        if frames != list(range(len(frames))) or not all(math.isfinite(t) for t in times):
+        if dataset.has_curated_episode_windows:
+            if any(type(frame) is not int or frame < 0 for frame in frames) or any(
+                b <= a for a, b in zip(frames, frames[1:])
+            ):
+                raise ValueError("Curated episode windows require ordered frame indices")
+        elif frames != list(range(len(frames))):
             raise ValueError("Local episodes require complete ordered frames and finite timestamps")
-        if times[0] != 0 or any(b <= a for a, b in zip(times, times[1:])):
+        if not all(math.isfinite(t) for t in times):
+            raise ValueError("Local episodes require finite timestamps")
+        if (
+            times[0] < 0
+            or (not dataset.has_curated_episode_windows and times[0] != 0)
+            or any(b <= a for a, b in zip(times, times[1:]))
+        ):
             raise ValueError("Local episodes require a reset clock and increasing timestamps")
     train = meta[meta["split"] == "train"]
     if train.empty:

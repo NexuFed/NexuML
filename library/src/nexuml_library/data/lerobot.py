@@ -308,6 +308,11 @@ class _LeRobotDatasetRuntime(NexuDataset):
                 np.diff(timestamps), period, atol=1e-4, rtol=0
             ):
                 raise ValueError(f"LeRobot episode {episode} has missing or out-of-rate timestamps")
+            if definition.imitation_eligible_key is not None and (
+                timestamps[0] != 0
+                or not np.array_equal(rows["frame_index"].to_numpy(), np.arange(len(rows)))
+            ):
+                raise ValueError(f"LeRobot episode {episode} must be complete before curation")
         meta["source_index"] = range(len(meta))
         meta["source_dataset"] = definition.repo_id
         meta["split"] = meta["episode_index"].map(self._episode_splits)
@@ -352,6 +357,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             offsets = definition.delta_timestamps[definition.action_key]
             self.action_zero_offset = offsets.index(0.0)
             meta = self._curate_imitation(meta, offsets)
+            self.has_curated_episode_windows = True
         # Keep the reader separate from self.data: base take() must subset only metadata.
         super().__init__(meta=meta, label_names=[], modality="robot")
 
