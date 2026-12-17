@@ -3,8 +3,10 @@
 from dataclasses import asdict
 import importlib
 import json
+import random
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 import torch
@@ -260,13 +262,22 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     monkeypatch.setattr(
         IsaacLabEnvironment, "build", lambda definition, ctx: Runtime(definition, ctx)
     )
+    python_rng = random.getstate()
+    numpy_rng = np.random.get_state()
+    torch_rng = torch.random.get_rng_state()
+    result = None
     if failure:
         with pytest.raises(RuntimeError, match=f"Injected {failure} failure"):
             local_fit(**args)
-        assert not remaining
-        return
-    result = local_fit(**args)
+    else:
+        result = local_fit(**args)
     assert not remaining
+    assert random.getstate() == python_rng
+    np.testing.assert_equal(np.random.get_state(), numpy_rng)
+    assert torch.equal(torch.random.get_rng_state(), torch_rng)
+    if failure:
+        return
+    assert result is not None
     assert [event[0] for event in events] == ["build", "close", "build", "close"]
     assert counts == {"Synthetic-Short": 128, "Synthetic-Long": 128}
     assert result.provenance["stop_reason"] == "transition_limit"
@@ -551,7 +562,7 @@ def test_two_external_initial_states_are_used_repeatably_and_inputs_remain_priva
     public = asdict(a)
     del public["updated_tensors"]
     assert str(tmp_path) not in json.dumps(public)
-    assert set(a.metrics) <= {"train/loss", "val/loss", "optimizer_steps", "consumed_windows"}
+    assert set(a.metrics) <= {"train/loss", "optimizer_steps", "consumed_windows"}
 
 
 def test_epoch_budget_uses_existing_session(tmp_path):
@@ -560,6 +571,26 @@ def test_epoch_budget_uses_existing_session(tmp_path):
     result = local_fit(**args)
     assert result.metrics["optimizer_steps"] == 4
     assert result.metrics["consumed_windows"] == 16
+
+
+def test_episode_fit_uses_only_training_rows_and_preserves_rng(tmp_path, monkeypatch):
+    args = request(tmp_path)
+    original_getitem = UnitDataset.__getitem__
+
+    def training_row(dataset, index):
+        assert dataset.meta.iloc[index]["split"] == "train"
+        return original_getitem(dataset, index)
+
+    monkeypatch.setattr(UnitDataset, "__getitem__", training_row)
+    python_rng = random.getstate()
+    numpy_rng = np.random.get_state()
+    torch_rng = torch.random.get_rng_state()
+    result = local_fit(**args)
+    assert result.metrics["consumed_windows"] == 12
+    assert "val/loss" not in result.metrics
+    assert random.getstate() == python_rng
+    np.testing.assert_equal(np.random.get_state(), numpy_rng)
+    assert torch.equal(torch.random.get_rng_state(), torch_rng)
 
 
 @pytest.mark.parametrize("curated", [False, True])

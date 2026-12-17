@@ -98,6 +98,21 @@ The checkout's local-fit, sample-fit and device-reporting gate passed 123
 tests on the existing CUDA 13.0 development profile. Receipts:
 `/tmp/opencode/n255-nexuml-wheel-fit.IscTc8/`.
 
+## Bounded episode isolation and reset-mode RNG
+
+The bounded episode fitter reads and fingerprints only training tensors.
+It still checks the split and clock metadata, and the same session runs
+the optimizer without a validation loop or checkpoint export. A fixture
+with training, validation and test episodes throws on any held-out row
+read; the bounded fit completes all 12 requested windows anyway.
+
+The operation restores caller Python, NumPy and Torch RNG after a bounded
+episode fit and after reset-mode PPO. The PPO regression also checks RNG
+and resource cleanup on injected setup, step and close failures. All
+five checks failed on `2367d4e7`. Bounded episode, sample, interactive and
+LeRobot suites passed 230 tests with three skips from source and again
+from the installed wheel with checkout imports disabled.
+
 ## Earlier sample-view results
 
 The NexuLibrary CIFAR-10 GroupNorm ResNet-18 reference read official local data,

@@ -55,7 +55,7 @@ from nexuml.training.sample_continuation import (
 
 _SCHEMA_VERSION = 4
 _StateScope = Literal["pipeline", "actor"]
-_SAMPLE_OPERATIONS = RLock()
+_FIT_OPERATIONS = RLock()
 
 
 @dataclass(frozen=True)
@@ -712,7 +712,10 @@ def _fit_interactive(
         }
     )
     scenario = recipe.model_copy(deep=True, update={"training": effective})
-    with TemporaryDirectory(prefix="nexuml-local-fit-") as root:
+    with (
+        _fit_rng(device, seed if continuation is not None else None),
+        TemporaryDirectory(prefix="nexuml-local-fit-") as root,
+    ):
         session = NexuSession(
             scenario,
             accelerator="cpu" if device == "cpu" else "gpu",
@@ -720,6 +723,7 @@ def _fit_interactive(
             log_dir=root,
             enable_loggers=False,
             enable_progress_bar=False,
+            _bounded_fit=True,
         )
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
@@ -878,8 +882,10 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
         if recorded != expected:
             raise ValueError("Local episode physical/processor contract differs from the recipe")
     digest = hashlib.sha256()
-    digest.update(meta[["episode_index", "frame_index", "timestamp", "split"]].to_json().encode())
-    for index in range(len(dataset)):
+    digest.update(train[["episode_index", "frame_index", "timestamp", "split"]].to_json().encode())
+    for index, split in enumerate(meta["split"]):
+        if split != "train":
+            continue
         x, y = dataset[index]
         if y is None:
             raise ValueError("Local fit requires numeric target windows")
@@ -953,11 +959,11 @@ def _seed_sample_rng(seed, device):
 
 
 @contextmanager
-def _fit_rng(device, seed):
+def _fit_rng(device, seed=None):
     # Lightning, Python transforms and worker initialization use process-global settings.
     devices = [] if device == "cpu" else [int(device.split(":")[1])]
     env_keys = ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
-    with _SAMPLE_OPERATIONS, torch.random.fork_rng(devices=devices):
+    with _FIT_OPERATIONS, torch.random.fork_rng(devices=devices):
         env = {key: os.environ.get(key) for key in env_keys}
         python_state, numpy_state = random.getstate(), np.random.get_state()
         deterministic = torch.get_deterministic_debug_mode()
@@ -965,9 +971,10 @@ def _fit_rng(device, seed):
         matmul_precision = torch.get_float32_matmul_precision()
         sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
         try:
-            torch.set_float32_matmul_precision("highest")
-            _seed_sample_rng(seed, torch.device(device))
-            os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
+            if seed is not None:
+                torch.set_float32_matmul_precision("highest")
+                _seed_sample_rng(seed, torch.device(device))
+                os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
             yield
         except SystemExit as error:
             if isinstance(error.__context__, KeyboardInterrupt):
@@ -1117,19 +1124,18 @@ def local_fit(
     if interactive:
         if local_data is not None or samples:
             raise ValueError("Interactive local fit cannot consume a dataset")
-        with _fit_rng(device, seed) if _interactive_continuation is not None else nullcontext():
-            return _fit_interactive(
-                trusted_recipe,
-                initial_tensors,
-                model_manifest,
-                budget,
-                seed,
-                trainable_names,
-                device,
-                environment_tasks,
-                environment_sampling,
-                _interactive_continuation,
-            )
+        return _fit_interactive(
+            trusted_recipe,
+            initial_tensors,
+            model_manifest,
+            budget,
+            seed,
+            trainable_names,
+            device,
+            environment_tasks,
+            environment_sampling,
+            _interactive_continuation,
+        )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
     allowed_budgets = ({"steps"}, {"epochs"})
@@ -1163,7 +1169,7 @@ def local_fit(
             raise ValueError(
                 "Local fit requires complete approved on-disk episodes with preserved splits"
             )
-    with _fit_rng(device, seed) if samples else nullcontext():
+    with _fit_rng(device, seed if samples else None):
         return _fit_dataset(
             trusted_recipe,
             initial_tensors,
@@ -1406,6 +1412,7 @@ def _fit_dataset(
             enable_progress_bar=False,
             _sample_view=sample_view,
             _sample_scope=sample_scope,
+            _bounded_fit=True,
         )
         if sample_view is not None:
             _check_sample_pipeline(session.pipeline)
@@ -1478,12 +1485,6 @@ def _fit_dataset(
                         "tasks": _weighted_episode_receipt(schedule, consumption.epoch_windows),
                     },
                 }
-            meta = session.data_module.dataset.meta
-            assert meta is not None  # Checked before fitting by _episode_receipt.
-            if (meta["split"] == "val").any():
-                for key, value in session.validate()[0].items():
-                    if key == "val/loss":
-                        metrics[key] = float(value)
         else:
             step_limit = budget.get("steps")
             epoch_limit = budget.get("epochs")

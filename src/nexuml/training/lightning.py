@@ -695,6 +695,7 @@ class NexuSession:
         *,
         _sample_view: SampleView | None = None,
         _sample_scope: SampleScope | None = None,
+        _bounded_fit: bool = False,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -714,6 +715,7 @@ class NexuSession:
         self.scenario = self._resolve_scenario(scenario)
         self._sample_view = _sample_view
         self._sample_scope = _sample_scope
+        self._bounded_fit = _bounded_fit
         self.spectator_port = spectator_port
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
@@ -905,6 +907,7 @@ class NexuSession:
             cast(Any, tr.strategy.build()) if isinstance(tr.strategy, StrategySpec) else tr.strategy
         )
         resolved_precision = tr.precision if tr.precision != "32-true" else "32-true"
+        training_only = self._bounded_fit or self._sample_view is not None
 
         self._trainer = L.Trainer(
             max_epochs=max_epochs,
@@ -920,9 +923,9 @@ class NexuSession:
             enable_model_summary=False,
             logger=self.trainer_loggers,
             callbacks=self.trainer_callbacks or None,
-            num_sanity_val_steps=0 if reinforcement or max_epochs == 0 or self._sample_view else 2,
-            limit_val_batches=0 if self._sample_view else None,
-            enable_checkpointing=False if self._sample_view else None,
+            num_sanity_val_steps=0 if reinforcement or max_epochs == 0 or training_only else 2,
+            limit_val_batches=0 if training_only else None,
+            enable_checkpointing=False if training_only else None,
             use_distributed_sampler=not reinforcement,
             log_every_n_steps=1,
         )
