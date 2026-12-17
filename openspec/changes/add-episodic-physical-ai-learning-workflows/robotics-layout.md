@@ -324,6 +324,8 @@ Move existing tests according to ownership rather than deleting them: test_so101
 
 ## 5. Runtime choices not scenario duplication
 
+Apply [D10](design.md#d10-scenario-inputs-and-the-merge-decision) to existing paths. `configs/robotics/` owns experiment choices. `src/nexulibrary/robotics/` receives explicit inputs. Neither NexuML nor the public or private reusable libraries may read robot-specific environment selectors. A temporary legacy translation belongs solely in the affected scenario entry point. Document its replacement and remove it from normal commands. Preserve old package and checkpoint loading independently of shell compatibility.
+
 - One scenario can select local or Ray execution through the existing execution profile and ordinary overrides; no separate ppo_local and ppo_ray implementations. Keep device selection, resource placement, worker count, dataset paths, model revision, budget, camera selection, seeds and checkpoints explicit in config/CLI; no hardcoded cuda:0 in components or fixed data episode numbers.
 - Viewer is an execution choice: default headless; opt in for online training, capture, evaluation or playback. Do not bake live training into a general scenario or package. Retain one optional camera/viewer preset, safe loopback and existing private transport.
 - Reuse the same packaged policy for evaluate/play/collection, with compatible native task environment and contract. Benchmark suite is separate from playable environment. No training data needed for exported inference.

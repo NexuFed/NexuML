@@ -1,5 +1,7 @@
 # Implementation tasks
 
+**Start with [§14](#14-software-readiness) and [§15](#15-operator-readiness).** These are the current merge criteria. Use [the review and workflow matrix](merge-review.md) for reproduction steps, evidence and ownership. They take priority over new learning experiments. Keep the original checklist and D9 intact for final acceptance.
+
 Retain existing completed tasks and evidence; newly added or changed acceptance tasks remain open. Previously completed receipts must be requalified where the unified lock changes their runtime. This is the revised standalone proposal. Existing checked items below are historical functional evidence, not proof of policy quality. The new open migration and quality gates are mandatory; [robotics-layout.md](robotics-layout.md) and [learning-roadmap.md](learning-roadmap.md) are authoritative for exact inventory, sequencing and acceptance. Complete restructuring before new task/model expansion, and do not silently omit previously implemented workflows. Reuse matching branch evidence; do not modify other proposals, mark unrelated requirements complete, or add parallel compiler/session/trainer/CLI. Implementation must preserve existing user work and coordinate compatible revisions across the three branches.
 
 ## 0. Baseline audit and execution plan
@@ -168,7 +170,31 @@ Apply [design D9](design.md#d9-what-counts-as-a-working-scenario) to every row b
 - [ ] 13.11 Qualify adapted pretrained Cosmo lift control and action-dependent forecasting with native camera and rate alignment.
 - [ ] 13.12 Reproduce each passing scenario from documented commands, link independent scores and separate playback, reconcile both coverage lists with §11.4 and rerun strict validation. Keep failed, missing and blocked required outcomes open.
 
+## 14. Software readiness
+
+- [ ] 14.1 Fix the Studio wheel test's obsolete extra. Verify a fresh tool install and a fresh project install including startup and shutdown. Keep the checks enabled and cover drift between the tested and published extra.
+- [ ] 14.2 Remove robot-specific environment reads from NexuML and both reusable libraries. Migrate the nine identified Python modules and their callers. Cover SO-101 and G1, including offline models, collection and worker reconstruction. Test clean and conflicting environments, sequential builds and prior package compatibility.
+- [ ] 14.3 Simplify the scenario files and examples. Replace shell selectors with visible defaults and explicit typed inputs, validate coupled choices before construction and persist resolved values. Test validation, legacy and reserved suite identities, perturbations, camera contracts and action windows. Provide migration notes for old commands.
+- [ ] 14.4 Fix the handoff from training to inspection and scoring. Offer accurate resume, playback and nonempty evaluation commands or direct users to the matching scenario when it cannot be inferred. Distinguish skipped evaluation from a completed score. Test the actual CLI output, zero budget and missing inputs, including offline packages.
+- [ ] 14.5 Review the Viser and Arena compatibility checks against the locked runtime. Remove unjustified pins and robot assumptions from shared paths, document any necessary private API guards and test supported and incompatible setups. Retain private access, explicit opt-in, cleanup and native outcome parity.
+- [ ] 14.6 Verify a fresh locked install for the supported workflows, including the compatible private package. Run relevant regression, packaging, public tutorial, non-robotics, static, simulator and hosted CI checks on the final revisions. Resolve failures and rerun strict OpenSpec validation. Demonstrate the supported workflows without unpublished WAM assets or a second environment.
+
+## 15. Operator readiness
+
+- [ ] 15.1 Publish a single quickstart and [workflow matrix](merge-review.md#required-workflows) in the robotics README. Align the tutorial and command examples with it. Separate standalone public examples from private recipes. List required inputs, setup, expected behavior, supported modes, limitations and result locations.
+- [ ] 15.2 Exercise the five previously successful workflows in the matrix from clean inputs. Show real updates, resume, export, fresh reload, independent scoring and watchable playback. Link compatible prior D9 evidence and investigate any regression. Do not select policies using reserved suites.
+- [ ] 15.3 Exercise Diffusion, SmolVLA and G1 PPO through the same lifecycle with bounded runs. Capture actual failures and limitations. Missing assets or an unsupported step keep that workflow open. A low measured score alone does not block this functionality check.
+- [ ] 15.4 Verify private laptop-to-NexuCluster operation on a GPU worker. Demonstrate headless training, real-time Viser playback over several full episodes, read-only watched evaluation, disconnect/reconnect, stop and port reuse. Compare seeded headless and watched outcomes. Record the route and evidence without credentials.
+- [ ] 15.5 Make the evaluation run and report easy to locate. Recover a scored policy's MLflow run, package identity, per-condition records and available media after worker cleanup. Document the default local store and optional remote tracking. Verify native G1 metrics separately from Arena.
+- [ ] 15.6 Have a second operator follow the quickstart unaided on joint reach and camera ACT lift. Record the observed behavior and matching scores. Have an independent reviewer check the final diffs, migration, tests and evidence. Resolve findings, rerun affected checks and record a merge recommendation with outstanding research explicitly listed.
+
+## Optional follow-up after readiness
+
+Only after every task in §§14–15 passes and review findings are resolved, follow the [pick-and-place plan](merge-review.md#optional-pick-and-place). Keep it out of the merge criteria and separate from the required §12.6 and §12.7 performance decisions. While any prerequisite is blocked, continue independent readiness work and leave the example untouched.
+
 ## Milestone gates
+
+Milestone A is §14. Milestone B is §15. Both must pass to recommend a software merge. Milestone C continues the original learning plan and all remaining obligations after readiness. A merge neither archives this change nor authorizes deployment.
 
 Final outcome acceptance additionally requires §§12–13. A functional milestone, feasibility report or comparison alone cannot close a required learned outcome. D9 supplements the roadmap and governs these additional minima.
 

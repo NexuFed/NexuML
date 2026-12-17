@@ -34,3 +34,20 @@ Scenarios SHALL compose typed definitions through supported entry points and exi
 #### Scenario: A user switches local to Ray or headless to viewed execution
 - **WHEN** An unchanged compatible training, play or evaluation scenario is run with another supported execution/view setting
 - **THEN** the model/task/data semantics remain unchanged and the existing runtime performs placement, visualization and lifecycle; no scenario duplication or implicit viewer permission is required.
+
+### Requirement: Explicit scenario inputs
+Executable scenarios SHALL own experiment choices. NexuML, its public library and reusable NexuLibrary components SHALL accept explicit values without consulting robot-specific environment variables. Normal documented runs SHALL work without robot-specific exports. Any legacy translation SHALL be isolated to the relevant scenario entry point, documented and unable to silently override explicit choices.
+
+#### Scenario: An inherited setting conflicts with a requested run
+- **WHEN** a caller constructs the same task twice for different suites in one interpreter and repeats it in a fresh worker with stale robot variables
+- **THEN** the explicit inputs determine the same resolved configuration on both workers, with no cross-run mutation, and the original evaluation and action contracts survive serialization.
+
+#### Scenario: A selection determines multiple fields
+- **WHEN** an operator selects a model, camera configuration, action horizon or evaluation suite
+- **THEN** the scenario resolves all dependent fields together and reports the effective non-secret choices before execution.
+- **AND** invalid combinations and missing required inputs fail with a useful message before starting the simulator or a training job.
+
+#### Scenario: A user selects validation instead of a reserved suite
+- **WHEN** the same exported policy is evaluated on validation and on an explicitly requested reserved suite
+- **THEN** each report has the correct task identity, revision, condition IDs, seeds, perturbations and episode budget, and the immutable policy is unchanged.
+- **AND** the default tutorial path uses development or validation starts and cannot consume reserved scoring starts accidentally.

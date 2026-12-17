@@ -1,5 +1,13 @@
 # Episodic learning acceptance ledger
 
+## Current merge decision
+
+**Pending.** See the [review findings and operator evidence](merge-review.md) and [tasks §§14–15](tasks.md#14-software-readiness). The reviewed baseline had 86 of 114 tasks complete. The twelve new readiness tasks start open, giving **86 of 126** at the time of this amendment. Record readiness separately from the original 28 open items. Update this section with the reviewed revisions, CI links, workflow evidence, remaining blockers and independent review decision as work proceeds.
+
+The dated entries below preserve their original counts and findings. The newer [CI run](https://github.com/NexuFed/NexuML/actions/runs/50013135980) passed static analysis and Isaac but failed both Studio installation jobs. No new runtime or learned result is claimed here.
+
+## Historical baseline
+
 Snapshot: NexuML `36ed0b7a`, NexuLibrary `1ea53ec`, NexuMLTutorial
 `dc49539`. This supersedes the
 status table in [baseline](baseline.md), not its original observations.
@@ -10,7 +18,7 @@ the snapshot is not a claim that every job was rerun on these heads.
 
 ## Follow-up verification on 2026-12-17
 
-The checklist remains at **86/114**. The D9 protocol and `uv.lock`
+The checklist at that verification was **86/114**. The D9 protocol and `uv.lock`
 (SHA-256 `e6802d920da1f99e07b836acc9952ec796f70abdc78e13ea796e95a86e2c3fc2`)
 are unchanged. These results supplement the existing archive.
 

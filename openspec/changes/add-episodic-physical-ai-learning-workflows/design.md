@@ -129,6 +129,16 @@ For **each WAM**, compare matched restored states and noise across recorded lift
 
 Report counts, 95% Wilson intervals, seed mean/range, paired differences over shared starts (10,000 bootstrap resamples, RNG 73), failure traces, time, latency, throughput and peak memory. A failed attempt stays in the denominator; an incomplete run cannot pass. Record source, lock, input, checkpoint, package and report identities. Reuse earlier qualifying evidence only after checking exact compatibility and coverage. Iterate on failures using development data; no threshold relaxation, best-seed selection or substitution of an easier goal. A resource limit stops the run, not the requirement. Optional G1 foundation-model trials, new GR00T/SONIC work and hardware deployment remain outside this minimum.
 
+### D10. Scenario inputs and the merge decision
+
+The next deliverable is a reviewed software milestone on the three branches in [the review](merge-review.md). Prioritize tasks §§14–15 over further tuning. A successful software merge leaves the change active until all required outcomes, including D9 and §13.12, have evidence. Keep historical results bound to their original inputs and revisions.
+
+**Configuration ownership.** A person opening a scenario should see which robot, task, model, method, data and evaluation variant it selects. Define these choices once in the executable scenario. Pass typed arguments into reusable builders. A reusable builder may define the conditions for a named suite, but the caller chooses it. Preserve the existing generic runtime settings for infrastructure, tracking, credentials and devices. Keep secrets out of recorded settings.
+
+**Resolve choices before building dependent fields.** Use ordinary Python arguments and the existing scenario/config entry points. Use existing overrides for independent fields. Selecting a suite must construct its conditions, revision, perturbation and episode count together. Changing the horizon must also update the training window. A late override of a label cannot do either. Keep a single source of truth across CLI, SDK and worker execution. Prefer the smallest solution that works with current interfaces. Do not introduce a robot-aware CLI, new configuration language, parallel registry or a file for every combination.
+
+**Handoff.** A checkpoint restores learning. A complete policy package runs without the training dataset or teacher. Score that package in a fresh process. For inspection, run it again at human speed on development starts. For a specific scored failure, use that episode's native record and any captured media. A new playback can show different initial conditions. The [operator checks](merge-review.md#operator-evidence) define which evidence is required.
+
 ## Risks / Trade-offs
 
 - Native video decoding can bottleneck GPU training; benchmark and choose backend/cache based on data, not assumptions. Lance-compatible upstream profile may not support native writing.

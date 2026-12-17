@@ -93,3 +93,20 @@ NexuML SHALL preserve train (weight updates), play (fixed-policy inspection with
 #### Scenario: Offline learning is visualized through snapshots
 - **WHEN** An ACT, VLA or WAM trainer reaches a configured snapshot interval
 - **THEN** evaluation/playback consumes an immutable exported policy in an independently scheduled bounded job without creating a second learner or launching Isaac inside the offline fit process; optional WAM diagnostics align input/predicted/actual future observations and actions without modifying results.
+
+### Requirement: Operator handoff from training to a verified result
+The supported robotics workflows SHALL provide a reproducible path from a clean installation through training, resume, export, visual inspection and independent scoring. An operator SHALL be able to identify the package, its compatible scenario, the selected evaluation and the resulting records without private knowledge of the training session.
+
+#### Scenario: An operator uses the saved package
+- **WHEN** a colleague follows the quickstart on a remote GPU and opens the private browser viewer from a laptop
+- **THEN** the operator can observe several complete development episodes at human speed, stop playback, independently score the same package and locate its run and native results after worker shutdown.
+- **AND** the guide states which inputs and permissions are required, how to forward the worker port and which playback starts differ from training or scoring.
+
+#### Scenario: Training exported a policy with evaluation disabled
+- **WHEN** the embedded evaluation budget is zero
+- **THEN** the handoff identifies the compatible evaluation input or explains what is missing, and a zero-episode operation is clearly reported as skipped or rejected with actionable guidance.
+- **AND** training can continue to disable automatic evaluation, and running playback cannot produce a benchmark pass.
+
+#### Scenario: The software is reviewed while learning targets remain open
+- **WHEN** the maintained workflow matrix, clean installs, regression checks, headless and watched execution, artifact recovery and independent walkthrough have evidence
+- **THEN** reviewers can make a software merge decision separately from the required learned outcomes. Missing evidence, failed scores and conditional features stay visible with their actual status.
