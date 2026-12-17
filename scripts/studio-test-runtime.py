@@ -51,7 +51,7 @@ def main() -> None:
             "cpu",
         ]
     )
-    wheel = str(args.wheel.resolve()) + "[api]"
+    wheel = str(args.wheel.resolve()) + "[studio]"
     library = str(args.library_wheel.resolve())
     if args.mode == "tool":
         subprocess.run(
