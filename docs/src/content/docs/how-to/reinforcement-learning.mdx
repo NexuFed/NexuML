@@ -541,17 +541,17 @@ partitions are 40 train/5 validation/5 test, with six state/action channels and 
 bounded 64-step GPU fit. Do not use random frame-level splits.
 
 On the prepared worker, first stage the pinned snapshot into owned disk scratch.
-Set absolute roots, keeping outputs outside the original dataset:
+Copy the recipe to a new run directory and set `data_root` to the staged
+dataset and `output_root` to that run directory. Keep it outside the dataset:
 
 ```bash
-export NEXUML_SO101_DATA_ROOT=/absolute/path/to/staged-dataset
-export NEXUML_SO101_OUTPUT_ROOT=/absolute/path/to/new-fit
-nexuml train --scenario-file configs/lerobot/so101_public_bc.py
-nexuml export --scenario-file configs/lerobot/so101_public_bc.py \
-  --checkpoint "$NEXUML_SO101_OUTPUT_ROOT/checkpoints/last.ckpt" \
-  --output "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model"
-nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
-  --scenario-file configs/lerobot/so101_public_bc.py --device cuda:0
+RUN=/absolute/path/to/new-fit
+# Copy configs/lerobot/so101_public_bc.py to "$RUN/fit.py" and set its roots.
+nexuml train --scenario-file "$RUN/fit.py"
+nexuml export --scenario-file "$RUN/fit.py" \
+  --checkpoint "$RUN/checkpoints/last.ckpt" \
+  --output "$RUN/checkpoint-model"
+nexuml evaluate "$RUN/checkpoint-model" --scenario-file "$RUN/fit.py" --device cuda:0
 ```
 
 This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the

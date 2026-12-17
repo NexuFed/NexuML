@@ -38,10 +38,12 @@ def test_sensor_recipe_admission_checks_requested_processing_owner(tmp_path, fam
 def test_public_scenario_keeps_episode_splits_and_has_no_fake_native_contract(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setenv("NEXUML_SO101_DATA_ROOT", str(tmp_path / "data"))
-    monkeypatch.setenv("NEXUML_SO101_OUTPUT_ROOT", str(tmp_path / "run"))
-    spec = runpy.run_path("configs/lerobot/so101_public_bc.py")["scenario"]()
+    monkeypatch.setenv("NEXUML_SO101_DATA_ROOT", str(tmp_path / "wrong-data"))
+    monkeypatch.setenv("NEXUML_SO101_OUTPUT_ROOT", str(tmp_path / "wrong-run"))
+    scenario = runpy.run_path("configs/lerobot/so101_public_bc.py")["scenario"]
+    spec = scenario(data_root=tmp_path / "data", output_root=tmp_path / "run")
     source = spec.data.datasets[0].source
+    assert source.root == str(tmp_path / "data")
     assert spec.data.datasets[0].split_type == "keep"
     assert source.split_episodes == {
         "train": tuple(range(40)),
@@ -55,11 +57,10 @@ def test_public_scenario_keeps_episode_splits_and_has_no_fake_native_contract(
     assert spec.callbacks[0].kwargs["dirpath"] == str(tmp_path / "run/checkpoints")
 
 
-def test_public_scenario_refuses_outputs_inside_original_data(monkeypatch, tmp_path):
-    monkeypatch.setenv("NEXUML_SO101_DATA_ROOT", str(tmp_path))
-    monkeypatch.setenv("NEXUML_SO101_OUTPUT_ROOT", str(tmp_path / "run"))
+def test_public_scenario_refuses_outputs_inside_original_data(tmp_path):
+    scenario = runpy.run_path("configs/lerobot/so101_public_bc.py")["scenario"]
     with pytest.raises(ValueError, match="must not modify"):
-        runpy.run_path("configs/lerobot/so101_public_bc.py")["scenario"]()
+        scenario(data_root=tmp_path, output_root=tmp_path / "run")
 
 
 def test_native_gif_uses_explicit_recording_size_without_weakening_preview_defaults(tmp_path):
@@ -92,7 +93,10 @@ def test_public_workflow_uses_real_cli_commands_and_checkpoint_budget(tmp_path, 
     def stage(record, name, argv, env):
         commands.append((name, argv, env))
         assert argv[:3] == [sys.executable, "-m", "nexuml.cli.main"]
-        assert "--scenario-file" in argv
+        configured = Path(argv[argv.index("--scenario-file") + 1])
+        assert runpy.run_path(str(configured))["scenario"]().data.datasets[0].source.root == str(
+            tmp_path / "data"
+        )
         assert env["HF_HUB_OFFLINE"] == "1"
         if argv[3] == "export":
             output = Path(argv[argv.index("--output") + 1])

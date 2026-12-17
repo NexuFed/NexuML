@@ -418,7 +418,7 @@ def replay(lifetime, monkeypatch):
         selected = restored.interaction.evaluation_environment or restored.interaction.environment
         assert lifetime.active == selected.label
         operation("evaluate")
-        return {}
+        return {"eval/rl/episodes": 1.0}
 
     monkeypatch.setattr("nexuml.tracking.logger.create_loggers", create_loggers)
     monkeypatch.setattr(
@@ -500,9 +500,9 @@ def test_disabled_evaluation_allocates_no_environment(lifetime, replay, monkeypa
     # Loading uses the already-recorded contract; disabled replay must not inspect/build the env.
     monkeypatch.setattr("nexuml.evaluation.policy.evaluate_policy", evaluate_policy)
     result = runner.invoke(app, ["evaluate", "package"])
-    assert result.exit_code == 0, (result.output, result.exception)
-    assert "evaluate" not in lifetime.events
-    assert lifetime.events[-3:] == ["finalize:success", "finalize:success", "exit:training"]
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Evaluation skipped" in result.output
+    assert lifetime.events == []
 
 
 @pytest.mark.parametrize("frames", [None, 0, 128])

@@ -18,6 +18,55 @@ and completed shutdown. The existing hosted browser/package matrix is enabled;
 its final status is tracked separately in §14.6. Local logs and wheel digests
 are in `merge-readiness/studio` beside the qualification archive.
 
+### Operator receipts
+
+The [private quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
+and [tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/87201de/tutorials/13_so101_arena_policy.md)
+describe distinct playback and evaluation starts. Raw commands, logs,
+resolved scenarios, checkpoints and package hashes are retained under the
+NexuLibrary [handoff evidence directory](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/implementation-handoff-checks.md),
+in `merge-readiness`. All new arm scores use development starts 166–168.
+Playback uses seed 91.
+
+The NexuCluster worker trained and resumed the continuous reach policy:
+32,768 → 262,144 frames and 2,560 → 20,480 optimizer steps. The private
+GPU worker installed the unchanged Physical AI lock plus the compatible
+private wheel. The matching package (`ec8b7dee…`) gave three successes
+in both the [headless and watched checks](viewing-results.md#merge-readiness-compatibility-checks).
+MLflow IDs: `c960f4e40dbf430d8db43e6fd767140b` and
+`8dbb2135c87a4e7ea0f6a61fc42964a7`. Reconstructing the saved worker config
+under conflicting SO-101/G1 shell selectors also gave 3/3
+(`351d9310102d450d867046ed07f74aff`).
+
+The package, `source_package.json`, `evaluation-episodes.json` and all six
+native condition records passed checksum verification after worker deletion.
+The [viewing report](viewing-results.md#merge-readiness-compatibility-checks)
+records browser reconnect and port reuse. Playback and scoring used
+different processes; watched scoring matched native reach metrics and
+episode lengths. Laptop and unaided second-operator checks remain open.
+
+The separate G1 native score (`308ee7762cd74d1a9594cff030f486ef`,
+package `f0b3380a…`) reported one fall on 11000–11002. Mean per-episode
+trajectory errors were 0.744 m/s linear and 2.738 rad/s yaw. The G1 fit
+resumed 64 → 128 updates and Viser played three complete episodes. The
+offline Diffusion receipt (`e8c6c2c5c40c4cdc894cd9bea721b2ab`, `32b908ff…`)
+resumed 8 → 16 steps without Isaac imports, scored 0/3 and played three
+episodes. Its MLflow download retained three Arena condition records and
+the first condition's front and wrist MP4s. SmolVLA likewise resumed
+8 → 16 steps without Isaac imports, exported/reloaded its native adapter,
+scored 0/3 and played three complete episodes. Its MLflow run is
+`4bb75009eeba40108232caed25ddf31f`, package `a1ad1d0f…`; the retrieved
+front and wrist media cover the first condition.
+
+The fresh RGB lift collection retained all five attempts: training
+1000–1002 (`8cb3a95b…`) and test 9100–9101 (`c8ade3a5…`), all scripted
+successes. Both LeRobot and Lance exports were produced. The tiny ACT fit
+resumed 8 → 16 steps, played three episodes and scored 0/3
+(`4d9ac71c458a4e1bab3df2789e256ecc`). The earlier measured ACT lift
+qualification is separate. The public CartPole tutorial independently
+trained/resumed 16 → 24 steps, exported, scored two episodes and played
+eight complete resets.
+
 ## Historical baseline
 
 Snapshot: NexuML `36ed0b7a`, NexuLibrary `1ea53ec`, NexuMLTutorial
