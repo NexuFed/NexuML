@@ -561,6 +561,32 @@ def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(request_args):
     assert wrong_order.state_dict is previous
 
 
+@pytest.mark.parametrize("keep_scheduler", [False, True])
+def test_optimizer_history_rejects_changed_explicit_learning_rate(request_args, keep_scheduler):
+    scenario = request_args["trusted_recipe"]
+    _configure_continuation(request_args, "AdamW")
+    history = SampleOptimizerHistory(keep_scheduler=keep_scheduler)
+    one_epoch: dict[str, Any] = {**request_args, "budget": {"epochs": 1}}
+    first = local_fit(**one_epoch, learning_rate=0.01, sample_optimizer=history)
+    previous = history.state_dict
+    assert previous is not None
+    assert previous["param_groups"][0]["lr"] == 0.005
+    resumed_args: dict[str, Any] = {
+        **one_epoch,
+        "initial_tensors": first.updated_tensors,
+        "model_manifest": local_fit_manifest(scenario, first.updated_tensors),
+    }
+
+    with pytest.raises(ValueError, match="learning rate differs from optimizer history"):
+        local_fit(**resumed_args, learning_rate=0.02, sample_optimizer=history)
+    assert history.state_dict is previous
+
+    resumed = local_fit(**resumed_args, learning_rate=0.01, sample_optimizer=history)
+    assert resumed.provenance["lr_changes"][0]["rates"] == [0.005]
+    assert history.state_dict is not None
+    assert {float(slot["step"]) for slot in history.state_dict["state"].values()} == {4.0}
+
+
 def test_optimizer_history_stops_at_step_cap_before_epoch_tick(request_args):
     _configure_continuation(request_args, "AdamW")
     history = SampleOptimizerHistory()

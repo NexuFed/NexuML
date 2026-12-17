@@ -57,6 +57,15 @@ before training. The previous implementation failed all four focused cases;
 the sample, interactive continuation and local fit CPU gate passed 122 checks
 with three accelerator skips.
 
+An independent review found that an explicit rate could disagree with an
+optimizer history's configured rate. Both history policies previously
+accepted `0.02` after a fit configured at `0.01` and silently used the
+carried group rate of `0.005`. Both now reject the conflict before fitting,
+without changing the history. Resubmitting with the original `0.01` retains
+the current `0.005` group rate and advances the same AdamW counters from two
+to four. Sample and local-fit CPU tests passed 141 checks with three skips;
+lint, format and types passed.
+
 ## Private continuation at a PPO fit boundary
 
 `fit_interactive_checkpoint(..., selection=InteractiveContinuation(...),

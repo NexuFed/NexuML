@@ -1026,6 +1026,8 @@ def local_fit(
     A trusted ``additional_objective`` may contribute a differentiable scalar loss.
     Pass ``sample_optimizer`` to retain only optimizer slots and group settings
     after a successful fit. The caller still assigns the model, view and seeds.
+    A resumed optimizer retains its current rate; any explicit rate must
+    agree with the history's configured rate.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved manifest. The caller owns the
@@ -1058,6 +1060,13 @@ def local_fit(
             type(learning_rate) not in (int, float) or not 0 < learning_rate < math.inf
         ):
             raise ValueError("Sample fit learning rate must be finite and positive")
+        if learning_rate is not None and sample_optimizer is not None:
+            history = sample_optimizer.state_dict
+            if history is not None and any(
+                group.get("initial_lr", group["lr"]) != learning_rate
+                for group in history["param_groups"]
+            ):
+                raise ValueError("Sample fit learning rate differs from optimizer history")
         if sampler_seed is not None and (
             type(sampler_seed) is not int or not 0 <= sampler_seed < 2**64
         ):
