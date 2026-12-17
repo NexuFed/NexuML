@@ -222,11 +222,16 @@ class NexuLightningModule(L.LightningModule):
         self._run_eval_batch(x_out, y_out)
         loss, loss_dict = self._compute_loss(x_out)
 
-        # Use the sample axis; Lightning cannot infer it from nested non-tensor metadata.
+        # Reduce batch means by sample count without rounding each weighted sum to float32.
         for name, val in loss_dict.items():
+            scalar = (
+                torch.tensor(val, dtype=torch.float64, device=self.device)
+                if self.device.type in ("cpu", "cuda")
+                else val
+            )
             self.log(
                 f"test/{name}",
-                val,
+                scalar,
                 prog_bar=self._should_show_in_progress_bar("test", name),
                 sync_dist=True,
                 batch_size=x.batch_size[0] if x.ndim else 1,

@@ -283,6 +283,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     torch_rng = torch.random.get_rng_state()
     precision = torch.get_float32_matmul_precision()
     predictions = []
+    batch_losses = []
     evaluation_precisions = []
     evaluation_visualization = []
     original_eval = NexuLightningModule._run_eval_batch
@@ -291,6 +292,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
         evaluation_visualization.append(module.visualize_evaluation)
         evaluation_precisions.append(torch.get_float32_matmul_precision())
         predictions.append(x["prediction"].detach().clone())
+        batch_losses.append(x["bc_loss"].mean().item())
         original_eval(module, x, y)
 
     monkeypatch.setattr(NexuLightningModule, "_run_eval_batch", observe_prediction)
@@ -330,6 +332,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     torch.testing.assert_close(predictions[0], predictions[1][list(view.indices)])
     original_batch = scenario.data.loader.batch_size
     predictions.clear()
+    batch_losses.clear()
     custom_batches = evaluate_view(
         scenario,
         snapshot,
@@ -341,6 +344,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     )
     assert [len(prediction) for prediction in predictions] == [1, 1, 1]
     assert custom_batches.samples == result.samples
+    assert custom_batches.metrics["test/loss"] == sum(batch_losses) / 3
     assert scenario.data.loader.batch_size == original_batch
 
 
