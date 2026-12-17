@@ -1459,8 +1459,10 @@ def _fit_dataset(
                 },
             }
         fitted = session.pipeline.state_dict()
-        if any(not torch.isfinite(fitted[name]).all() for name in local_buffers):
-            raise ValueError("Local fit produced a nonfinite private buffer")
+        _validate_tensors(
+            {name: fitted[name] for name in local_buffers if name in fitted},
+            {name: state[name] for name in local_buffers},
+        )
         updated = dict(state)
         updated.update(
             {

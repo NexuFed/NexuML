@@ -842,7 +842,8 @@ def test_sample_fit_enforces_declared_immutable_layer_buffers(request_args, monk
     assert state[name] == 2
 
 
-def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypatch):
+@pytest.mark.parametrize("mutation", [None, "shape", "dtype"])
+def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypatch, mutation):
     import importlib
 
     def with_buffers(scenario):
@@ -872,6 +873,10 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
         before.append((int(buffers["visits"]), float(buffers["scale"])))
         buffers["visits"].add_(1)
         buffers["scale"].add_(1)
+        if mutation == "shape":
+            layer.visits = buffers["visits"].reshape(1)
+        elif mutation == "dtype":
+            layer.visits = buffers["visits"].float()
         x, y = batch
         x = x.apply(lambda tensor: tensor * buffers["scale"])
         return train_step(module, (x, y), batch_idx)
@@ -883,6 +888,10 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
         "model_manifest": manifest,
         "budget": {"epochs": 1},
     }
+    if mutation is not None:
+        with pytest.raises(ValueError, match="Model tensor shape, dtype, layout or finiteness"):
+            fit_sample_checkpoint(**args, previous=None)
+        return
     initial, checkpoint = fit_sample_checkpoint(**args, previous=None)
     assert before == [(0, 2), (1, 3)]
     assert initial.updated_tensors[visits] == 0
@@ -902,6 +911,15 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
 
     snapshot = resumed.updated_tensors
     val = SampleScope(scope.source_revision, "val")
+    inference_buffers = []
+    test_step = NexuLightningModule.test_step
+
+    def observe_snapshot(module, batch, batch_idx):
+        buffers = dict(module.pipeline.named_buffers())
+        inference_buffers.append((int(buffers[visits]), float(buffers[scale])))
+        return test_step(module, batch, batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "test_step", observe_snapshot)
     evaluation = evaluate_view(
         scenario,
         snapshot,
@@ -912,6 +930,43 @@ def test_sample_fit_separates_local_and_returned_buffers(request_args, monkeypat
     )
     assert evaluation.samples == 2
     assert before == [(2, 11), (3, 12)]
+    assert inference_buffers == [(0, 13)]
+
+    incompatible = {**checkpoint.state, "local_buffers": ["dict", []]}
+    with pytest.raises(ValueError, match="Invalid private sample numerical state"):
+        fit_sample_checkpoint(**args, previous=replace(checkpoint, state=incompatible))
+
+
+@pytest.mark.parametrize(
+    ("policy", "immutable", "tensor"),
+    [
+        ("local", ("value",), torch.tensor(0)),
+        ("unknown", (), torch.tensor(0)),
+        ("returned", (), torch.tensor(0)),
+        ("returned", (), torch.tensor(0.0, requires_grad=True)),
+    ],
+)
+def test_sample_manifest_rejects_unqualified_buffer_roles(
+    request_args, monkeypatch, policy, immutable, tensor
+):
+    import importlib
+
+    def with_buffer(scenario):
+        pipeline = compile(scenario)
+        _, _, layer = next(iter(pipeline.iter_layers()))
+        monkeypatch.setattr(type(layer), "sample_immutable_buffers", immutable)
+        monkeypatch.setattr(type(layer), "sample_mutable_buffers", {"value": policy})
+        layer.register_buffer("value", tensor)
+        return pipeline
+
+    monkeypatch.setattr(
+        importlib.import_module("nexuml.training.local_fit"), "compile", with_buffer
+    )
+    scenario = request_args["trusted_recipe"]
+    with pytest.raises(ValueError, match="Sample (buffer declarations|mutable buffers)"):
+        local_fit_manifest(
+            scenario, with_buffer(scenario).state_dict(), sample_scope=request_args["sample_scope"]
+        )
 
 
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])

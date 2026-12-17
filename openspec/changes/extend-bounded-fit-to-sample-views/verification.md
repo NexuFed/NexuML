@@ -45,9 +45,11 @@ training scale exercised both policies, a new assigned scale, a denied
 private-counter override and independent evaluation. Separate shuffled
 AdamW controls matched two uninterrupted epochs against two one-epoch
 segments exactly, including weights, private slots, scheduler and RNG
-tensors. The standalone sample and local-fit gate passed 127 tests with
-three skips. This does not qualify prepared-export or federation policies
-for mutable buffers.
+tensors. The follow-up rejects an altered private shape or dtype before
+returning a successor. It also checks denied declarations and observes the
+actual local and returned values during isolated evaluation. The standalone
+sample and local-fit gate passed 133 tests with three skips. This does not
+qualify prepared-export or federation policies for mutable buffers.
 
 ## Numerical snapshot and objective migration
 
