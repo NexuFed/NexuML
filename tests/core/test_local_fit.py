@@ -566,6 +566,8 @@ def test_epoch_budget_uses_existing_session(tmp_path):
     [
         ({"steps": 2}, 2, 6, 1, 1, "step_limit"),
         ({"epochs": 2}, 6, 16, 4, 0, "epoch_limit"),
+        ({"epochs": 2, "steps": 2}, 2, 6, 1, 1, "step_limit"),
+        ({"epochs": 1, "steps": 5}, 3, 8, 2, 0, "epoch_limit"),
     ],
 )
 def test_weighted_fit_receipts_match_observed_training_batches(

@@ -11,9 +11,13 @@ The checkpoint carries optimizer and scheduler state dictionaries plus
 Torch CPU/device, Python, NumPy and sampler RNG state. Compatibility binds
 the recipe, model contract, optimizer parameter order, source revision, split
 metadata, device type and pipeline implementation. It permits a new authorized
-view of the same split. `local_fit` resets the optimizer and scheduler.
+view of the same split. A supplied additional objective also requires a trusted
+identity for its implementation and fixed numerical settings. Changing that
+identity rejects resume before the training stream opens; ordinary checkpoints
+with no additional objective keep the same compatibility digest. `local_fit`
+resets the optimizer and scheduler.
 
-Use an owner-only directory with `SampleCheckpointStore`. Stage the candidate
+Use an owner-only directory with `NumericalCheckpointStore`. Stage the candidate
 with `stage(checkpoint, expected_previous=version)`. Until
 `promote(candidate, expected_previous=version)`, `load(version)` still reads
 the predecessor and rejects the candidate. A rejected operation can

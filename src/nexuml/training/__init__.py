@@ -15,7 +15,7 @@ from nexuml.training.local_fit import (
     local_fit_manifest,
 )
 from nexuml.training.sample_continuation import NumericalCheckpoint, SampleCheckpoint
-from nexuml.training.sample_checkpoint_store import NumericalCheckpointStore, SampleCheckpointStore
+from nexuml.training.sample_checkpoint_store import NumericalCheckpointStore
 
 __all__ = [
     "NexuSession",
@@ -27,7 +27,6 @@ __all__ = [
     "NumericalCheckpoint",
     "NumericalCheckpointStore",
     "SampleCheckpoint",
-    "SampleCheckpointStore",
     "SampleEvaluation",
     "SampleScope",
     "SampleView",

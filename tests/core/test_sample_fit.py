@@ -25,7 +25,7 @@ from nexuml.core.types import DatasetSpec, OptimizerSpec, SchedulerSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NexuSession,
-    SampleCheckpointStore,
+    NumericalCheckpointStore,
     SampleScope,
     SampleView,
     evaluate_view,
@@ -584,7 +584,7 @@ def test_private_continuation_uses_new_base_and_keeps_cumulative_state(
         torch.equal(tensor, checkpoint.tensors[name]) for name, tensor in original_moments.items()
     )
     assert all(torch.equal(value, entered[0][name]) for name, value in next_base.items())
-    store = SampleCheckpointStore(tmp_path / "private")
+    store = NumericalCheckpointStore(tmp_path / "private")
     with pytest.raises(ValueError, match="not the selected version"):
         store.load("a" * 64)
     current = store.stage(checkpoint, expected_previous=None)
@@ -624,7 +624,7 @@ import sys
 from pathlib import Path
 from safetensors.torch import load_file, save_file
 from nexuml.training import (
-    SampleCheckpointStore, SampleView, fit_sample_checkpoint, local_fit_manifest,
+    NumericalCheckpointStore, SampleView, fit_sample_checkpoint, local_fit_manifest,
 )
 from test_sample_fit import _configure_continuation, _sample_request
 
@@ -641,7 +641,7 @@ args.update(
 )
 if optimizer_name == "AdamW":
     args["sample_view"] = SampleView("rows-v1", "train", (3, 5, 6, 0, 7))
-store = SampleCheckpointStore(root / "private")
+store = NumericalCheckpointStore(root / "private")
 result, successor = fit_sample_checkpoint(**args, previous=store.load(previous))
 save_file(result.updated_tensors, str(root / "restored.safetensors"))
 store.stage(successor, expected_previous=previous)
@@ -730,6 +730,26 @@ def test_private_continuation_rejects_an_invalid_budget_before_data_reads(reques
     request_args["budget"] = {"steps": 0}
     with pytest.raises(ValueError, match="budget must be a positive integer"):
         fit_sample_checkpoint(**request_args, previous=None)
+    assert RowDataset.reads == []
+
+
+def test_private_continuation_binds_additional_objective_before_data_reads(request_args):
+    def objective(parameters):
+        return next(iter(parameters.values())).square().mean()
+
+    with pytest.raises(ValueError, match="compatibility identity"):
+        fit_sample_checkpoint(**request_args, previous=None, additional_objective=objective)
+    _, checkpoint = fit_sample_checkpoint(
+        **request_args, previous=None, additional_objective=objective, additional_objective_id="l2"
+    )
+    RowDataset.reads.clear()
+    with pytest.raises(ValueError, match="checkpoint profile"):
+        fit_sample_checkpoint(
+            **request_args,
+            previous=checkpoint,
+            additional_objective=objective,
+            additional_objective_id="different-objective",
+        )
     assert RowDataset.reads == []
 
 

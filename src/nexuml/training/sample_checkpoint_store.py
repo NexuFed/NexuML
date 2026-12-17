@@ -220,6 +220,3 @@ class NumericalCheckpointStore:
             if "state" not in metadata:
                 raise ValueError("Incompatible private numerical checkpoint format")
             return NumericalCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))
-
-
-SampleCheckpointStore = NumericalCheckpointStore

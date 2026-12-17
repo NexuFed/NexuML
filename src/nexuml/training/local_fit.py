@@ -1062,9 +1062,9 @@ def local_fit(
             )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
-    allowed_budgets = (
-        ({"steps"}, {"epochs"}, {"steps", "epochs"}) if samples else ({"steps"}, {"epochs"})
-    )
+    allowed_budgets = ({"steps"}, {"epochs"})
+    if samples or trusted_recipe.data.loader.episode_sampling is not None:
+        allowed_budgets += ({"steps", "epochs"},)
     if not isinstance(budget, Mapping) or set(budget) not in allowed_budgets:
         raise ValueError("Invalid local fit budget: use steps or epochs")
     if any(type(amount) is not int or amount <= 0 for amount in budget.values()):
@@ -1175,6 +1175,7 @@ def fit_sample_checkpoint(
     learning_rate: float | None = None,
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
+    additional_objective_id: str | None = None,
 ) -> tuple[LocalFitResult, SampleCheckpoint]:
     """Fit the assigned base and return a separate local numerical successor.
 
@@ -1183,16 +1184,24 @@ def fit_sample_checkpoint(
     never enter the returned shared result or replace the assigned base.
     A resumed fit starts a new bounded pass over the supplied view with the
     saved random streams. A step cap does not retain an unfinished iterator.
+    A trusted caller supplying an additional objective must identify its
+    implementation and fixed numerical settings with ``additional_objective_id``.
 
     Returns:
         The shareable fit result and a separate private sample checkpoint.
 
     Raises:
+        ValueError: If an additional objective is missing its compatibility identity.
         RuntimeError: If the fit does not produce a private boundary checkpoint.
     """
     _check_recipe(trusted_recipe, sample_view=True)
     _validate_sample_request(trusted_recipe, sample_scope, sample_view, ("train",))
     _require_manifest(model_manifest)
+    if (additional_objective is None) != (additional_objective_id is None) or (
+        additional_objective_id is not None
+        and (not isinstance(additional_objective_id, str) or not additional_objective_id.strip())
+    ):
+        raise ValueError("A checkpointed additional objective requires a compatibility identity")
     continuation = _SampleContinuation(
         previous,
         _hash(
@@ -1204,6 +1213,11 @@ def fit_sample_checkpoint(
                 "source_metadata": sample_scope.identity_sha256,
                 "device_type": device.split(":")[0],
                 "learning_rate": learning_rate,
+                **(
+                    {"additional_objective_id": additional_objective_id}
+                    if additional_objective_id is not None
+                    else {}
+                ),
             }
         ),
     )
