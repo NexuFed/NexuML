@@ -788,9 +788,9 @@ def test_sample_fit_enforces_declared_immutable_layer_buffers(request_args, monk
     else:
         result = local_fit(**request_args)
         assert torch.equal(result.updated_tensors[name], state[name])
-        altered = {**state, name: torch.tensor(3.0)}
+        request_args["initial_tensors"] = {**state, name: torch.tensor(3.0)}
         with pytest.raises(ValueError, match="must match the installed immutable model buffers"):
-            local_fit(**{**request_args, "initial_tensors": altered})
+            local_fit(**request_args)
     assert state[name] == 2
 
 
