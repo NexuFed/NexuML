@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Literal
+from collections.abc import Callable, Sized
+from typing import Literal, cast
 
 import lightning as L
 import torch
-from torch.utils.data import Subset, WeightedRandomSampler, random_split
+from torch.utils.data import Dataset, Subset, WeightedRandomSampler, random_split
 
 from nexuml.core.types import LoaderSpec
 from nexuml.data.dataset import NexuDataset
@@ -17,6 +18,7 @@ from nexuml.data.loaders import get_loader_backend
 logger = logging.getLogger(__name__)
 
 SampleSplit = Literal["train", "val", "test"]
+SampleViewTransform = Callable[[Dataset], Dataset]
 
 
 class NexuDataModule(L.LightningDataModule):
@@ -51,6 +53,7 @@ class NexuDataModule(L.LightningDataModule):
         self._test_ds: NexuDataset | Subset | None = None
         self.episode_schedule: EpisodeSchedule | None = None
         self.train_generator: torch.Generator | None = None
+        self.train_view_transform: SampleViewTransform | None = None
 
     def restrict_to_samples(self, split: SampleSplit, indices: tuple[int, ...]) -> None:
         """Bind an ordered split-relative view before making loaders.
@@ -166,9 +169,16 @@ class NexuDataModule(L.LightningDataModule):
             self.episode_schedule = build_episode_schedule(self._train_ds.meta, episode_sampling)
             order = [window for _, windows in self.episode_schedule.draws for window in windows]
             return self._loader(self._train_ds.take(order), split="train")
-        sampler = self._make_sampler(self._train_ds)
+        dataset: Dataset | None = self._train_ds
+        sampler = self._make_sampler(dataset)
+        if self.train_view_transform is not None:
+            assert dataset is not None
+            transformed = self.train_view_transform(dataset)
+            if not isinstance(transformed, Sized) or len(transformed) != len(cast(Sized, dataset)):
+                raise ValueError("A sample view transform cannot change the approved row count")
+            dataset = transformed
         return self._loader(
-            self._train_ds,
+            dataset,
             split="train",
             shuffle=self.loader_spec.shuffle_train and sampler is None,
             sampler=sampler,

@@ -17,6 +17,7 @@ import torch
 from safetensors.torch import load_file, save_file
 from tensordict import TensorDict
 from test_local_fit import recipe
+from torch.utils.data import Dataset, Subset
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
@@ -95,6 +96,33 @@ def test_assignment_authority_is_checked_before_source_reads(request_args, view,
     with pytest.raises(ValueError, match=message):
         local_fit(**request_args)
     assert RowDataset.reads == []
+
+
+def test_sample_view_transform_preserves_assignment_and_changes_targets(request_args):
+    baseline = local_fit(**request_args)
+    baseline_reads = tuple(RowDataset.reads)
+    RowDataset.reads.clear()
+
+    class ZeroTargets(Dataset):
+        def __init__(self, view):
+            self.view = view
+
+        def __len__(self):
+            return len(self.view)
+
+        def __getitem__(self, index):
+            features, labels = self.view[index]
+            return features, {"action": torch.zeros_like(labels["action"])}
+
+    changed = local_fit(**request_args, sample_view_transform=ZeroTargets)
+    assert tuple(RowDataset.reads) == baseline_reads
+    assert set(baseline_reads) == set(request_args["sample_view"].indices)
+    assert changed.metrics["consumed_samples"] == baseline.metrics["consumed_samples"]
+    assert (
+        changed.provenance["updated_tensor_sha256"] != baseline.provenance["updated_tensor_sha256"]
+    )
+    with pytest.raises(ValueError, match="cannot change the approved row count"):
+        local_fit(**request_args, sample_view_transform=lambda view: Subset(view, [0]))
 
 
 def test_invalid_assignment_digest_duplicates_and_out_of_range(request_args):

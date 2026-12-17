@@ -32,7 +32,7 @@ from nexuml.core.post_train_layer import PostTrainFitLayer
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
 from nexuml.data.episode_sampling import EpisodeSchedule
-from nexuml.data.module import SampleSplit
+from nexuml.data.module import SampleSplit, SampleViewTransform
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
     SceneTaskSampling,
@@ -1004,6 +1004,7 @@ def local_fit(
     environment_sampling: EnvironmentSamplingSpec | None = None,
     additional_objective: AdditionalObjective | None = None,
     sample_optimizer: SampleOptimizerHistory | None = None,
+    sample_view_transform: SampleViewTransform | None = None,
     _sample_continuation: _SampleContinuation | None = None,
     _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
@@ -1024,6 +1025,8 @@ def local_fit(
     Explicit ``batch_size`` and ``learning_rate`` replace recipe defaults.
     ``sampler_seed`` can set sample-loader randomness independently of ``seed``.
     A trusted ``additional_objective`` may contribute a differentiable scalar loss.
+    A trusted ``sample_view_transform`` wraps only the authorized training rows.
+    It must preserve their count and position and is not part of private recovery.
     Pass ``sample_optimizer`` to retain only optimizer slots and group settings
     after a successful fit. The caller still assigns the model, view and seeds.
     A resumed optimizer retains its current rate; any explicit rate must
@@ -1047,6 +1050,12 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if sample_view_transform is not None and (
+        not callable(sample_view_transform) or not samples or interactive or _sample_continuation
+    ):
+        raise ValueError(
+            "Sample view transforms require a bounded sample fit without private state"
+        )
     if sample_optimizer is not None and (not samples or interactive or _sample_continuation):
         raise ValueError(
             "Optimizer-only history requires a sample fit without a private checkpoint"
@@ -1150,6 +1159,7 @@ def local_fit(
             batch_size,
             learning_rate,
             sampler_seed,
+            sample_view_transform,
         )
 
 
@@ -1298,6 +1308,7 @@ def _fit_dataset(
     batch_size,
     learning_rate,
     sampler_seed,
+    sample_view_transform,
 ):
     if sample_view is not None:
         scheduler = trusted_recipe.training.scheduler
@@ -1390,6 +1401,7 @@ def _fit_dataset(
             module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
             session.data_module.train_generator = torch.Generator().manual_seed(loader_seed)
+            session.data_module.train_view_transform = sample_view_transform
         if sample_view is None:
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
