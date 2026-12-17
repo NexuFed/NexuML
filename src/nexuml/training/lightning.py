@@ -1312,29 +1312,6 @@ def resolve_preprocessing_path(scenario: ScenarioSpec) -> Path:
     )
 
 
-def _offline_policy(pipeline: CompiledPipeline) -> CompiledPolicy | None:
-    """Assemble a policy only when its checkpoint owns the full inference state.
-
-    Returns:
-        The complete offline policy, or None for an ordinary model pipeline.
-
-    Raises:
-        ValueError: If the offline action adapter has unowned checkpoint state.
-    """
-    config = pipeline.resolved_config
-    if config.interaction is None or config.policy is None:
-        return None
-    policy = CompiledPolicy.from_pipeline(pipeline)
-    # Offline checkpoints own only the pipeline, not action-adapter state.
-    adapter = policy.action_adapter
-    if list(adapter.parameters()) or list(adapter.buffers()) or adapter.state_dict():
-        raise ValueError(
-            "Offline policy training requires a stateless action adapter; "
-            "adapter parameters/buffers have no checkpoint owner"
-        )
-    return policy
-
-
 def create_runtime_artifacts(
     scenario: ScenarioSpec,
     apply_selective_checkpoint: bool = True,
@@ -1389,7 +1366,7 @@ def create_runtime_artifacts(
                 raise ValueError(f"Dataset input {key!r} does not match the approved shape")
         hydrated_scenario = scenario
     pipeline = compile(hydrated_scenario)
-    policy = _offline_policy(pipeline)
+    policy = CompiledPolicy.from_offline_pipeline(pipeline)
 
     load_report = None
     if (
@@ -1415,7 +1392,10 @@ def create_runtime_artifacts(
 
     runtime_metadata: dict[str, Any] = {"load_report": load_report or {}}
     lightning_module = NexuLightningModule(
-        pipeline, scenario=hydrated_scenario, visualize_evaluation=sample_view is None
+        pipeline,
+        scenario=hydrated_scenario,
+        runtime_metadata=runtime_metadata,
+        visualize_evaluation=sample_view is None,
     )
     auto_result = _resolve_auto_batch_size_if_needed(
         scenario=hydrated_scenario,
@@ -1423,12 +1403,7 @@ def create_runtime_artifacts(
     )
     if auto_result is not None:
         data_module, auto_metadata = auto_result
-        runtime_metadata["auto_batch_size"] = auto_metadata
-    lightning_module = NexuLightningModule(
-        pipeline,
-        scenario=hydrated_scenario,
-        runtime_metadata=runtime_metadata,
-    )
+        lightning_module.hparams["runtime_metadata"]["auto_batch_size"] = auto_metadata
     return RuntimeArtifacts(
         pipeline=pipeline,
         lightning_module=lightning_module,
@@ -1644,7 +1619,7 @@ def create_runtime_artifacts_from_trainer_checkpoint(
         return RuntimeArtifacts(module.pipeline, module, None, None, module.policy)
     if require_policy:
         pipeline = compile(restored_scenario, restore_policy=True)
-        policy = _offline_policy(pipeline)
+        policy = CompiledPolicy.from_offline_pipeline(pipeline)
         module = NexuLightningModule.load_from_checkpoint(
             checkpoint_path, pipeline=pipeline, scenario=restored_scenario, strict=True
         )

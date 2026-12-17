@@ -107,6 +107,28 @@ class CompiledPolicy(nn.Module):
             cls._build_processor(scenario.policy, contract),
         )
 
+    @classmethod
+    def from_offline_pipeline(cls, pipeline: CompiledPipeline) -> "CompiledPolicy | None":
+        """Assemble a policy from an offline pipeline.
+
+        Returns:
+            The policy, or None for a pipeline without policy declarations.
+
+        Raises:
+            ValueError: If policy assembly fails or the action adapter has unowned state.
+        """
+        config = pipeline.resolved_config
+        if config.interaction is None or config.policy is None:
+            return None
+        policy = cls.from_pipeline(pipeline)
+        adapter = policy.action_adapter
+        if list(adapter.parameters()) or list(adapter.buffers()) or adapter.state_dict():
+            raise ValueError(
+                "Offline policy training requires a stateless action adapter; "
+                "adapter parameters/buffers have no checkpoint owner"
+            )
+        return policy
+
     @staticmethod
     def _build_processor(spec: PolicySpec, contract: InteractionContract) -> nn.Module | None:
         processor = None

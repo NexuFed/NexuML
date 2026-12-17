@@ -271,7 +271,9 @@ def local_fit_manifest(
         if scope == "actor" and isinstance(trusted_recipe.training, TrainingSpec):
             _remove_dataset_objective(pipeline, trusted_recipe.training)
         model = CompiledPolicy.from_pipeline(pipeline) if scope == "actor" else pipeline
-    return _model_manifest(model, initial_tensors, trainable_names)
+    return _model_manifest(
+        model, initial_tensors, trainable_names, sample_view=sample_scope is not None
+    )
 
 
 def _remove_dataset_objective(pipeline, training):
@@ -427,7 +429,7 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
         raise ValueError("Interactive local fit requires typed single-actor physical semantics")
 
 
-def _model_manifest(model, initial_tensors, trainable_names):
+def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=False):
     actor = isinstance(model, CompiledPolicy)
     pipeline = model.pipeline if actor else model
     config = pipeline.resolved_config
@@ -438,7 +440,7 @@ def _model_manifest(model, initial_tensors, trainable_names):
     if set(state) - (parameters.keys() | buffers.keys()):
         raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
-    if (actor or config.data.loader.episode_sampling is not None) and (
+    if (actor or sample_view or config.data.loader.episode_sampling is not None) and (
         _state_hash({name: initial_tensors[name] for name in persistent_buffers})
         != _state_hash({name: state[name] for name in persistent_buffers})
     ):
@@ -1314,7 +1316,7 @@ def _fit_dataset(
         )
         if sample_view is not None:
             _check_sample_pipeline(session.pipeline)
-            actual = _model_manifest(session.pipeline, state, trainable_names)
+            actual = _model_manifest(session.pipeline, state, trainable_names, sample_view=True)
             if actual != expected:
                 raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(pipeline_state, strict=True)
@@ -1525,7 +1527,7 @@ def evaluate_view(
             _sample_view=view,
             _sample_scope=sample_scope,
         )
-        if _model_manifest(session.pipeline, base, trainable_names) != expected:
+        if _model_manifest(session.pipeline, base, trainable_names, sample_view=True) != expected:
             raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(base, strict=True)
         data_module = session.data_module

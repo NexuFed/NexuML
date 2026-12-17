@@ -174,6 +174,8 @@ class _SampleContinuation(L.Callback):
                 pl_module.pipeline, optimizer
             ):
                 raise ValueError("Private sample tensors or parameter order differ")
+            if tuple(sorted(state["optimizer"]["state"])) != state["optimizer_slot_ids"]:
+                raise ValueError("Private sample optimizer slot inventory differs")
             _validate_optimizer_state(optimizer, state["optimizer"])
             if not config.scheduler.state_dict().keys() <= state["scheduler"].keys():
                 raise ValueError("Incomplete private scheduler state")
@@ -188,8 +190,10 @@ class _SampleContinuation(L.Callback):
         (optimizer,) = trainer.optimizers
         (config,) = trainer.lr_scheduler_configs
         device = trainer.strategy.root_device
+        optimizer_state = optimizer.state_dict()
         state = {
-            "optimizer": optimizer.state_dict(),
+            "optimizer": optimizer_state,
+            "optimizer_slot_ids": tuple(sorted(optimizer_state["state"])),
             "parameter_order": _parameter_order(pl_module.pipeline, optimizer),
             "scheduler": config.scheduler.state_dict(),
             "sampler_rng": trainer.datamodule.train_generator.get_state(),

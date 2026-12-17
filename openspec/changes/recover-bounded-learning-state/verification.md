@@ -100,3 +100,18 @@ slots. Simulator initialization no longer overwrites learner RNG; missing
 or incompatible slots fail before a collector opens. All 153 CPU tests in
 the wider gate still pass (`/tmp/opencode/n255-private-rng.dLgRUX/pytest.log`).
 SITE custody needs separate evidence.
+## Recovery and export review
+
+The sample and interactive checkpoints record the exact optimizer slots
+that were initialized. Removing one complete slot and its tensor bytes is
+rejected before optimizer restore, while a legitimately untouched parameter
+can still have no slot. Fresh-process continuation tests reproduce the
+warm successors and scheduler state.
+
+Sample fitting and held-out evaluation compare incoming immutable buffers
+to the installed pipeline. Held-out sample evaluation also retains the
+existing visualization suppression when building the runtime. Offline
+policy restoration shares policy assembly with training without importing
+Lightning into inference packages. The recovery, categorical and grouped
+inference, and LeRobot regression selection passed 310 tests with three
+skipped hardware cases.

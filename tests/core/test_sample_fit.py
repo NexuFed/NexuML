@@ -284,9 +284,11 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     precision = torch.get_float32_matmul_precision()
     predictions = []
     evaluation_precisions = []
+    evaluation_visualization = []
     original_eval = NexuLightningModule._run_eval_batch
 
     def observe_prediction(module, x, y):
+        evaluation_visualization.append(module.visualize_evaluation)
         evaluation_precisions.append(torch.get_float32_matmul_precision())
         predictions.append(x["prediction"].detach().clone())
         original_eval(module, x, y)
@@ -306,6 +308,7 @@ def test_snapshot_metrics_match_direct_test_and_do_not_advance_rng(
     assert result.provenance["base"] == manifest["base"]
     assert fitted.provenance["matmul_precision"] == "highest"
     assert set(evaluation_precisions) == {"highest"}
+    assert evaluation_visualization and not any(evaluation_visualization)
     assert torch.get_float32_matmul_precision() == precision
     assert random.getstate() == python_rng
     np.testing.assert_equal(np.random.get_state(), numpy_rng)
@@ -693,6 +696,17 @@ store.stage(successor, expected_previous=previous)
             **next_args,
             previous=replace(checkpoint, tensors={**checkpoint.tensors, "unused": torch.empty(0)}),
         )
+    tensors = dict(checkpoint.tensors)
+    state = {key: _unpack(value, tensors) for key, value in checkpoint.state.items()}
+    slots = state["optimizer"]["state"]
+    assert len(slots) > 1
+    del slots[next(iter(slots))]
+    damaged = {}
+    state = {key: _pack(value, damaged) for key, value in state.items()}
+    with pytest.raises(ValueError, match="Invalid private sample numerical state"):
+        fit_sample_checkpoint(
+            **next_args, previous=replace(checkpoint, state=state, tensors=damaged)
+        )
 
     committed = store.load(candidate)
     assert (committed.epochs, committed.steps) == (successor.epochs, successor.steps)
@@ -770,6 +784,9 @@ def test_sample_fit_enforces_declared_immutable_layer_buffers(request_args, monk
     else:
         result = local_fit(**request_args)
         assert torch.equal(result.updated_tensors[name], state[name])
+        altered = {**state, name: torch.tensor(3.0)}
+        with pytest.raises(ValueError, match="must match the installed immutable model buffers"):
+            local_fit(**{**request_args, "initial_tensors": altered})
     assert state[name] == 2
 
 

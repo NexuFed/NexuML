@@ -233,7 +233,9 @@ save_file(result.updated_tensors, str(root / "restored.safetensors"))
             previous=checkpoint,
             selection=InteractiveContinuation(actor_optimizer=not actor_optimizer),
         )
-    saved["optimizers"]["critic"]["state"] = {}
+    slots = saved["optimizers"]["critic"]["state"]
+    assert len(slots) > 1
+    del slots[next(iter(slots))]
     damaged = {}
     state = {key: _pack(value, damaged) for key, value in saved.items()}
     with pytest.raises(ValueError, match="Invalid private interactive numerical state"):

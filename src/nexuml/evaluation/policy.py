@@ -151,12 +151,11 @@ def load_offline_policy(
     """
     from nexuml.core.compiler import compile
     from nexuml.core.types import TrainingSpec
-    from nexuml.training.lightning import _offline_policy
 
     if not isinstance(scenario.training, TrainingSpec):
         raise ValueError("Offline policy restoration requires a supervised scenario")
     pipeline = compile(scenario, restore_policy=True)
-    policy = _offline_policy(pipeline)
+    policy = CompiledPolicy.from_offline_pipeline(pipeline)
     if policy is None:
         raise ValueError("Offline restoration requires a complete policy definition")
     if policy.processor is not None and policy.processor.state_dict():

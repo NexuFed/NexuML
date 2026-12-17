@@ -96,6 +96,7 @@ class _InteractiveCheckpoint(L.Callback):
                 tensors
                 or state["parameter_order"] != self.order
                 or state["optimizers"].keys() != self.optimizers.keys()
+                or state["optimizer_slot_ids"].keys() != self.optimizers.keys()
                 or state["schedulers"].keys() != self.schedulers.keys()
                 or state["progress"].keys() != self.progress.keys()
                 or any(type(n) is not int or n < 1 for n in state["progress"].values())
@@ -106,6 +107,8 @@ class _InteractiveCheckpoint(L.Callback):
             for role, optimizer in self.optimizers.items():
                 fresh_lrs = [group["lr"] for group in optimizer.param_groups]
                 saved = state["optimizers"][role]
+                if tuple(sorted(saved["state"])) != state["optimizer_slot_ids"][role]:
+                    raise ValueError("Private interactive optimizer slot inventory differs")
                 pl_module.algorithm.validate_continuation_optimizer(optimizer, saved)
                 optimizer.load_state_dict(saved)
                 if role not in self.schedulers:
@@ -124,9 +127,13 @@ class _InteractiveCheckpoint(L.Callback):
             raise ValueError("Invalid private interactive numerical state") from error
 
     def on_train_end(self, trainer, pl_module):
+        optimizers = {role: opt.state_dict() for role, opt in self.optimizers.items()}
         state = {
             "parameter_order": self.order,
-            "optimizers": {role: opt.state_dict() for role, opt in self.optimizers.items()},
+            "optimizers": optimizers,
+            "optimizer_slot_ids": {
+                role: tuple(sorted(snapshot["state"])) for role, snapshot in optimizers.items()
+            },
             "schedulers": {
                 role: (
                     scheduler.state_dict(),
