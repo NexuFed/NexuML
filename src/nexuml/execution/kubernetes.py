@@ -99,22 +99,22 @@ def _access(api: Any, execution: Any, budget: DiscoveryBudget) -> bool | None:
 
     group, version = execution.api_version.split("/")
     result = client.AuthorizationV1Api(api).create_self_subject_access_review(
-        body={
-            "apiVersion": "authorization.k8s.io/v1",
-            "kind": "SelfSubjectAccessReview",
-            "spec": {
-                "resourceAttributes": {
-                    "group": group,
-                    "version": version,
-                    "namespace": execution.namespace,
-                    "resource": execution.plural,
-                    "verb": "create",
-                }
-            },
-        },
+        body=client.V1SelfSubjectAccessReview(
+            api_version="authorization.k8s.io/v1",
+            kind="SelfSubjectAccessReview",
+            spec=client.V1SelfSubjectAccessReviewSpec(
+                resource_attributes=client.V1ResourceAttributes(
+                    group=group,
+                    version=version,
+                    namespace=execution.namespace,
+                    resource=execution.plural,
+                    verb="create",
+                )
+            ),
+        ),
         _request_timeout=_timeout(budget),
     )
-    return result.status.allowed
+    return result.status.allowed if result.status is not None else None
 
 
 def _create(
@@ -122,13 +122,7 @@ def _create(
 ) -> Any:
     from kubernetes import client
 
-    options = {"_request_timeout": _timeout(budget)}
-    if dry_run:
-        options["dry_run"] = "All"
-    if execution.resource_kind == "Job":
-        return client.BatchV1Api(api).create_namespaced_job(
-            execution.namespace, manifest, **options
-        )
+    # Submit the reviewed dictionary intact, including Job fields newer than the client model.
     group, version = execution.api_version.split("/")
     return client.CustomObjectsApi(api).create_namespaced_custom_object(
         group,
@@ -136,7 +130,8 @@ def _create(
         execution.namespace,
         execution.plural,
         manifest,
-        **options,
+        dry_run="All" if dry_run else None,
+        _request_timeout=_timeout(budget),
     )
 
 
@@ -261,6 +256,8 @@ def _ray_candidates(api: Any, context: str, namespace: str, budget: DiscoveryBud
         limit=budget.limit,
         _request_timeout=_timeout(budget),
     )
+    if not isinstance(result, dict):
+        raise ExecutionError("KubeRay discovery expected a resource list object.")
     return {
         "ray_clusters": [
             {"name": item["metadata"]["name"], "context": context, "namespace": namespace}
@@ -319,18 +316,12 @@ def _discover(
         units={"cpu": "cores", "memory": "bytes", "pods": "pod slots"},
     )
     try:
-        resources = api.call_api(
-            "/apis/" + execution.api_version,
-            "GET",
-            response_type="object",
-            auth_settings=["BearerToken"],
-            _return_http_data_only=True,
-            _request_timeout=_timeout(budget),
+        group, version = execution.api_version.split("/")
+        resources = client.CustomObjectsApi(api).get_api_resources(
+            group, version, _request_timeout=_timeout(budget)
         )
         snapshot.reachable = True
-        snapshot.api_supported = any(
-            item["name"] == execution.plural for item in resources["resources"]
-        )
+        snapshot.api_supported = any(item.name == execution.plural for item in resources.resources)
         if not snapshot.api_supported:
             snapshot.diagnostics.append(
                 f"Selected cluster does not serve {execution.resource_kind}."
@@ -726,7 +717,9 @@ def _native(action: str, execution: Any, payload: dict, budget: DiscoveryBudget)
         state = native_status(resource)
         if state in {"succeeded", "failed"}:
             return {"native_reference": reference.model_dump(), "status": state}
-        options = {"preconditions": {"uid": reference.uid}, "propagationPolicy": "Foreground"}
+        options = client.V1DeleteOptions(
+            preconditions=client.V1Preconditions(uid=reference.uid), propagation_policy="Foreground"
+        )
         if execution.resource_kind == "Job":
             client.BatchV1Api(api).delete_namespaced_job(
                 reference.name, execution.namespace, body=options, _request_timeout=_timeout(budget)

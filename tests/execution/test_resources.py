@@ -219,13 +219,15 @@ def test_selected_kubernetes_context_and_forbidden_reads(monkeypatch):
     monkeypatch.setattr(
         client,
         "CustomObjectsApi",
-        lambda _: SimpleNamespace(list_namespaced_custom_object=forbidden),
+        lambda _: SimpleNamespace(
+            get_api_resources=lambda *_, **__: SimpleNamespace(
+                resources=[SimpleNamespace(name="trainjobs")]
+            ),
+            list_namespaced_custom_object=forbidden,
+        ),
     )
     monkeypatch.setattr(native, "_access", lambda *args: True)
-    api = SimpleNamespace(
-        call_api=lambda *args, **kwargs: {"resources": [{"name": "trainjobs"}]},
-        sanitize_for_serialization=lambda value: value,
-    )
+    api = SimpleNamespace(sanitize_for_serialization=lambda value: value)
     snapshot = ResourceSnapshot.model_validate(
         native._discover(
             api, PyTorchJobExecution(context="two"), "two", resources.DiscoveryBudget(), {}
@@ -277,10 +279,16 @@ def test_unselected_multi_role_fit_stays_unknown_but_role_fits_are_reported(monk
     monkeypatch.setattr(
         native, "_ray_candidates", lambda *args: {"ray_clusters": [], "diagnostics": []}
     )
-    api = SimpleNamespace(
-        call_api=lambda *_, **__: {"resources": [{"name": "rayjobs"}]},
-        sanitize_for_serialization=lambda value: value,
+    monkeypatch.setattr(
+        client,
+        "CustomObjectsApi",
+        lambda _: SimpleNamespace(
+            get_api_resources=lambda *_, **__: SimpleNamespace(
+                resources=[SimpleNamespace(name="rayjobs")]
+            )
+        ),
     )
+    api = SimpleNamespace(sanitize_for_serialization=lambda value: value)
     result = native._discover(
         api,
         RayJobExecution(context="selected"),
@@ -288,6 +296,7 @@ def test_unselected_multi_role_fit_stays_unknown_but_role_fits_are_reported(monk
         resources.DiscoveryBudget(),
         {"manifest": manifest},
     )
+    assert result["api_supported"] is True
     assert result["allocatable"]["cpu"] == 8
     assert result["unallocated"]["cpu"] == 8
     assert result["matching_nodes"] is None and result["nodes"][0]["eligible"] is None

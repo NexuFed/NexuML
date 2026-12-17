@@ -887,7 +887,8 @@ def log_evaluation_media(
         for path in [*paths.values(), metadata_path]:
             log_artifact(logger_obj, path, artifact_path="evaluation")
         if writers:
-            from tensorboard.compat.proto.summary_pb2 import Summary
+            # Protobuf creates Summary at import time from its descriptor.
+            from tensorboard.compat.proto.summary_pb2 import Summary  # ty: ignore[missing-module-member]
 
             height, width = frames[0].shape[:2]
             summary = Summary(
