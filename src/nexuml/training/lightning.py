@@ -75,6 +75,7 @@ class NexuLightningModule(L.LightningModule):
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
         self.sample_optimizer: SampleOptimizerHistory | None = None
+        self.sample_optimizer_step_cap: int | None = None
         self.capture_batch_losses = False
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
@@ -253,6 +254,11 @@ class NexuLightningModule(L.LightningModule):
             self.sample_optimizer.restore(self.pipeline, optimizer)
         scheduler = self.pipeline.create_scheduler(optimizer)
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
+
+    def lr_scheduler_step(self, scheduler, metric):
+        # A capped optimizer boundary has no next epoch to schedule.
+        if self.global_step != self.sample_optimizer_step_cap:
+            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         self.fit_device = str(self.device)

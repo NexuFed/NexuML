@@ -549,6 +549,18 @@ def test_optimizer_only_fit_keeps_moments_and_resets_scheduler(request_args):
     assert wrong_order.state_dict is previous
 
 
+def test_optimizer_history_stops_at_step_cap_before_epoch_tick(request_args):
+    _configure_continuation(request_args, "AdamW")
+    history = SampleOptimizerHistory()
+    request_args["budget"] = {"epochs": 2, "steps": 2}
+    fit = local_fit(**request_args, sample_optimizer=history)
+    assert history.state_dict is not None
+    assert fit.provenance["stop_reason"] == "step_limit"
+    assert (
+        history.state_dict["param_groups"][0]["lr"] == fit.provenance["lr_changes"][0]["rates"][0]
+    )
+
+
 def test_segmented_sample_fit_matches_uninterrupted_epochs(request_args):
     _configure_continuation(request_args, "AdamW")
     recipe = request_args["trusted_recipe"]

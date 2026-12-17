@@ -1375,6 +1375,8 @@ def _fit_dataset(
         assert isinstance(module, NexuLightningModule)
         module.additional_objective = additional_objective
         module.sample_optimizer = sample_optimizer
+        if sample_optimizer is not None:
+            module.sample_optimizer_step_cap = budget.get("steps")
         if sample_view is not None:
             module.capture_batch_losses = True
             loader_seed = seed if sampler_seed is None else sampler_seed
