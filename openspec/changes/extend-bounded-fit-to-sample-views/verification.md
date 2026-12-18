@@ -158,3 +158,23 @@ and updated tensor digest (`21e50193208c…`) in two steps. The original
 root was removed before the relocated fit. An invalid source revision
 was rejected before reading a sample. Both source cases used fresh
 NexuML and bundled Library wheels with no federation package installed.
+
+The final generic CUDA 12.8 and 13.2 dependency dry runs each resolved
+237 packages on CPython 3.13. The CUDA 13.0 Isaac Dockerfile path
+resolved 339 on CPython 3.12 using the declared package index for its
+converter. The generic path disables development sources; the robotics
+path retains that package index. Both Dockerfiles record installed
+inventories and do not consume the workspace lock. These resolver checks
+are separate from the wheel import checks and the installed Isaac
+reference on the existing compatible image.
+
+Fresh learner wheels passed 366 installed tests across Isaac process
+and runtime, independent policy CLI, policy evaluation CLI, scene
+sampling and environment job scope on CPython 3.12.16 with Torch
+`2.11.0+cu130`, CUDA hidden and no federation package installed. See the
+[episode snapshot](../support-weighted-episode-views/verification.md#installed-so-101-push-snapshot-and-mixed-view-regression),
+[supplied lane plan](../support-weighted-environment-fits/verification.md#installed-20-lane-snapshot-boundary)
+and [private-state checks](../recover-bounded-learning-state/verification.md)
+for capped work, seed/snapshot behavior, independent reload and resource
+release. The consuming NexuFL client runs on the same public numerical
+boundary; the separate `rg/clean_robotics` worktree was not used.

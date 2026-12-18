@@ -56,7 +56,35 @@ Separate native processes received SIGINT immediately after allocating the
 environment and after the first real transition. Both ran the device
 settlement hook, returned exit code `1` without a fit result, and released
 the GPU to `44 MiB` idle without a forced container stop. Interruption
-during native close itself remains unqualified.
+during native close itself remains unqualified. The close failure control
+injects a failed Kit close in the process fixture and verifies that the
+original failure is preserved and the scope resets. The installed
+runtime/process gates also rechecked SIGTERM environment and logger
+unwind, before the owning process closes the app.
+
+## Installed 20-lane snapshot boundary
+
+Independent isolated processes used NexuML `86ff005e` and the
+NexuLibrary `8072e2b` reference wheels on Isaac Sim 6.2.0 / Isaac Lab
+3.0.0, RTX 4080 SUPER, with no federation packages. The first
+`local_fit_manifest` and `local_fit` call loaded actor `f05a00e18f32…`
+and returned `196f90c25913…`. The second call accepted that result as a
+different base and returned `1d5dbb51af65…`. Both calls supplied
+`EnvironmentSamplingSpec(unit="transition", planned_lanes=...)` and
+`budget={"frames": 2560}`; neither supplied a global version. The
+pick/place and push rotations realized `2048/256/256` on their
+respective primary/secondary goals, in one 128-step rollout and 40
+optimizer steps per fit. The [installed NexuFL three-client run](
+https://github.com/NexuFed/NexuFL/blob/2f10e52b/openspec/changes/federate-environment-workloads/verification.md#installed-three-client-local-ppo)
+exercised the same API and all three rotations, including stack.
+The existing scene and local-fit tests retain rounded, infeasible,
+zero-slot, reset and unequal-duration controls.
+
+A third process strictly loaded the second full actor. Its per-goal
+returns were `0.066870` pick/place, `6.060249` push and `0.121588` stack;
+each goal had 0/1 successes and 1/1 native truncations. The owned container
+exited zero and was removed. These runs exercise fit, reload and release;
+they do not establish deterministic CUDA continuation or policy gain.
 
 ## Exclusive-goal control
 

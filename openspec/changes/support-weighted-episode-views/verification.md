@@ -67,3 +67,33 @@ The approved statistics bind the recipe and stay constant as private
 episode grants change. Omitting them keeps training-cohort normalization.
 Two disjoint video fixture views compiled the same bounded model contract;
 the ordinary immutable-buffer check still rejected changed normalization.
+
+## Installed SO-101 push snapshot and mixed-view regression
+
+The public NexuLibrary `push_bc.build(source)` wheel ran with NexuML
+`86ff005e` on CPU, without NexuFL or Isaac during FIT. An authorized
+training-only owner view held 14 episodes and 1,369 windows. The
+`local_fit_manifest` and `local_fit(..., budget={"steps": 2})` calls
+returned complete pipeline state after 16 distinct push windows with
+zero partial draws. Only
+`stages.Actor.00_LatentRegressionHead.head.0.weight` changed. A fresh
+process restored every pipeline tensor and compared all other tensors
+bitwise to the frozen base.
+
+A separate isolated process with the two learner wheels, the reference
+wheel and no federation packages loaded that same snapshot
+(`b53e2c3a890cf8e84f202c0eb108b6bc2e6b68b14c6b6c1aaa3fad5b72e5a7db`)
+with `load_offline_policy` and an unavailable recording root. On an RTX
+4080 SUPER, Isaac held-out evaluation returned `0.008424` pick/place,
+`7.262782` push and `0.008872` stack, with 0/1 successes and 1/1
+truncations on each goal. The owned runtime exited zero and was removed.
+
+The unweighted, capped and held-out-read guards use the fixture tests
+above and the installed bounded episode isolation tests. The separate
+[264-episode recorded comparison](
+https://github.com/NexuFed/NexuFL/blob/2f10e52b/openspec/changes/federate-episode-workloads/verification.md#native-multitask-bc-cohort-and-controls)
+compared exclusive and rotated 80/10/10 views at seeds 143/149 on
+disjoint training owners and separate validation/test capture groups.
+Both arms consumed 1,600 windows per task per round. Each exclusive
+first-round endpoint matched its independent local fit. Those historical
+mixed-view results do not extend the installed push-only example.
