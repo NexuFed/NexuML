@@ -47,6 +47,28 @@ named runs and retains its existing storage configuration. A supervised
 CPU fit also wrote actual TensorBoard events under its custom relative
 directory inside the run folder.
 
+The freshly converted five-episode dataset was also used directly by ACT:
+8 → 16 optimizer steps, with no Isaac imports in the instrumented resume,
+three paced Viser episodes, and a separate 0/3 Arena score on starts 166–168.
+The [development receipts](#operator-receipts) below remain the source for
+previously successful exports. These bounded named-run receipts are under
+`/mnt/juicefs/NexuML/experiments/robotics-d11.hlfZOo`. Package digests match
+both `source_package.json` and `evaluation-episodes.json`.
+
+| Named-run verification | Actual fit and development score | MLflow evaluation run |
+|---|---|---|
+| SO-101 ACT, fresh conversion | 8 → 16 steps; 0/3 | `752d90811b4b4e7e9d0f556d19253162` |
+| SO-101 SAC | 2,048 frames, 96 optimizer steps; 0/3 | `62d5923714d44404850ca2785c015d75` |
+| SO-101 TD3 | 2,048 frames, 48 optimizer steps; 0/3 | `cbb56291be794a8899c668aaa80f020e` |
+| SO-101 visual PPO from scratch | 4,096 frames, 64 optimizer steps; 0/3 | `f5b7b288704f4f03abfdd7ce4a21df21` |
+| SO-101 Diffusion | 8 steps; 0/3. First scoring attempt timed out; retry completed all three starts. | `55213fc561964d7eabbb44a7e4ec0d23` |
+| G1 velocity PPO | 4,096 frames, 64 optimizer steps; three falls on starts 11000–11002. Mean trajectory error: 0.745 m/s linear, 2.502 rad/s yaw. | `07694c8cde6543aa84da206ee95b1774` |
+
+The G1 run used the same staged 29-DoF USD as the earlier reference
+(`a7a2bab76981d19a1d76adecdfffec9b52afa34df9ba8e288ccedf410d3ce6bd`).
+These results check the CLI handoff and preserve the failures; they do not
+supersede the prior scores or change D9.
+
 ### Studio wheel installation
 
 NexuML `cf2f1df2` changes the smoke install to the published `studio` extra.
