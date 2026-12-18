@@ -41,11 +41,21 @@ mismatches without downloading the large weights.
 
 Independent review found that Lightning subprocess ranks could claim the
 same directory and that Ray Train would have checked the submitter's
-filesystem. A two-rank CPU CLI fit now confirms one owner, one shared
-checkpoint operation and one exported package. Direct Ray Train rejects
-named runs and retains its existing storage configuration. A supervised
-CPU fit also wrote actual TensorBoard events under its custom relative
-directory inside the run folder.
+filesystem. A two-rank CPU CLI fit and resume (6 → 12 optimizer steps)
+confirmed one owner, an intact original policy, a distinct resumed policy,
+and one MLflow run per launch with the continuation linked to its parent.
+Direct Ray Train rejects named runs and retains its existing storage
+configuration. A supervised CPU fit also wrote real TensorBoard events
+under its custom relative directory inside the run folder.
+
+The independent follow-up found no material issues in the named-run
+ownership, resume, worker-side recipe staging, model input handling, or
+tutorial changes. The hosted static failure at `64cdedd8` was confined to
+optional values in two test modules; `a0c0975b` adds explicit assertions and
+[passed hosted static checks](https://github.com/NexuFed/NexuML/actions/runs/50399624502).
+The final local checks passed 309 affected NexuML tests and 45 subtests,
+336 NexuLibrary tests (321 robotics; 23 skipped), and 31 tests against an isolated
+install of the built tutorial wheel. The shared lock is unchanged.
 
 The freshly converted five-episode dataset was also used directly by ACT:
 8 → 16 optimizer steps, with no Isaac imports in the instrumented resume,
@@ -62,10 +72,30 @@ both `source_package.json` and `evaluation-episodes.json`.
 | SO-101 TD3 | 2,048 frames, 48 optimizer steps; 0/3 | `cbb56291be794a8899c668aaa80f020e` |
 | SO-101 visual PPO from scratch | 4,096 frames, 64 optimizer steps; 0/3 | `f5b7b288704f4f03abfdd7ce4a21df21` |
 | SO-101 Diffusion | 8 steps; 0/3. First scoring attempt timed out; retry completed all three starts. | `55213fc561964d7eabbb44a7e4ec0d23` |
+| SO-101 SmolVLA, fresh conversion | 2 steps, no Isaac imports in fitting; 0/3 on starts 166–168. | `39766fb187114942b468828f2dd07534` |
 | G1 velocity PPO | 4,096 frames, 64 optimizer steps; three falls on starts 11000–11002. Mean trajectory error: 0.745 m/s linear, 2.502 rad/s yaw. | `07694c8cde6543aa84da206ee95b1774` |
+
+The first SmolVLA fit wrote a step-2 checkpoint but timed out during export.
+The first standalone export then exposed an Isaac source dependency in its
+packaged actor. The adapter now exports directly from the fitted module or
+from an explicit checkpoint and keeps training-only imports outside the
+actor's package graph. The corrected fit used both staged snapshots with Hub
+offline mode enabled and exported in the normal training command. A separate
+`nexuml export` from `last.ckpt` matched its serialized model and action
+adapter digests, interaction contract and MLflow training run
+(`e3da6d67dada462b89e9bab51164b5ac`). The fitted policy package SHA-256 is
+`1f64d684f926eecac296fdf4b4f8ca78a0531b1fac471c542f0f5092e5fd50cf`.
+The separately reloaded packages matched exactly on instruction tokens,
+attention mask, state and action normalization buffers, and six decoded
+control ticks spanning a replan (horizon 50, stride four). The CPU probe
+used observation seed 91 and sampler seed 73 and imported no Isaac runtime.
+See `smolvla-live/processor-action-parity.log` in the named-run receipts.
 
 The G1 run used the same staged 29-DoF USD as the earlier reference
 (`a7a2bab76981d19a1d76adecdfffec9b52afa34df9ba8e288ccedf410d3ce6bd`).
+The CLI rejected a missing USD and missing SmolVLA snapshots before claiming
+either run directory. The fitted G1 and SmolVLA packages each played three
+complete paced episodes in separate loopback Viser processes at seed 91.
 These results check the CLI handoff and preserve the failures; they do not
 supersede the prior scores or change D9.
 
@@ -83,7 +113,7 @@ wheel digests are in `merge-readiness/studio` beside the qualification archive.
 ### Operator receipts
 
 The [private quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
-and [tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/87201de/tutorials/13_so101_arena_policy.md)
+and [tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/e97e183/tutorials/13_so101_arena_policy.md)
 describe distinct playback and evaluation starts. Raw commands, logs,
 resolved scenarios, checkpoints and package hashes are retained under the
 NexuLibrary [handoff evidence directory](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/implementation-handoff-checks.md),
@@ -261,7 +291,7 @@ and separated camera ACT. Train directly with `joint_reach/continuous.py`
 and `pick_lift_spaced/act.py`; the matching development scores use
 `joint_reach/evaluation.py` and `pick_lift_spaced/camera_evaluation.py`.
 Use `scripts/physical_ai_video.sh` for both offline ACT training commands
-as shown in the quickstart.
+if the worker needs the locked FFmpeg libraries, as shown in the quickstart.
 For each, save the printed checkpoint, policy
 digest and playback start, observe several whole episodes, then record the
 independent Arena run ID and measured successes from the same package.
