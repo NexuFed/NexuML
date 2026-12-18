@@ -51,3 +51,37 @@ Executable scenarios SHALL own experiment choices. NexuML, its public library an
 - **WHEN** the same exported policy is evaluated on validation and on an explicitly requested reserved suite
 - **THEN** each report has the correct task identity, revision, condition IDs, seeds, perturbations and episode budget, and the immutable policy is unchanged.
 - **AND** the default tutorial path uses development or validation starts and cannot consume reserved scoring starts accidentally.
+
+### Requirement: Operator-selected recipe inputs and run directory
+The existing scenario-file CLI SHALL accept typed recipe arguments with `--param` before constructing the scenario. It SHALL accept `--run-dir` for an explicitly named run's default output locations using existing log and artifact resolution, without changing input path resolution, enabling logging backends, or changing the behavior of calls that omit the new flags.
+
+#### Scenario: An operator selects a data path or learner
+- **WHEN** the operator passes ACT's `data_path` or joint reach's `algorithm` using `--param`
+- **THEN** the recipe binds that choice before reading dataset partitions or choosing the learner and batch geometry; the effective parameters are recorded.
+- **AND** unknown or invalid arguments fail with an actionable diagnostic before training, while `-O` remains available for independent settings on the built scenario.
+
+#### Scenario: An operator enables local logging for a named run
+- **WHEN** a new run is assigned `--run-dir` and TensorBoard or local MLflow is enabled
+- **THEN** enabled default logs, checkpoints and supported policy exports use that directory; TensorBoard defaults to `.experiments/tensorboard` under it, and custom relative destinations resolve under it.
+- **AND** explicitly absolute destinations and remote tracking URIs remain as configured; another run's files or configuration are not changed.
+
+#### Scenario: A run directory already holds results
+- **WHEN** a fresh launch targets a populated run directory, or two fresh launches attempt to claim the same run
+- **THEN** the conflicting launch fails without modifying existing results.
+- **AND** resume requires an explicit compatible trainer checkpoint, retains the saved run's lineage, and does not overwrite prior policy exports.
+
+### Requirement: Explicit recording and dataset handoff
+Collection and conversion SHALL remain separate from fitting. Conversion SHALL report the finalized dataset path and its partitions for use as a recipe input.
+
+#### Scenario: A recorded dataset is used from another directory
+- **WHEN** ACT training receives the exact path reported by conversion
+- **THEN** ACT reads the declared episode partitions from that path independently of the caller's working directory and fits without starting Isaac.
+- **AND** raw attempts, filtering and the independent scoring starts retain their original identities.
+
+### Requirement: Pinned resource fetching
+Recipes SHALL resolve locally available data, models and assets and report missing inputs before learning starts. `--fetch-missing` SHALL fetch only approved resources with a declared source and immutable revision, reusing supported loaders and caches without changing local reader behavior or substituting versions.
+
+#### Scenario: A SmolVLA snapshot is missing
+- **WHEN** the selected SmolVLA recipe's pinned policy or backbone/processor snapshot is missing
+- **THEN** the launch reports the missing input and a recovery action without downloading unless explicitly requested and approved.
+- **AND** an approved fetch obtains only the required pinned resources, verifies them before use, and records the local snapshot identities supplied to the existing loader. A subsequent run can use the verified local copies without another download.

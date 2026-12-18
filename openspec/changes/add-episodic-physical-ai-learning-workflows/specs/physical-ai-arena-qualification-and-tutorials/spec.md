@@ -110,3 +110,9 @@ The supported robotics workflows SHALL provide a reproducible path from a clean 
 #### Scenario: The software is reviewed while learning targets remain open
 - **WHEN** the maintained workflow matrix, clean installs, regression checks, headless and watched execution, artifact recovery and independent walkthrough have evidence
 - **THEN** reviewers can make a software merge decision separately from the required learned outcomes. Missing evidence, failed scores and conditional features stay visible with their actual status.
+
+#### Scenario: An operator switches from online PPO to offline ACT
+- **WHEN** the operator launches the two recipes through the same CLI from the same directory into named run directories
+- **THEN** both runs report what they will use and where outputs will go; ACT takes the converted dataset path while joint PPO requires none.
+- **AND** the completion output identifies the actual checkpoint, exported policy and tracking locations and gives copyable resume, paced play and independent score commands using the compatible task and evaluation recipe.
+- **AND** this handoff extends to all eight maintained workflows with their declared inputs and export adapters; it does not claim that a smoke fit meets learned-quality thresholds or that an experimental stage supports autonomous playback.

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
+import json
 import sys
 from dataclasses import dataclass, field
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable
+from typing import Any, Callable, Sequence, get_type_hints
+
+from pydantic import TypeAdapter, ValidationError
 
 from nexuml.core.types import ScenarioSpec, TuningSpec
 
@@ -165,7 +169,48 @@ def _tuning_spec(value: Any, path: Path) -> TuningSpec | None:
     raise TypeError(f"Tuning spec in {path} must be TuningSpec or dict, got {type(value).__name__}")
 
 
-def load_scenario_file(path: str | Path) -> LoadedScenarioFile:
+def _bind_parameters(
+    factory: Callable[..., ScenarioSpec], parameters: Sequence[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    signature = inspect.signature(factory)
+    hints = get_type_hints(factory, include_extras=True)
+    arguments: dict[str, Any] = {}
+    recorded: dict[str, Any] = {}
+    for argument in parameters:
+        name, separator, raw = argument.partition("=")
+        if not separator or not name:
+            raise ValueError("Expected --param NAME=VALUE")
+        parameter = signature.parameters.get(name)
+        if parameter is None or parameter.kind not in (
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            raise ValueError(f"Unknown scenario parameter {name!r}")
+        if name in arguments:
+            raise ValueError(f"Duplicate scenario parameter {name!r}")
+        if name not in hints:
+            raise ValueError(f"Scenario parameter {name!r} needs a type annotation")
+        adapter = TypeAdapter(hints[name])
+        try:
+            # Keep paths and numeric-looking string IDs literal. Structured or
+            # strictly typed values can use JSON when a string does not validate.
+            value = adapter.validate_python(raw)
+        except ValidationError:
+            try:
+                value = adapter.validate_python(json.loads(raw))
+            except ValueError:
+                raise ValueError(
+                    f"Invalid value for scenario parameter {name!r} (expected {hints[name]})"
+                ) from None
+        arguments[name] = value
+        recorded[name] = adapter.dump_python(value, mode="json")
+    signature.bind(**arguments)
+    return arguments, recorded
+
+
+def load_scenario_file(
+    path: str | Path, *, parameters: Sequence[str] = (), fetch_missing: bool = False
+) -> LoadedScenarioFile:
     """Load a trusted Python file exposing ``scenario() -> ScenarioSpec``.
 
     Returns:
@@ -188,11 +233,23 @@ def load_scenario_file(path: str | Path) -> LoadedScenarioFile:
     if not callable(scenario_fn):
         raise ValueError(f"Scenario file must define callable scenario(): {module_path}")
 
-    scenario = scenario_fn()
+    if any(argument.partition("=")[0] == "fetch_missing" for argument in parameters):
+        raise ValueError("Use --fetch-missing to request an approved resource download")
+    if fetch_missing and "fetch_missing" not in inspect.signature(scenario_fn).parameters:
+        raise ValueError("This scenario does not declare resources for --fetch-missing")
+    arguments, recorded = _bind_parameters(scenario_fn, parameters) if parameters else ({}, {})
+    if fetch_missing:
+        arguments["fetch_missing"] = True
+    scenario = scenario_fn(**arguments)
     if not isinstance(scenario, ScenarioSpec):
         raise TypeError(
             f"scenario() in {module_path} must return ScenarioSpec, got {type(scenario).__name__}"
         )
+    if recorded:
+        scenario.scenario_parameters = recorded
+    if scenario.policy_handoff is not None:
+        handoff = scenario.policy_handoff
+        handoff.evaluation_file = str((module_path.parent / handoff.evaluation_file).resolve())
 
     return LoadedScenarioFile(
         path=module_path,

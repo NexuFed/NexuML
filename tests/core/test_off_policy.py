@@ -113,6 +113,59 @@ def test_replay_resume_and_actor_export(tmp_path, factory, algorithm):
     torch.testing.assert_close(loaded(obs), policy(obs), rtol=0, atol=0)
 
 
+@pytest.mark.requires_optional("mlflow")
+def test_named_cli_resume_preserves_policy_and_tracking_lineage(tmp_path):
+    from hashlib import file_digest
+
+    from mlflow import MlflowClient
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text(
+        "from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_sac\n"
+        "from nexuml_library.reinforcement.algorithms.sac import SAC\n"
+        "from nexuml.core.types import LoggingSpec, MLflowSpec\n"
+        "def scenario(*, frames: int = 32):\n"
+        "    spec = pendulum_sac(frames, 16)\n"
+        "    spec.training.accelerator = 'cpu'\n"
+        "    spec.training.algorithm = SAC(capacity=40, batch_size=8, warmup_frames=16)\n"
+        "    spec.policy_evaluation.episodes = 0\n"
+        "    spec.logging = LoggingSpec(mlflow=MLflowSpec("
+        "tracking_uri='sqlite:.experiments/run.db', auto_nested_runs=False))\n"
+        "    return spec\n"
+    )
+    run = tmp_path / "named"
+    runner = CliRunner()
+    first = runner.invoke(
+        app,
+        ["train", "--scenario-file", str(recipe), "--param", "frames=32", "--run-dir", str(run)],
+    )
+    assert first.exit_code == 0, first.output
+    original = run / "policy/pipeline.package"
+    with original.open("rb") as stream:
+        original_digest = file_digest(stream, "sha256").hexdigest()
+
+    checkpoint = run / ".experiments/checkpoints/last.ckpt"
+    resumed = runner.invoke(
+        app, ["train", "--trainer-checkpoint", str(checkpoint), "-O", "training.total_frames=48"]
+    )
+    assert resumed.exit_code == 0, resumed.output
+    assert "Optimizer steps: 6" in resumed.output
+    assert len(list(run.glob("policy-resume-*/pipeline.package"))) == 1
+    with original.open("rb") as stream:
+        assert file_digest(stream, "sha256").hexdigest() == original_digest
+
+    client = MlflowClient(tracking_uri=f"sqlite:///{run / '.experiments/run.db'}")
+    experiment = client.get_experiment_by_name("NexuML")
+    runs = client.search_runs([experiment.experiment_id])
+    assert len(runs) == 2
+    child = next(run for run in runs if "mlflow.parentRunId" in run.data.tags)
+    parent = next(run for run in runs if run.info.run_id != child.info.run_id)
+    assert child.data.tags["mlflow.parentRunId"] == parent.info.run_id
+
+
 def test_seeded_td3_exploration_and_twin_target(tmp_path):
     scenario = pendulum_td3(32, 16)
     training = scenario.training

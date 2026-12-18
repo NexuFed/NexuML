@@ -11,6 +11,34 @@ The historical entries preserve their original counts and findings. The
 [original merge-review CI run](https://github.com/NexuFed/NexuML/actions/runs/50013135980)
 passed static analysis and Isaac but failed both Studio installation jobs.
 
+### Named CLI run handoff
+
+The CLI binds typed parameters before scenario construction. Joint reach
+resolved PPO/SAC/TD3 with 1,024/256/256 collection frames per batch. ACT
+resolved the explicitly supplied absolute path with the converter's train
+`0–2` and test `3–4` partitions. Simulated capture and conversion ran as
+separate commands: three train recordings with a private Viser listener on
+loopback `18081`, and two test recordings. Conversion printed the published
+LeRobot and Lance roots and counts.
+
+Named joint PPO resumed from 1,024 to 2,048 frames (80 to 160 updates).
+ACT on the existing lift cohort resumed from 8 to 16 updates. Each preserved
+the initial policy, wrote a distinct continuation export, and ran three
+paced Viser episodes and a separate Arena development score. Both bounded
+scores were 0/3 (joint `060c3347e0d74a129e0f001109775b9e`, ACT
+`3fbe757cd4b54220ad1d299eb7f2197e`), unrelated to prior learned-policy
+results. The local verification root is `/tmp/opencode/robotics-d11.iRnBtG`.
+Resume logs a child MLflow run linked to the checkpoint's run ID, so a
+changed budget does not rewrite the parent's immutable parameters.
+
+Regression checks cover default and custom relative TensorBoard paths,
+absolute paths and remote MLflow URI preservation, a concurrent run claim,
+CLI resume and package integrity, and worker-side recipe staging and literal
+parameters in the existing Ray Jobs transport. The pinned SmolVLA and
+SmolVLM snapshots resolved in offline mode from the real Hub cache layout;
+tests exercise missing assets, the opt-in fetch boundary and digest
+mismatches without downloading the large weights.
+
 ### Studio wheel installation
 
 NexuML `cf2f1df2` changes the smoke install to the published `studio` extra.

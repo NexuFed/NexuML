@@ -1015,6 +1015,44 @@ def test_profile_uses_registered_schema_and_submission_cwd(tmp_path, monkeypatch
     assert execution.verify == "relative/ca.pem"
 
 
+def test_cli_stages_named_recipe_without_opening_submitter_data(tmp_path, jobs_client):
+    import ast
+
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text("raise AssertionError('recipe must run on the worker')\n")
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(json.dumps(lower_component(RayJobsSDKExecution(setup_command=None))))
+    result = CliRunner().invoke(
+        app,
+        [
+            "train",
+            "--scenario-file",
+            str(recipe),
+            "--execution-profile",
+            str(profile),
+            "--run-dir",
+            "/worker/run with spaces",
+            "--param",
+            "data=/worker/data",
+            "-O",
+            "training.max_steps=8",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    code = shlex.split(jobs_client.submission["entrypoint"])[-1]
+    assignment = next(line for line in code.splitlines() if line.startswith("    argv = "))
+    argv = ast.literal_eval(assignment.split(" = ", 1)[1])
+    assert argv[:3] == ["train", "--scenario-file", "_nexuml_scenario/recipe.py"]
+    assert argv[argv.index("--run-dir") + 1] == "/worker/run with spaces"
+    assert argv[argv.index("--param") + 1] == "data=/worker/data"
+    assert "training.max_steps=8" in argv
+    assert json.loads(argv[-1].removeprefix("execution="))["type"] == "local"
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

@@ -74,7 +74,10 @@ def _load_scenario(
     scenario_name: Optional[str],
     config_path: Optional[Path],
     scenario_file: Optional[Path] = None,
+    parameters: Optional[list[str]] = None,
 ):
+    if parameters and scenario_file is None:
+        raise typer.BadParameter("--param requires --scenario-file.")
     sources = [bool(scenario_name), bool(config_path), bool(scenario_file)]
     if sum(sources) > 1:
         console.print("[red]Provide only one of scenario name, --config, or --scenario-file[/red]")
@@ -90,7 +93,12 @@ def _load_scenario(
     if scenario_file:
         from nexuml.core.scenario_loader import load_scenario_file
 
-        return load_scenario_file(scenario_file).scenario
+        try:
+            return load_scenario_file(scenario_file, parameters=parameters or ()).scenario
+        except (ValueError, TypeError, OSError) as exc:
+            if not parameters:
+                raise
+            raise typer.BadParameter(f"Invalid scenario file: {exc}") from exc
 
     console.print("[red]Provide a scenario name, --config path, or --scenario-file path[/red]")
     raise typer.Exit(1)
@@ -170,6 +178,17 @@ def train_cmd(
         "--scenario-file",
         help="Trusted Python file exposing scenario() -> ScenarioSpec",
     ),
+    param: Optional[list[str]] = typer.Option(
+        None, "--param", help="Non-secret typed scenario argument NAME=VALUE. Repeatable."
+    ),
+    run_dir: Optional[Path] = typer.Option(
+        None, "--run-dir", help="Name a fresh run directory for checkpoints, logs and policy."
+    ),
+    fetch_missing: bool = typer.Option(
+        False,
+        "--fetch-missing",
+        help="Fetch approved, pinned prerequisites declared by the recipe.",
+    ),
     artifact_dir: Optional[Path] = typer.Option(
         None,
         "--artifact-dir",
@@ -210,8 +229,45 @@ def train_cmd(
         typer.Exit: If input validation fails or training encounters an error.
     """
     _configure_runtime_warnings()
+    if (param or fetch_missing) and scenario_file is None:
+        raise typer.BadParameter("--param and --fetch-missing require --scenario-file.")
+    if (
+        scenario_file is not None
+        and execution_profile is not None
+        and (param or run_dir or fetch_missing)
+    ):
+        if scenario_name or config_path:
+            raise typer.BadParameter("Provide exactly one scenario source.")
+        if artifact_dir is not None:
+            raise typer.BadParameter("Use the worker --run-dir for named-run provenance.")
+        from ruamel.yaml.error import YAMLError
+
+        from nexuml.core.types import ScenarioSpec
+        from nexuml.execution import load_ray_job_profile, run
+
+        try:
+            execution = load_ray_job_profile(execution_profile)
+            submission = ScenarioSpec(name=scenario_file.stem, execution=execution)
+            job_id = run(
+                submission,
+                scenario_file=scenario_file,
+                stage_files=tuple(stage or ()),
+                worker_recipe=scenario_file.name,
+                parameters=tuple(param or ()),
+                overrides=tuple(override or ()),
+                max_epochs=max_epochs,
+                fetch_missing=fetch_missing,
+                run_dir=run_dir,
+                trainer_checkpoint=trainer_checkpoint,
+                spectator_port=watch,
+            )
+        except (OSError, ValueError, YAMLError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        _print_job_submission(job_id, submission, worker_input=trainer_checkpoint)
+        return
     scenario = None
     loaded_file = None
+    saved = None
     if scenario_name or config_path or scenario_file:
         if sum([bool(scenario_name), bool(config_path), bool(scenario_file)]) > 1:
             console.print(
@@ -222,7 +278,9 @@ def train_cmd(
             try:
                 from nexuml.core.scenario_loader import load_scenario_file
 
-                loaded_file = load_scenario_file(scenario_file)
+                loaded_file = load_scenario_file(
+                    scenario_file, parameters=param or (), fetch_missing=fetch_missing
+                )
                 scenario = loaded_file.scenario
             except Exception as exc:
                 console.print(f"[red]Invalid scenario file: {exc}[/red]")
@@ -254,9 +312,12 @@ def train_cmd(
         from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
 
         assert trainer_checkpoint is not None
-        scenario = load_scenario_from_trainer_checkpoint(trainer_checkpoint)
-        if (override or max_epochs is not None) and not isinstance(
-            scenario.training, ReinforcementLearningSpec
+        saved = load_scenario_from_trainer_checkpoint(trainer_checkpoint, resume_tracking=True)
+        scenario = saved.model_copy(deep=True)
+        if (
+            (override or max_epochs is not None)
+            and not scenario.run_dir
+            and not isinstance(scenario.training, ReinforcementLearningSpec)
         ):
             console.print("[red]Checkpoint-only overrides require RL training[/red]")
             raise typer.Exit(1)
@@ -283,7 +344,59 @@ def train_cmd(
             console.print(f"[red]Override error: {exc}[/red]")
             raise typer.Exit(1) from exc
 
+    from nexuml.execution import run
+    from nexuml.execution.definitions import (
+        LocalExecution,
+        RayClusterExecution,
+        RayJobsSDKExecution,
+    )
+
+    job_inputs = {}
+    if (
+        saved is None
+        and trainer_checkpoint is not None
+        and trainer_checkpoint.is_file()
+        and not isinstance(scenario.execution, RayJobsSDKExecution)
+    ):
+        from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
+
+        saved = load_scenario_from_trainer_checkpoint(
+            trainer_checkpoint, fallback=scenario, resume_tracking=True
+        )
+    run_root = run_dir or scenario.run_dir or (saved.run_dir if saved is not None else None)
+    if run_root is not None:
+        from nexuml.cli.run_directory import configure_run
+
+        root = Path(run_root).expanduser()
+        if isinstance(scenario.execution, RayJobsSDKExecution):
+            if not root.is_absolute():
+                raise typer.BadParameter("--run-dir must be an absolute worker path for Ray Jobs.")
+            if fetch_missing:
+                raise typer.BadParameter(
+                    "Stage fetched resources on the Ray worker before training."
+                )
+            job_inputs["run_dir"] = root
+        else:
+            root = root.resolve()
+            if trainer_checkpoint is not None:
+                if saved is None or saved.run_dir != str(root):
+                    raise typer.BadParameter(
+                        f"Checkpoint does not belong to run directory {str(root)!r}."
+                    )
+                scenario.logging = saved.logging
+                scenario.exports = saved.exports
+                scenario.policy_handoff = scenario.policy_handoff or saved.policy_handoff
+            try:
+                configure_run(scenario, root, resumed=trainer_checkpoint is not None)
+            except (OSError, ValueError) as exc:
+                raise typer.BadParameter(f"Cannot use --run-dir: {exc}") from exc
+            if loaded_file is not None and artifact_dir is None and trainer_checkpoint is None:
+                artifact_dir = root / ".experiments" / "provenance"
+        console.print(f"  Run directory: {root}", markup=False)
+
     console.print(f"[blue]Training scenario: {scenario.name}[/blue]")
+    if scenario.scenario_parameters:
+        console.print(f"  Scenario parameters: {scenario.scenario_parameters}", markup=False)
 
     if (
         scenario is not None
@@ -313,22 +426,13 @@ def train_cmd(
         except Exception as exc:
             console.print(f"[yellow]Warning: diagram export failed: {exc}[/yellow]")
 
-    from nexuml.execution import run
-
-    from nexuml.execution.definitions import (
-        LocalExecution,
-        RayClusterExecution,
-        RayJobsSDKExecution,
-    )
-
     if watch is not None and not isinstance(
         scenario.execution, (LocalExecution, RayClusterExecution, RayJobsSDKExecution)
     ):
         raise typer.BadParameter("--watch requires local execution, Ray Jobs SDK, or Ray Train.")
 
-    job_inputs = {}
     if isinstance(scenario.execution, RayJobsSDKExecution) and loaded_file is not None:
-        job_inputs = {"scenario_file": scenario_file, "stage_files": tuple(stage or ())}
+        job_inputs.update(scenario_file=scenario_file, stage_files=tuple(stage or ()))
     elif stage:
         console.print("[red]--stage requires --scenario-file and Ray Jobs execution[/red]")
         raise typer.Exit(1)
@@ -438,10 +542,21 @@ def _print_training_receipt(result: Any) -> None:
         command = shlex.join(["nexuml", "train", "--trainer-checkpoint", str(checkpoint_path)])
         console.print(f"  Worker-local resume: {command}", markup=False, soft_wrap=True)
     if checkpoints:
-        console.print(
-            "  Resume an interrupted budget. To extend a finished fit, increase the "
-            "cumulative budget and set a fresh export path."
-        )
+        if getattr(scenario, "run_dir", None):
+            console.print(
+                "  To extend a finished fit, increase the cumulative budget with -O. "
+                "Earlier policy exports are kept."
+            )
+        else:
+            console.print(
+                "  Resume an interrupted budget. To extend a finished fit, increase the "
+                "cumulative budget and set a fresh export path."
+            )
+    for logger in getattr(trainer, "loggers", ()):
+        if identifier := getattr(logger, "run_id", None):
+            console.print(f"  MLflow training run: {identifier}", markup=False)
+        if log_dir := getattr(logger, "log_dir", None):
+            console.print(f"  Logs: {log_dir}", markup=False)
     packages = {
         Path(artifact["path"]).parent
         for artifact in getattr(result, "artifacts", [])
@@ -451,6 +566,34 @@ def _print_training_receipt(result: Any) -> None:
         console.print(f"  Complete inference package: {package}")
         device_args = ["--device", fit_device or "cpu"]
         evaluate = ["nexuml", "evaluate", str(package), *device_args]
+        if (root := getattr(scenario, "run_dir", None)) and (
+            handoff := getattr(scenario, "policy_handoff", None)
+        ):
+            selection = ["--scenario-file", handoff.evaluation_file]
+            for name, value in handoff.parameters.items():
+                selection.extend(["--param", f"{name}={value}"])
+            play = [
+                "nexuml",
+                "play",
+                str(package),
+                *selection,
+                *device_args,
+                "--episodes",
+                "3",
+                "--viewer",
+                "viser",
+                "--real-time",
+            ]
+            if handoff.playback_seed is not None:
+                play.extend(["--seed", str(handoff.playback_seed)])
+            evaluate.extend([*selection, "--run-dir", root])
+            console.print(
+                f"  Worker-local playback: {shlex.join(play)}", markup=False, soft_wrap=True
+            )
+            console.print(
+                f"  Worker-local evaluation: {shlex.join(evaluate)}", markup=False, soft_wrap=True
+            )
+            continue
         if interaction is not None and getattr(scenario, "policy", None) is not None:
             playback = interaction.environment
             try:
@@ -487,11 +630,18 @@ def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
     from tempfile import TemporaryDirectory
 
     from nexuml.core.export import export_package
-    from nexuml.training.lightning import create_runtime_artifacts_from_trainer_checkpoint
+    from nexuml.execution.artifacts import export_checkpoint_policy
+    from nexuml.training.lightning import (
+        create_runtime_artifacts_from_trainer_checkpoint,
+        load_scenario_from_trainer_checkpoint,
+    )
 
+    directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
+    saved = load_scenario_from_trainer_checkpoint(checkpoint)
+    if saved.checkpoint_policy is not None:
+        return export_checkpoint_policy(saved.checkpoint_policy, checkpoint, Path(directory))
     runtime = create_runtime_artifacts_from_trainer_checkpoint(checkpoint, require_policy=True)
     assert runtime.policy is not None
-    directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
     return export_package(runtime.policy, Path(directory), checkpoint_path=checkpoint)
 
 
@@ -501,6 +651,9 @@ def play_cmd(
     trainer_checkpoint: Optional[Path] = typer.Option(None, "--trainer-checkpoint"),
     config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
     scenario_file: Optional[Path] = typer.Option(None, "--scenario-file"),
+    param: Optional[list[str]] = typer.Option(
+        None, "--param", help="Non-secret typed scenario argument NAME=VALUE. Repeatable."
+    ),
     execution_profile: Optional[Path] = typer.Option(
         None, "--execution-profile", help="Trusted Ray Jobs profile for an explicit scenario."
     ),
@@ -532,8 +685,8 @@ def play_cmd(
     if (record is None) != (record_frames is None):
         raise typer.BadParameter("Use --record and a finite --record-frames limit together.")
     supplied = (
-        _load_scenario(None, config_path, scenario_file)
-        if config_path is not None or scenario_file is not None
+        _load_scenario(None, config_path, scenario_file, param)
+        if config_path is not None or scenario_file is not None or param
         else None
     )
     # Artifacts supply weights and task semantics, not permission to open a viewer.
@@ -696,6 +849,12 @@ def evaluate_cmd(
         "--scenario-file",
         help="Trusted scenario() file supplying evaluation inputs/reporting, not model weights.",
     ),
+    param: Optional[list[str]] = typer.Option(
+        None, "--param", help="Non-secret typed scenario argument NAME=VALUE. Repeatable."
+    ),
+    run_dir: Optional[Path] = typer.Option(
+        None, "--run-dir", help="Route evaluation logs into an existing named training run."
+    ),
     device: Optional[str] = typer.Option(
         None,
         "--device",
@@ -723,11 +882,27 @@ def evaluate_cmd(
     from nexuml.execution import run
 
     supplied = (
-        _load_scenario(None, config_path, scenario_file)
-        if config_path is not None or scenario_file is not None
+        _load_scenario(None, config_path, scenario_file, param)
+        if config_path is not None or scenario_file is not None or param
         else None
     )
     selected = supplied if supplied is not None else ScenarioSpec(name="package-evaluation")
+    if run_dir is not None:
+        if supplied is None:
+            raise typer.BadParameter(
+                "--run-dir requires an explicit evaluation scenario or config."
+            )
+        from nexuml.cli.run_directory import run_logging
+        from nexuml.execution.definitions import LocalExecution
+
+        root = run_dir.expanduser()
+        if isinstance(selected.execution, LocalExecution):
+            if not (root / ".experiments").is_dir():
+                raise typer.BadParameter(f"Named run not found: {root.resolve()}")
+            root = root.resolve()
+        elif not root.is_absolute():
+            raise typer.BadParameter("--run-dir must be an absolute worker path.")
+        selected.logging = run_logging(selected.logging, root)
     result = run(
         selected,
         operation="evaluate",
@@ -945,6 +1120,8 @@ def _evaluate_local(
             }
             if scenario_file is not None:
                 provenance["evaluation_scenario_file"] = str(scenario_file.resolve())
+            if supplied is not None and supplied.scenario_parameters:
+                provenance["evaluation_scenario_parameters"] = supplied.scenario_parameters
             logging_spec = scenario.logging
             if is_policy:
                 from hashlib import file_digest
@@ -1250,6 +1427,9 @@ def export_cmd(
     scenario_file: Optional[Path] = typer.Option(
         None, "--scenario-file", help="Trusted scenario() file"
     ),
+    param: Optional[list[str]] = typer.Option(
+        None, "--param", help="Non-secret typed scenario argument NAME=VALUE. Repeatable."
+    ),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Export directory"),
     checkpoint: Optional[Path] = typer.Option(
         None, "--checkpoint", help="Optional checkpoint to export"
@@ -1259,7 +1439,12 @@ def export_cmd(
     _configure_runtime_warnings()
     from nexuml.execution import run
 
-    scenario = _load_scenario(scenario_name, config_path, scenario_file)
+    if checkpoint is not None and not (scenario_name or config_path or scenario_file or param):
+        from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
+
+        scenario = load_scenario_from_trainer_checkpoint(checkpoint)
+    else:
+        scenario = _load_scenario(scenario_name, config_path, scenario_file, param)
     result = run(scenario, operation="export", checkpoint=checkpoint, output=output)
     if isinstance(result, str):
         _print_job_submission(
@@ -1280,7 +1465,36 @@ def _export_local(
         References to the actual exported files.
     """
     from nexuml.core.export import export_package
-    from nexuml.training.lightning import NexuSession
+    from nexuml.training.lightning import (
+        NexuSession,
+        create_runtime_artifacts_from_trainer_checkpoint,
+        load_scenario_from_trainer_checkpoint,
+    )
+
+    if checkpoint is not None and export_kind == "train_package":
+        saved = load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
+        if factory := scenario.checkpoint_policy or saved.checkpoint_policy:
+            from nexuml.execution.artifacts import export_checkpoint_policy
+
+            export_checkpoint_policy(factory, checkpoint, output)
+        elif saved.policy is not None:
+            runtime = create_runtime_artifacts_from_trainer_checkpoint(
+                checkpoint, scenario=saved, require_policy=True
+            )
+            assert runtime.policy is not None
+            export_package(runtime.policy, output, checkpoint_path=checkpoint)
+        else:
+            saved = None
+        if saved is not None:
+            console.print(f"[green]Exported to {output}[/green]")
+            _print_worker_identity("export")
+            return {
+                "artifacts": [
+                    {"path": str(path.resolve()), "kind": "train_package"}
+                    for path in output.rglob("*")
+                    if path.is_file()
+                ]
+            }
 
     console.print(f"[blue]Creating pipeline with scenario: {scenario.name}[/blue]")
     session = (

@@ -191,3 +191,45 @@ def test_load_scenario_file_not_python(tmp_path):
     path.write_text("")
     with pytest.raises(ValueError, match="Expected a .py file"):
         load_scenario_file(path)
+
+
+def test_scenario_parameters_bind_before_construction(tmp_path):
+    from nexuml.core.config import ResolvedConfig
+
+    path = tmp_path / "recipe.py"
+    path.write_text(
+        "from __future__ import annotations\n"
+        "from pathlib import Path\n"
+        "from typing import Literal\n"
+        "from nexuml.core.types import ScenarioSpec\n"
+        "def scenario(*, algorithm: Literal['ppo', 'sac'], data: Path, enabled: bool = False):\n"
+        "    assert data.is_file() and type(enabled) is bool\n"
+        "    return ScenarioSpec(name=f'{algorithm}:{data.read_text()}:{enabled}')\n"
+    )
+    data = tmp_path / "numeric 001"
+    data.write_text("ready")
+    loaded = load_scenario_file(path, parameters=["algorithm=sac", f"data={data}", "enabled=true"])
+    restored = ResolvedConfig.from_scenario(loaded.scenario).to_scenario()
+    assert restored.name == "sac:ready:True"
+    assert restored.scenario_parameters == {"algorithm": "sac", "data": str(data), "enabled": True}
+
+
+@pytest.mark.parametrize(
+    ("parameters", "diagnostic"),
+    [
+        (["learner"], "NAME=VALUE"),
+        (["unknown=ppo"], "Unknown scenario parameter"),
+        (["algorithm=dqn"], "Invalid value"),
+        (["algorithm=ppo", "algorithm=sac"], "Duplicate scenario parameter"),
+        (["fetch_missing=true"], "Use --fetch-missing"),
+    ],
+)
+def test_bad_parameters_do_not_construct_scenario(tmp_path, parameters, diagnostic):
+    path = tmp_path / "recipe.py"
+    path.write_text(
+        "from typing import Literal\n"
+        "def scenario(*, algorithm: Literal['ppo', 'sac'] = 'ppo'):\n"
+        "    raise AssertionError('scenario should not be constructed')\n"
+    )
+    with pytest.raises(ValueError, match=diagnostic):
+        load_scenario_file(path, parameters=parameters)

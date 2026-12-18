@@ -77,28 +77,28 @@ def staged_artifact_path(
         yield Path(tmp_dir) / Path(artifact_name).name
 
 
-def _normalize_mlflow_tracking_uri(tracking_uri: str) -> str:
+def _normalize_mlflow_tracking_uri(tracking_uri: str, *, root: Path | None = None) -> str:
     """Normalize local MLflow file-store URIs.
 
     Returns:
         Normalized tracking URI string with relative paths resolved to absolute.
     """
-    tracking_uri = resolve_logs_file_uri(tracking_uri)
+    tracking_uri = resolve_logs_file_uri(tracking_uri, root=root)
     if tracking_uri.startswith("sqlite:///") and not tracking_uri.startswith("sqlite:////"):
         db_path = tracking_uri[len("sqlite:///") :]
         if db_path and not db_path.startswith("/"):
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"
     if tracking_uri.startswith("file://") and not tracking_uri.startswith("file:///"):
         local_path = tracking_uri[len("file://") :]
         if local_path and not local_path.startswith("/"):
-            return resolve_logs_root(local_path).resolve().as_uri()
+            return resolve_logs_root(local_path, root=root).resolve().as_uri()
     if tracking_uri.startswith("sqlite://") and not tracking_uri.startswith("sqlite:///"):
         db_path = tracking_uri[len("sqlite://") :]
         if db_path and not db_path.startswith("/"):
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"
@@ -107,7 +107,7 @@ def _normalize_mlflow_tracking_uri(tracking_uri: str) -> str:
         if db_path.startswith("//"):
             return tracking_uri
         if db_path:
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"

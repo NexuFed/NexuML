@@ -1182,10 +1182,22 @@ class ExportSpec(SpecModel):
     exclude: list[str] = Field(default_factory=list)
 
 
+class PolicyHandoffSpec(SpecModel):
+    """Development recipes and inputs used in the training receipt."""
+
+    evaluation_file: str
+    parameters: dict[str, str] = Field(default_factory=dict)
+    playback_seed: int | None = None
+
+
 class ScenarioSpec(SpecModel):
     """Complete scenario specification combining all components."""
 
     name: str
+    scenario_parameters: dict[str, Any] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    run_dir: str | None = Field(default=None, exclude_if=lambda value: value is None)
     pipeline: PipelineSpec = Field(default_factory=PipelineSpec)
     training: TrainingSpec | ReinforcementLearningSpec = Field(default_factory=TrainingSpec)
     data: DataSpec = Field(default_factory=DataSpec)
@@ -1200,6 +1212,12 @@ class ScenarioSpec(SpecModel):
     callbacks: list[CallbackSpec] = Field(default_factory=list)
     tuning: TuningSpec | None = None
     checkpoint: CheckpointLoadSpec | None = None
+    checkpoint_policy: FactorySpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    policy_handoff: PolicyHandoffSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     exports: list[ExportSpec] = Field(default_factory=list)
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
 

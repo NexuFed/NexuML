@@ -692,7 +692,6 @@ class NexuSession:
 
         self.accelerator = accelerator
         self.devices = devices
-        self.log_dir = resolve_logs_root(log_dir)
         self.enable_progress_bar = enable_progress_bar
         self.enable_loggers = enable_loggers
         self.trainer_checkpoint = (
@@ -703,6 +702,9 @@ class NexuSession:
             raise ValueError("num_nodes must be positive.")
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
+        self.log_dir = resolve_logs_root(
+            log_dir, root=Path(self.scenario.run_dir) if self.scenario.run_dir else None
+        )
         self.spectator_port = spectator_port
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
@@ -1165,6 +1167,15 @@ class NexuSession:
 
             self._trainer_loggers = [DummyLogger()]
         self._trainer_callbacks = build_callbacks(getattr(self.scenario, "callbacks", []))
+        if self.scenario.run_dir:
+            from lightning.pytorch.callbacks import ModelCheckpoint
+
+            if not any(
+                isinstance(callback, ModelCheckpoint) for callback in self._trainer_callbacks
+            ):
+                self._trainer_callbacks.append(
+                    ModelCheckpoint(dirpath=self.log_dir / "checkpoints", save_last=True)
+                )
 
     def _log_run_metadata_artifacts(self) -> None:
         if self._run_metadata_logged:
@@ -1588,6 +1599,8 @@ def train(
 def load_scenario_from_trainer_checkpoint(
     checkpoint_path: str | Path,
     fallback: ScenarioSpec | None = None,
+    *,
+    resume_tracking: bool = False,
 ) -> ScenarioSpec:
     """Load serialized scenario metadata from a Lightning Trainer checkpoint.
 
@@ -1608,17 +1621,28 @@ def load_scenario_from_trainer_checkpoint(
                 f"Checkpoint '{checkpoint_path}' does not contain serialized scenario metadata."
             )
         return fallback
-    return ScenarioSpec.model_validate(restore_model_data(scenario_data, ScenarioSpec))
+    scenario = ScenarioSpec.model_validate(restore_model_data(scenario_data, ScenarioSpec))
+    if resume_tracking and scenario.run_dir and scenario.logging and scenario.logging.mlflow:
+        if run_id := checkpoint.get("nexuml_mlflow_run_id"):
+            # A continuation can change the fit budget; the original run's parameters are immutable.
+            scenario.logging.mlflow.run_id = None
+            scenario.logging.mlflow.parent_run_id = run_id
+    return scenario
 
 
 def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
     if requested is None or not isinstance(saved.training, TrainingSpec):
         return saved
     # An unextended resume uses the checkpoint's own job scope and exports.
-    if isinstance(requested.training, TrainingSpec) and (
-        requested.training.max_steps,
-        requested.training.max_epochs,
-    ) == (saved.training.max_steps, saved.training.max_epochs):
+    if (
+        not requested.run_dir
+        and isinstance(requested.training, TrainingSpec)
+        and (
+            requested.training.max_steps,
+            requested.training.max_epochs,
+        )
+        == (saved.training.max_steps, saved.training.max_epochs)
+    ):
         return saved
     for name in ("pipeline", "interaction", "policy"):
         if getattr(requested, name) != getattr(saved, name):
@@ -1636,7 +1660,13 @@ def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -
         exclude=budget
     ) != saved.training.model_dump(exclude=budget):
         raise ValueError("Offline resume only supports changing the training budget")
-    return saved.model_copy(update={"training": requested.training, "exports": requested.exports})
+    updates = {"training": requested.training, "exports": requested.exports}
+    if requested.run_dir:
+        updates.update(
+            run_dir=requested.run_dir,
+            logging=requested.logging,
+        )
+    return saved.model_copy(update=updates)
 
 
 def create_runtime_artifacts_from_trainer_checkpoint(

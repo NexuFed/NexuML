@@ -139,6 +139,35 @@ The next deliverable is a reviewed software milestone on the three branches in [
 
 **Handoff.** A checkpoint restores learning. A complete policy package runs without the training dataset or teacher. Score that package in a fresh process. For inspection, run it again at human speed on development starts. For a specific scored failure, use that episode's native record and any captured media. A new playback can show different initial conditions. The [operator checks](merge-review.md#operator-evidence) define which evidence is required.
 
+### D11. Consistent scenario invocation and input handoff
+
+**Command shape.** Extend the existing scenario-file loader to bind repeatable `--param name=value` inputs to the recipe's declared, typed Python arguments before calling `scenario(...)`. Reuse it for training and explicit evaluation recipe selection. Invalid names, types and combinations fail before learning or simulator startup. `-O` still changes independent fields on the built scenario, such as a frame or optimizer-step budget. The recipe remains the source of truth for coupled choices: choosing SAC selects its learner and collection batch together, and selecting a scoring suite builds its actual conditions and budget. Record effective non-secret parameters and resolved configuration in the existing provenance. Existing invocations without the new options keep their behavior.
+
+**Named outputs.** `--run-dir` names one run on the execution target; it neither changes the working directory nor changes how input paths are resolved. Reuse the log-root resolver for run-local defaults: checkpoints and configured local tracking under `.experiments/`, and a complete policy under `policy/` when the recipe supports it. TensorBoard, when enabled, defaults to `<run-dir>/.experiments/tensorboard`. Resolve a custom relative log path from `<run-dir>` itself; explicitly absolute destinations and remote tracking URIs remain as configured. Do not enable a logging backend merely because `--run-dir` is supplied. The flag takes precedence over an inherited `NEXUML_LOGS_ROOT` for that invocation and does not change it for other runs. For remote execution, validate the named path and asset access on the execution target using the existing storage and placement settings; do not assume that paths on the submitter are mounted on the worker.
+
+A fresh training invocation must refuse an already populated run directory, including a concurrent attempt to claim the same run. Resume requires an explicit compatible trainer checkpoint; the directory name does not select a checkpoint. Continue the recorded run and its tracking lineage, preserve earlier policy packages, and identify any new export by its actual path. Reuse the existing resume checks; do not rewrite older checkpoint identities or change append/resume behavior for invocations without the new flag.
+
+**Data and assets.** Keep watched collection and conversion explicit. The collector records raw episodes. Conversion prints the absolute path of the finalized dataset and reports its train/test partitions. ACT training receives that exact `data_path`, even when launched from a different directory. Compatible ACT, Diffusion and SmolVLA recipes may reuse the same prepared dataset; no automatic collection, regeneration or split substitution occurs inside training. Preserve raw failures and held-out splits. Offline fitting still does not launch Isaac.
+
+Use the existing dataset-specific download mechanisms and upstream caches for supported published inputs. The LeRobot/Lance training readers remain local readers. Resolve already cached pinned inputs or explicitly supplied local paths first. For an eligible missing resource, `--fetch-missing` can authorize fetching the recipe's declared source and revision where the existing resource approval permits it. Report what is missing or will be fetched (and size when known), verify the result, and record its identity before training. Without opt-in, report the exact missing path or resource and recovery command without fetching it. Never guess a model or dataset revision, enable remote code as a side effect, or fetch a private recording or a teacher that must be produced by a separate run. For SmolVLA, stage the declared SmolVLA policy and SmolVLM backbone/processor together from the existing Hub cache or their pinned sources, then pass the resolved local paths to the current loader. Leave license, credential, USD dependency and unpublished WAM blockers visible.
+
+**Operator result.** The proposed workstation commands differ only by recipe and declared inputs:
+
+```bash
+# Joint reach: no dataset input.
+nexuml train --scenario-file "$ROBOTICS/so101/joint_reach/continuous.py" \
+  --run-dir "$RUNS/reach-ppo-01"
+
+# ACT lift: DATASET is the finalized path printed by conversion.
+nexuml train --scenario-file "$ROBOTICS/so101/pick_lift_spaced/act.py" \
+  --run-dir "$RUNS/lift-act-01" \
+  --param "data_path=$DATASET"
+```
+
+By completion, report the actual checkpoint, policy and configured tracking locations, and copyable resume, paced Viser playback and independent scoring commands. Use the compatible evaluation recipe and its development starts for the walkthrough. Expose export for all eight workflows through the normal CLI, backed by the existing model-specific export logic; for SmolVLA it must retain the processor, instruction and action-window behavior. Capture still uses `--watch`; `--real-time` remains a playback control. A stage that cannot produce a policy or use a given evaluator must say why, rather than advertising an unusable command.
+
+Verify joint PPO and ACT lift first, then apply the same interface to joint SAC/TD3, visual PPO lift, Diffusion lift, SmolVLA lift and G1 velocity PPO. Their requirements remain distinct: joint reach needs no recordings; visual PPO scratch and the teacher/student warm-start path use different initializations; ACT and Diffusion need compatible recordings; SmolVLA also needs the pinned model bundle and recorded instructions; G1 velocity needs the verified USD and its dependencies. Use the same input/output conventions for other maintained reach, lift, stack, place, push, sequence, distillation and tracking recipes where supported. Preserve their task-specific contracts and multi-stage research handoffs, including WAM prerequisites and the G1 IK-Abs versus Apple-to-Plate controller boundary. This interface work does not extend the qualified workflow list or change D9.
+
 ## Risks / Trade-offs
 
 - Native video decoding can bottleneck GPU training; benchmark and choose backend/cache based on data, not assumptions. Lance-compatible upstream profile may not support native writing.
