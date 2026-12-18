@@ -1,7 +1,7 @@
 """Named CLI run paths, isolation and continuation."""
 
-from concurrent.futures import ThreadPoolExecutor
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -19,19 +19,20 @@ from nexuml.core.types import ExportSpec, LoggingSpec, MLflowSpec, ScenarioSpec,
 def test_run_logging_roots_local_paths_only(tmp_path, monkeypatch, tensorboard_dir):
     monkeypatch.setenv("NEXUML_LOGS_ROOT", str(tmp_path / "other"))
     root = tmp_path / "named"
-    settings = LoggingSpec(
-        tensorboard=TensorBoardSpec(log_dir=tensorboard_dir),
-        mlflow=MLflowSpec(tracking_uri="sqlite:.experiments/robotics.db"),
-    )
+    tensorboard = TensorBoardSpec(log_dir=tensorboard_dir)
+    mlflow = MLflowSpec(tracking_uri="sqlite:.experiments/robotics.db")
+    settings = LoggingSpec(tensorboard=tensorboard, mlflow=mlflow)
     logging = run_logging(settings, root)
+    assert logging and logging.tensorboard and logging.mlflow
     assert logging.tensorboard.log_dir == str(root / tensorboard_dir)
     assert logging.mlflow.tracking_uri == f"sqlite:///{root / '.experiments/robotics.db'}"
-    assert settings.tensorboard.log_dir == tensorboard_dir
-    settings.tensorboard.log_dir = str(tmp_path / "absolute")
-    settings.mlflow.tracking_uri = "https://example.invalid"
+    assert tensorboard.log_dir == tensorboard_dir
+    tensorboard.log_dir = str(tmp_path / "absolute")
+    mlflow.tracking_uri = "https://example.invalid"
     logging = run_logging(settings, root)
-    assert logging.tensorboard.log_dir == settings.tensorboard.log_dir
-    assert logging.mlflow.tracking_uri == settings.mlflow.tracking_uri
+    assert logging and logging.tensorboard and logging.mlflow
+    assert logging.tensorboard.log_dir == tensorboard.log_dir
+    assert logging.mlflow.tracking_uri == mlflow.tracking_uri
     assert run_logging(None, root) is None
 
 

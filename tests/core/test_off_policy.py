@@ -166,6 +166,7 @@ def test_named_cli_resume_preserves_policy_and_tracking_lineage(tmp_path):
 
     client = MlflowClient(tracking_uri=f"sqlite:///{run / '.experiments/run.db'}")
     experiment = client.get_experiment_by_name("NexuML")
+    assert experiment is not None
     runs = client.search_runs([experiment.experiment_id])
     assert len(runs) == 2
     child = next(run for run in runs if "mlflow.parentRunId" in run.data.tags)
