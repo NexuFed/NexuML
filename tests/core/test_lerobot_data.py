@@ -897,6 +897,7 @@ class TestLocalLeRobot:
         temporal = TemporalDatasetSpec(
             episode_key="episode_index",
             split_group_key="policy_revision",
+            embodiment_id="test-arm",
             rate_hz=10,
             features={
                 "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
@@ -926,6 +927,13 @@ class TestLocalLeRobot:
         if backend == "lerobot":
             config = tmp_path / "recording.yaml"
             ResolvedConfig.from_scenario(ScenarioSpec(name="recording", data=spec)).save(config)
+            recipe = tmp_path / "recording.py"
+            recipe.write_text(
+                "from pathlib import Path\n"
+                "from nexuml.core.config import ResolvedConfig\n"
+                "def scenario(*, recording: Path):\n"
+                "    return ResolvedConfig.load(recording).to_scenario()\n"
+            )
             result = subprocess.run(
                 [
                     sys.executable,
@@ -933,8 +941,10 @@ class TestLocalLeRobot:
                     "-m",
                     "nexuml",
                     "export-dataset",
-                    "--config",
-                    str(config),
+                    "--scenario-file",
+                    str(recipe),
+                    "--param",
+                    f"recording={config}",
                     "--backend",
                     backend,
                     "--split",
@@ -942,14 +952,18 @@ class TestLocalLeRobot:
                     "--split",
                     "val",
                     "--output",
-                    str(output),
+                    output.name,
                 ],
+                cwd=tmp_path,
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
                 capture_output=True,
                 text=True,
                 timeout=60,
             )
             assert result.returncode == 0, result.stdout + result.stderr
+            assert f"Finalized dataset: {output}" in result.stdout
+            assert "train: 1 episode" in result.stdout
+            assert "val: 1 episode" in result.stdout
         else:
             module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
             # Simulate one stalled video encoder; the first RGB frame must survive.
@@ -971,6 +985,7 @@ class TestLocalLeRobot:
             output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
         ).build()
         assert native.info["splits"] == {"train": "0:1", "val": "1:2"}
+        assert native.info["robot_type"] == "test-arm"
         assert native.meta["task"].tolist() == ["test-task-2"] * 3 + ["test-task-0"] * 3
         assert (
             native.meta["policy_revision"].tolist()

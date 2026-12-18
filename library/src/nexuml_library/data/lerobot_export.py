@@ -38,7 +38,7 @@ class LeRobotBackend(ExportBackend):
         self.temporal = temporal
         self.rows = rows
         self.repo_id = repo_id
-        self.robot_type = robot_type
+        self.robot_type = temporal.embodiment_id if robot_type is None else robot_type
         self.label_prefix = label_prefix
         self.writer = None
         self.written = 0

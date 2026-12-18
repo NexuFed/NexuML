@@ -5,6 +5,11 @@
 ### Requirement: Optional episodic contracts preserve general ML
 NexuML SHALL extend DataSpec, NexuDataset/SuperDataset, existing source/loader discovery and export contracts with optional episode, stream and temporal feature capabilities, without requiring robotics semantics for independent samples or existing industrial time series. Feature schemas SHALL support arbitrary named numeric, text, video and auxiliary features through explicit typed mappings; non-tensor fields SHALL be processed or retained as metadata rather than coerced silently.
 
+#### Scenario: An HDF5 recording is exported to a selected format
+- **WHEN** a dataset recipe maps HDF5 fields and declares episodes, splits and optional embodiment metadata, and the operator selects `lerobot` or `lerobot_lance` with `nexuml export-dataset`
+- **THEN** the ordinary dataset reader and selected writer produce one complete output without importing or starting Isaac. Episode identity, timestamps, features, declared embodiment and split membership survive the conversion.
+- **AND** HDF5 remains a usable data source without exporting it first.
+
 #### Scenario: Optional episodic contracts preserve general ML is exercised
 - **WHEN** An existing WebDataset image-classification scenario and a non-robot time-series scenario are run alongside a robotics dataset
 - **THEN** their original data, split, training and export behavior remain compatible, and no Isaac or LeRobot dependency is imported for unrelated workflows.

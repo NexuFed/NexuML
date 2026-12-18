@@ -4,8 +4,8 @@ description: Materialize raw or partially processed data views without confusing
 ---
 
 **Goal:** persist a dataset view for reuse, analysis, shared storage, or another loader.
-**Prerequisites:** a registered scenario or resolved YAML, accessible source data, and a
-writable destination. This exports **data**, not trained model weights.
+**Prerequisites:** a registered scenario, resolved YAML, or trusted Python recipe;
+accessible source data; and a writable destination.
 
 ## Export raw batches
 
@@ -19,6 +19,16 @@ nexuml export-dataset synthetic-linear-ae-reconstruction \
 Use repeated `--x-key`/`--y-key` to select a subset. Expect data under `exported-data`,
 including generated `config.yaml` and dataset metadata. Use a new destination for a new view.
 All options and YAML-source syntax are in the [CLI reference](/reference/cli/).
+
+## Export recorded episodes
+
+A Python dataset recipe can declare typed input paths. Pass them as
+`--param name=value` with `--scenario-file`. For an HDF5 recording, use
+`HDF5EpisodeSource` to map the stored fields and declare the split membership
+in the recipe. Select `--backend lerobot` for standard LeRobot files or
+`--backend lerobot_lance` for the Lance profile. The command prints the
+finalized absolute path and episode counts by split. See
+[LeRobot data](/how-to/lerobot-data/) for the dataset contracts.
 
 ## Export an intermediate pipeline view
 

@@ -71,10 +71,10 @@ The existing scenario-file CLI SHALL accept typed recipe arguments with `--param
 - **AND** resume requires an explicit compatible trainer checkpoint, retains the saved run's lineage, and does not overwrite prior policy exports.
 
 ### Requirement: Explicit recording and dataset handoff
-Collection and conversion SHALL remain separate from fitting. Conversion SHALL report the finalized dataset path and its partitions for use as a recipe input.
+Collection and conversion SHALL remain separate from fitting. `nexuml export-dataset` SHALL bind `--param` to a maintained dataset recipe's Python arguments. Conversion SHALL report the finalized absolute dataset path and actual episode counts by split for use as a recipe input.
 
 #### Scenario: A recorded dataset is used from another directory
-- **WHEN** ACT training receives the exact path reported by conversion
+- **WHEN** an operator records fresh SO-101 demonstrations, supplies both HDF5 paths to the dataset recipe through `nexuml export-dataset`, and passes the finalized LeRobot Lance path to ACT
 - **THEN** ACT reads the declared episode partitions from that path independently of the caller's working directory and fits without starting Isaac.
 - **AND** raw attempts, filtering and the independent scoring starts retain their original identities.
 

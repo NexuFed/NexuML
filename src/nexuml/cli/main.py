@@ -1331,6 +1331,7 @@ def export_dataset_cmd(
     scenario_file: Optional[Path] = typer.Option(
         None, "--scenario-file", help="Trusted scenario() file"
     ),
+    param: list[str] | None = typer.Option(None, "--param", help="Scenario input as NAME=VALUE"),
     output: str = typer.Option("exported_dataset", "--output", "-o", help="Path or s3:// URI"),
     backend: str = typer.Option("numpy", "--backend", help="Dataset export backend"),
     split: list[str] | None = typer.Option(
@@ -1386,12 +1387,8 @@ def export_dataset_cmd(
     """
     _configure_runtime_warnings()
     from nexuml.data.export import export_data_module, get_export_backend
-    from nexuml.training.lightning import (
-        LightningFeatureExtractor,
-        create_runtime_artifacts,
-    )
 
-    scenario = _load_scenario(scenario_name, config_path, scenario_file)
+    scenario = _load_scenario(scenario_name, config_path, scenario_file, parameters=param)
     preprocess_until_key = preprocess_until_key or []
     use_preprocessing = preprocess or bool(preprocess_until_key)
     if use_preprocessing and not preprocess_until_key:
@@ -1402,7 +1399,8 @@ def export_dataset_cmd(
 
     console.print(f"[blue]Preparing dataset export for scenario: {scenario.name}[/blue]")
     transform = None
-    if get_export_backend(backend).requires_raw_episodes:
+    raw_episodes = get_export_backend(backend).requires_raw_episodes
+    if raw_episodes:
         from nexuml.data.creator import NexuDataCreator
 
         if use_preprocessing:
@@ -1412,7 +1410,11 @@ def export_dataset_cmd(
             raise typer.Exit(1)
         data_module = NexuDataCreator().build(scenario.data)
     else:
-        from nexuml.training.lightning import NexuLightningModule
+        from nexuml.training.lightning import (
+            LightningFeatureExtractor,
+            NexuLightningModule,
+            create_runtime_artifacts,
+        )
 
         runtime = create_runtime_artifacts(scenario)
         if runtime.data_module is None or not isinstance(
@@ -1455,7 +1457,17 @@ def export_dataset_cmd(
         dtype=dtype,
         **backend_kwargs,
     )
-    console.print(f"[green]Dataset exported to {result}[/green]")
+    if raw_episodes and isinstance(result, Path):
+        import yaml
+
+        result = result.resolve()
+        manifest = yaml.safe_load((result / "config.yaml").read_text())
+        console.print(f"Finalized dataset: {result}", markup=False, soft_wrap=True)
+        for split_name, episodes in manifest["extra"].get("split_episodes", {}).items():
+            unit = "episode" if len(episodes) == 1 else "episodes"
+            console.print(f"  {split_name}: {len(episodes)} {unit}", markup=False)
+    else:
+        console.print(f"[green]Dataset exported to {result}[/green]")
 
 
 @app.command(name="export", help="Export a trained pipeline")

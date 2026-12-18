@@ -107,6 +107,27 @@ complete paced episodes in separate loopback Viser processes at seed 91.
 These results check the CLI handoff and preserve the failures; they do not
 supersede the prior scores or change D9.
 
+### HDF5 to LeRobot through the NexuML CLI
+
+The separated-lift collector wrote new HDF5 files for training starts
+1000–1002 and test starts 9100–9101, with a loopback viewer during training
+capture. `nexuml export-dataset` took those exact files through the maintained
+`pick_lift_spaced/dataset.py` recipe. Separate `lerobot` and `lerobot_lance`
+outputs both reported three train and two test episodes and retained `so101`
+embodiment metadata and the 20 Hz sample rate. Passing the same file for
+both inputs failed without creating an output.
+
+The finalized Lance path printed by the CLI went directly into a named ACT
+fit launched from another directory. The fit completed eight optimizer
+steps and exported a policy. Import profiling showed no Isaac imports in
+conversion or fitting. That export played three separate paced Viser
+episodes and scored 0/3 on Arena starts 166–168. Both MLflow records match
+the package digest (`f635e3d1…`, run `5498bff4dbff4efbb01591317276f655`).
+Recordings, dataset manifests and command logs are in
+`/mnt/juicefs/NexuML/experiments/typed-dataset-handoff.jAw1Rv`.
+This checks the handoff in the locked runtime without making a new
+learned-quality or clean-host installation claim.
+
 ### Studio wheel installation
 
 NexuML `cf2f1df2` changes the smoke install to the published `studio` extra.

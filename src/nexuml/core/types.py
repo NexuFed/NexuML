@@ -909,12 +909,14 @@ class TemporalDatasetSpec(SpecModel):
 
     Timestamps are in seconds. Text features live in metadata, while typed tensor
     fields describe a single recorded frame before temporal windows are selected.
+    An optional embodiment identity can be carried into downstream dataset exports.
     """
 
     timestamp_key: _DataColumn = "timestamp"
     episode_key: _DataColumn | None = None
     stream_key: _DataColumn | None = None
     split_group_key: _DataColumn | None = None
+    embodiment_id: _DataColumn | None = Field(default=None, exclude_if=lambda value: value is None)
     rate_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     features: dict[_DataColumn, TensorFieldContract | Literal["text"]] = Field(default_factory=dict)
     feature_timestamp_keys: dict[_DataColumn, _DataColumn] = Field(default_factory=dict)
