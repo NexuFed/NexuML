@@ -1,10 +1,59 @@
 """Resolve the existing training and tracking outputs for a named CLI run."""
 
+from __future__ import annotations
+
+import os
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from nexuml.core.log_paths import resolve_logs_file_uri, resolve_logs_root
-from nexuml.core.types import ExportSpec, LoggingSpec, ScenarioSpec
+
+if TYPE_CHECKING:
+    from nexuml.core.types import LoggingSpec, ScenarioSpec
+
+_RANK_CONFIG = "NEXUML_NAMED_RUN_RANK_CONFIG"
+
+
+def local_rank_scenario() -> ScenarioSpec | None:
+    """Load the launching process's output settings on a local Lightning child.
+
+    Returns:
+        The shared scenario for a subprocess rank, or no scenario for the launcher.
+    """
+    owner, _, filename = os.environ.get(_RANK_CONFIG, "").partition(":")
+    if owner != str(os.getppid()) or os.environ.get("LOCAL_RANK", "0") == "0":
+        return None
+
+    from nexuml.core.config import ResolvedConfig
+
+    return ResolvedConfig.load(Path(filename)).to_scenario()
+
+
+@contextmanager
+def local_rank_config(scenario: ScenarioSpec) -> Generator[None]:
+    """Share the already claimed paths when Lightning relaunches the CLI."""
+    if not scenario.run_dir:
+        yield
+        return
+
+    from nexuml.core.config import ResolvedConfig
+
+    with TemporaryDirectory(prefix=".ranks-", dir=Path(scenario.run_dir) / ".experiments") as temp:
+        path = Path(temp) / "scenario.yaml"
+        ResolvedConfig.from_scenario(scenario).save(path)
+        previous = os.environ.get(_RANK_CONFIG)
+        os.environ[_RANK_CONFIG] = f"{os.getpid()}:{path}"
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop(_RANK_CONFIG, None)
+            else:
+                os.environ[_RANK_CONFIG] = previous
 
 
 def run_logging(logging: LoggingSpec | None, root: Path) -> LoggingSpec | None:
@@ -45,6 +94,8 @@ def configure_run(scenario: ScenarioSpec, root: Path, *, resumed: bool) -> None:
         FileExistsError: If a fresh directory or an export destination is already in use.
         ValueError: If export requests resolve to the same destination.
     """
+    from nexuml.core.types import ExportSpec
+
     if scenario.policy is not None or scenario.checkpoint_policy is not None:
         if not any(request.kind == "train_package" for request in scenario.exports):
             scenario.exports = [*scenario.exports, ExportSpec()]

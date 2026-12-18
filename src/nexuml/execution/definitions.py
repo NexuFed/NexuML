@@ -212,6 +212,10 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
 
         argv = _ray_job_argv("<remote-config>", **kwargs)
         if isinstance(self.inner, RayClusterExecution):
+            if kwargs.get("run_dir") is not None or scenario.run_dir:
+                raise ValueError(
+                    "--run-dir requires a local training process on the Ray Jobs worker"
+                )
             if argv[0] != "train":
                 raise ValueError("Ray Jobs inner Ray Train supports training only")
             if self.entrypoint_num_gpus:
@@ -332,6 +336,8 @@ class RayClusterExecution(ExecutionBackendDefinition):
         from nexuml.execution.semantics import ensure_distributed_semantics, preflight_rl_training
         from nexuml.core.types import ReinforcementLearningSpec, StrategySpec
 
+        if scenario.run_dir is not None:
+            raise ValueError("--run-dir requires local training on the execution worker")
         training = scenario.training
         if isinstance(training, ReinforcementLearningSpec):
             if not isinstance(self.workers, int):

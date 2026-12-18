@@ -39,6 +39,14 @@ SmolVLM snapshots resolved in offline mode from the real Hub cache layout;
 tests exercise missing assets, the opt-in fetch boundary and digest
 mismatches without downloading the large weights.
 
+Independent review found that Lightning subprocess ranks could claim the
+same directory and that Ray Train would have checked the submitter's
+filesystem. A two-rank CPU CLI fit now confirms one owner, one shared
+checkpoint operation and one exported package. Direct Ray Train rejects
+named runs and retains its existing storage configuration. A supervised
+CPU fit also wrote actual TensorBoard events under its custom relative
+directory inside the run folder.
+
 ### Studio wheel installation
 
 NexuML `cf2f1df2` changes the smoke install to the published `studio` extra.

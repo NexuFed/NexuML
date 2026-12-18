@@ -1213,7 +1213,9 @@ class ScenarioSpec(SpecModel):
     tuning: TuningSpec | None = None
     checkpoint: CheckpointLoadSpec | None = None
     checkpoint_policy: FactorySpec | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        description="Build a policy from a fitted Lightning module or a checkpoint path.",
+        exclude_if=lambda value: value is None,
     )
     policy_handoff: PolicyHandoffSpec | None = Field(
         default=None, exclude_if=lambda value: value is None

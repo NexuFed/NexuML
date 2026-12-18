@@ -557,14 +557,17 @@ def _policy_requirement_modules(exporter: PackageExporter) -> set[str]:
     return required
 
 
-def _load_checkpoint_metadata(checkpoint_path: Path) -> dict[str, Any]:
+def _load_checkpoint_metadata(
+    checkpoint_path: Path, *, raw: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Load and normalize Lightning checkpoint provenance for package metadata.
 
     Returns:
         JSON-safe dictionary of checkpoint-derived metadata.
     """
     checkpoint_path = Path(checkpoint_path)
-    raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    if raw is None:
+        raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     if not isinstance(raw, dict):
         return {"source": str(checkpoint_path)}
 
@@ -712,7 +715,7 @@ def export_package(
         checkpoint_path = Path(checkpoint_path)
         checkpoint_raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         if isinstance(checkpoint_raw, dict):
-            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path)
+            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path, raw=checkpoint_raw)
             if policy is None:
                 training_state = _training_state_from_checkpoint(checkpoint_raw)
         # Preserve the original checkpoint as a sidecar.

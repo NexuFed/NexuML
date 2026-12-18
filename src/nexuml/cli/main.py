@@ -10,7 +10,7 @@ import signal
 import socket
 import sys
 import warnings
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from threading import current_thread, main_thread
 from typing import Any, Literal, Optional, cast
@@ -229,6 +229,18 @@ def train_cmd(
         typer.Exit: If input validation fails or training encounters an error.
     """
     _configure_runtime_warnings()
+    from nexuml.cli.run_directory import local_rank_config, local_rank_scenario
+
+    if (rank_scenario := local_rank_scenario()) is not None:
+        from nexuml.execution import run
+
+        run(
+            rank_scenario,
+            trainer_checkpoint=trainer_checkpoint,
+            enable_loggers=False,
+            **({"spectator_port": watch} if watch is not None else {}),
+        )
+        return
     if (param or fetch_missing) and scenario_file is None:
         raise typer.BadParameter("--param and --fetch-missing require --scenario-file.")
     if (
@@ -365,8 +377,15 @@ def train_cmd(
         )
     run_root = run_dir or scenario.run_dir or (saved.run_dir if saved is not None else None)
     if run_root is not None:
-        from nexuml.cli.run_directory import configure_run
+        from dataclasses import replace
 
+        from nexuml.cli.run_directory import configure_run
+        from nexuml.core.config import ResolvedConfig
+
+        # Whole-field -O values can still be plain dictionaries at this point.
+        scenario = ResolvedConfig.from_scenario(scenario).to_scenario()
+        if loaded_file is not None:
+            loaded_file = replace(loaded_file, scenario=scenario)
         root = Path(run_root).expanduser()
         if isinstance(scenario.execution, RayJobsSDKExecution):
             if not root.is_absolute():
@@ -377,6 +396,17 @@ def train_cmd(
                 )
             job_inputs["run_dir"] = root
         else:
+            if not isinstance(scenario.execution, LocalExecution):
+                raise typer.BadParameter(
+                    "--run-dir requires local training on the execution worker."
+                )
+            if (
+                os.environ.get("LOCAL_RANK") is not None
+                and os.environ.get("WORLD_SIZE", "1") != "1"
+            ):
+                raise typer.BadParameter(
+                    "Launch named local runs with nexuml directly to assign one run owner."
+                )
             root = root.resolve()
             if trainer_checkpoint is not None:
                 if saved is None or saved.run_dir != str(root):
@@ -465,14 +495,20 @@ def train_cmd(
         _print_training_receipt(result)
         receipt_printed = True
 
-    result = run(
-        scenario,
-        trainer_checkpoint=trainer_checkpoint,
-        on_trained=capture_provenance,
-        on_completed=report_completed,
-        **({"spectator_port": watch} if watch is not None else {}),
-        **job_inputs,
+    rank_config = (
+        local_rank_config(scenario)
+        if isinstance(scenario.execution, LocalExecution)
+        else nullcontext()
     )
+    with rank_config:
+        result = run(
+            scenario,
+            trainer_checkpoint=trainer_checkpoint,
+            on_trained=capture_provenance,
+            on_completed=report_completed,
+            **({"spectator_port": watch} if watch is not None else {}),
+            **job_inputs,
+        )
     if not provenance_captured:
         capture_provenance(result)
 
@@ -630,7 +666,7 @@ def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
     from tempfile import TemporaryDirectory
 
     from nexuml.core.export import export_package
-    from nexuml.execution.artifacts import export_checkpoint_policy
+    from nexuml.execution.artifacts import export_adapted_policy
     from nexuml.training.lightning import (
         create_runtime_artifacts_from_trainer_checkpoint,
         load_scenario_from_trainer_checkpoint,
@@ -639,7 +675,9 @@ def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
     directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
     saved = load_scenario_from_trainer_checkpoint(checkpoint)
     if saved.checkpoint_policy is not None:
-        return export_checkpoint_policy(saved.checkpoint_policy, checkpoint, Path(directory))
+        return export_adapted_policy(
+            saved.checkpoint_policy, checkpoint, Path(directory), checkpoint=checkpoint
+        )
     runtime = create_runtime_artifacts_from_trainer_checkpoint(checkpoint, require_policy=True)
     assert runtime.policy is not None
     return export_package(runtime.policy, Path(directory), checkpoint_path=checkpoint)
@@ -1472,11 +1510,15 @@ def _export_local(
     )
 
     if checkpoint is not None and export_kind == "train_package":
-        saved = load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
-        if factory := scenario.checkpoint_policy or saved.checkpoint_policy:
-            from nexuml.execution.artifacts import export_checkpoint_policy
+        saved = (
+            scenario
+            if scenario.checkpoint_policy
+            else load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
+        )
+        if factory := saved.checkpoint_policy:
+            from nexuml.execution.artifacts import export_adapted_policy
 
-            export_checkpoint_policy(factory, checkpoint, output)
+            export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)
         elif saved.policy is not None:
             runtime = create_runtime_artifacts_from_trainer_checkpoint(
                 checkpoint, scenario=saved, require_policy=True

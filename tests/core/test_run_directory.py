@@ -1,11 +1,17 @@
 """Named CLI run paths, isolation and continuation."""
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 
 import pytest
 
-from nexuml.cli.run_directory import configure_run, run_logging
+from nexuml.cli.run_directory import (
+    configure_run,
+    local_rank_config,
+    local_rank_scenario,
+    run_logging,
+)
 from nexuml.core.types import ExportSpec, LoggingSpec, MLflowSpec, ScenarioSpec, TensorBoardSpec
 
 
@@ -51,3 +57,17 @@ def test_run_claim_is_exclusive_and_resume_keeps_existing_policy(tmp_path):
     assert Path(scenario.exports[0].output).parent == root
     assert Path(scenario.exports[0].output) != policy
     assert (policy / "metadata.json").read_text() == "original"
+
+
+def test_local_rank_reuses_the_launchers_resolved_paths(tmp_path, monkeypatch):
+    scenario = ScenarioSpec(name="test", exports=[ExportSpec()])
+    configure_run(scenario, tmp_path / "named", resumed=False)
+    with local_rank_config(scenario):
+        assert local_rank_scenario() is None
+        monkeypatch.setattr(os, "getppid", os.getpid)
+        monkeypatch.setenv("LOCAL_RANK", "1")
+        rank = local_rank_scenario()
+        assert rank is not None
+        assert rank.run_dir == scenario.run_dir
+        assert rank.exports == scenario.exports
+    assert local_rank_scenario() is None

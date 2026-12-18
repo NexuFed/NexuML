@@ -1053,6 +1053,20 @@ def test_cli_stages_named_recipe_without_opening_submitter_data(tmp_path, jobs_c
     assert json.loads(argv[-1].removeprefix("execution="))["type"] == "local"
 
 
+def test_named_run_does_not_claim_submitter_paths_for_ray_train(tmp_path):
+    from nexuml.execution.service import run
+
+    root = tmp_path / "not-shared"
+    worker = RayClusterExecution()
+    scenario = ScenarioSpec(name="remote", execution=worker, run_dir=str(root))
+    with pytest.raises(ValueError, match="requires local training"):
+        run(scenario)
+    scenario.execution = RayJobsSDKExecution(inner=worker, entrypoint_num_gpus=0)
+    with pytest.raises(ValueError, match="requires a local training process"):
+        run(scenario, run_dir=root)
+    assert not root.exists()
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

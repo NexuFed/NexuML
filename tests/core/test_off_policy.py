@@ -126,21 +126,28 @@ def test_named_cli_resume_preserves_policy_and_tracking_lineage(tmp_path):
     recipe.write_text(
         "from nexuml_library.scenarios.reinforcement.gymnasium import pendulum_sac\n"
         "from nexuml_library.reinforcement.algorithms.sac import SAC\n"
-        "from nexuml.core.types import LoggingSpec, MLflowSpec\n"
         "def scenario(*, frames: int = 32):\n"
         "    spec = pendulum_sac(frames, 16)\n"
         "    spec.training.accelerator = 'cpu'\n"
         "    spec.training.algorithm = SAC(capacity=40, batch_size=8, warmup_frames=16)\n"
         "    spec.policy_evaluation.episodes = 0\n"
-        "    spec.logging = LoggingSpec(mlflow=MLflowSpec("
-        "tracking_uri='sqlite:.experiments/run.db', auto_nested_runs=False))\n"
         "    return spec\n"
     )
     run = tmp_path / "named"
     runner = CliRunner()
     first = runner.invoke(
         app,
-        ["train", "--scenario-file", str(recipe), "--param", "frames=32", "--run-dir", str(run)],
+        [
+            "train",
+            "--scenario-file",
+            str(recipe),
+            "--param",
+            "frames=32",
+            "--run-dir",
+            str(run),
+            "-O",
+            'logging={"mlflow":{"tracking_uri":"sqlite:.experiments/run.db","auto_nested_runs":false}}',
+        ],
     )
     assert first.exit_code == 0, first.output
     original = run / "policy/pipeline.package"
