@@ -128,3 +128,33 @@ ordinary standalone supervised training, episode/actor handoffs, policy
 evaluation, assignment ordering, exact budgets, independent snapshot evaluation
 and exception/interrupt cleanup. The how-to example also ran on the CIFAR
 reference using the same public APIs.
+## Installed source and state boundary recheck
+
+At `86ff005e`, pipeline state is read once for common snapshot validation,
+and bounded sample fitting applies trainable scope once. The repeated-scope
+regression failed on the parent wheel and passed on the replacement. The
+baseline and candidate installed CPU gates each passed 280 tests with ten
+CUDA cases deselected and NexuFL imports blocked. The candidate source
+gate passed the same selection.
+
+A separate installed CPU selection passed 301 tests with two skips and
+one GPU case deselected, covering sample and local fit, source composition,
+LeRobot, interactive continuation, environment scope and offline training.
+The sample cases exercise immutable, locally retained and explicitly
+returned buffers, including invalid mutation before publication.
+
+An external wheel registered a deterministic generator with fixed
+train/validation/test row metadata using `DataSourceDefinition` and
+`NexuDataset`. The installed `local_fit` API consumed ordered positions
+`(7, 2, 4, 1, 3)` in each of two epochs: ten visits and four optimizer
+steps with a changed tensor snapshot. A wrong revision failed before a
+row was generated. The generic `synthetic` source has no split metadata
+and still rejects a bounded split view.
+
+The installed `ExportedDataset` reader then loaded the same 13-row
+finite source before and after relocation. Ordered features and labels
+matched, and the same five selected rows produced identical metrics
+and updated tensor digest (`21e50193208c…`) in two steps. The original
+root was removed before the relocated fit. An invalid source revision
+was rejected before reading a sample. Both source cases used fresh
+NexuML and bundled Library wheels with no federation package installed.
