@@ -234,7 +234,9 @@ def test_train_scopes_effective_resume_and_its_exports(
         ignored = scenario("ignored")
         ignored.exports = [ExportSpec(output=str(tmp_path / "ignored-export"))]
         loaded = SimpleNamespace(scenario=ignored)
-        monkeypatch.setattr("nexuml.core.scenario_loader.load_scenario_file", lambda _: loaded)
+        monkeypatch.setattr(
+            "nexuml.core.scenario_loader.load_scenario_file", lambda _, **kw: loaded
+        )
         command += ["--scenario-file", "ignored.py", "--artifact-dir", str(tmp_path)]
 
     def run(session):
@@ -285,7 +287,7 @@ def test_train_failure_unwinds_only_after_session_cleanup_and_outputs(
     spec.exports = [ExportSpec(output=str(tmp_path / "export"))]
     monkeypatch.setattr(
         "nexuml.core.scenario_loader.load_scenario_file",
-        lambda _: SimpleNamespace(scenario=spec),
+        lambda _, **kw: SimpleNamespace(scenario=spec),
     )
     error = RuntimeError(f"{stage} failed")
 

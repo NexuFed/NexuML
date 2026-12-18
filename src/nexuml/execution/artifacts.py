@@ -31,7 +31,7 @@ def export_adapted_policy(
     )
 
 
-def export_local_training(result: Any, requests: list[Any]) -> list[dict[str, str]]:
+def export_local_training(result: Any, scenario: Any) -> list[dict[str, str]]:
     """Write one export after the required ranks participate in checkpointing.
 
     Returns:
@@ -40,12 +40,13 @@ def export_local_training(result: Any, requests: list[Any]) -> list[dict[str, st
     from nexuml.training.reinforcement import NexuRLLightningModule
 
     module = result.lightning_module
-    trainer = result.trainer
-    scenario = module.scenario
+    requests = scenario.exports
     reinforcement = isinstance(module, NexuRLLightningModule)
-    if trainer.world_size == 1 or not (
-        reinforcement or scenario.run_dir or scenario.checkpoint_policy
-    ):
+    if not (reinforcement or scenario.run_dir or scenario.checkpoint_policy):
+        return export_requests(result, requests)
+
+    trainer = result.trainer
+    if trainer.world_size == 1:
         return export_requests(result, requests)
     temp = (
         TemporaryDirectory(prefix=".nexuml-export-", dir=scenario.run_dir)

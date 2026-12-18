@@ -1519,12 +1519,17 @@ def _export_local(
             from nexuml.execution.artifacts import export_adapted_policy
 
             export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)
-        elif saved.policy is not None:
+        elif saved.run_dir and saved.policy is not None:
             runtime = create_runtime_artifacts_from_trainer_checkpoint(
                 checkpoint, scenario=saved, require_policy=True
             )
             assert runtime.policy is not None
-            export_package(runtime.policy, output, checkpoint_path=checkpoint)
+            export_package(
+                runtime.policy,
+                output,
+                checkpoint_path=checkpoint,
+                source_metadata={"source": {"checkpoint": str(checkpoint)}},
+            )
         else:
             saved = None
         if saved is not None:

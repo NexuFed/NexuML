@@ -80,7 +80,7 @@ class LocalExecution(ExecutionBackendDefinition):
                 if session.scenario.exports:
                     from nexuml.execution.artifacts import export_local_training
 
-                    result.artifacts.extend(export_local_training(result, session.scenario.exports))
+                    result.artifacts.extend(export_local_training(result, session.scenario))
                 if on_completed is not None:
                     on_completed(result)
                 return result

@@ -57,6 +57,14 @@ The final local checks passed 309 affected NexuML tests and 45 subtests,
 336 NexuLibrary tests (321 robotics; 23 skipped), and 31 tests against an isolated
 install of the built tutorial wheel. The shared lock is unchanged.
 
+[Hosted CI at `57d5f6c9`](https://github.com/NexuFed/NexuML/actions/runs/50401383280)
+passed static, Isaac, RL, docs, and the Studio build. The same ten
+train and export lifecycle cases failed on Python 3.12–3.14. The follow-up
+keeps unnamed exports on the original restoration path and covers named
+policy-only restoration separately. Train lifecycle tests accept the
+loader's typed-input keywords and still assert scope and cleanup order.
+The affected local regression selection passed 275 tests.
+
 The freshly converted five-episode dataset was also used directly by ACT:
 8 → 16 optimizer steps, with no Isaac imports in the instrumented resume,
 three paced Viser episodes, and a separate 0/3 Arena score on starts 166–168.

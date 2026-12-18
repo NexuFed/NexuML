@@ -37,7 +37,9 @@ def export_session(monkeypatch):
         factory=factory,
         exporter=exporter,
         loggers=loggers,
-        scenario=SimpleNamespace(name="export", checkpoint=None),
+        scenario=SimpleNamespace(
+            name="export", checkpoint=None, checkpoint_policy=None, run_dir=None, policy=object()
+        ),
     )
 
 
@@ -109,6 +111,30 @@ def test_explicit_checkpoint_restores_full_policy_adapter(export_session, tmp_pa
         getattr(export_session.session, operation).assert_not_called()
     for logger in export_session.loggers:
         logger.finalize.assert_called_once_with("success")
+
+
+def test_named_checkpoint_export_restores_only_the_policy(export_session, tmp_path, monkeypatch):
+    scenario = export_session.scenario
+    scenario.run_dir = str(tmp_path)
+    checkpoint = tmp_path / "trainer.ckpt"
+    torch.save({"state_dict": {}}, checkpoint)
+    policy = object()
+    restore = Mock(return_value=SimpleNamespace(policy=policy))
+    monkeypatch.setattr(
+        "nexuml.training.lightning.create_runtime_artifacts_from_trainer_checkpoint", restore
+    )
+    output = tmp_path / "export"
+
+    _export_local(scenario, output=output, checkpoint=checkpoint)
+
+    restore.assert_called_once_with(checkpoint, scenario=scenario, require_policy=True)
+    export_session.factory.assert_not_called()
+    export_session.exporter.assert_called_once_with(
+        policy,
+        output,
+        checkpoint_path=checkpoint,
+        source_metadata={"source": {"checkpoint": str(checkpoint)}},
+    )
 
 
 @pytest.mark.parametrize("configured", [False, True])
