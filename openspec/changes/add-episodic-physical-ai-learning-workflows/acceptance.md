@@ -184,6 +184,17 @@ watched on identical starts and poses, with one extra watched tick on
 start 168. This is outcome parity for those starts; exact ACT trajectory
 parity was not established.
 
+### Recipe layout cleanup
+
+[NexuLibrary `18360ff`](https://github.com/NexuFed/NexuLibrary/commit/18360ff)
+uses robot/task recipe folders and one cube-stack starter artifact.
+The joint-reach task source remains byte-for-byte identical to the earlier
+verified revision: the archived step-320 trainer checkpoint rejected a changed
+source digest and restored its policy when the original source was retained.
+The archived joint PPO, visual PPO and ACT packages also reloaded. NexuLibrary
+passed 314 robotics tests (23 skips), and the 39 focused reach and Arena tests
+passed after restoring the original task source.
+
 ### Remaining human checks
 
 On a private GPU worker, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
