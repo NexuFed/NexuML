@@ -713,7 +713,7 @@ def _fit_interactive(
     )
     scenario = recipe.model_copy(deep=True, update={"training": effective})
     with (
-        _fit_rng(device, seed if continuation is not None else None),
+        _fit_rng(device, seed, full_precision=continuation is not None),
         TemporaryDirectory(prefix="nexuml-local-fit-") as root,
     ):
         session = NexuSession(
@@ -949,7 +949,7 @@ def _device_and_seed(device, seed):
     raise ValueError("device must be 'cpu' or one explicit 'cuda:N' device")
 
 
-def _seed_sample_rng(seed, device):
+def _seed_fit_rng(seed, device):
     random.seed(seed)
     np.random.seed(seed)
     torch.random.default_generator.manual_seed(seed)
@@ -959,7 +959,7 @@ def _seed_sample_rng(seed, device):
 
 
 @contextmanager
-def _fit_rng(device, seed=None):
+def _fit_rng(device, seed, *, full_precision):
     # Lightning, Python transforms and worker initialization use process-global settings.
     devices = [] if device == "cpu" else [int(device.split(":")[1])]
     env_keys = ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
@@ -971,10 +971,10 @@ def _fit_rng(device, seed=None):
         matmul_precision = torch.get_float32_matmul_precision()
         sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
         try:
-            if seed is not None:
+            if full_precision:
                 torch.set_float32_matmul_precision("highest")
-                _seed_sample_rng(seed, torch.device(device))
-                os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
+            _seed_fit_rng(seed, torch.device(device))
+            os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
             yield
         except SystemExit as error:
             if isinstance(error.__context__, KeyboardInterrupt):
@@ -1169,7 +1169,7 @@ def local_fit(
             raise ValueError(
                 "Local fit requires complete approved on-disk episodes with preserved splits"
             )
-    with _fit_rng(device, seed if samples else None):
+    with _fit_rng(device, seed, full_precision=samples):
         return _fit_dataset(
             trusted_recipe,
             initial_tensors,
@@ -1455,7 +1455,7 @@ def _fit_dataset(
             callbacks.append(sample_continuation)
         if sample_view is not None:
             # Setup probes and model construction must not advance the training stream.
-            _seed_sample_rng(seed, session.trainer.strategy.root_device)
+            _seed_fit_rng(seed, session.trainer.strategy.root_device)
         session.fit()
         steps = session.trainer.global_step
         if not steps:
@@ -1634,7 +1634,10 @@ def evaluate_view(
     if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
         raise ValueError("Evaluation batch size must be a positive integer")
     accelerator, devices = _device_and_seed(device, seed)
-    with _fit_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
+    with (
+        _fit_rng(device, seed, full_precision=True),
+        TemporaryDirectory(prefix="nexuml-sample-eval-") as root,
+    ):
         expected = local_fit_manifest(
             trusted_recipe,
             snapshot,

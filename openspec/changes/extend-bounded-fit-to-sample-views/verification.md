@@ -26,6 +26,14 @@ Bounded sample training reinitializes the declared process RNG after runtime
 construction and shape checks. The independent sampler stream and private
 continuation restore retain their existing roles.
 
+Bounded initialization seeds the CPU and only the selected CUDA device. The
+previous installed episode path called Lightning's process-wide seed helper
+even for a CPU fit, which reached the operation to reseed all CUDA devices.
+The regression rejects that call and still checks training-only reads and
+restoration of Python, NumPy and CPU Torch RNG state. The local-fit and
+interactive continuation selection passed 97 tests in source and installed
+wheels, with the CUDA-only case skipped in each CPU selection.
+
 An installed layer can declare persistent numeric buffers immutable for
 bounded samples using `PipelineLayer.sample_immutable_buffers`. The fit
 verifies their installed values at admission and rejects a completed fit if

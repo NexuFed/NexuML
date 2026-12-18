@@ -1361,7 +1361,7 @@ def create_runtime_artifacts(
         ValueError: If a bound sample does not match the approved input shape.
     """
     if isinstance(scenario.training, ReinforcementLearningSpec):
-        if scenario.training.seed is not None:
+        if scenario.training.seed is not None and not _bounded_fit:
             L.seed_everything(scenario.training.seed, workers=True)
         pipeline = compile(scenario)
         policy = CompiledPolicy.from_pipeline(pipeline)
@@ -1375,7 +1375,7 @@ def create_runtime_artifacts(
         module = NexuRLLightningModule(scenario, policy=policy)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
-    if seed is not None and sample_view is None:
+    if seed is not None and sample_view is None and not _bounded_fit:
         L.seed_everything(seed, workers=True)
     if sample_view is None:
         data_module = create_data_module_from_spec(scenario)

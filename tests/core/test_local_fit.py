@@ -590,6 +590,9 @@ def test_episode_fit_uses_only_training_rows_and_preserves_rng(tmp_path, monkeyp
 
     monkeypatch.setattr(UnitEpisodes, "build", held_out_first)
     monkeypatch.setattr(UnitDataset, "__getitem__", training_row)
+    monkeypatch.setattr(
+        torch.cuda, "manual_seed_all", lambda _: pytest.fail("CPU fit reseeded CUDA devices")
+    )
     python_rng = random.getstate()
     numpy_rng = np.random.get_state()
     torch_rng = torch.random.get_rng_state()
