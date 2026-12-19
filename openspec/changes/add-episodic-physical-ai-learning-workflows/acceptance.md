@@ -337,6 +337,22 @@ Keep the MLflow IDs and `evaluation-episodes.json`, with the observed
 behavior and any confusing step. This needs a laptop session and an
 unaided second operator; automation has not supplied either.
 
+#### Ika worker preparation
+
+The private ika API is reachable and the `rglitza` namespace allows pod
+port-forwarding. Staged clean NexuML `2c0b10fe` and NexuLibrary `2ce7c02`
+source snapshots on the workstation's shared volume. The existing editor
+stayed running. The separate Job `nexuml-ika-readiness-1219223843`
+failed before Python started: its NVIDIA runtime could not mount
+`/run/nvidia-persistenced/socket`. The RTX 4090 alternative could not schedule.
+`nexuml-ika-readiness-1219223843-retry` requests one RTX 4000 Ada on the
+driver series used by the running editor; it was waiting for capacity at
+submission. Its staging and output path is
+`/mnt/persistent/nexuml/isaac-workstation/runs/nexuml-ika-readiness-1219223843-retry`.
+The bounded script runs joint PPO and camera ACT lift, with paced Viser
+and separate headless and watched scoring. This is worker preparation;
+it supplies neither human receipt.
+
 ## Historical baseline
 
 Snapshot: NexuML `36ed0b7a`, NexuLibrary `1ea53ec`, NexuMLTutorial
