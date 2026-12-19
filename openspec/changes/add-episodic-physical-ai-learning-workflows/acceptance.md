@@ -314,7 +314,7 @@ passed after restoring the original task source.
 
 ### Remaining human checks
 
-On a private GPU worker, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
+On the ika cluster, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
 from a clean checkout. Use separate run directories for continuous joint PPO
 and separated camera ACT. Train directly with `joint_reach/continuous.py`
 and `pick_lift_spaced/act.py`; the matching development scores use
@@ -327,7 +327,8 @@ independent Arena run ID and measured successes from the same package.
 Keep the tiny ACT smoke and an ACT success demonstration separate if the
 smoke policy never lifts.
 
-From the laptop, wait for the worker's `Viser host:` line and run
+From the laptop, select the approved private ika Kubernetes context, wait
+for the worker's `Viser host:` line and run
 `kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "pod/$POD" 8081:8081`.
 Open `http://127.0.0.1:8081`, observe resets, close and reopen the tab,
 and stop playback in the worker terminal. Repeat the score with and without
