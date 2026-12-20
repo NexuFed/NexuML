@@ -247,6 +247,19 @@ the final actor, logs and the head comparison. Its two artifact digests
 verified on readback, and the final actor emitted a finite command after
 staging from the archive to local storage.
 
+The installed-wheel pooled SmolVLA retry completed 12 GPU optimizer steps
+(`8d88b23b86e2489f9f1255aa2ecd0ffa`) with workstation-local inputs and
+outputs. Its MLflow step metrics recorded all 24 selected windows:
+8 region, 8 push and 4 per stack order. The original policy, trainer
+checkpoint, fit log and MLflow database were archived at
+`/mnt/seaweedfs/NexuML/experiments/nex212-pooled.18kZlw`; readback matched
+the recorded digest. This supersedes the earlier interrupted installed
+fit for execution evidence. Direct checkpoint comparison against the native
+initial weights verified all 345 declared frozen tensors bit-for-bit,
+122 changed trainable tensors (including action-expert attention and MLP
+weights), and 33 other unchanged tensors. Every checkpoint tensor under the
+native policy matched a source name. This does not establish learned control.
+
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
 identity; the pre-existing `/mnt/persistent/nexuml/isaac-workstation`
