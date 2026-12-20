@@ -45,6 +45,22 @@ class NexuDataModule(L.LightningDataModule):
         self._train_ds: NexuDataset | Subset | None = None
         self._val_ds: NexuDataset | Subset | None = None
         self._test_ds: NexuDataset | Subset | None = None
+        self.train_generator: torch.Generator | None = None
+
+    def restrict_to_samples(self, split: str, indices: tuple[int, ...]) -> None:
+        """Restrict the source before hydration or loader construction.
+
+        Raises:
+            ValueError: If split metadata or a requested position is unavailable.
+        """
+        meta = self.dataset.meta
+        if meta is None or "split" not in meta:
+            raise ValueError("A sample view requires explicit split metadata")
+        positions = (meta["split"].to_numpy() == split).nonzero()[0]
+        if not indices or min(indices) < 0 or max(indices) >= len(positions):
+            raise ValueError("Sample view index is out of range for its split")
+        self.dataset = self.dataset.take(positions[list(indices)].tolist())
+        self._train_ds = self._val_ds = self._test_ds = None
 
     def setup(self, stage: str | None = None) -> None:
         if self._train_ds is not None:

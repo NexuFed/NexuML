@@ -32,7 +32,7 @@ from nexuml.core.types import (
 )
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.super_dataset import SuperDataset
-from nexuml_library.data.lerobot import LeRobotDataSource
+from nexuml_library.data.lerobot import LeRobotDataSource, LeRobotEpisodeView
 
 
 def _source(path, **overrides):
@@ -469,6 +469,52 @@ def forbid_network(monkeypatch):
 @pytest.mark.requires_optional("lerobot")
 @pytest.mark.usefixtures("forbid_network")
 class TestLocalLeRobot:
+    def test_scoped_episodes_preserve_window_boundaries(self, tmp_path, monkeypatch):
+        from nexuml_library.data import lerobot
+
+        dataset = _write_dataset(tmp_path / "scoped")
+        source = _source(
+            dataset,
+            split_episodes={"train": (1, 2), "val": (0,)},
+            delta_timestamps={"action": (0, 0.1)},
+        )
+        view = LeRobotEpisodeView(
+            source_revision=source.metadata_revision(), split="train", episodes=(1, 2)
+        )
+        with pytest.raises(ValidationError, match="authorized source split"):
+            _source(dataset, episode_view=view)
+        stale = source.model_copy(
+            update={"episode_view": view.model_copy(update={"source_revision": "e" * 64})}
+        )
+        with pytest.raises(ValueError, match="authorized view revision"):
+            stale.build()
+        with pytest.raises(ValueError, match="authorized view revision"):
+            stale.episode_tasks("train")
+        reader = lerobot._open_frame_reader
+        opened = []
+
+        def observe(metadata, root, episodes, timestamps):
+            opened.append(tuple(episodes))
+            return reader(metadata, root, episodes, timestamps)
+
+        monkeypatch.setattr(lerobot, "_open_frame_reader", observe)
+        selected = source.model_copy(update={"episode_view": view})
+        assert selected.episode_tasks("train") == {1: "test-task-1", 2: "test-task-2"}
+        assert selected.episode_tasks("val") == {}
+        assert opened == []
+        selected = restore_component(kind="data_source", value=lower_component(selected))
+        local = selected.build()
+        assert opened == [(1, 2)]
+        assert local.provenance["episode_view"] == view.model_dump()
+        assert local.meta.groupby("episode_index").size().to_dict() == {1: 3, 2: 3}
+        assert local.meta["split"].unique().tolist() == ["train"]
+        _, end = local[2]
+        assert end["action_is_pad"].tolist() == [False, True]
+        assert end["action"][:, 0].tolist() == [11.0, 11.0]
+        _, start = local[3]
+        assert start["action_is_pad"].tolist() == [False, False]
+        assert start["action"][:, 0].tolist() == [12.0, 12.0]
+
     def test_state_parity_splits_and_nested_views(self, local_dataset):
         dataset = _source(local_dataset).build()
         assert len(dataset) == 9
