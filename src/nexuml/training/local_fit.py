@@ -469,7 +469,11 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
             for field in contract.observations.values()
         )
         or any(
-            field.physical is None or field.physical.control_mode is None
+            field.physical is None
+            or (
+                field.physical.control_mode is None
+                and (field.mapping_id is None or not field.physical.joints)
+            )
             for field in contract.actions.values()
         )
     ):

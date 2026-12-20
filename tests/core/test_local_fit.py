@@ -375,6 +375,37 @@ def test_shared_actor_manifest_excludes_local_provenance_but_not_calibration():
     assert other["base"] == original["base"] and other["manifest"] != original["manifest"]
 
 
+def test_shared_actor_manifest_accepts_explicit_nonaffine_joint_mapping():
+    scenario, state = _interactive_example()
+    environment = scenario.interaction.environment
+    contract = environment.describe()
+    action = contract.actions["action"]
+    physical = action.physical.model_copy(
+        update={"control_mode": None, "scale": None, "offset": None}
+    )
+    fields = action.model_copy(update={"physical": physical})
+
+    def set_action(field):
+        scenario.interaction.environment = environment.model_copy(
+            update={"contract": contract.model_copy(update={"actions": {"action": field}})}
+        )
+
+    set_action(fields)
+    with pytest.raises(ValueError, match="typed single-actor physical semantics"):
+        local_fit_manifest(scenario, state)
+
+    fields = fields.model_copy(update={"mapping_id": "test/joint-mapping/v1"})
+    set_action(fields.model_copy(update={"physical": physical.model_copy(update={"joints": ()})}))
+    with pytest.raises(ValueError, match="typed single-actor physical semantics"):
+        local_fit_manifest(scenario, state)
+
+    set_action(fields)
+    manifest = local_fit_manifest(scenario, state)
+    declared = manifest["manifest"]["actor_semantics"]["actions"]["action"]
+    assert declared["mapping_id"] == fields.mapping_id and declared["physical"]["scale"] is None
+    assert declared["physical"]["joints"] == list(physical.joints)
+
+
 @pytest.mark.parametrize(
     "reason",
     [
