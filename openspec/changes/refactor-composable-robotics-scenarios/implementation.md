@@ -521,3 +521,153 @@ data without persistent workers. GPU RNG is stored on the training device;
 the exact comparison was on CPU. Other loaders, unseeded or distributed
 runs, external mutable state, and older checkpoints do not have this
 bitwise guarantee. Parent weight selection still starts fresh optimization.
+
+### SO-101 catalog, inputs and mixed fit
+
+NexuLibrary `59eef77` shares tray and region recipe code while preserving their
+distinct physical tasks. Trusted installed handoffs select the matching
+separated stack order, continuous sequence or region/tray scorer. The old
+privileged stack actor keeps its explicit asymmetric evaluator. Sixty
+resolved explicit evaluator payloads matched the pre-migration versions.
+The catalog regression selection passed 180 tests (19 optional skips),
+including the push dwell/no-lift, sequence and historical binding checks.
+
+The private heads and phase recipes use the ordinary local encoder cache or
+an explicit `encoder_weights` file. A clean cache rejected the fit before
+training; `--fetch-missing` fetched the upstream ResNet-18 file with digest
+`f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec`
+and completed one CPU optimizer step. Existing SmolVLA setup verifies pinned
+model and processor assets; collection preflights its codec before opening
+the simulator. Offline fitting continues to use recorded inputs only.
+
+SmolVLA now validates ordered front/wrist bindings and compatible six-channel
+projection and normalization shapes before building an actor. SO-101 tests
+exercise the telemetry projection, normalized-to-executable action mapping,
+and both jaw signs. Deterministic fixtures reject incorrect arm and camera
+identity, delta/absolute mode, Cartesian frame and rotation convention,
+gripper mapping and control period. The targeted physical selection passed
+134 tests (11 optional skips); this does not qualify another robot.
+
+`so101/pick_lift_spaced/mixed_supervision.py` fitted current/future wrist
+pairs, demonstration actions and executed teacher suffixes with separate
+masks and three declared loss weights. The real CPU input contained 1,351
+video pairs, 166 demonstration targets, and 1,516 correction rows from
+61 validated takeover suffixes. The suffix commands matched executed teacher
+actions after takeover, and train/test and source identities were disjoint.
+An explicit parent checkpoint matched 126 selected tensors and started a
+fresh optimizer. The named fit and continuation reached steps 2 and 4
+(`1ebb190ea2f34ef0b02254956168b556` and
+`f19ff0792cb04721a63551cfdb717264`); the first export remained unchanged.
+Standalone policy inputs exclude future frames and targets. Independent
+scoring of the step-4 export reported **0/3** (`922b3c1bdea340d9bb86f15db2fa0c2f`),
+separate from the deliberately unlabelled held-out data view. SeaweedFS
+`nex212-mixed-tracked.ine9Or` retains input digests, fit/resume logs and
+the verified policy/checkpoint/report archive.
+
+An uninterrupted four-step run from the installed wheels matched the tracked
+two-plus-two mixed fit exactly: model and optimizer tensors, scheduler state,
+fit RNG, consumed batch cursor, and all four weighted training losses.
+The demonstration term was absent for the middle two batches. Lightning
+carried a stale action-only metric from the earlier labeled batch; the
+uninterrupted log has one extra stale entry at the restart boundary.
+This did not contribute to the weighted loss. The uninterrupted checkpoint,
+tracking database and comparison are in checksum-verified SeaweedFS archive
+`nex212-mixed-exact.MYFY8F`.
+
+### Clean-wheel workstation replay
+
+The four installed wheels were built from clean archives of NexuML
+`526e4daf708850cc7b9426a1cafadb0e49651c4a`, NexuLibrary
+`59eef779db4e1bf41371511705f42c2b99a7006b`, and NexuMLTutorial
+`733791672b351c13b1f7c31a752c5429c10e594c`. They ran against the existing
+Python 3.12 robotics dependencies. Public imports still work with Isaac and
+NexuLibrary imports blocked. The tutorial suite passed 31; installed selections
+passed 51 (catalog, contracts and mixed supervision), 75 (Arena, historical
+provenance, offline trainer and MuJoCo humanoid) and 12 (Franka and G1, three
+optional skips). The public continuation, datasets, export, reinforcement and
+phase selection passed 169 with two optional skips.
+
+The installed `nexuml` entry point ran the documented recipes from the clean
+snapshots. The package console script was invoked through the selected Python
+because the verification scratch mount disallows direct execution.
+
+| Recipe | Fit | Independent development score | Package SHA-256 |
+|---|---|---|---|
+| SO-101 joint PPO | 80 → 160 updates | 0/3 | `474a7d1341d4b340caa23d64311dde1d68f0da9ef76acc971f86e8855d2fd4fa` |
+| SO-101 joint SAC | 96 updates | 0/3 | `82beb1353ac493724ac5aa5c0b218847edc598be1b8e134e41137725296d733e` |
+| SO-101 joint TD3 | 48 updates | 0/3 | `d146bf2297eeb9cf717702dd47c9d8ab846028a1a7c0365fbc0f2b260038df97` |
+| SO-101 separated-lift ACT | 8 → 16 updates | 0/3 | `b7a80a338d939a2486042249bc7d3d4ee6ffd26e82fe93c6ddf1d4be88c2` |
+| SO-101 separated-lift Diffusion | 2 updates | 0/3 | `75cf3e3e2df309397ab569b3d13e64b03ec50ab22447a19154637d0214145e23` |
+
+All five fits used CUDA. The scores used the first packages and starts
+166–168. The capture retained 3 train and 2 held-out lifts; ACT and Diffusion
+fit on that fresh dataset without opening a training simulator. PPO and ACT
+each completed 360 paced Viser transitions in three episodes. Joint PPO needed
+the documented `--device cuda:0` because its older handoff does not select a
+GPU. ACT's named continuation and standalone export both produced separate
+packages. The standalone actor also scored **0/3**
+(`0cb6e3454d9840ca841cb5ccc7258cfa`). All independent MLflow evaluation
+records finished, with separate episode reports. The loopback MLflow UI
+started against a copy of the ACT run database on the worker. Commands,
+outputs, dataset, wheel digests and tracking databases are in checksum-verified
+SeaweedFS archive `nex212-clean-workstation.qYAVBr`.
+
+The installed joint-reach evaluator in NexuLibrary `9929346` keeps continuous
+playback and fixed Arena scoring in one trusted handoff. A fresh export then
+played 360 ticks and scored **0/3** through plain `play` and `evaluate`,
+with no handoff overrides (`c4b8a8e3a5244c548263f00e0ade36dc`). The older
+exports still work with the tutorial's explicit CUDA flag. Both commands
+and their outputs are in `nex212-reach-handoff.s000LN` on SeaweedFS.
+
+The three installed private push heads each completed one CPU step and
+exported anew (`nex212-clean-heads.pTB1Jj`); the earlier 0/3 scores for each
+head are the separate development comparison above. On the same installed
+packages, the manual and chained recipes each ran one step per phase. Their
+124 visual, 130 action and 130 refinement tensors matched exactly. Named
+resume of the completed chain skipped all three phases. See checksum-verified
+`nex212-installed-phases.BvWZM4`. The guides use these standard entry points;
+all 57 local links and every Bash block checked out. The shared resume example
+now extends both budgets for recorded fits.
+
+The independent reviewer inspected the complete committed public continuation,
+private stabilization and tutorial deltas without finding a material defect.
+Follow-up type narrowing for the two installed camera scorers eliminated the
+four new private diagnostics; the same scoped comparison still reports 53
+diagnostics already present on `104a1d23`. The focused catalog and Arena rerun
+passed 32 tests. The full installed robotics suite exposed a placement alias
+that resolved its evaluator in another checkout. The normal scenario loader
+now resolves the shared evaluator relative to the selected recipe in
+NexuLibrary `95c0247b336d38b2a278904fa64d90b820377981`. The full rerun passed
+429 tests with 29 skips. Current-code reload parity covers retained PPO/SAC/TD3,
+ACT/Diffusion, pooled SmolVLA and G1 packages. Camera slot bindings are checked
+when building a SmolVLA actor; a trusted explicit evaluator is responsible
+for its legacy camera paths when the serialized observation contract does not
+identify their physical sources.
+
+The tutorial CUDA playback correction is `077e167`. The tutorial worktree
+later fast-forwarded to upstream `180388d`, which adds separate NEX-255 SITE
+documentation. The local README, VS Code, devcontainer and test work stayed
+in place.
+
+### NEX-255 branch compatibility
+
+Read-only three-way comparison with NexuML `dba53a7b` and NexuLibrary
+`94fe31dc` found a textual overlap in `torch_backend.py`, plus the private
+multitask recipe, recorder, manipulation evaluator and SmolVLA model/policy.
+During future integration, keep the NEX-212 deterministic batch cursor and
+the NEX-255 explicit training-generator path in their respective loader
+modes, with only one owner of continuation state per run. Preserve the
+ordinary named-run and checkpoint export paths alongside NEX-255's bounded
+episode checkpoints. On the private side, carry forward the installed
+evaluators and SmolVLA camera/width validation alongside the recorder and
+approved offline normalization changes. Saved factory names and the historical
+sampling preset are compatibility inputs. No combined branch was built;
+neither NEX-255 worktree nor branch was modified.
+
+The [episodic merge hold](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+still applies. A laptop operator must verify private Viser and MLflow access,
+including reconnect and port reuse. A second operator must follow the joint
+reach and camera ACT lift guides unaided and record the selected packages and
+matching independent scores. The worker-side smoke and diff review do not
+close either check. Earlier D9 evidence, teacher floors and perturbation
+protocols remain intact; no bounded run above is a new D9 result.
