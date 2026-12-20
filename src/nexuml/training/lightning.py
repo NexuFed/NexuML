@@ -352,6 +352,8 @@ class NexuLightningModule(L.LightningModule):
             self.hparams["runtime_metadata"].update(
                 parent_checkpoint=saved["parent_checkpoint"], load_report=saved["load_report"]
             )
+            if "stage_inventory" in saved:
+                self.hparams["runtime_metadata"]["stage_inventory"] = saved["stage_inventory"]
         if "nexuml_frozen_parameters" in checkpoint:
             frozen = set(checkpoint["nexuml_frozen_parameters"])
             parameters = dict(self.pipeline.named_parameters())
@@ -1435,6 +1437,7 @@ def create_runtime_artifacts(
         load_report = report.to_dict()
         if report.parent_checkpoint:
             runtime_metadata["parent_checkpoint"] = report.parent_checkpoint
+            runtime_metadata["stage_inventory"] = report.stage_inventory
         logger.info(
             "Selective checkpoint load matched=%d missing=%d unexpected=%d mismatched=%d",
             len(report.matched),

@@ -195,12 +195,14 @@ those training paths. No qualification or operator check was promoted.
   LeRobot-Lance installation. Its SeaweedFS mount is `/mnt/persistent`;
   it does not mount the original JuiceFS recording and model paths.
 - The official AlohaMini 2 Pro URDF at `a8ebf772ee206d682412a01da23e25f917d5c107`
-  contains 18 movable joints: seven per arm including its gripper, three mobile
-  base axes and one lift. Its 26 mesh references, sensors, controllers and
-  actual task resets still need simulation verification. The local Isaac
-  installation has stock Franka lift and stack registrations. Those
-  registrations do not verify the required private collection/evaluation
-  bindings or any cross-embodiment training.
+   contains 18 movable joints: seven per arm including its gripper, three mobile
+   base axes and one lift. All 26 mesh references resolved after rewriting local
+   paths. The Isaac URDF converter emitted a USD that reopened from a separate
+   directory with all 18 movable joints, five camera mounts and 52 mesh prims.
+   Two upstream references to a material named `white` were unresolved.
+   `nex212-aloha-asset.1bF9xy/alohamini2pro-usd.tar` on SeaweedFS contains
+   the USD, license, converter log and inventory; its checksum passed.
+   Camera calibration, live controls and task resets remain unverified.
 - Actual native `Flux3Policy` and `Cosmos3EdgePolicy` class imports pass here.
   The pinned Edge LIBERO config declares two 256×256 cameras, 20 Hz,
   16-step chunks and ten action values (position, 6D rotation and gripper)
