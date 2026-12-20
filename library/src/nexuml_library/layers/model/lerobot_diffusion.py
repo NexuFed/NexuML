@@ -6,13 +6,17 @@ import torch
 from pydantic import Field
 
 from nexuml.core.base_layer import PipelineLayer
-from nexuml.core.components import LayerBuildContext, LayerDefinition
+from nexuml.core.components import LayerBuildContext
 from nexuml.core.discovery import layer
-from nexuml_library.layers.model.lerobot_act import _build_chunk_policy, _ChunkRuntime
+from nexuml_library.layers.model.lerobot_policy import (
+    ChunkPolicyRuntime,
+    LeRobotPolicy,
+    build_chunk_policy,
+)
 
 
 @layer("LeRobotDiffusion")
-class LeRobotDiffusion(LayerDefinition):
+class LeRobotDiffusion(LeRobotPolicy):
     """Single-observation diffusion policy trained from scratch."""
 
     down_dims: tuple[Annotated[int, Field(gt=0, multiple_of=8)], ...] = Field(
@@ -34,12 +38,12 @@ class LeRobotDiffusion(LayerDefinition):
 
         if "observation.state" not in context.keys_in:
             raise ValueError("Diffusion requires observation.state")
-        return _build_chunk_policy(
+        return build_chunk_policy(
             context, DiffusionConfig, DiffusionPolicy, _DiffusionRuntime, self.model_dump()
         )
 
 
-class _DiffusionRuntime(_ChunkRuntime):
+class _DiffusionRuntime(ChunkPolicyRuntime):
     time_axis = True
     initial_noise: torch.Tensor
 

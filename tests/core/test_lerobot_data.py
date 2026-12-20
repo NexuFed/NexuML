@@ -222,7 +222,8 @@ def test_native_chunk_fit_resume_and_export(
     )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-    from nexuml_library.layers.model.lerobot_act import LeRobotACT, _ChunkRuntime
+    from nexuml_library.layers.model.lerobot_act import LeRobotACT
+    from nexuml_library.layers.model.lerobot_policy import ChunkPolicyRuntime
     from nexuml_library.layers.model.lerobot_diffusion import LeRobotDiffusion
 
     inputs = ("observation.state", "observation.images.wrist")
@@ -318,7 +319,7 @@ def test_native_chunk_fit_resume_and_export(
     x, y = observation.unsqueeze(0), targets.unsqueeze(0)
     with torch.no_grad():
         ((_, _, act),) = resumed.pipeline.iter_layers()
-        assert isinstance(act, _ChunkRuntime)
+        assert isinstance(act, ChunkPolicyRuntime)
         if diffusion:
             assert act.policy.config.do_mask_loss_for_padding
         observations = {key: x[key].unsqueeze(1) if diffusion else x[key] for key in inputs}

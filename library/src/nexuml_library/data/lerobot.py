@@ -93,6 +93,10 @@ class LeRobotDataSource(DataSourceDefinition):
         """
         return _LeRobotDatasetRuntime(self)
 
+    def normalization(self, dataset: _LeRobotDatasetRuntime) -> dict[str, dict[str, np.ndarray]]:
+        """Return statistics for fitting this source's training view."""
+        return dataset.train_stats()
+
 
 def _require_file(path: Path) -> None:
     if not path.is_file():
@@ -299,7 +303,9 @@ class _LeRobotDatasetRuntime(NexuDataset):
             raise ValueError(_SPLIT_ERROR)
         super().split_meta(split_ratio)
 
-    def train_stats(self) -> dict[str, dict[str, np.ndarray]]:
+    def train_stats(
+        self, *, episodes: Iterable[int] | None = None
+    ) -> dict[str, dict[str, np.ndarray]]:
         """Aggregate the selected training episodes' native normalization statistics.
 
         Returns:
@@ -313,6 +319,13 @@ class _LeRobotDatasetRuntime(NexuDataset):
         from lerobot.datasets.io_utils import load_nested_dataset
 
         selected = [episode for episode, split in self._episode_splits.items() if split == "train"]
+        if episodes is not None:
+            if self.imitation_eligible_key is not None:
+                raise ValueError("An imitation eligibility view owns its normalization episodes")
+            requested = set(episodes)
+            if not requested.issubset(selected):
+                raise ValueError("Normalization episodes must belong to the training split")
+            selected = sorted(requested)
         if not selected:
             return {}
         records = load_nested_dataset(self._root / "meta/episodes", episodes=selected)
