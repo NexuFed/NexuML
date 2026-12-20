@@ -10,7 +10,7 @@
 - [x] 2.1 Write failing tests for push-only, each stack order, a pair, all four and an added compatible task. Cover missing labels, invalid budgets, split leakage, reordered indices and unseen evaluation prompts.
 - [x] 2.2 Move subset, weights, sampling budget and seed into the NexuLibrary scenario. Reproduce the old four-task preset. Report train-only statistics, parents, windows and observed exposure. Keep held-out attempts intact.
 - [ ] 2.3 Decouple the export catalog from recorded labels. Remove concrete cohort branching from SmolVLA. Verify processor inputs, prompt changes, selective resets and seeded standalone export parity without recordings.
-- [ ] 2.4 Replace private specialist comparison scripts with maintained scenarios. Score push-only and pooled packages across their common catalog and retain per-task outcomes. Test matched resets, paraphrases and impossible or unknown instructions.
+- [x] 2.4 Replace private specialist comparison scripts with maintained scenarios. Score push-only and pooled packages across their common catalog and retain per-task outcomes. Test matched resets, paraphrases and impossible or unknown instructions.
 
 ## 3. Share model and learner code
 
@@ -41,7 +41,7 @@
 - [x] 6.1 Reuse existing layer keys, policy adapters, checkpoint selectors and loss handling. Map code ownership to the design. Keep all new concrete heads, VLA/WAM adapters, robot logic and training recipes private. Check public wheel contents and isolated imports.
 - [x] 6.2 Build a private regression reference using a pretrained encoder, state projection and conditional MLP through ordinary pipeline layers. Train with masks and export an actor without future targets. Verify frozen and trainable state.
 - [ ] 6.3 Demonstrate selective native SmolVLA expert adaptation and a compatible pretrained VLA or WAM feature boundary feeding a new head. Preserve upstream processor parity and reject unsupported extraction.
-- [ ] 6.4 Resolve stable semantic component groups from pipeline stages or native mappings. Report parameter and buffer membership, tied weights, trainability and counts. Test strict partial transfer, conflicts, unknown keys, incompatible semantics and unchanged excluded state.
+- [x] 6.4 Resolve stable semantic component groups from pipeline stages or native mappings. Report parameter and buffer membership, tied weights, trainability and counts. Test strict partial transfer, conflicts, unknown keys, incompatible semantics and unchanged excluded state.
 
 ## 7. Physical execution and normalization
 
@@ -74,7 +74,7 @@
 
 - [ ] 11.1 Demonstrate a compatible video-only objective, labeled action fitting and refinement through independent scenarios. Verify missing-label handling, executed versus corrected actions, train-only targets and weighted loss gradients.
 - [ ] 11.2 Implement explicit parent-checkpoint selection and lineage using existing training mechanisms. Verify fresh child optimization versus exact interrupted continuation, including native state and previous artifact preservation.
-- [ ] 11.3 Add optional ordered chaining through the existing train entry point. Run one ordinary scenario per phase and hand off its completed checkpoint. Verify manual parity, failure in the middle, incomplete artifacts, changed parents and restart without repeating completed phases.
+- [x] 11.3 Add optional ordered chaining through the existing train entry point. Run one ordinary scenario per phase and hand off its completed checkpoint. Verify manual parity, failure in the middle, incomplete artifacts, changed parents and restart without repeating completed phases.
 
 ## 12. Expanded acceptance
 

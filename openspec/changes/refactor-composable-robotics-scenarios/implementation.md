@@ -216,8 +216,10 @@ those training paths. No qualification or operator check was promoted.
   The child receipt retained parent step four and digest
   `233df59e71f4c483a4881d038e00121612fbcade771bb65ab500a5bbdf0c823c`.
   The public fit test also rejects a changed input contract before mutation
-  and resumes after the original parent is removed. Native optimizer/RNG
-  equivalence and optional chaining remain open.
+  and resumes after the original parent is removed. Strict transfer records
+  selected and retained tensors, parameter/buffer kind, trainability and
+  identity-based ties by stage. It rejects ambiguous distinct tensors sharing
+  storage before loading. Native optimizer/RNG equivalence remains open.
 
 ### Manual phase receipts
 
@@ -235,8 +237,20 @@ those training paths. No qualification or operator check was promoted.
   copied eight selected tensors, updated the wrist projection and exported
   a reloadable actor that emitted finite actions without future frames.
   All three phases started fresh and stopped at step one. These are execution
-  receipts; mixed supervision, correction provenance, learned control and
-  automated chaining remain open.
+  receipts; mixed supervision, correction provenance and learned control
+  remain open.
+
+### Optional phase chaining
+
+The private `so101/push/phases.py` runs those same three scenarios with
+standard `train --scenario-file ... --run-dir ...`. All three reached one
+GPU optimizer step. Each checkpoint's fitted tensors matched the manual
+run bit-for-bit. MLflow runs: visual `d7b7fb10024540fe836e8ae63aeb9b9a`,
+actions `d947bf5333f64c8b976578d6de913378`, refine
+`cc0cd4851166421fbbcd3acaa09b6c4d`. Resuming the completed chain verified
+its checkpoints and skipped all three. The CPU CLI tests exercised manual
+parity, interrupted-child restart, missing checkpoint output and a
+replaced parent rejected before downstream work.
 
 ### Workstation storage
 
@@ -281,6 +295,14 @@ With seed 73, the resumed package and standalone checkpoint export emitted
 exactly the same decoded actions for all eight prompts without importing
 Isaac. SeaweedFS `continuation.tar` retains the step-13 checkpoint, standalone
 package and parity receipt; its digest also verified on readback.
+
+The installed push-only specialist (`b1e308464d3c4594970df7979b60fbb7`)
+fitted two optimizer steps on four push windows. Its reloaded actor decoded
+injected jaw commands −1 and +1 exactly for all eight prompts. On starts
+166–168 it scored **0/3 per task** for canonical and separately for held-out
+paraphrases. All reported initial states matched the installed pooled run.
+`nex212-push-specialist-verified.3AL6NE` on SeaweedFS holds checkpoints and
+the eight reports; both archives passed checksum verification.
 
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
