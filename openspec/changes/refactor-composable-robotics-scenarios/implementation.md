@@ -408,6 +408,16 @@ Viser episode (250 ticks) and scored **0/5** through its installed handoff
 checkpoints, policies, matched controls and reports with a verified digest.
 Franka placement, push, stacking and learned lift remain open.
 
+After correcting the mapping ID, standard collection retained 3/3 training
+and 2/2 held-out lifts again. Fit `ee5736761a8d44a8ab6a3bba380ead82`
+resumed from two to four steps (`b5822164c8514022b358cfecfc8b5d4b`).
+The standalone actor ran one 250-tick paced Viser episode and scored **0/5**
+independently (`cddba54871c44466b8b987c6e8ad01b2`). The original installed
+handoff still scored **0/5** on the old package
+(`5366a852167849b8a0771c2568d0aed3`). The corrected workflow rejects the
+same-width joint action and the old mapping for new fits. New capture, fit,
+export and reports verified in `nex212-franka-xyzw.RwXgVB/run.tar` on SeaweedFS.
+
 ### Independent review
 
 The public, private and tutorial diffs were independently reviewed at the
