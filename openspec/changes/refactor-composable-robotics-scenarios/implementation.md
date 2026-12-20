@@ -420,6 +420,9 @@ export and reports verified in `nex212-franka-xyzw.RwXgVB/run.tar` on SeaweedFS.
 
 ### Independent review
 
+The corrected Franka rotation mapping also passed a focused independent
+review of saved factory and handoff compatibility.
+
 The public, private and tutorial diffs were independently reviewed at the
 development revisions, with a second pass on the recorder/split guard and
 Franka integration. Review found a missing native split contiguity guard;
@@ -434,3 +437,17 @@ The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
 identity; the pre-existing `/mnt/persistent/nexuml/isaac-workstation`
 directory is writable there. No shared mount or permission settings changed.
+
+### AlohaMini stand under gravity
+
+The private parallel-gripper USD now has separate simulation drives for
+base, lift, left arm, right arm and the two jaw masters. The slave jaws
+remain native mimics. At 120 Hz in a bare scene, the lift settled 0.49 mm
+from its reference and the maximum arm hold error was 0.0083 rad. Each side
+tracked a 0.12 rad shoulder pulse within 0.000002 rad and a 20 mm jaw-master
+pulse within 0.81 mm; mirror error was under 0.001 mm. The opposite arm
+changed by at most 0.00003 rad, and resetting reproduced the baseline
+hold. The logs and probe are checksum-verified on SeaweedFS at
+`nex212-aloha-stand.qFflMN`. The upstream virtual-base inertia and missing
+placeholder visual warnings are still present. Camera rendering, reaching,
+object contact and the manipulation suite remain unverified.
