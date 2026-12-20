@@ -462,7 +462,27 @@ asset download lock in `TMPDIR` on SeaweedFS and stopped with
 that Job's persistent run directory. `nexuml-ika-readiness-1220013015`
 repeats the same recipes and revisions with worker-local temporary
 files and asset cache, and explicit persistent directories for
-recordings, checkpoints, exports and MLflow. Its result is pending.
+recordings, checkpoints, exports and MLflow.
+
+The local-scratch Job reached `cip-gpu-5` and completed joint PPO:
+1,024 → 2,048 frames, 80 → 160 optimizer steps, and a standalone export
+from the resumed checkpoint (`9a0dd8b6…`, package `3d766c28…`). That export
+played three complete paced episodes at seed 91. Separate Arena scores
+each returned 0/3 on starts 166–168, with identical outcomes, native
+reach records and 120-tick episode lengths. Viser released port 8081
+after playback and after watched scoring. Recovered both MLflow reports,
+source identities and all six native records after the worker stopped:
+`f07de997cfab49ecb7688b0efb05053a` (headless) and
+`86a87e45c33f44bc8984775f802453e6` (watched). `job.log` and the run's
+`joint-ppo/reports/` are retained on the PVC.
+
+The same Job recorded both ACT HDF5 inputs (`62e9dc04…` train and
+`c19b6cac9…` test) but Lance failed to rename a table metadata file during
+finalization on SeaweedFS. No ACT fit ran. `nexuml-ika-act-1220022138`
+uses those exact retained inputs and finalizes Lance on worker-local storage
+before fitting. It retains a checked copy of the finalized dataset and
+persists the fit and score outputs on the PVC. That Job is pending.
+These checks do not supply a laptop or second-operator observation.
 
 ## Historical baseline
 
