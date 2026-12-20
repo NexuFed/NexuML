@@ -52,6 +52,10 @@ class ExportBackend(ABC):
     def __init__(self, **kwargs: Any) -> None:
         """Backends accept format-specific keyword arguments."""
 
+    @classmethod
+    def check_requirements(cls) -> None:
+        """Check optional writer dependencies before collecting data."""
+
     @abstractmethod
     def initialize(
         self,

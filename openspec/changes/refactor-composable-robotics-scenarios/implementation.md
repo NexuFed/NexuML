@@ -81,3 +81,53 @@ identities and the legacy SO-101 task factories already covered by
   isolated wheel target with neither private NexuLibrary nor Isaac imported.
 - The [model-by-task evidence](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/so101/multitask-development.md#status-by-task-and-model)
   records the five physical conditions. No D9 outcome was promoted.
+- The new camera ACT push recipe trained directly from the collected dataset,
+  resumed 2→4 steps by run directory and kept the original export. That
+  original package completed three paced Viser episodes (360 ticks) and
+  scored **0/3** headless in MLflow `f91809d051fe4decb683eebbf60a62d6`.
+  This is automated worker evidence. The laptop and unaided walkthrough are
+  still open. Lightning restored optimizer state and warned that a resumed
+  partial epoch may change dataloader order.
+- The archived package probe matched decoded actions, contracts, buffer
+  digests and package identities exactly after the refactor. The seven-test
+  off-policy suite verified replay ownership, sampling and continuation for
+  SAC/TD3; the reinforcement suite exercised on-policy collection.
+- Standard collection with ten attempts per task finalized the four-task
+  cohort: 8 region, 3 push, 8 forward-stack and 8 reverse-stack training
+  episodes; all eight held-out episodes and all 40 raw attempts were retained.
+  The separated-lift recipe also collected and finalized 3 train and 2 test
+  episodes. Duplicate file, reset group, parent and trajectory tests passed.
+- Isolated wheel targets plus archived recipes from NexuLibrary `2c1967d`
+  reproduced push collection and two ACT steps, three paced playback
+  episodes, 0/3 independent Arena successes (MLflow
+  `02f0352342a748acb462da94874808ee`), and a named continuation to step 4
+  (`2a6863ec17d64d19a4a704f25f20eb20`). The installed PPO smoke used no
+  recordings and completed 32 steps; the source-checkout run resumed
+  32→64 steps and scored 0/3 (`2bf90c96bcbd49a29fd0a5638cdd21f1`). This
+  state PPO consumes privileged simulation object state.
+- The compiled named-input Transformers test matched local BERT. The
+  private pretrained route also emitted embeddings from cached AST, a local
+  ViT and the existing timm ResNet path. No new dependency was added.
+- Installed public Franka Reach completed 40 PPO steps in a bounded native
+  fit. G1 tracking failed before rollout: the locked Lab runtime does not
+  contain `motion_tracking`; the historical staged module remains research
+  evidence. G1 IK-Abs and Apple-to-Plate use different action contracts.
+- NexuML `ruff check`, `ruff format --check` and full `ty check` passed with
+  the CI-like Python 3.12 environment. The private repo passed full Ruff lint
+  and focused type checks; unrelated files have existing formatting drift.
+  The independent source review did not have shell access; native runs
+  and diff checks were performed separately.
+
+## Expanded scope at `1dd9727`
+
+The upstream OpenSpec expansion adds private model composition, physical
+normalization, native FLUX and Cosmos Edge, embodiment transfer, and training
+phases. Those sections have separate acceptance criteria. Start with the
+SO-101 contract: the new shared-catalog recipe now keeps binary gripper
+targets in the native signed range while calculating the other statistics
+from selected training parents. Near-constant and constant jaw examples
+exercise compiled decoding in tests. Historical checkpoint statistics remain
+the default when reloading earlier recipes. Full normalization variants and
+transfer remain open. Next build and compare private heads on a common view,
+then verify the native model and embodiment prerequisites before claiming
+those training paths. No qualification or operator check was promoted.

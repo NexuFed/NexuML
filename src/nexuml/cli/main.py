@@ -1477,7 +1477,10 @@ def collect_cmd(
     output = output.expanduser().resolve()
     recordings = output.with_name(f"{output.name}.recordings")
     try:
-        writer = get_export_backend(backend)
+        try:
+            writer = get_export_backend(backend)
+        except KeyError as error:
+            raise ValueError(error.args[0]) from error
         if not writer.requires_raw_episodes or not writer.stage_local_output:
             raise ValueError(f"{backend!r} does not stage a raw-episode export")
         if output.exists():
@@ -1487,6 +1490,7 @@ def collect_cmd(
                 f"Raw recordings already exist at {recordings}; choose a new --output "
                 "or convert the existing recordings with export-dataset."
             )
+        writer.check_requirements()
         scenario = load_scenario_file(
             scenario_file,
             parameters=[*(param or ()), f"episodes={episodes}", f"capture_dir={recordings}"],

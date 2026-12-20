@@ -17,14 +17,14 @@
 - [x] 3.1 Extract the public LeRobotPolicy definition and common runtime from ACT. Migrate ACT and Diffusion and verify native loss, masks, gradients, normalization, action chunks and reload parity.
 - [ ] 3.2 Adapt private SmolVLA to the shared contract. Preserve native processing, trainable parameter selection and inference. Check public wheel imports without private packages or Isaac.
 - [ ] 3.3 Extract compatible HuggingFaceTransformer loading from existing pretrained code. Verify named inputs, offline cache, explicit fetch, freeze settings and a real consumer. Regression-test existing audio, timm and vision paths.
-- [ ] 3.4 Move shared chunk assembly out of ACT. Derive temporal views from compatible recording and model contracts. Replace PPO-first algorithm swapping with explicit learner selection. Test fresh rollouts versus replay.
+- [x] 3.4 Move shared chunk assembly out of ACT. Derive temporal views from compatible recording and model contracts. Replace PPO-first algorithm swapping with explicit learner selection. Test fresh rollouts versus replay.
 - [ ] 3.5 Check LeWAM and Cosmo stage ownership, checkpoint continuation and export through the standard lifecycle. Verify supported stages with real inputs. Record inaccessible stages separately. Keep FLUX preflight and native 30 Hz mapping requirements visible.
 
 ## 4. Simplify the workstation path
 
-- [ ] 4.1 Compose existing collection and conversion behind nexuml collect. Test explicit splits, failed attempts, duplicate parents, partial failures, reusable output and online training without data preparation.
+- [x] 4.1 Compose existing collection and conversion behind nexuml collect. Test explicit splits, failed attempts, duplicate parents, partial failures, reusable output and online training without data preparation.
 - [ ] 4.2 Resolve required assets, processors and codec setup through standard entry points. Remove user-facing model wrappers and hidden environment dependencies. Test missing inputs, opt-in fetching and offline fitting without simulator startup.
-- [ ] 4.3 Implement run-directory resume using existing checkpoint restoration. Test interrupted and incomplete runs, ambiguous choices, preserved exports, standalone export and printed artifact paths.
+- [x] 4.3 Implement run-directory resume using existing checkpoint restoration. Test interrupted and incomplete runs, ambiguous choices, preserved exports, standalone export and printed artifact paths.
 - [ ] 4.4 Resolve play/evaluate defaults via trusted handoffs. Preserve explicit overrides and legacy paths. Test paced playback, individual and all-task evaluation, immutable package identity, failed episodes and independent MLflow records.
 
 ## 5. Migrate and verify the scenario catalog

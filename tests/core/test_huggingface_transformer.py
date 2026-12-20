@@ -4,7 +4,8 @@ import pytest
 import torch
 from tensordict import TensorDict
 
-from nexuml.core.components import LayerBuildContext
+from nexuml.core.compiler import compile
+from nexuml.core.types import DataSpec, LayerSpec, PipelineSpec, ScenarioSpec, TensorFieldContract
 from nexuml_library.layers.model.huggingface_transformer import HuggingFaceTransformer
 
 
@@ -20,17 +21,27 @@ def test_named_inputs_match_native_model_without_fetch(tmp_path):
         )
     ).eval()
     native.save_pretrained(tmp_path)
-    runtime = (
-        HuggingFaceTransformer(model_name=str(tmp_path), frozen=True)
-        .build(
-            LayerBuildContext(
-                keys_in=["input_ids", "attention_mask"],
-                keys_out=["embedding"],
-                input_sizes={"input_ids": (3,), "attention_mask": (3,)},
-            )
-        )
-        .train()
+    scenario = ScenarioSpec(
+        name="local-named-transformer",
+        data=DataSpec(
+            input_contracts={
+                key: TensorFieldContract(shape=(3,), dtype="int64")
+                for key in ("input_ids", "attention_mask")
+            }
+        ),
+        pipeline=PipelineSpec(
+            stages={
+                "model": [
+                    LayerSpec(
+                        component=HuggingFaceTransformer(model_name=str(tmp_path), frozen=True),
+                        keys_in=["input_ids", "attention_mask"],
+                        keys_out=["embedding"],
+                    )
+                ]
+            }
+        ),
     )
+    runtime = compile(scenario).train()
     batch = TensorDict(
         {"input_ids": torch.tensor([[2, 1, 0]]), "attention_mask": torch.tensor([[1, 1, 0]])},
         [1],
