@@ -1264,6 +1264,11 @@ class ScenarioSpec(SpecModel):
         description="Build a policy from a fitted Lightning module or a checkpoint path.",
         exclude_if=lambda value: value is None,
     )
+    offline_policy: FactorySpec | None = Field(
+        default=None,
+        description="Build a policy from the scenario and strictly restored compiled pipeline.",
+        exclude_if=lambda value: value is None,
+    )
     policy_handoff: PolicyHandoffSpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

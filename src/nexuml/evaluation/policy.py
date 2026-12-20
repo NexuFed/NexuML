@@ -164,14 +164,15 @@ def load_offline_policy(
 
     if not isinstance(scenario.training, TrainingSpec):
         raise ValueError("Offline policy restoration requires a supervised scenario")
-    if scenario.checkpoint_policy is not None:
+    if scenario.checkpoint_policy is not None and scenario.offline_policy is None:
         raise ValueError("Offline policy restoration requires the scenario's own checkpoint policy")
     pipeline = compile(scenario, restore_policy=True)
-    policy = CompiledPolicy.from_pipeline(pipeline)
-    if policy.action_adapter.state_dict() or (
-        policy.processor is not None and policy.processor.state_dict()
-    ):
-        raise ValueError("Offline restoration cannot infer action adapter or processor weights")
+    if scenario.offline_policy is None:
+        policy = CompiledPolicy.from_pipeline(pipeline)
+        if policy.action_adapter.state_dict() or (
+            policy.processor is not None and policy.processor.state_dict()
+        ):
+            raise ValueError("Offline restoration cannot infer action adapter or processor weights")
     expected = pipeline.state_dict()
     if expected.keys() != tensors.keys() or any(
         tensors[name].shape != value.shape or tensors[name].dtype != value.dtype
@@ -179,6 +180,12 @@ def load_offline_policy(
     ):
         raise ValueError("Offline policy tensors differ from the installed pipeline")
     pipeline.load_state_dict(tensors, strict=True)
+    if scenario.offline_policy is not None:
+        policy = scenario.offline_policy.build(scenario, pipeline)
+        if not isinstance(policy, CompiledPolicy):
+            raise ValueError("Offline policy factory must return a CompiledPolicy")
+        assert scenario.interaction is not None
+        _validate_evaluation_contract(policy.contract, scenario.interaction.environment.describe())
     return policy
 
 
