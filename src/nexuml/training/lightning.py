@@ -741,6 +741,7 @@ class NexuSession:
         spectator_port: int | None = None,
         _sample_view=None,
         _sample_scope=None,
+        _bounded_fit: bool = False,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -763,6 +764,7 @@ class NexuSession:
         self.spectator_port = spectator_port
         self._sample_view = _sample_view
         self._sample_scope = _sample_scope
+        self._bounded_fit = _bounded_fit
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
             from nexuml.execution.definitions import RayClusterExecution
@@ -881,9 +883,12 @@ class NexuSession:
                     self.trainer_checkpoint,
                     scenario=self.scenario,
                 )
-            elif self._sample_view is not None:
+            elif self._sample_view is not None or self._bounded_fit:
                 self._runtime = create_runtime_artifacts(
-                    self.scenario, sample_view=self._sample_view, sample_scope=self._sample_scope
+                    self.scenario,
+                    sample_view=self._sample_view,
+                    sample_scope=self._sample_scope,
+                    bounded_fit=self._bounded_fit,
                 )
             else:
                 self._runtime = create_runtime_artifacts(self.scenario)
@@ -1436,6 +1441,7 @@ def create_runtime_artifacts(
     *,
     sample_view=None,
     sample_scope=None,
+    bounded_fit: bool = False,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
@@ -1447,7 +1453,7 @@ def create_runtime_artifacts(
         ValueError: If a bounded input does not match the approved input shape.
     """
     if isinstance(scenario.training, ReinforcementLearningSpec):
-        if scenario.training.seed is not None:
+        if scenario.training.seed is not None and not bounded_fit:
             L.seed_everything(scenario.training.seed, workers=True)
         pipeline = compile(scenario)
         policy = CompiledPolicy.from_pipeline(pipeline)
@@ -1461,7 +1467,7 @@ def create_runtime_artifacts(
         module = NexuRLLightningModule(scenario, policy=policy)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
-    if seed is not None and sample_view is None:
+    if seed is not None and sample_view is None and not bounded_fit:
         L.seed_everything(seed, workers=True)
     if sample_view is None:
         data_module = create_data_module_from_spec(scenario)

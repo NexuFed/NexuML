@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import contextmanager, nullcontext
+from dataclasses import asdict, dataclass
 from functools import partial, wraps
 import hashlib
 from itertools import groupby
@@ -36,7 +36,13 @@ from nexuml.interaction.task_sampling import (
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
 from nexuml.training.lightning import AdditionalObjective, NexuSession
+from nexuml.training.interactive_continuation import (
+    InteractiveContinuation,
+    _InteractiveCheckpoint,
+    preserve_learner_rng,
+)
 from nexuml.training.reinforcement import NexuRLLightningModule
+from nexuml.training.sample_continuation import NumericalCheckpoint
 
 _SCHEMA_VERSION = 3
 _StateScope = Literal["pipeline", "actor"]
@@ -280,8 +286,8 @@ def local_fit_manifest(
     manifest locally; never resolve an import, recipe or dataset from this manifest.
     ``trainable_names`` may select only originally trainable parameters by exact name.
     Dataset recipes default to ``state_scope="pipeline"`` and may opt into ``"actor"``.
-    Interactive recipes require complete named actor state and a caller-approved
-    ``global_version``.
+    Interactive recipes require complete named actor state. When supplied,
+    ``global_version`` is bound to the approved numeric base.
     Unsupported recipes, initial states or scopes raise ``ValueError``.
 
     Returns:
@@ -300,8 +306,6 @@ def local_fit_manifest(
         raise ValueError("A sample manifest requires a dataset pipeline")
     if interactive:
         _check_interactive_recipe(trusted_recipe)
-        if global_version is None:
-            raise ValueError("Interactive local fit requires an explicit global_version")
     else:
         _check_recipe(trusted_recipe)
     with torch.random.fork_rng(devices=[]):
@@ -597,6 +601,8 @@ def _environment_batches(env, tasks, sampling, training, device):
     sampling = EnvironmentSamplingSpec.model_validate(sampling.model_dump())
     if sampling.unit != "transition":
         raise ValueError("Reset task sampling requires an installed scene")
+    if sampling.planned_lanes is not None:
+        raise ValueError("Planned lanes require sampling inside one installed scene")
     if sampling.weights.keys() - tasks.keys():
         raise ValueError("Environment sampling requests an unauthorized task")
     contract = env.describe()
@@ -649,12 +655,11 @@ def _fit_interactive(
     global_version,
     environment_tasks,
     environment_sampling,
+    continuation,
 ):
     from nexuml.execution.semantics import preflight_rl_training
 
     _check_interactive_recipe(recipe)
-    if global_version is None:
-        raise ValueError("Interactive local fit requires an explicit global_version")
     training = recipe.training
     frames = budget.get("frames") if isinstance(budget, Mapping) else None
     if (
@@ -711,12 +716,16 @@ def _fit_interactive(
             log_dir=root,
             enable_loggers=False,
             enable_progress_bar=False,
+            _bounded_fit=continuation is not None,
         )
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
         expected = _model_manifest(module.policy, initial_tensors, scope, global_version)
         state = _approved_base(model_manifest, expected, initial_tensors)
         module.policy.load_state_dict(state, strict=True)
+        rng_scope = (
+            partial(preserve_learner_rng, torch.device(device)) if continuation else nullcontext
+        )
         if segments:
             tasks = {task: environment_tasks[task].model_copy(deep=True) for task, _ in segments}
 
@@ -726,18 +735,44 @@ def _fit_interactive(
                 if spectator_port is not None:
                     raise ValueError("Weighted environment fits do not open a training viewer")
                 return TaskBatchCollector(
-                    tasks, segments, policy, selected_device, rank, contract=contract
+                    tasks,
+                    segments,
+                    policy,
+                    selected_device,
+                    rank,
+                    contract=contract,
+                    rng_scope=rng_scope,
                 )
 
             module._bounded_collector_factory = collector_factory
-        elif scene_sampling is not None:
+        elif scene_sampling is not None or continuation is not None:
             module._bounded_collector_factory = partial(
-                build_collector, scene_sampling=scene_sampling
+                build_collector, scene_sampling=scene_sampling, rng_scope=rng_scope
             )
         receipt = _RolloutReceipt(planned)
         trainer = session.trainer
         implementation = _implementation_hash(module)
         getattr(trainer, "callbacks").append(receipt)
+        if continuation is not None:
+            contract = _hash(
+                {
+                    "selection": asdict(continuation.selection),
+                    "actor": expected["manifest"],
+                    "environment": env.checkpoint_identity(),
+                    "training": {
+                        key: value
+                        for key, value in lower_model(training).items()
+                        if key not in ("seed", "total_frames")
+                    },
+                    "device": device,
+                    "tasks": {
+                        task: definition.checkpoint_identity()
+                        for task, definition in (environment_tasks or {}).items()
+                    },
+                }
+            )
+            continuation.bind(module, contract, implementation)
+            getattr(trainer, "callbacks").append(continuation)
         session.fit()
         updated = {
             name: tensor.detach().cpu().clone()
@@ -771,8 +806,14 @@ def _fit_interactive(
             "recipe_sha256": recipe_hash,
             "implementation_sha256": implementation,
             "objective": lower_component(training.algorithm)["type"],
-            "critic_mode": "fresh",
-            "optimizer_mode": "reset",
+            "critic_mode": "continue"
+            if continuation and continuation.previous and continuation.selection.critic
+            else "fresh",
+            "optimizer_mode": "continue"
+            if continuation
+            and continuation.previous
+            and (continuation.selection.critic_optimizer or continuation.selection.actor_optimizer)
+            else "reset",
             "frames": frames,
             "rollout_batches": int(module.batches),
             "completed_episodes": receipt.episodes,
@@ -856,6 +897,7 @@ def local_fit(
     learning_rate: float | None = None,
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
+    _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
 
@@ -875,7 +917,8 @@ def local_fit(
     episodic ``train_windows`` and ``episodes`` fields are zero.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
-    and the approved ``global_version`` and manifest. The caller owns the
+    and the approved manifest. An optional ``global_version`` must match it.
+    The caller owns the
     environment's whole-job scope, including persisting any returned update.
     Pass ``environment_sampling`` to sample the installed scene's task choices.
     Reset weights draw at episode reset; transition weights allocate entire
@@ -922,6 +965,8 @@ def local_fit(
             raise ValueError("A sample fit requires a pipeline and cannot also bind episodes")
         if trusted_recipe.interaction is not None or trusted_recipe.policy is not None:
             raise ValueError("Sample views require an ordinary supervised dataset recipe")
+    if _interactive_continuation is not None and not interactive:
+        raise ValueError("An interactive checkpoint requires reinforcement training")
     scope = _resolve_state_scope(interactive, state_scope)
     if not interactive:
         _check_recipe(trusted_recipe)
@@ -963,6 +1008,7 @@ def local_fit(
             global_version,
             environment_tasks,
             environment_sampling,
+            _interactive_continuation,
         )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
@@ -1002,6 +1048,7 @@ def local_fit(
     )
     state = _approved_base(model_manifest, expected, initial_tensors)
     training = trusted_recipe.training.model_copy(
+        deep=True,
         update={
             "max_epochs": budget.get("epochs", -1),
             "max_steps": budget.get("steps"),
@@ -1011,7 +1058,7 @@ def local_fit(
             "devices": devices,
             "strategy": "auto",
             "precision": "32-true",
-        }
+        },
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
     if batch_size is not None:
@@ -1158,6 +1205,56 @@ class SampleEvaluation:
     provenance: dict[str, Any]
 
 
+def fit_interactive_checkpoint(
+    *,
+    trusted_recipe: ScenarioSpec,
+    initial_tensors: Mapping[str, torch.Tensor],
+    model_manifest: Mapping[str, Any],
+    budget: Mapping[str, int],
+    seed: int,
+    selection: InteractiveContinuation,
+    previous: NumericalCheckpoint | None,
+    global_version: str | None = None,
+    trainable_names: tuple[str, ...] | None = None,
+    device: str = "cpu",
+    environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
+    environment_sampling: EnvironmentSamplingSpec | None = None,
+) -> tuple[LocalFitResult, NumericalCheckpoint]:
+    """Run fresh collection with an assigned actor and an optional private predecessor.
+
+    Returns:
+        The actor update and a separate caller-owned numerical successor.
+
+    Raises:
+        ValueError: If the interactive recipe or selected private state is incompatible.
+        RuntimeError: If the fit did not produce a private successor.
+    """
+    if not isinstance(trusted_recipe.training, ReinforcementLearningSpec):
+        raise ValueError("A private interactive checkpoint requires reinforcement training")
+    if not isinstance(selection, InteractiveContinuation) or (
+        previous is not None and not isinstance(previous, NumericalCheckpoint)
+    ):
+        raise ValueError("Invalid interactive continuation selection or predecessor")
+    checkpoint = _InteractiveCheckpoint(selection, previous)
+    with _fit_rng(device, seed):
+        result = local_fit(
+            trusted_recipe=trusted_recipe,
+            initial_tensors=initial_tensors,
+            model_manifest=model_manifest,
+            budget=budget,
+            seed=seed,
+            global_version=global_version,
+            trainable_names=trainable_names,
+            device=device,
+            environment_tasks=environment_tasks,
+            environment_sampling=environment_sampling,
+            _interactive_continuation=checkpoint,
+        )
+    if checkpoint.successor is None:
+        raise RuntimeError("Interactive fit did not produce a private numerical checkpoint")
+    return result, checkpoint.successor
+
+
 def evaluate_view(
     trusted_recipe: ScenarioSpec,
     snapshot: Mapping[str, torch.Tensor],
@@ -1169,6 +1266,7 @@ def evaluate_view(
     device: str = "cpu",
     trainable_names: tuple[str, ...] | None = None,
     batch_size: int | None = None,
+    global_version: str | None = None,
 ) -> SampleEvaluation:
     """Evaluate an accepted snapshot against an independently authorized view.
 
@@ -1192,7 +1290,11 @@ def evaluate_view(
         raise ValueError("Evaluation batch size must be a positive integer")
     with _fit_rng(device, seed), TemporaryDirectory(prefix="nexuml-sample-eval-") as root:
         expected = local_fit_manifest(
-            trusted_recipe, snapshot, trainable_names=trainable_names, sample_scope=sample_scope
+            trusted_recipe,
+            snapshot,
+            trainable_names=trainable_names,
+            sample_scope=sample_scope,
+            global_version=global_version,
         )
         base = _approved_base(model_manifest, expected, snapshot)
         scenario = trusted_recipe.model_copy(deep=True)
@@ -1211,7 +1313,7 @@ def evaluate_view(
             _sample_view=view,
             _sample_scope=sample_scope,
         )
-        if _model_manifest(session.pipeline, base, trainable_names, None) != expected:
+        if _model_manifest(session.pipeline, base, trainable_names, global_version) != expected:
             raise ValueError("The bound sample source changes the approved model manifest")
         session.pipeline.load_state_dict(base, strict=True)
         data_module = session.data_module
