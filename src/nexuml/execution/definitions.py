@@ -43,6 +43,11 @@ class LocalExecution(ExecutionBackendDefinition):
                 spectator_port=kwargs.get("spectator_port"),
                 device=kwargs.get("device"),
                 override=list(kwargs.get("overrides", ())),
+                **{
+                    key: kwargs[key]
+                    for key in ("handoff_parameters", "handoff_run_dir")
+                    if kwargs.get(key) is not None
+                },
             )
         if operation == "export":
             from nexuml.cli.main import _export_local

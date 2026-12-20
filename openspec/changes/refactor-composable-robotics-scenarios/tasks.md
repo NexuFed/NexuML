@@ -2,19 +2,19 @@
 
 ## 1. Preserve existing behavior
 
-- [ ] 1.1 Inspect current branch heads, local instructions, uncommitted workstation edits, active specs and saved factory names. Map companion changes to their owning repositories. Record which existing commands and packages must survive.
-- [ ] 1.2 Capture regression fixtures for joint PPO/SAC/TD3, lift ACT/Diffusion, pooled SmolVLA and G1. Include resolved task identity, tensors, timing, normalization, decoded actions and representative old exports. Record unavailable artifacts explicitly.
+- [x] 1.1 Inspect current branch heads, local instructions, uncommitted workstation edits, active specs and saved factory names. Map companion changes to their owning repositories. Record which existing commands and packages must survive.
+- [x] 1.2 Capture regression fixtures for joint PPO/SAC/TD3, lift ACT/Diffusion, pooled SmolVLA and G1. Include resolved task identity, tensors, timing, normalization, decoded actions and representative old exports. Record unavailable artifacts explicitly.
 
 ## 2. Make the first local comparison work
 
-- [ ] 2.1 Write failing tests for push-only, each stack order, a pair, all four and an added compatible task. Cover missing labels, invalid budgets, split leakage, reordered indices and unseen evaluation prompts.
-- [ ] 2.2 Move subset, weights, sampling budget and seed into the NexuLibrary scenario. Reproduce the old four-task preset. Report train-only statistics, parents, windows and observed exposure. Keep held-out attempts intact.
+- [x] 2.1 Write failing tests for push-only, each stack order, a pair, all four and an added compatible task. Cover missing labels, invalid budgets, split leakage, reordered indices and unseen evaluation prompts.
+- [x] 2.2 Move subset, weights, sampling budget and seed into the NexuLibrary scenario. Reproduce the old four-task preset. Report train-only statistics, parents, windows and observed exposure. Keep held-out attempts intact.
 - [ ] 2.3 Decouple the export catalog from recorded labels. Remove concrete cohort branching from SmolVLA. Verify processor inputs, prompt changes, selective resets and seeded standalone export parity without recordings.
 - [ ] 2.4 Replace private specialist comparison scripts with maintained scenarios. Score push-only and pooled packages across their common catalog and retain per-task outcomes. Test matched resets, paraphrases and impossible or unknown instructions.
 
 ## 3. Share model and learner code
 
-- [ ] 3.1 Extract the public LeRobotPolicy definition and common runtime from ACT. Migrate ACT and Diffusion and verify native loss, masks, gradients, normalization, action chunks and reload parity.
+- [x] 3.1 Extract the public LeRobotPolicy definition and common runtime from ACT. Migrate ACT and Diffusion and verify native loss, masks, gradients, normalization, action chunks and reload parity.
 - [ ] 3.2 Adapt private SmolVLA to the shared contract. Preserve native processing, trainable parameter selection and inference. Check public wheel imports without private packages or Isaac.
 - [ ] 3.3 Extract compatible HuggingFaceTransformer loading from existing pretrained code. Verify named inputs, offline cache, explicit fetch, freeze settings and a real consumer. Regression-test existing audio, timm and vision paths.
 - [ ] 3.4 Move shared chunk assembly out of ACT. Derive temporal views from compatible recording and model contracts. Replace PPO-first algorithm swapping with explicit learner selection. Test fresh rollouts versus replay.
@@ -33,5 +33,5 @@
 - [ ] 5.2 Verify G1 locomotion, tracking and manipulation, Franka reach, MuJoCo humanoid and tutorial consumers. Preserve native controller and evaluation differences. Retire duplicate code only after compatibility checks.
 - [ ] 5.3 Update WORKSTATION.md and EXPERIMENTS.md using actual shipped commands. Keep one setup, optional collection, train, watch, score, resume and MLflow discovery. Remove stale examples and check links.
 - [ ] 5.4 Run targeted and installed-package tests, lint, type checks, relevant CI and strict OpenSpec validation. From clean checkouts run the maintained online, recorded and multi-task examples. Record exact revisions, commands, package identities, scores and unavailable checks.
-- [ ] 5.5 Update the existing evidence record with the five conditions for PPO, ACT, SmolVLA, FLUX 3 Action, LeWAM and Cosmo. Distinguish recipes, reproduction, learning and D9, with separate forecast results. Do not mark missing evidence as passed.
+- [x] 5.5 Update the existing evidence record with the five conditions for PPO, ACT, SmolVLA, FLUX 3 Action, LeWAM and Cosmo. Distinguish recipes, reproduction, learning and D9, with separate forecast results. Do not mark missing evidence as passed.
 - [ ] 5.6 Obtain laptop Viser/MLflow and unaided second-operator evidence using the guide. Review the final diff for unnecessary abstractions, branch-specific workarounds and accidental public dependencies. Leave unmet checks open and preserve the existing merge hold.

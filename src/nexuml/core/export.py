@@ -727,6 +727,15 @@ def export_package(
     if policy is not None:
         from nexuml.tracking.logger import mlflow_run_id
 
+        if isinstance(checkpoint_raw, dict):
+            owner_config = checkpoint_raw.get("hyper_parameters", {}).get("scenario") or {}
+            handoff = owner_config.get("policy_handoff")
+        else:
+            owner_config = getattr(lightning_module, "scenario", None) or config
+            declared = getattr(owner_config, "policy_handoff", None)
+            handoff = declared.model_dump(mode="json") if declared is not None else None
+        if handoff:
+            metadata["policy_handoff"] = handoff
         owner_trainer = trainer or getattr(lightning_module, "_trainer", None)
         run_id = (
             checkpoint_raw.get("nexuml_mlflow_run_id")

@@ -1,0 +1,83 @@
+# Implementation and verification
+
+## Starting point
+
+The branch heads below matched their remote branches before implementation.
+NexuML has an untracked `lerobot_lance`; NexuLibrary has local edits in
+`configs/README.md` and `configs/robotics/WORKSTATION.md` plus an untracked
+`.vscode/`. The tutorial checkout is behind its remote and has local README,
+VS Code, devcontainer and test work. The remote tutorial ref is the baseline.
+
+- NexuML `rg/clean_robotics`: `f40416ba424ad5e7628ef20a4a922539baa06009`
+- NexuLibrary `cleanup/nex-212-library-configs`: `30d16b58db888ccee37ce92deb028362b5ae3813`
+- NexuMLTutorial `rg/robotics`: `e97e183367edf7b5ade4b1ca6781cee516c4e0b6`
+
+Keep the [episodic acceptance](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+and NexuLibrary `add-so101-multitask-vla` requirements active. Preserve explicit
+scenario paths and parameters, `export-dataset`, `--trainer-checkpoint`,
+standalone export and explicit play/evaluate bindings. Keep the saved
+`LeRobotACT`, `LeRobotDiffusion`, `SO101SmolVLA` and `SO101Multitask` component
+identities and the legacy SO-101 task factories already covered by
+`test_so101_placement.py` and `test_so101_arena.py`.
+
+## Sequence
+
+1. **§§1–2, NexuLibrary and public reader where needed:** Pin existing packages
+   and regression behavior. Reuse retained splits, temporal offsets, and native
+   statistics. Select training windows by prompt independently of the rollout
+   catalog. Compare old pooled and new specialist exports on the same starts.
+2. **§3, public library and NexuLibrary:** Move shared ACT/Diffusion build and
+   runtime behavior, then reuse the compatible parts in SmolVLA. Review the
+   existing pretrained loader and chunk/learner assembly before extracting
+   behavior. Check native loss, masks, continuation and export parity. Record
+   WAM stages and access limits against actual artifacts.
+3. **§4, NexuML with NexuLibrary bindings:** Compose collection and the existing
+   converter, add named-run checkpoint resolution and use trusted installed
+   evaluation defaults. Keep the older explicit commands. Verify failure
+   paths and independent package-based evaluation.
+4. **§5, all repos:** Verify task families, update the workstation guide and
+   tutorial consumers, run installed-package checks and report each task/model
+   at its evidenced level. Keep laptop and second-operator checks open until
+   performed.
+
+## Regression baseline
+
+- NexuLibrary task and evaluation selection: 94 passed, 14 simulator skips
+  under the existing shared robotics interpreter.
+- Retained ACT, Diffusion, SAC, TD3 and G1 exports:
+  `/mnt/juicefs/NexuML/experiments/robotics-d11.hlfZOo`.
+- Retained pooled SmolVLA dataset and exports:
+  `/mnt/juicefs/NexuML/experiments/so101-multitask.Gfdqed`.
+- Joint PPO package: `robotics-scratch-archive.iBvIoO/robotics-d11.iRnBtG/joint/policy`
+  under the same experiments root. The local `/tmp` copy was unavailable.
+- Baseline contracts, package digests, normalization/language buffer digests
+  and six decoded ticks are in `baseline-policy-parity.jsonl` under
+  `/mnt/juicefs/NexuML/experiments/composable-smolvla.jCMX3d`. The probe used
+  zero observations and sampler seed 73; it checks reload, not physical success.
+
+## Development checks
+
+- Candidate selection tests failed before implementation for each requested
+  subset and for unseen prompts. They now pass, including reordered indices,
+  masks, selective resets, held-out split leakage checks and rejected prompts.
+- The legacy sampler reproduced 8/8/4/4 windows. The new push-only fit selected
+  four windows from two available push parents and retained 867 test windows.
+  MLflow run `9bb074dcc4f7473e88726d725fb22e06` recorded two push windows at
+  each of two optimizer steps. Normalization uses selected training episodes;
+  the push-only gripper targets were constant. Native closed-loop Arena
+  scored this export and the archived pooled export on the same starts
+  166–168: **0/3 per instruction for both**, including the three unseen tasks.
+  The eight native runs and logs are under the same experiment root.
+- The first `nexuml collect` run kept ten raw push attempts and finalized
+  a Lance dataset with one successful training episode, two held-out
+  attempts and 298 frames. Collection and conversion both ran through the
+  standard command. The held-out attempts were retained regardless of outcome.
+- Native ACT/Diffusion fit, continuation, masking and export regression passed
+  in the 105-test reinforcement/LeRobot selection. The CLI regression selection
+  passed 195 tests. NexuLibrary robotics passed 346 (29 skipped) before the
+  final recipe additions; the subsequent scenario/benchmark selection passed
+  113 (14 skipped). The tutorial consumer passed 31 against built packages.
+- All four wheels built. The public model definitions imported from an
+  isolated wheel target with neither private NexuLibrary nor Isaac imported.
+- The [model-by-task evidence](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/so101/multitask-development.md#status-by-task-and-model)
+  records the five physical conditions. No D9 outcome was promoted.

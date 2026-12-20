@@ -1188,8 +1188,12 @@ class PolicyHandoffSpec(SpecModel):
     """Development recipes and inputs used in the training receipt."""
 
     evaluation_file: str
+    evaluation_scenario: str | None = Field(default=None, exclude_if=lambda value: value is None)
     parameters: dict[str, str] = Field(default_factory=dict)
     playback_seed: int | None = None
+    device: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    tasks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    training_tasks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class ScenarioSpec(SpecModel):

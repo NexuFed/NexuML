@@ -588,6 +588,11 @@ class TestLocalLeRobot:
         stats = dataset.train_stats()["observation.state"]
         np.testing.assert_array_equal(stats["count"], [6])
         np.testing.assert_allclose(stats["mean"], [1, 1])
+        selected = dataset.train_stats(episodes=[2])["observation.state"]
+        np.testing.assert_array_equal(selected["count"], [3])
+        np.testing.assert_allclose(selected["mean"], [2, 1])
+        with pytest.raises(ValueError, match="training split"):
+            dataset.train_stats(episodes=[1])
         single = _source(local_dataset).build().get_split("val")
         np.testing.assert_allclose(single.train_stats()["observation.state"]["mean"], [2, 1])
         selected_val_only = _source(local_dataset, split_episodes={"val": (1,)}).build()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import pickle
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +17,93 @@ if TYPE_CHECKING:
     from nexuml.core.types import LoggingSpec, ScenarioSpec
 
 _RANK_CONFIG = "NEXUML_NAMED_RUN_RANK_CONFIG"
+
+
+def resolve_run_checkpoint(root: Path) -> Path:
+    """Find the most advanced complete trainer checkpoint in a named run.
+
+    Checkpoints in the run's checkpoint directory are trusted, like an explicit
+    ``--trainer-checkpoint``. Other run artifacts are never deserialized.
+
+    Returns:
+        The checkpoint to continue.
+
+    Raises:
+        ValueError: If no complete checkpoint is available or the selection is ambiguous.
+    """
+    import torch
+
+    root = root.expanduser()
+    directory = root / ".experiments" / "checkpoints"
+    if not directory.is_dir():
+        raise ValueError(
+            f"No trainer checkpoint directory at {directory}. "
+            "Pass a complete checkpoint with --trainer-checkpoint; a policy is not a checkpoint."
+        )
+
+    candidates = []
+    for path in sorted(directory.glob("*.ckpt")):
+        if not path.is_file():
+            continue
+        try:
+            checkpoint = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
+            if not isinstance(checkpoint, dict):
+                continue
+            step, epoch = checkpoint.get("global_step"), checkpoint.get("epoch")
+            hparams = checkpoint.get("hyper_parameters")
+            if (
+                type(step) is not int
+                or type(epoch) is not int
+                or step < 0
+                or epoch < 0
+                or not isinstance(hparams, dict)
+                or not hparams.get("scenario")
+                or not isinstance(checkpoint.get("state_dict"), dict)
+                or not isinstance(checkpoint.get("loops"), dict)
+                or not isinstance(checkpoint.get("optimizer_states"), list)
+                or "pytorch-lightning_version" not in checkpoint
+            ):
+                continue
+            callbacks = checkpoint.get("callbacks") or {}
+            best_paths = (
+                {
+                    Path(state["best_model_path"]).name
+                    for key, state in callbacks.items()
+                    if "ModelCheckpoint" in str(key)
+                    and isinstance(state, dict)
+                    and isinstance(state.get("best_model_path"), str)
+                    and state["best_model_path"]
+                }
+                if isinstance(callbacks, dict)
+                else set()
+            )
+            candidates.append(((step, epoch), path, best_paths))
+        except (EOFError, RuntimeError, pickle.UnpicklingError):
+            # A write interrupted mid-checkpoint must not hide an earlier one.
+            continue
+
+    if not candidates:
+        raise ValueError(
+            f"No complete trainer checkpoint found in {directory}. "
+            "Pass a complete checkpoint with --trainer-checkpoint; a policy is not a checkpoint."
+        )
+    progress = max(candidate[0] for candidate in candidates)
+    latest = [candidate for candidate in candidates if candidate[0] == progress]
+    if len(latest) == 1:
+        return latest[0][1]
+
+    last = next((candidate for candidate in latest if candidate[1].name == "last.ckpt"), None)
+    if (
+        last
+        and len(latest) == 2
+        and next(candidate[1].name for candidate in latest if candidate is not last) in last[2]
+    ):
+        return last[1]
+    raise ValueError(
+        f"Ambiguous trainer checkpoints at step {progress[0]}, epoch {progress[1]} in "
+        f"{directory}: {', '.join(str(candidate[1]) for candidate in latest)}. "
+        "Choose one explicitly with --trainer-checkpoint."
+    )
 
 
 def local_rank_scenario() -> ScenarioSpec | None:

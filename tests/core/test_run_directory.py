@@ -5,14 +5,67 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import torch
 
 from nexuml.cli.run_directory import (
     configure_run,
     local_rank_config,
     local_rank_scenario,
+    resolve_run_checkpoint,
     run_logging,
 )
 from nexuml.core.types import ExportSpec, LoggingSpec, MLflowSpec, ScenarioSpec, TensorBoardSpec
+
+
+def _checkpoint(path, step, *, best=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "global_step": step,
+            "epoch": 0,
+            "hyper_parameters": {"scenario": {"name": "test"}},
+            "state_dict": {},
+            "loops": {},
+            "optimizer_states": [],
+            "pytorch-lightning_version": "test",
+            "callbacks": {"ModelCheckpoint": {"best_model_path": str(best or "")}},
+        },
+        path,
+    )
+    return path
+
+
+def test_resolve_interrupted_run_and_ignore_unrelated_artifacts(tmp_path):
+    root = tmp_path / "run"
+    checkpoint = _checkpoint(root / ".experiments/checkpoints/epoch=0-step=4.ckpt", 4)
+    (root / "policy").mkdir()
+    (root / "policy" / "untrusted.ckpt").write_bytes(b"not a checkpoint")
+    assert resolve_run_checkpoint(root) == checkpoint
+
+
+def test_resolve_last_or_fall_back_when_incomplete(tmp_path):
+    directory = tmp_path / ".experiments/checkpoints"
+    prior = _checkpoint(directory / "epoch=0-step=4.ckpt", 4)
+    last = _checkpoint(directory / "last.ckpt", 4, best=prior)
+    assert resolve_run_checkpoint(tmp_path) == last
+    last.write_bytes(b"interrupted")
+    assert resolve_run_checkpoint(tmp_path) == prior
+    later = _checkpoint(directory / "epoch=0-step=8.ckpt", 8)
+    assert resolve_run_checkpoint(tmp_path) == later
+
+
+def test_resolve_rejects_ambiguous_and_incomplete(tmp_path):
+    directory = tmp_path / ".experiments/checkpoints"
+    _checkpoint(directory / "first.ckpt", 4)
+    _checkpoint(directory / "second.ckpt", 4)
+    with pytest.raises(ValueError, match="Ambiguous.*--trainer-checkpoint"):
+        resolve_run_checkpoint(tmp_path)
+    for path in directory.iterdir():
+        path.write_bytes(b"incomplete")
+    with pytest.raises(ValueError, match="No complete trainer checkpoint.*--trainer-checkpoint"):
+        resolve_run_checkpoint(tmp_path)
+    with pytest.raises(ValueError, match="policy is not a checkpoint"):
+        resolve_run_checkpoint(tmp_path / "policy")
 
 
 @pytest.mark.parametrize("tensorboard_dir", [".experiments/tensorboard", "metrics/tensorboard"])
