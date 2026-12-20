@@ -12,6 +12,7 @@ import lightning as L
 import torch
 
 _FORMAT = "sample-state-v3"
+_EPISODE_FORMAT = "episode-state-v1"
 _EPOCH_POSITION_SCHEDULERS = (
     torch.optim.lr_scheduler.StepLR,
     torch.optim.lr_scheduler.MultiStepLR,
@@ -212,34 +213,39 @@ def _validate_optimizer_state(optimizer, saved, *, allow_empty=False):
         raise ValueError("Missing or unknown private optimizer slots")
 
 
-class _SampleContinuation(L.Callback):
-    def __init__(self, previous, identity):
+class _DatasetContinuation(L.Callback):
+    def __init__(self, previous, identity, *, profile=_FORMAT, local_parameters=()):
         self.previous = previous
         self.successor = None
         self.identity = identity
+        self.profile = profile
+        self.label = "sample" if profile == _FORMAT else "episode"
+        self.local_parameters = local_parameters
         self.implementation = None
         self.local_buffers = ()
         if previous is not None and (
             type(previous) is not SampleCheckpoint
-            or previous.profile != _FORMAT
+            or previous.profile != profile
             or previous.contract_sha256 != identity
             or type(previous.epochs) is not int
             or type(previous.steps) is not int
             or not 0 <= previous.epochs <= previous.steps
             or previous.steps == 0
         ):
-            raise ValueError("Incompatible private sample checkpoint profile or progress")
+            raise ValueError(f"Incompatible private {self.label} checkpoint profile or progress")
 
     def bind_implementation(self, fingerprint, local_buffers):
         if self.previous is not None and self.previous.implementation_sha256 != fingerprint:
-            raise ValueError("Private sample learner implementation changed")
+            raise ValueError(f"Private {self.label} learner implementation changed")
         self.implementation = fingerprint
         self.local_buffers = local_buffers
 
     def on_fit_start(self, trainer, pl_module):
         (config,) = trainer.lr_scheduler_configs
         if type(config.scheduler) not in _EPOCH_POSITION_SCHEDULERS:
-            raise ValueError("Private sample checkpoints require StepLR, MultiStepLR or ConstantLR")
+            raise ValueError(
+                f"Private {self.label} checkpoints require StepLR, MultiStepLR or ConstantLR"
+            )
         if self.previous is None:
             return
         (optimizer,) = trainer.optimizers
@@ -283,12 +289,26 @@ class _SampleContinuation(L.Callback):
                 if tensor.shape != target.shape or tensor.dtype != target.dtype:
                     raise ValueError("Incompatible private sample buffer")
                 target.copy_(tensor)
+            private = state.get("local_parameters", {})
+            if set(private) != set(self.local_parameters):
+                raise ValueError("Private trainable parameter inventory differs")
+            parameters = dict(pl_module.pipeline.named_parameters())
+            with torch.no_grad():
+                for name, tensor in private.items():
+                    target = parameters[name]
+                    if (
+                        tensor.shape != target.shape
+                        or tensor.dtype != target.dtype
+                        or not torch.isfinite(tensor).all()
+                    ):
+                        raise ValueError("Incompatible private trainable parameter")
+                    target.copy_(tensor)
             optimizer.load_state_dict(state["optimizer"])
             config.scheduler.load_state_dict({**installed, **progress})
             _restore_rng(state, device)
             trainer.datamodule.train_generator.set_state(state["sampler_rng"])
         except (AttributeError, KeyError, ValueError, TypeError, RuntimeError) as error:
-            raise ValueError("Invalid private sample numerical state") from error
+            raise ValueError(f"Invalid private {self.label} numerical state") from error
 
     def on_train_end(self, trainer, pl_module):
         (optimizer,) = trainer.optimizers
@@ -304,10 +324,13 @@ class _SampleContinuation(L.Callback):
         if self.local_buffers:
             buffers = dict(pl_module.pipeline.named_buffers())
             state["local_buffers"] = {name: buffers[name] for name in self.local_buffers}
+        if self.local_parameters:
+            parameters = dict(pl_module.pipeline.named_parameters())
+            state["local_parameters"] = {name: parameters[name] for name in self.local_parameters}
         tensors: dict[str, torch.Tensor] = {}
         assert self.implementation is not None
         self.successor = SampleCheckpoint(
-            profile=_FORMAT,
+            profile=self.profile,
             contract_sha256=self.identity,
             implementation_sha256=self.implementation,
             epochs=(self.previous.epochs if self.previous else 0) + trainer.current_epoch,

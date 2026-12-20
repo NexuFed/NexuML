@@ -54,9 +54,10 @@ from nexuml.training.interactive_continuation import (
 )
 from nexuml.training.reinforcement import NexuRLLightningModule
 from nexuml.training.sample_continuation import (
+    _EPISODE_FORMAT,
+    _DatasetContinuation,
     NumericalCheckpoint,
     SampleOptimizerHistory,
-    _SampleContinuation,
 )
 
 _SCHEMA_VERSION = 3
@@ -1137,7 +1138,7 @@ def local_fit(
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
     sample_optimizer: SampleOptimizerHistory | None = None,
-    _sample_continuation: _SampleContinuation | None = None,
+    _dataset_continuation: _DatasetContinuation | None = None,
     _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
@@ -1180,13 +1181,13 @@ def local_fit(
         not isinstance(sample_optimizer, SampleOptimizerHistory)
         or not samples
         or interactive
-        or _sample_continuation is not None
+        or _dataset_continuation is not None
     ):
         raise ValueError(
             "Optimizer-only history requires a sample fit without a private checkpoint"
         )
-    if _sample_continuation is not None and not samples:
-        raise ValueError("A private sample checkpoint requires a sample fit")
+    if _dataset_continuation is not None and interactive:
+        raise ValueError("A private dataset checkpoint requires supervised training")
     if (
         any(value is not None for value in (batch_size, learning_rate, sampler_seed))
         and not samples
@@ -1367,6 +1368,11 @@ def local_fit(
         for name, field in expected["manifest"]["tensors"].items()
         if field["role"] == "trainable_parameter"
     )
+    private_trainable = (
+        () if _dataset_continuation is None else _dataset_continuation.local_parameters
+    )
+    if not set(private_trainable) <= set(trainable):
+        raise ValueError("Private episode parameters must be part of the approved trainable scope")
     local_buffers = tuple(
         name
         for name, field in expected["manifest"]["tensors"].items()
@@ -1429,10 +1435,12 @@ def local_fit(
         implementation = _implementation_hash(session.pipeline)
         consumption = _Consumption(record_lr=samples, record_epochs=episode_sampling is not None)
         getattr(session.trainer, "callbacks").append(consumption)
-        if _sample_continuation is not None:
-            _sample_continuation.bind_implementation(implementation, local_buffers)
-            getattr(session.trainer, "callbacks").append(_sample_continuation)
-        if samples:
+        if _dataset_continuation is not None:
+            _dataset_continuation.bind_implementation(implementation, local_buffers)
+            getattr(session.trainer, "callbacks").append(_dataset_continuation)
+            if not samples:
+                session.data_module.train_generator = torch.Generator().manual_seed(seed)
+        if samples or _dataset_continuation is not None:
             _seed_fit_rng(seed, device)
         session.fit()
         if not session.trainer.global_step:
@@ -1465,16 +1473,17 @@ def local_fit(
                 if key == "val/loss":
                     metrics[key] = float(value)
         fitted = session.pipeline.state_dict()
+        private_values = {*local_buffers, *private_trainable}
         _validate_tensors(
-            {name: fitted[name] for name in local_buffers if name in fitted},
-            {name: state[name] for name in local_buffers},
+            {name: fitted[name] for name in private_values if name in fitted},
+            {name: state[name] for name in private_values},
         )
         updated = dict(state)
         updated.update(
             {
                 prefix + name: value.detach().cpu().contiguous().clone()
                 for name, value in fitted.items()
-                if name not in local_buffers
+                if name not in private_values
             }
         )
         fit_receipt = {}
@@ -1513,8 +1522,8 @@ def local_fit(
                 "matmul_precision": torch.get_float32_matmul_precision(),
                 "sampler_seed": (
                     None
-                    if _sample_continuation is not None
-                    and _sample_continuation.previous is not None
+                    if _dataset_continuation is not None
+                    and _dataset_continuation.previous is not None
                     else seed
                     if sampler_seed is None
                     else sampler_seed
@@ -1546,7 +1555,7 @@ def local_fit(
             "objective": "dataset_loss",
             "optimizer_mode": (
                 "private_continuation"
-                if _sample_continuation is not None and _sample_continuation.previous is not None
+                if _dataset_continuation is not None and _dataset_continuation.previous is not None
                 else "optimizer_continuation"
                 if continued_optimizer
                 else "reset"
@@ -1597,7 +1606,7 @@ def fit_sample_checkpoint(
         and (not isinstance(additional_objective_id, str) or not additional_objective_id.strip())
     ):
         raise ValueError("A checkpointed additional objective requires a compatibility identity")
-    continuation = _SampleContinuation(
+    continuation = _DatasetContinuation(
         previous,
         _hash(
             {
@@ -1629,10 +1638,80 @@ def fit_sample_checkpoint(
         learning_rate=learning_rate,
         sampler_seed=sampler_seed,
         additional_objective=additional_objective,
-        _sample_continuation=continuation,
+        _dataset_continuation=continuation,
     )
     if continuation.successor is None:
         raise RuntimeError("Private sample fit did not produce a boundary checkpoint")
+    return result, continuation.successor
+
+
+def fit_episode_checkpoint(
+    *,
+    trusted_recipe: ScenarioSpec,
+    initial_tensors: Mapping[str, torch.Tensor],
+    model_manifest: Mapping[str, Any],
+    local_data: DataSpec,
+    budget: Mapping[str, int],
+    seed: int,
+    previous: NumericalCheckpoint | None,
+    trainable_names: tuple[str, ...] | None = None,
+    private_trainable_names: tuple[str, ...] = (),
+    device: str = "cpu",
+) -> tuple[LocalFitResult, NumericalCheckpoint]:
+    """Fit the authorized episode schedule and checkpoint private learning state.
+
+    The continuation restores only locally owned parameters and learner state.
+    Each assignment supplies a fresh schedule and the current external model.
+
+    Returns:
+        Fit result with private trainables held at their input values, and a private successor.
+
+    Raises:
+        ValueError: If the episode recipe, private selection or predecessor is incompatible.
+        RuntimeError: If no private checkpoint was produced.
+    """
+    _check_recipe(trusted_recipe)
+    if trusted_recipe.data.loader.episode_sampling is None:
+        raise ValueError("A private episode checkpoint requires an approved episode schedule")
+    if not isinstance(model_manifest, Mapping) or not isinstance(
+        model_manifest.get("manifest"), dict
+    ):
+        raise ValueError("A private episode checkpoint requires an approved model manifest")
+    if (
+        not isinstance(private_trainable_names, tuple)
+        or any(type(name) is not str for name in private_trainable_names)
+        or len(set(private_trainable_names)) != len(private_trainable_names)
+    ):
+        raise ValueError("Private episode trainables must be a tuple of unique parameter names")
+    recipe = lower_model(trusted_recipe)
+    # Sampling choices belong to the current assignment, not to the predecessor.
+    del recipe["data"]["loader"]["episode_sampling"]
+    continuation = _DatasetContinuation(
+        previous,
+        _hash(
+            {
+                "recipe": recipe,
+                "model": model_manifest["manifest"],
+                "private_trainables": sorted(private_trainable_names),
+                "device_type": device.split(":")[0],
+            }
+        ),
+        profile=_EPISODE_FORMAT,
+        local_parameters=private_trainable_names,
+    )
+    result = local_fit(
+        trusted_recipe=trusted_recipe,
+        initial_tensors=initial_tensors,
+        model_manifest=model_manifest,
+        local_data=local_data,
+        budget=budget,
+        seed=seed,
+        trainable_names=trainable_names,
+        device=device,
+        _dataset_continuation=continuation,
+    )
+    if continuation.successor is None:
+        raise RuntimeError("Private episode fit did not produce a boundary checkpoint")
     return result, continuation.successor
 
 

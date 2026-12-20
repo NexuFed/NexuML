@@ -4,13 +4,25 @@ import pandas as pd
 import pytest
 import torch
 from tensordict import TensorDict
+from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, TypedDict
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
 from nexuml.core.serialization import lower_model
-from nexuml.core.types import DatasetSpec, EpisodeSamplingSpec, LoaderSpec, TensorFieldContract
+from nexuml.core.types import (
+    DataSpec,
+    DatasetSpec,
+    EpisodeSamplingSpec,
+    LayerSpec,
+    LoaderSpec,
+    ScenarioSpec,
+    SchedulerSpec,
+    TensorFieldContract,
+    TrainingSpec,
+)
 from nexuml.data.dataset import NexuDataset
 from nexuml.data.episode_sampling import build_episode_schedule
 from nexuml.data.module import NexuDataModule
@@ -72,7 +84,16 @@ class Frames(NexuDataset):
         return TensorDict({"observation": value}, []), TensorDict({"action": value * 0.3}, [])
 
 
-def _request(tmp_path, *, unit="window", draws=16, budget=None):
+class EpisodeFitArgs(TypedDict):
+    trusted_recipe: ScenarioSpec
+    initial_tensors: dict[str, torch.Tensor]
+    model_manifest: dict[str, Any]
+    local_data: DataSpec
+    budget: dict[str, int]
+    seed: int
+
+
+def _request(tmp_path, *, unit="window", draws=16, budget=None) -> EpisodeFitArgs:
     scenario = recipe(tmp_path)
     scenario.data.datasets = [DatasetSpec(source=Episodes(root=str(tmp_path)), split_type="keep")]
     scenario.data.loader.batch_size = 8 if unit == "window" else 3
@@ -112,6 +133,151 @@ def test_sixteen_window_fit_counts_and_retry(tmp_path):
     again = local_fit(**args)
     assert again.provenance["episode_sampling"] == receipt
     torch.testing.assert_close(first.updated_tensors, again.updated_tensors, rtol=0, atol=0)
+
+
+def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_fit(
+    tmp_path, monkeypatch
+):
+    from nexuml import nn_module
+    from nexuml.training import NumericalCheckpointStore, fit_episode_checkpoint
+    from nexuml.training.lightning import NexuLightningModule
+
+    args = _request(tmp_path, budget={"epochs": 1})
+    recipe = args["trusted_recipe"]
+    recipe.pipeline.stages = {
+        "projection": [
+            LayerSpec(
+                component=nn_module(torch.nn.Linear, 2, 2),
+                keys_in=["observation"],
+                keys_out=["observation"],
+            ),
+            LayerSpec(
+                component=nn_module(torch.nn.Dropout, p=0.25),
+                keys_in=["observation"],
+                keys_out=["observation"],
+            ),
+        ],
+        **recipe.pipeline.stages,
+    }
+    assert isinstance(recipe.training, TrainingSpec)
+    recipe.training.scheduler = SchedulerSpec(
+        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 1, "gamma": 0.5}
+    )
+    initial = compile(recipe).state_dict()
+    trainable = tuple(name for name in initial if name.startswith("stages.actor."))
+    private = (next(name for name in trainable if name.endswith(".bias")),)
+    args["initial_tensors"] = initial
+    args["model_manifest"] = local_fit_manifest(recipe, initial, trainable_names=trainable)
+    first, checkpoint = fit_episode_checkpoint(
+        **args, trainable_names=trainable, private_trainable_names=private, previous=None
+    )
+    assert torch.equal(first.updated_tensors[private[0]], initial[private[0]])
+    assert "local_parameters" in checkpoint.state
+
+    store = NumericalCheckpointStore(tmp_path / "private")
+    saved = store.stage(checkpoint, expected_previous=None)
+    store.promote(saved, expected_previous=None)
+    assigned = first.updated_tensors
+    rebound: EpisodeFitArgs = {
+        **args,
+        "initial_tensors": assigned,
+        "model_manifest": local_fit_manifest(recipe, assigned, trainable_names=trainable),
+        "seed": 987,
+    }
+    joined, successor = fit_episode_checkpoint(
+        **rebound,
+        trainable_names=trainable,
+        private_trainable_names=private,
+        previous=store.load(saved),
+    )
+    uninterrupted: EpisodeFitArgs = {**args, "budget": {"epochs": 2}}
+    control, control_checkpoint = fit_episode_checkpoint(
+        **uninterrupted, trainable_names=trainable, private_trainable_names=private, previous=None
+    )
+    assert successor.steps == control_checkpoint.steps == 4
+    assert successor.epochs == control_checkpoint.epochs == 2
+    assert successor.state == control_checkpoint.state
+    torch.testing.assert_close(successor.tensors, control_checkpoint.tensors, rtol=0, atol=0)
+    torch.testing.assert_close(joined.updated_tensors, control.updated_tensors, rtol=0, atol=0)
+    for name in initial.keys() - set(trainable):
+        assert torch.equal(initial[name], first.updated_tensors[name])
+        assert torch.equal(initial[name], joined.updated_tensors[name])
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("incompatible checkpoint reached training")
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", forbidden)
+    for previous in (
+        replace(checkpoint, profile="sample-state-v3"),
+        replace(checkpoint, contract_sha256="0" * 64),
+    ):
+        with pytest.raises(ValueError, match="Incompatible private episode checkpoint"):
+            fit_episode_checkpoint(
+                **rebound,
+                trainable_names=trainable,
+                private_trainable_names=private,
+                previous=previous,
+            )
+    with pytest.raises(ValueError, match="approved trainable scope"):
+        fit_episode_checkpoint(
+            **rebound,
+            trainable_names=trainable,
+            private_trainable_names=(next(name for name in initial if name not in trainable),),
+            previous=None,
+        )
+    for field, corrupt in (("local_parameters", ["dict", []]), ("parameter_order", ["tuple", []])):
+        with pytest.raises(ValueError, match="Invalid private episode numerical state"):
+            fit_episode_checkpoint(
+                **rebound,
+                trainable_names=trainable,
+                private_trainable_names=private,
+                previous=replace(checkpoint, state={**checkpoint.state, field: corrupt}),
+            )
+
+
+def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_path, monkeypatch):
+    from nexuml.training import fit_episode_checkpoint
+    from nexuml.training.lightning import NexuLightningModule
+
+    args = _request(tmp_path)
+    original = args["initial_tensors"]
+    private = (next(name for name in original if name.endswith(".bias")),)
+    first, checkpoint = fit_episode_checkpoint(
+        **args, private_trainable_names=private, previous=None
+    )
+    assigned = {
+        name: tensor if name in private else tensor + 0.25
+        for name, tensor in first.updated_tensors.items()
+    }
+    recipe = args["trusted_recipe"].model_copy(deep=True)
+    sampling = recipe.data.loader.episode_sampling
+    assert isinstance(sampling, EpisodeSamplingSpec)
+    sampling.seed = 23
+    starts = []
+    train_step = NexuLightningModule.training_step
+
+    def observe(module, batch, batch_idx):
+        if not starts:
+            starts.append(
+                {name: tensor.clone() for name, tensor in module.pipeline.state_dict().items()}
+            )
+        return train_step(module, batch, batch_idx)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", observe)
+    rebound: EpisodeFitArgs = {
+        **args,
+        "trusted_recipe": recipe,
+        "initial_tensors": assigned,
+        "local_data": recipe.data,
+        "model_manifest": local_fit_manifest(recipe, assigned),
+    }
+    second, _ = fit_episode_checkpoint(
+        **rebound, private_trainable_names=private, previous=checkpoint
+    )
+    assert second.provenance["optimizer_mode"] == "private_continuation"
+    assert second.provenance["episode_sampling"] != first.provenance["episode_sampling"]
+    for name, tensor in starts[0].items():
+        assert torch.equal(tensor, assigned[name]) == (name not in private)
 
 
 def test_scheduled_fit_hydrates_from_training_when_heldout_is_first(tmp_path):
