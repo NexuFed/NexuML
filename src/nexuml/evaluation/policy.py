@@ -21,6 +21,7 @@ from nexuml.core.components import (
 )
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.config import ResolvedConfig
+from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import (
     InteractionContract,
@@ -181,13 +182,18 @@ def load_offline_policy(
         raise ValueError("Offline policy tensors differ from the installed pipeline")
     pipeline.load_state_dict(tensors, strict=True)
     if scenario.offline_policy is not None:
-        policy = scenario.offline_policy.build(scenario, pipeline)
-        if not isinstance(policy, CompiledPolicy):
-            raise ValueError("Offline policy factory must return a CompiledPolicy")
-        assert scenario.interaction is not None
-        _validate_evaluation_contract(policy.contract, scenario.interaction.environment.describe())
-        if scenario.policy_handoff is not None:
-            policy.pipeline.resolved_config.policy_handoff = scenario.policy_handoff
+        policy = _assemble_factory_policy(scenario, pipeline)
+    return policy
+
+
+def _assemble_factory_policy(scenario: ScenarioSpec, pipeline: CompiledPipeline) -> CompiledPolicy:
+    assert scenario.offline_policy is not None and scenario.interaction is not None
+    policy = scenario.offline_policy.build(scenario, pipeline)
+    if not isinstance(policy, CompiledPolicy):
+        raise ValueError("Offline policy factory must return a CompiledPolicy")
+    _validate_evaluation_contract(policy.contract, scenario.interaction.environment.describe())
+    if scenario.policy_handoff is not None:
+        policy.pipeline.resolved_config.policy_handoff = scenario.policy_handoff
     return policy
 
 

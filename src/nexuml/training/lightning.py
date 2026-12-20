@@ -1828,10 +1828,15 @@ def create_runtime_artifacts_from_trainer_checkpoint(
         return RuntimeArtifacts(module.pipeline, module, None, None, module.policy)
     if require_policy:
         pipeline = compile(restored_scenario, restore_policy=True)
-        policy = _offline_policy(pipeline)
         module = NexuLightningModule.load_from_checkpoint(
             checkpoint_path, pipeline=pipeline, scenario=restored_scenario, strict=True
         )
+        if restored_scenario.offline_policy is not None:
+            from nexuml.evaluation.policy import _assemble_factory_policy
+
+            policy = _assemble_factory_policy(restored_scenario, pipeline)
+        else:
+            policy = _offline_policy(pipeline)
         return RuntimeArtifacts(pipeline, module, None, policy=policy)
     restored_scenario = _offline_continuation(restored_scenario, scenario)
     if restored_scenario.interaction is None or restored_scenario.policy is None:
