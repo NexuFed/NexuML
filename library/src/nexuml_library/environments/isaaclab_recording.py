@@ -1,7 +1,10 @@
 """Attach native HDF5 recording to an Isaac Lab manager task configuration."""
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedRLEnv
 
 
 def configure_episode_recording(
@@ -24,7 +27,7 @@ def configure_episode_recording(
     """
     import torch
 
-    from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg
+    from isaaclab.envs import ManagerBasedRLEnvCfg
     from isaaclab.envs.mdp.recorders.recorders_cfg import (
         PostStepProcessedActionsRecorderCfg,
         PostStepStatesRecorderCfg,
@@ -52,7 +55,8 @@ def configure_episode_recording(
 
     class ObservationsAndOutcomes(RecorderTerm):
         def record_pre_step(self):
-            env = cast(ManagerBasedRLEnv, self._env)
+            # Importing the environment class while configuring loads USD before Kit.
+            env = cast("ManagerBasedRLEnv", self._env)
             step = env.episode_length_buf
             if (step >= max_steps).any():
                 raise ValueError(f"Native recording exceeded {max_steps} steps without a reset")
@@ -89,7 +93,7 @@ def configure_episode_recording(
             return "frames", frames
 
         def record_post_step(self):
-            env = cast(ManagerBasedRLEnv, self._env)
+            env = cast("ManagerBasedRLEnv", self._env)
             return "transitions", {
                 "reward": env.reward_buf,
                 "terminated": env.reset_terminated,
