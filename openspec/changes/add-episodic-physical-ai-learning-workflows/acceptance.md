@@ -443,6 +443,16 @@ The bounded script runs joint PPO and camera ACT lift, with paced Viser
 and separate headless and watched scoring. This is worker preparation;
 it supplies neither human receipt.
 
+`nexuml-ika-readiness-1219234511` scheduled on `cip-gpu-4` and attached
+its volume, then hit the 75-minute Job deadline while the Harbor image
+was still pulling. The container never started. Follow-up Job
+`nexuml-ika-readiness-1220010409` uses the same pinned image and selects
+compatible workers that already reported it cached. It allows queue time
+and limits the worker command to 80 minutes after launch. It stages
+NexuML `96e82615` and NexuLibrary `a3a23f0`, including the continuous
+playback fix, and scores separately exported policies from the resumed
+checkpoints. Its result is pending.
+
 ## Historical baseline
 
 Snapshot: NexuML `36ed0b7a`, NexuLibrary `1ea53ec`, NexuMLTutorial
