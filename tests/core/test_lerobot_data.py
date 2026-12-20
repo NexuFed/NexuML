@@ -938,7 +938,11 @@ class TestLocalLeRobot:
         key = "observation.images.wrist"
         depth = "observation.depth"
         recorded = _write_dataset(tmp_path / "source", video=True, auxiliary=True)
-        source = _source(recorded, input_keys=("observation.state", key, depth))
+        source = _source(
+            recorded,
+            input_keys=("observation.state", key, depth),
+            split_episodes={"train": (0, 2), "val": (1,)},
+        )
         temporal = TemporalDatasetSpec(
             episode_key="episode_index",
             split_group_key="policy_revision",
@@ -1007,7 +1011,7 @@ class TestLocalLeRobot:
             )
             assert result.returncode == 0, result.stdout + result.stderr
             assert f"Finalized dataset: {output}" in result.stdout
-            assert "train: 1 episode" in result.stdout
+            assert "train: 2 episodes" in result.stdout
             assert "val: 1 episode" in result.stdout
         else:
             module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
@@ -1027,26 +1031,28 @@ class TestLocalLeRobot:
                 export_data_module(module, output, backend=backend, splits=["train", "val"])
             assert stalled
         native = _source(
-            output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
+            output, input_keys=source.input_keys, split_episodes={"train": (0, 1), "val": (2,)}
         ).build()
-        assert native.info["splits"] == {"train": "0:1", "val": "1:2"}
+        assert native.info["splits"] == {"train": "0:2", "val": "2:3"}
         assert native.info["robot_type"] == "test-arm"
-        assert native.meta["task"].tolist() == ["test-task-2"] * 3 + ["test-task-0"] * 3
+        assert native.meta["task"].tolist() == (
+            ["test-task-0"] * 3 + ["test-task-2"] * 3 + ["test-task-1"] * 3
+        )
         assert (
             native.meta["policy_revision"].tolist()
-            == ["test-revision-2"] * 3 + ["test-revision-0"] * 3
+            == ["test-revision-0"] * 3 + ["test-revision-2"] * 3 + ["test-revision-1"] * 3
         )
-        assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 2)
+        assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 3)
         assert native.temporal is not None
-        assert native.meta[native.temporal.episode_key].tolist() == [0] * 3 + [1] * 3
-        assert native.meta["recorded_episode_index"].tolist() == [2] * 3 + [0] * 3
+        assert native.meta[native.temporal.episode_key].tolist() == [0] * 3 + [1] * 3 + [2] * 3
+        assert native.meta["recorded_episode_index"].tolist() == [0] * 3 + [2] * 3 + [1] * 3
         assert native.temporal.features["action"] == temporal.features["action"]
         assert (
             native.meta[native.temporal.split_group_key].tolist()
             == native.meta["policy_revision"].tolist()
         )
         with pytest.raises(ValueError, match="do not match the recorded NexuML splits"):
-            _source(output, split_episodes={"train": (1,)}).build()
+            _source(output, split_episodes={"train": (2,)}).build()
 
         restored = ExportedDataset(output)
         assert len(restored.extra["content_sha256"]) == 64
