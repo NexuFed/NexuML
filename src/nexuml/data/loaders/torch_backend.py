@@ -18,8 +18,17 @@ def _collate_tensordict(batch):
 
     Returns:
         Tuple of batched feature and label ``TensorDict``.
+
+    Raises:
+        ValueError: If rows mix incompatible supervision fields.
     """
     xs, ys = zip(*batch)
+    targets = set(ys[0].keys()) if ys[0] is not None else None
+    if any((set(y.keys()) if y is not None else None) != targets for y in ys[1:]):
+        raise ValueError(
+            "Batch rows must have the same target keys; use explicit validity masks "
+            "for missing supervision"
+        )
     x_td: dict[NestedKey, CompatibleType] = {
         key: torch.stack([x[key] for x in xs]) for key in xs[0].keys()
     }
