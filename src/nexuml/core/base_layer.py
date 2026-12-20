@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import cast
+from typing import ClassVar, Literal, cast
 
 import torch
 from tensordict import TensorDict
@@ -35,6 +35,38 @@ class PipelineLayer(torch.nn.Module):
     routes each ``keys_in`` key through ``forward_tensor`` and writes results
     to the corresponding ``keys_out`` key in the output ``TensorDict``.
     """
+
+    sample_immutable_buffers: ClassVar[tuple[str, ...]] = ()
+    sample_mutable_buffers: ClassVar[dict[str, Literal["local", "returned"]]] = {}
+
+    def declared_sample_buffers(self) -> dict[str, str]:
+        """Return validated roles for persistent sample learner buffers.
+
+        Returns:
+            Buffer names relative to this layer and their roles.
+
+        Raises:
+            ValueError: If a declaration is invalid.
+        """
+        immutable = set(self.sample_immutable_buffers)
+        mutable = self.sample_mutable_buffers
+        buffers = dict(self.named_buffers())
+        if immutable & mutable.keys() or not (immutable | mutable.keys()) <= (
+            buffers.keys() & self.state_dict().keys()
+        ):
+            raise ValueError("Sample buffer declarations must name distinct persistent buffers")
+        for name, role in mutable.items():
+            buffer = buffers[name]
+            if (
+                role not in ("local", "returned")
+                or buffer.requires_grad
+                or (role == "returned" and not buffer.is_floating_point())
+            ):
+                raise ValueError("Invalid sample mutable buffer policy")
+        return {
+            **dict.fromkeys(immutable, "frozen_buffer"),
+            **{name: f"{role}_buffer" for name, role in mutable.items()},
+        }
 
     def __init__(
         self,

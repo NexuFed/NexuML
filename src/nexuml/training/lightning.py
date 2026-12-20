@@ -70,6 +70,10 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
+        self.sample_optimizer = None
+        self.sample_optimizer_step_cap = None
+        self.capture_batch_losses = False
+        self.sample_batch_losses = {}
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
@@ -97,7 +101,9 @@ class NexuLightningModule(L.LightningModule):
     ) -> tuple[TensorDict, TensorDict | None]:
         return self.pipeline.forward_until(x, y, x_keys=x_keys, y_keys=y_keys)
 
-    def _compute_loss(self, x: TensorDict) -> tuple[torch.Tensor, dict[str, float]]:
+    def _compute_loss(
+        self, x: TensorDict, *, prefix_components: bool = False
+    ) -> tuple[torch.Tensor, dict[str, float]]:
         """Aggregate weighted losses from pipeline output.
 
         Returns:
@@ -114,7 +120,8 @@ class NexuLightningModule(L.LightningModule):
                     losses.append(weight * val_tensor)
                 else:
                     losses.append(weight * val_tensor.mean())
-                loss_dict[loss_key] = (
+                name = f"loss/{loss_key}" if prefix_components else loss_key
+                loss_dict[name] = (
                     val_tensor.item() if val_tensor.dim() == 0 else val_tensor.mean().item()
                 )
 
@@ -129,7 +136,7 @@ class NexuLightningModule(L.LightningModule):
     def training_step(self, batch, batch_idx):
         x, y = batch
         x_out, y_out = self.pipeline(x, y)
-        loss, loss_dict = self._compute_loss(x_out)
+        loss, loss_dict = self._compute_loss(x_out, prefix_components=self.capture_batch_losses)
         if self.additional_objective is not None:
             parameters = {
                 name: parameter
@@ -165,6 +172,10 @@ class NexuLightningModule(L.LightningModule):
             loss = loss + auxiliary
             loss_dict.update({"loss/auxiliary": auxiliary.item(), "loss/total": loss.item()})
 
+        if self.capture_batch_losses:
+            if self.additional_objective is None:
+                loss_dict["loss/total"] = loss_dict["loss"]
+            self.sample_batch_losses = loss_dict.copy()
         for name, val in loss_dict.items():
             self.log(
                 f"train/{name}",
@@ -228,8 +239,22 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
+        if self.sample_optimizer is not None:
+            self.sample_optimizer.restore(self.pipeline, optimizer)
         scheduler = self.pipeline.create_scheduler(optimizer)
+        if self.sample_optimizer is not None and self.sample_optimizer.keep_scheduler:
+            from nexuml.training.sample_continuation import restore_epoch_scheduler
+
+            restore_epoch_scheduler(
+                scheduler,
+                self.sample_optimizer.scheduler_epoch,
+                optimizer_state=self.sample_optimizer.state_dict,
+            )
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
+
+    def lr_scheduler_step(self, scheduler, metric):
+        if self.global_step != self.sample_optimizer_step_cap:
+            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         if self.scenario is not None:

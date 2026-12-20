@@ -12,8 +12,14 @@ from nexuml.training.local_fit import (
     local_fit_manifest,
     evaluate_view,
     fit_interactive_checkpoint,
+    fit_sample_checkpoint,
 )
-from nexuml.training.sample_continuation import NumericalCheckpoint
+from nexuml.training.sample_continuation import (
+    NumericalCheckpoint,
+    SampleCheckpoint,
+    SampleOptimizerHistory,
+    restore_epoch_scheduler,
+)
 from nexuml.training.sample_checkpoint_store import NumericalCheckpointStore
 
 __all__ = [
@@ -22,7 +28,11 @@ __all__ = [
     "InteractiveContinuation",
     "NumericalCheckpoint",
     "NumericalCheckpointStore",
+    "SampleCheckpoint",
+    "SampleOptimizerHistory",
     "fit_interactive_checkpoint",
+    "fit_sample_checkpoint",
+    "restore_epoch_scheduler",
     "NexuSession",
     "TrainResult",
     "LocalFitResult",
