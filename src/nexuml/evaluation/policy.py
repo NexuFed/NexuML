@@ -158,6 +158,7 @@ def evaluate_policy(
     frame_step: int = 0,
     provenance: dict | None = None,
     spectator_port: int | None = None,
+    scene_task: str | None = None,
 ) -> dict[str, float]:
     """Evaluate the complete deployable mapping using a fresh environment.
 
@@ -186,6 +187,8 @@ def evaluate_policy(
             ).hexdigest()[:16],
         }
     if isinstance(definition, BenchmarkEnvironmentDefinition):
+        if scene_task is not None:
+            raise ValueError("Upstream benchmarks own their evaluation task selection")
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
         options: _BenchmarkOptions = {}
@@ -209,6 +212,7 @@ def evaluate_policy(
         evaluation_context=evaluation_context,
         require_reward=isinstance(scenario.training, ReinforcementLearningSpec),
         spectator_port=spectator_port,
+        scene_task=scene_task,
     )
 
 
@@ -225,6 +229,7 @@ def _evaluate_episodes(
     evaluation_context,
     require_reward,
     spectator_port,
+    scene_task,
 ) -> dict[str, float]:
     """Execute scalar episodes and bounded media independently of training.
 
@@ -253,6 +258,16 @@ def _evaluate_episodes(
     episode_rows = []
     failure_trace = None
     trace_limit = 128
+    scene_sampling = None
+    if scene_task is not None:
+        from nexuml.interaction.task_sampling import EnvironmentSamplingSpec, SceneTaskSampling
+
+        scene = definition.describe_scene_tasks()
+        if scene is None or scene_task not in scene.choices or seed is None:
+            raise ValueError("Named scene evaluation requires an installed task and explicit seed")
+        scene_sampling = SceneTaskSampling(
+            scene, EnvironmentSamplingSpec(unit="transition", weights={scene_task: 1.0}), 1, seed
+        )
     with _evaluation_state(policy, seed):
         try:
             declared = definition.describe()
@@ -265,6 +280,7 @@ def _evaluate_episodes(
                     num_envs=1,
                     render_mode="rgb_array" if spec.video.enabled else None,
                     spectator_port=spectator_port,
+                    scene_sampling=scene_sampling,
                 )
             )
             _validate_evaluation_contract(policy.contract, runtime.contract)

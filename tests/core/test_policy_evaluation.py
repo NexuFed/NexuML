@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from nexuml.evaluation.policy import evaluate_policy
+from nexuml.interaction.task_sampling import SceneTaskContract
 from test_independent_policy_evaluation import offline_scenario
 from test_rl_evaluation import FakeEnvironment, FakePolicy, FakeRuntime
 
@@ -46,6 +47,23 @@ def test_rewardless_offline_task_reports_outcomes_without_inventing_returns(outc
     assert metrics["eval/policy/terminated"] == 2
     assert not any("return_" in name for name in metrics)
     assert FakeEnvironment.instances[-1].closed
+
+
+def test_named_scene_evaluation_builds_only_the_selected_task(outcome_task, monkeypatch):
+    scenario, policy = outcome_task
+    scene = SceneTaskContract(choices=("short", "long"), observation="observation", offset=0)
+    monkeypatch.setattr(FakeEnvironment, "describe_scene_tasks", lambda _: scene)
+
+    with pytest.raises(ValueError, match="requires an installed task"):
+        evaluate_policy(policy, scenario, scene_task="unknown")
+    assert not FakeEnvironment.instances
+
+    scenario.policy_evaluation.seed = 17
+    metrics = evaluate_policy(policy, scenario, scene_task="long")
+    plan = FakeEnvironment.contexts[-1].scene_sampling.plan
+    assert plan.choices == scene.choices and plan.slots == (1,) and plan.seed == 17
+    assert metrics["eval/policy/episodes"] == 2
+    assert FakeEnvironment.instances[-1].resets == [17, 18]
 
 
 def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task, monkeypatch):

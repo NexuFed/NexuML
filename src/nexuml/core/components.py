@@ -214,9 +214,9 @@ class EnvironmentBuildContext:
         ):
             raise ValueError("Viser requires training or evaluation and a port from 1 to 64535")
         if self.scene_sampling is not None and (
-            self.purpose != "train" or self.spectator_port is not None
+            self.purpose == "play" or self.spectator_port is not None
         ):
-            raise ValueError("Scene task sampling requires a headless training context")
+            raise ValueError("Scene task sampling requires training or evaluation without a viewer")
 
 
 class EnvironmentDefinition(ComponentDefinition):
