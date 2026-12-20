@@ -59,7 +59,7 @@ Keep original task IDs for existing receipts. [Expansion](../expand-robotics-mod
 ## 11. Sequential learning and optional automation
 
 - [ ] 11.1 Demonstrate a compatible video-only objective, labeled action fitting and refinement through independent scenarios. Include a maintained fit with actual correction recordings and mixed video and action supervision. Verify missing-label handling, executed versus corrected actions, train-only targets and weighted loss gradients.
-- [ ] 11.2 Implement explicit parent-checkpoint selection and lineage using existing training mechanisms. Verify fresh child optimization versus exact interrupted continuation, including native state and previous artifact preservation. Reproduce the flow-matching four versus two-plus-two failure. Verify sampling cursor, RNG and tensor equality through an epoch boundary under deterministic settings.
+- [x] 11.2 Implement explicit parent-checkpoint selection and lineage using existing training mechanisms. Verify fresh child optimization versus exact interrupted continuation, including native state and previous artifact preservation. Reproduce the flow-matching four versus two-plus-two failure. Verify sampling cursor, RNG and tensor equality through an epoch boundary under deterministic settings.
 - [x] 11.3 Add optional ordered chaining through the existing train entry point. Run one ordinary scenario per phase and hand off its completed checkpoint. Verify manual parity, failure in the middle, incomplete artifacts, changed parents and restart without repeating completed phases.
 
 ## 12. Expanded acceptance

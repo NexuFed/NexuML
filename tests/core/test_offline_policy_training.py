@@ -1,16 +1,18 @@
 """Offline supervised policy assembly, budget and artifact regression proofs."""
 
 import json
+import random
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
 from pydantic import ValidationError
 from tensordict import TensorDict
 from torch import nn
 
-from nexuml import nn_module
+from nexuml import nn_module, scheduler
 from nexuml.core.export import export_package, load_package_for_training
 from nexuml.core.types import (
     DataSpec,
@@ -233,6 +235,74 @@ def test_training_only_stage_extends_checkpoint_budget_without_a_policy(tmp_path
     assert isinstance(training, TrainingSpec) and training.max_steps == 4
     assert resumed.trainer.global_step == 4
     assert all(int(state["step"]) == 4 for state in resumed.trainer.optimizers[0].state.values())
+
+
+@pytest.mark.parametrize(("workers", "stop"), [(0, 2), (2, 2), (0, 3)])
+def test_seeded_resume_matches_batches_rng_and_state_across_epoch(
+    tmp_path, monkeypatch, workers, stop
+):
+    observed = []
+    train_step = NexuLightningModule.training_step
+
+    def trace(module, batch, batch_idx):
+        x, y = batch
+        draws = (random.random(), float(np.random.random()), torch.rand(()).item())
+        y = y.clone()
+        y["reconstruction_target"] += sum(draws)
+        loss = train_step(module, (x, y), batch_idx)
+        observed.append(
+            (module.current_epoch, batch_idx, x["observation"].tolist(), draws, loss.item())
+        )
+        return loss
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", trace)
+
+    def scenario(steps):
+        spec = _scenario(steps=steps)
+        spec.training.max_epochs = 2
+        spec.data.loader.num_workers = workers
+        if workers:
+            spec.data.loader.prefetch_factor = 2
+        spec.training.scheduler = scheduler(torch.optim.lr_scheduler.StepLR, step_size=1, gamma=0.5)
+        spec.pipeline.stages["actor"].insert(
+            1,
+            LayerSpec(
+                component=nn_module(nn.BatchNorm1d, 3),
+                keys_in=["command"],
+                keys_out=["command"],
+            ),
+        )
+        return spec
+
+    full = _session(scenario(5), tmp_path / "full").fit()
+    expected = observed.copy()
+    assert [entry[:2] for entry in expected] == [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)]
+    observed.clear()
+
+    interrupted = _session(scenario(stop), tmp_path / "interrupted").fit()
+    checkpoint = interrupted.trainer.checkpoint_callback.best_model_path
+    resumed = NexuSession.from_trainer_checkpoint(
+        checkpoint,
+        scenario=scenario(5),
+        log_dir=tmp_path / "resume",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    ).fit()
+
+    assert observed == expected
+    torch.testing.assert_close(
+        resumed.lightning_module.state_dict(), full.lightning_module.state_dict(), rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        resumed.trainer.optimizers[0].state_dict(),
+        full.trainer.optimizers[0].state_dict(),
+        rtol=0,
+        atol=0,
+    )
+    assert (
+        resumed.trainer.lr_scheduler_configs[0].scheduler.state_dict()
+        == full.trainer.lr_scheduler_configs[0].scheduler.state_dict()
+    )
 
 
 def test_offline_policy_checkpoint_export_reload_and_resume(tmp_path):

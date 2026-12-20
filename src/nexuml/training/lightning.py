@@ -8,9 +8,11 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+import random
 from typing import Any, cast
 
 import lightning as L
+import numpy as np
 import torch
 import yaml
 from tensordict import TensorDict
@@ -70,6 +72,7 @@ class NexuLightningModule(L.LightningModule):
         self.fit_device: str | None = None
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
+        self._resume_rng: dict[str, Any] | None = None
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
             scenario.evaluation.algorithms if scenario is not None else []
         )
@@ -323,6 +326,22 @@ class NexuLightningModule(L.LightningModule):
 
         if run_id := mlflow_run_id(getattr(self._trainer, "loggers", None)):
             checkpoint["nexuml_mlflow_run_id"] = run_id
+        training = self.scenario.training if self.scenario is not None else None
+        if (
+            self._trainer is not None
+            and self._trainer.world_size == 1
+            and isinstance(training, TrainingSpec)
+            and training.deterministic
+        ):
+            algorithm, keys, position, has_gaussian, gaussian = np.random.get_state()
+            checkpoint["nexuml_fit_rng"] = {
+                "python": random.getstate(),
+                "numpy": (algorithm, np.asarray(keys).tolist(), position, has_gaussian, gaussian),
+                "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state(self.device)
+                if self.device.type == "cuda"
+                else None,
+            }
         checkpoint["nexuml_frozen_parameters"] = [
             name
             for name, parameter in self.pipeline.named_parameters()
@@ -347,6 +366,13 @@ class NexuLightningModule(L.LightningModule):
             checkpoint["nexuml_post_train"] = post_train_states
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        self._resume_rng = checkpoint.get("nexuml_fit_rng")
+        fit_loop = checkpoint.get("loops", {}).get("fit_loop", {})
+        loaders = fit_loop.get("state_dict", {}).get("combined_loader", [])
+        if self._resume_rng is not None and len(loaders) == 1:
+            consumed = loaders[0].get("nexuml_consumed_batches")
+            if consumed is not None:
+                self._restore_epoch_position(fit_loop, consumed)
         saved = checkpoint.get("hyper_parameters", {}).get("runtime_metadata", {})
         if "parent_checkpoint" in saved:
             self.hparams["runtime_metadata"].update(
@@ -378,6 +404,45 @@ class NexuLightningModule(L.LightningModule):
                     if saved.get("fitted"):
                         layer._set_fit_state(saved.get("state") or {})
                         layer._fitted = True
+
+    @staticmethod
+    def _restore_epoch_position(fit_loop: dict[str, Any], consumed: int) -> None:
+        # Step caps close Lightning's epoch even if only part of the stream ran.
+        epoch = fit_loop["epoch_progress"]
+        if epoch["current"]["processed"] != epoch["current"]["started"]:
+            return
+        for progress in epoch.values():
+            if consumed:
+                progress["processed"] -= 1
+            progress["completed"] = progress["processed"]
+        if not consumed:
+            # The next iterator represents a new epoch, not the finished one.
+            batch = fit_loop["epoch_loop.batch_progress"]
+            batch["current"] = dict.fromkeys(batch["current"], 0)
+            batch["is_last_batch"] = False
+
+    def on_train_start(self) -> None:
+        if self._resume_rng is None:
+            training = self.scenario.training if self.scenario is not None else None
+            if (
+                self.trainer.ckpt_path
+                and isinstance(training, TrainingSpec)
+                and training.deterministic
+            ):
+                logger.warning(
+                    "Checkpoint has no exact training RNG state; continuation can differ"
+                )
+            return
+        state = self._resume_rng
+        random.setstate(state["python"])
+        algorithm, keys, position, has_gaussian, gaussian = state["numpy"]
+        np.random.set_state(
+            (algorithm, np.asarray(keys, dtype=np.uint32), position, has_gaussian, gaussian)
+        )
+        torch.set_rng_state(state["torch"].cpu())
+        if self.device.type == "cuda" and state["cuda"] is not None:
+            torch.cuda.set_rng_state(state["cuda"].cpu(), device=self.device)
+        self._resume_rng = None
 
     @classmethod
     def load_from_checkpoint(

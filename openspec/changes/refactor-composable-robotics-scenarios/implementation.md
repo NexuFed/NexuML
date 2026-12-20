@@ -487,3 +487,37 @@ restored. This does not meet exact continuation. Logs verified in
 After the camera and batch validation changes, all four local wheels built
 and installed in an isolated target. Public imports loaded neither Isaac
 nor the private package. Thirty-three targeted installed tests passed.
+
+### Upstream scope split and exact continuation
+
+NexuML fast-forwarded from `80964331` to `8af31d79`, retaining all earlier
+code and receipts. NexuLibrary was already at its remote head `104a1d23`.
+The tutorial fast-forwarded from `51fefcb4` to `a2751c84`; the local
+README edit was reapplied and verified, and its VS Code, devcontainer and
+test edits remained in place. There were no divergent local commits.
+[Expansion](../expand-robotics-models-and-embodiments/tasks.md) retains
+the deferred qualification work.
+
+On the split baseline, ordinary CPU push `action_head.py` with
+`method=flow_matching` reproduced the 4 versus 2+2 mismatch: six tensors
+differed by up to `0.0003294646739959717`. With
+`-O training.deterministic=true`, both schedules reached bitwise-equal
+tensors after the fix. At batch size 32, a second CLI comparison ran 5
+steps versus a fresh-process `train --resume` from step 2 with the same
+two-epoch cap. Both checkpoints reached epoch index 1, two batches into
+its three-batch epoch. All five MLflow action losses, model and optimizer
+state, scheduler state, and final Python, NumPy and CPU Torch RNG matched
+exactly. The resumed run preserved the original export byte for byte.
+`nex212-resume-exact.WldmpX/comparison.tar` on SeaweedFS holds the
+checkpoint, policies, logs and proof; readback verified its checksum.
+
+The existing trainer checkpoint saves the consumed native Torch batch
+cursor and uses the existing seeded loader to reconstruct the stream.
+Tests compare batches, stochastic inputs, losses, registered model
+buffers and optimizer and scheduler state for mid-epoch and epoch-boundary
+checkpoints, including two prefetched workers. The check applies to seeded,
+single-process deterministic fits over unchanged, replayable map-style
+data without persistent workers. GPU RNG is stored on the training device;
+the exact comparison was on CPU. Other loaders, unseeded or distributed
+runs, external mutable state, and older checkpoints do not have this
+bitwise guarantee. Parent weight selection still starts fresh optimization.
