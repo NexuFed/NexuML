@@ -481,8 +481,31 @@ The same Job recorded both ACT HDF5 inputs (`62e9dc04…` train and
 finalization on SeaweedFS. No ACT fit ran. `nexuml-ika-act-1220022138`
 uses those exact retained inputs and finalizes Lance on worker-local storage
 before fitting. It retains a checked copy of the finalized dataset and
-persists the fit and score outputs on the PVC. That Job is pending.
-These checks do not supply a laptop or second-operator observation.
+persists the fit and score outputs on the PVC.
+
+The ACT Job completed on `cip-gpu-2` under the same lock. The fresh
+conversion retained three train and two test episodes (275 frames).
+The archived `lerobot_lance.tar.gz` (`4e940f2d…`) reopened offline in
+the maintained reader, and both camera views and 8×6 action windows
+decoded at the first and last frame. ACT fitted and resumed 8 → 16
+optimizer steps (MLflow `b0c0ff667b114808a64828a02ffd821a` →
+`611d6f550e03458d8bfbc0633a75a7da`). The standalone checkpoint export
+(`b7c48cc0…`, package `042af43b…`) played three complete paced Viser
+episodes at seed 91; the listener closed after playback and scoring.
+
+The separate headless (`c84c451f35954136918d3e9534408494`) and watched
+(`3a0e000b2e554fedaf69969f07c8f194`) Arena scores both returned 0/3
+on starts 166–168. Package digest, initial poses, 120-tick lengths and
+the absence of completed manipulation milestones matched. Failure
+traces were not identical: the largest per-tick distance difference was
+0.033 mm and the largest distractor displacement difference was 0.295 mm.
+Both MLflow reports and six native files were recovered after the Job
+exited. See `job.log`, `lerobot_lance.tar.gz` and `lift-act/reports/`
+in the ACT Job's persistent run directory.
+
+Both worker-side lifecycles are verified on ika. The private laptop and
+unaided second-operator observations in [§15](tasks.md#15-operator-readiness)
+remain open.
 
 ## Historical baseline
 
