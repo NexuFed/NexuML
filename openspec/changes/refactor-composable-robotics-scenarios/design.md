@@ -8,6 +8,8 @@ Start with NexuML `rg/clean_robotics`, NexuLibrary `cleanup/nex-212-library-conf
 
 **Goals**
 
+- Use SO-101 for behavioral evidence. Preserve other consumers with compatibility checks. Use deterministic fixtures for additional frames, rates, state projections, arm layouts and routing. A fixture verifies the interface only.
+
 - An operator can select a task directory and use the same commands across supported models. An author can understand or change the experiment in its Python scenario.
 - A push-only fit and a pooled fit can produce comparable policy packages for the same evaluation catalog. Preserve task semantics across robots and historical runs.
 
@@ -47,7 +49,7 @@ In public `library/src/nexuml_library/layers/model/`, extract the shared ACT/Dif
 
 Review private `layers/model/pretrained.py` before extracting a reusable HuggingFaceTransformer loader/definition into the public model package. Preserve timm, audio, pooling, freezing and existing single-tensor consumers. Support named multimodal inputs and local cached assets. Share compatible loading with a real consumer such as Cosmo's encoder. Keep native policy loading when a policy owns its backbone. Hub hosting alone implies no inheritance requirement. Keep optional imports lazy, make downloads explicit and avoid enabling remote code implicitly.
 
-For LeWAM and Cosmo preserve native VAE, calibration, EMA, optimizer, RNG, rate and export semantics. Use existing stage/checkpoint mechanisms for real supported workflows. Keep patched sources and unavailable weights visible. FLUX 3 Action remains blocked until shared encoder access, native API, 30 Hz inputs and control mapping are verified. No fake adapter or implicit resampling. Keep one supported environment and normal lockfile policy.
+Keep legacy model entry points loadable. Verify stage handling with deterministic fixtures. Native model qualification belongs to [expansion](../expand-robotics-models-and-embodiments/design.md).
 
 ### 4. Separate the training subset from the evaluation catalog
 
@@ -82,11 +84,11 @@ Use the following paths relative to `src/nexulibrary/robotics/`. Reuse an existi
 | Location | Responsibility |
 | --- | --- |
 | `models/action_heads/{regression,diffusion,flow_matching}.py` | Trainable conditional heads and native sampling |
-| `models/{smolvla,flux3_action,cosmos3_edge}/` | Native model, feature and policy bindings, with processors and checkpoint metadata |
+| `models/smolvla/` | Native model, feature and policy bindings, with processors and checkpoint metadata |
 | `models/encoders/` | Reusable state and embodiment projections when needed |
-| `robots/{so101,aloha_mini,franka,unitree_g1}/` | Sensor, actuator, controller and calibration bindings |
+| `robots/so101/` | Sensor, actuator, controller and calibration bindings |
 | `tasks/`, `data/`, `evaluation/` | Reuse task predicates, collection, normalization and held-out suites across compatible embodiments |
-| `configs/robotics/` at the private repo root | Task-first recipes, including `multi_embodiment/manipulation/` and a small phased example |
+| `configs/robotics/` at the private repo root | Task-first recipes, including a small phased example |
 
 ### 7. Compose policies with existing layers
 
@@ -114,22 +116,7 @@ Resolve semantic groups from existing stage names or a model's explicit native m
 
 Build on CheckpointLoadSpec include/exclude and freezing. For explicit transfers enforce exact selected-key compatibility by default even if legacy loading is permissive. Report retained, initialized, skipped and rejected state before training. Reject silent partial loads, conflicting aliases and same-shaped tensors with incompatible meanings. Verify frozen tensors and relevant running state remain unchanged. Preserve complete execution dependencies in actor exports. The SDK has no aggregation, cluster assignment, server state or client update logic.
 
-### 10. Run native foundation models
-
-Verify the installed library, official checkpoints, processors, permitted use, access, memory and supported training path for each model before loading. Record resolved identities in run evidence. Keep one maintainable environment. Require isolated offline fit without Isaac startup, nonzero intended updates, interrupted continuation, standalone packaging and independent simulated control for each model. Test input/output parity against upstream on a fixed batch and seeded inference.
-
-- [FLUX 3 Action](https://huggingface.co/docs/lerobot/en/flux3) starts with the SO-101 checkpoint. Recheck shared encoder access after the earlier 403. Validate 30 Hz scene/wrist capture, measured state versus commanded actions, arm deltas, gripper, causal history and processor round trip. Recapture if necessary. Verify supported trunk adaptation and head updates. Keep new-embodiment training distinct from checkpoint adaptation.
-- [Cosmos 3 Edge](https://huggingface.co/docs/lerobot/en/cosmos3) requires its own compatible data view, native adaptation, conditioning, temporal alignment, sampler and decoding. Use a supported embodiment and document the mapping. Preserve existing Cosmo and LeWAM workflows. Neither satisfies Edge acceptance.
-
-Start with supported parameter-efficient tuning. Full-weight tuning is an explicit option only where verified. For each model declare supported action, latent or video outputs and independent forecast metrics. Do not invent a video decoder for an action-only deployment path. An inaccessible model remains an open implementation task with a precise blocker.
-
-### 11. Expand simulation and local transfer
-
-Verify exact AlohaMini asset, arm layout, grippers, camera transforms, controllers and initialization before collection. Implement pick-and-place, push and both stacking orders plus a bimanual handover with support, transfer, release and no-drop checks. For Franka preserve reach and add lift, region/tray placement, push and both stack orders. Keep physical variants separate. For each new robot validate positive and negative controls, collect splits, train a specialist, export, watch and score on independent starts. Include at least one multi-task run per new robot. Define robot-specific reachable suites before fitting and retain original SO-101 D9 conditions.
-
-Compare independent specialists and a centrally trained shared representation across SO-101, AlohaMini and Franka on common tasks. Use robot-specific state projections and compatible action heads or separate heads/controllers. Compare frozen-backbone head adaptation with selective backbone fine-tuning. Route by declared embodiment, verify gradients reach only intended components and report seen/unseen robot-task pairs, interference and retention. Keep test parents and descendants excluded. A new task or embodiment may fail behaviorally even if its binding is correct.
-
-### 12. Training phases are ordinary runs
+### 10. Training phases are ordinary runs
 
 Pipeline stages execute within a forward pass. Training phases each call the existing training path with their own scenario, run directory, optimizer, budget and inputs. First support explicit standalone invocation. Example target interface using a scenario parameter for weight initialization:
 
@@ -141,6 +128,8 @@ nexuml train --scenario-file "$TASK/refine.py" --run-dir "$RUN/refine" --param "
 
 Each path comes from the preceding successful run's printed complete trainer checkpoint. A phase transition loads compatible weights and starts fresh optimization by default. Resume restores the same phase including optimizer, scheduler, RNG, counters and native state. Preserve both parent and child artifacts.
 
+Reproduce the recorded CPU flow-matching mismatch at four steps versus two plus two. Compare the next consumed window IDs, per-step losses, stochastic draws, optimizer, scheduler and trainable tensors in a fresh process. Restore the consumed sampling position and relevant RNG streams before the next stochastic operation. Account for worker prefetch. Use deterministic settings and a common effective schedule and budget. Test an epoch boundary. Report limitations for unsupported loaders and older checkpoints explicitly.
+
 Offer optional automatic chaining as a short ordered list in a Python scenario invoked through `nexuml train`. Reuse the same execution entry point per phase, passing the preceding completed checkpoint by identity. No DAG engine, separate trainer, shell glue or new config language. Resolve the plan before execution. Use run-local lineage metadata for phase identity, input/config identity, effective trainable groups, source checkpoint digest and outputs. Stop on failure, never advance from a partial artifact, skip verified completed phases on resume and reject changed predecessors unless explicitly starting a new lineage. Manual invocation must stay fully functional.
 
 Demonstrate video-only representation adaptation followed by labeled action training and a compatible refinement phase. Use TrainingSpec.loss_keys for a real weighted objective and test gradients. Keep video-only inputs free of fabricated actions. Distinguish demonstrations, executed commands, corrections, rewards, failures and simulation provenance. Test masking of missing targets. Use a compatible visual objective for action-free data. Keep RL rollout requirements intact. A teacher can generate trajectories for later distillation. Direct PPO on arbitrary pretrained chunks, universal mixed-objective scheduling and physical deployment are outside scope.
@@ -149,4 +138,4 @@ Demonstrate video-only representation adaptation followed by labeled action trai
 
 - Changing normalizers or temporal indexing can silently alter actions. Compare seeded batches, outputs, resets and continuation before and after each migration. Keep the old route until parity is established.
 - Shared code can erase physical differences. Test negative controls and preserve separate suites. Record deliberate semantic corrections as new benchmark identities.
-- A successful smoke can hide poor learning. Track each requested model against region, tray, push and both stack orders with separate columns for recipe, clean lifecycle, learned behavior and D9. Use the [D9 protocol](../add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) and existing teacher floors, push screen, uncertainty and failure accounting. Preserve WAM forecast versus control evidence separately. Missing hardware, gated weights and human checks remain open.
+- A successful smoke can hide poor learning. Track each in-scope SO-101 model against region, tray, push and both stack orders with separate columns for recipe, clean lifecycle, learned behavior and D9. Use the [D9 protocol](../add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) and existing teacher floors, push screen, uncertainty and failure accounting. Preserve WAM forecast versus control evidence separately. Missing hardware, gated weights and human checks remain open.
