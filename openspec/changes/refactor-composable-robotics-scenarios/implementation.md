@@ -158,3 +158,16 @@ those training paths. No qualification or operator check was promoted.
   a validated Edge embodiment view. No native fit, permission change or
   dependency install was performed. Context7 returned a quota error;
   API checks used installed source and upstream docs.
+- Private `models/action_heads` and `models/encoders` register ordinary
+  NexuML layers; the common push recipe declares a frozen shared ResNet-18,
+  a state projection and one head. Native LeRobot ACT/Diffusion and SmolVLA
+  retain their own processors and samplers. The new flow head reuses the
+  public linear-path primitive. All four wheels built at NexuML `5d0ec6c6`,
+  NexuLibrary `e6da660` and tutorial `8e531e6`; private heads and their encoder
+  were present only in the private wheel. Public model imports did not
+  import NexuLibrary or Isaac. All 31 tutorial tests passed against the
+  built public and tutorial targets.
+- The new heads passed eight tests for one-tick and multi-tick windows,
+  padded-target invariance, finite gradients, empty supervision, known
+  flow velocity and DDIM noise and reverse-step parity. The public
+  export/flow test selection passed 37 (one skipped).

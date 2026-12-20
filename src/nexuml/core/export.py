@@ -1151,7 +1151,7 @@ def load_package(
                 resolved_config=config,
             )
             if isinstance(scenario.training, ReinforcementLearningSpec)
-            else compile_pipeline(scenario)
+            else compile_pipeline(scenario, restore_policy=True)
         )
         policy = CompiledPolicy.from_pipeline(pipeline, contract)
         adapter_state = Path(path) / "action_adapter_state.pt"

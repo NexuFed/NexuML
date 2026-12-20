@@ -323,6 +323,11 @@ class NexuLightningModule(L.LightningModule):
 
         if run_id := mlflow_run_id(getattr(self._trainer, "loggers", None)):
             checkpoint["nexuml_mlflow_run_id"] = run_id
+        checkpoint["nexuml_frozen_parameters"] = [
+            name
+            for name, parameter in self.pipeline.named_parameters()
+            if not parameter.requires_grad
+        ]
         checkpoint["nexuml_eval"] = {
             "results": dict(self._eval_results),
             "algorithms_blob": self._serialize_algorithms(),
@@ -342,6 +347,13 @@ class NexuLightningModule(L.LightningModule):
             checkpoint["nexuml_post_train"] = post_train_states
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        if "nexuml_frozen_parameters" in checkpoint:
+            frozen = set(checkpoint["nexuml_frozen_parameters"])
+            parameters = dict(self.pipeline.named_parameters())
+            if unknown := frozen - parameters.keys():
+                raise ValueError(f"Checkpoint has unknown frozen parameters: {sorted(unknown)}")
+            for name, parameter in parameters.items():
+                parameter.requires_grad_(name not in frozen)
         state = checkpoint.get("nexuml_eval", {}) or {}
         self._eval_results = dict(state.get("results", {}))
         blob = state.get("algorithms_blob")

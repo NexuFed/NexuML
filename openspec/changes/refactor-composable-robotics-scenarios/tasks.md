@@ -38,7 +38,7 @@
 
 ## 6. Private pipeline composition and local transfer
 
-- [ ] 6.1 Reuse existing layer keys, policy adapters, checkpoint selectors and loss handling. Map code ownership to the design. Keep all new concrete heads, VLA/WAM adapters, robot logic and training recipes private. Check public wheel contents and isolated imports.
+- [x] 6.1 Reuse existing layer keys, policy adapters, checkpoint selectors and loss handling. Map code ownership to the design. Keep all new concrete heads, VLA/WAM adapters, robot logic and training recipes private. Check public wheel contents and isolated imports.
 - [ ] 6.2 Build a private regression reference using a pretrained encoder, state projection and conditional MLP through ordinary pipeline layers. Train with masks and export an actor without future targets. Verify frozen and trainable state.
 - [ ] 6.3 Demonstrate selective native SmolVLA expert adaptation and a compatible pretrained VLA or WAM feature boundary feeding a new head. Preserve upstream processor parity and reject unsupported extraction.
 - [ ] 6.4 Resolve stable semantic component groups from pipeline stages or native mappings. Report parameter and buffer membership, tied weights, trainability and counts. Test strict partial transfer, conflicts, unknown keys, incompatible semantics and unchanged excluded state.

@@ -298,6 +298,13 @@ def test_native_chunk_fit_resume_and_export(
     weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
     if diffusion:
         weight_name = "stages.model.00_LeRobotDiffusion.policy.diffusion.unet.final_conv.1.weight"
+    frozen_name, frozen_parameter = next(
+        (name, parameter)
+        for name, parameter in session.pipeline.named_parameters()
+        if name != weight_name and parameter.requires_grad
+    )
+    frozen_parameter.requires_grad_(False)
+    frozen_initial = frozen_parameter.detach().cpu().clone()
     initial = session.pipeline.state_dict()[weight_name].clone()
     session.fit()
     after_fit = session.pipeline.state_dict()[weight_name].cpu().clone()
@@ -308,6 +315,9 @@ def test_native_chunk_fit_resume_and_export(
     resumed.fit()
     assert resumed.trainer.global_step > session.trainer.global_step
     assert not torch.equal(after_fit, resumed.pipeline.state_dict()[weight_name].cpu())
+    continued_frozen = dict(resumed.pipeline.named_parameters())[frozen_name]
+    assert not continued_frozen.requires_grad
+    torch.testing.assert_close(continued_frozen.detach().cpu(), frozen_initial, rtol=0, atol=0)
     resumed.trainer.save_checkpoint(saved)
 
     resumed.pipeline.cpu().eval()
@@ -361,6 +371,12 @@ def test_native_chunk_fit_resume_and_export(
     output = tmp_path / "package"
     export_package(policy, output)
     local_video_dataset.rename(tmp_path / "recording-unavailable")
+    from nexuml.core.export import load_package
+
+    rebuilt, _, _ = load_package(output)
+    rebuilt.eval()
+    with torch.inference_mode():
+        torch.testing.assert_close(rebuilt(x.clone())["action"], expected[:, 0])
     restored = create_runtime_artifacts_from_trainer_checkpoint(saved, require_policy=True)
     assert restored.data_module is None and restored.policy is not None
     restored.policy.eval()
