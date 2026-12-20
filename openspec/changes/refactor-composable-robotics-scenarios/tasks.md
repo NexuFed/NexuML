@@ -53,7 +53,7 @@
 
 - [x] 8.1 Implement conditional diffusion training and iterative reverse sampling with configurable noise schedule, target, inference steps, masks, generator and checkpointed settings. Verify noise construction and reverse steps numerically.
 - [x] 8.2 Implement conditional flow-matching training and inference with sampled times, interpolation, velocity targets and configurable integration. Test direction, endpoints and a known velocity field.
-- [ ] 8.3 Compare all three heads under a common backbone, action encoding, split and budget. Test mask invariance, finite gradients, small-set overfit, resume, seeded export and reload, actual simulated playback and scores. Record latency, memory, success and failures separately.
+- [x] 8.3 Compare all three heads under a common backbone, action encoding, split and budget. Test mask invariance, finite gradients, small-set overfit, resume, seeded export and reload, actual simulated playback and scores. Record latency, memory, success and failures separately.
 
 ## 9. Native foundation model integrations
 

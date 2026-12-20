@@ -176,12 +176,15 @@ those training paths. No qualification or operator check was promoted.
   buffers, matched initialization and the first export; the head and state
   projection updated. Standalone export reproduced eight decoded actions
   exactly under seed 73 for all three heads. Regression and diffusion each
-  scored 0/3 on Arena development starts; flow matching stopped during the
-  second reset on both attempts. Regression completed 360 paced Viser ticks.
+  scored 0/3 on Arena development starts. After two interrupted retries,
+  flow matching completed the same three starts and also scored 0/3
+  (`77e2f790c1234d70be7730726a387db5`). Each policy completed 360 paced
+  Viser ticks over three episodes.
   The [private evidence record](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/so101/multitask-development.md#private-head-comparison-on-recorded-push)
-  records fit/evaluation evidence, parameter counts and CPU replanning
-  latency. All three overfit the same two synthetic chunks in the unit test;
-  that test does not demonstrate learning from the recorded push episode.
+  records fit/evaluation evidence, parameter counts, CPU/GPU replanning
+  latency and peak Torch allocation. All three overfit the same two
+  synthetic chunks in the unit test; that test does not demonstrate learning
+  from the recorded push episode.
 - A portable encoder reload test removes the original weight file. Native
   ACT and Diffusion tests remove the recording after exporting, check decoded
   current-code reload and verify that an explicitly frozen parameter remains
@@ -203,6 +206,13 @@ those training paths. No qualification or operator check was promoted.
    `nex212-aloha-asset.1bF9xy/alohamini2pro-usd.tar` on SeaweedFS contains
    the USD, license, converter log and inventory; its checksum passed.
    Camera calibration, live controls and task resets remain unverified.
+   The upstream integration also ships a distinct parallel-gripper USD
+   at `liyiteng/lerobot_alohamini@92b05d1a3978577fa87f84f6ed0f17beed8e4c8b`.
+   All five USD layers matched their Git LFS identities. The asset opens
+   with 20 movable joints, bounded mirrored clamps and authored drives.
+   Its camera YAML is separate from the USD. Three virtual-base links
+   have unresolved visual references; simulation and sensor outputs are
+   still open.
 - Actual native `Flux3Policy` and `Cosmos3EdgePolicy` class imports pass here.
   The pinned Edge LIBERO config declares two 256×256 cameras, 20 Hz,
   16-step chunks and ten action values (position, 6D rotation and gripper)
@@ -327,6 +337,9 @@ policy. Independent evaluation on the disjoint cube reset strip completed
 five episodes and scored **0/5** (`c2855809b34f4975b02a3f59949b5de6`).
 Scripted contact-only lift, expert collection, other placement and
 stacking tasks, and learned control remain unverified.
+The lift package and report, the flow-matching report and head comparison
+logs are in `nex212-heads-franka.eniQfV/run.tar` on SeaweedFS. Its
+checksum verified.
 
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
