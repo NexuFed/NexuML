@@ -58,12 +58,39 @@ def test_named_scene_evaluation_builds_only_the_selected_task(outcome_task, monk
         evaluate_policy(policy, scenario, scene_task="unknown")
     assert not FakeEnvironment.instances
 
+    build = FakeEnvironment.build
+
+    def build_sampled(definition, context):
+        runtime = build(definition, context)
+        reset, step = runtime.reset, runtime.step
+        raw = {"observation": torch.tensor([[0.0, 1.0, 0.0, 0.0]])}
+
+        def reset_sampled(*, seed):
+            context.scene_sampling.reset(raw, torch.tensor([True]))
+            return reset(seed=seed)
+
+        def step_sampled(action):
+            result = step(action)
+            context.scene_sampling.step(raw, (result.terminated | result.truncated).reshape(1))
+            return result
+
+        runtime.reset, runtime.step = reset_sampled, step_sampled
+        return runtime
+
+    monkeypatch.setattr(FakeEnvironment, "build", build_sampled)
     scenario.policy_evaluation.seed = 17
-    metrics = evaluate_policy(policy, scenario, scene_task="long")
+    reports = []
+    metrics = evaluate_policy(
+        policy, scenario, scene_task="long", episode_report_sink=reports.append
+    )
     plan = FakeEnvironment.contexts[-1].scene_sampling.plan
     assert plan.choices == scene.choices and plan.slots == (1,) and plan.seed == 17
     assert metrics["eval/policy/episodes"] == 2
     assert FakeEnvironment.instances[-1].resets == [17, 18]
+    assert reports[0]["scene_task"] == "long"
+    assert reports[0]["scene_task_counts"]["long"]["frames"] == 6
+    assert reports[0]["scene_task_counts"]["long"]["completed_episodes"] == 2
+    assert reports[0]["scene_task_counts"]["short"]["frames"] == 0
 
 
 def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task, monkeypatch):

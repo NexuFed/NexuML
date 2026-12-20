@@ -22,6 +22,7 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model, restore_model_data
 from nexuml.core.types import (
     DataSpec,
+    FactorySpec,
     InteractionSpec,
     PolicyEvaluationSpec,
     PolicyVideoSpec,
@@ -32,6 +33,7 @@ from nexuml.core.types import (
     ScenarioSpec,
     TrainingSpec,
 )
+from nexuml.evaluation.policy import load_offline_policy
 from nexuml.training.reinforcement import (
     NexuRLLightningModule,
     evaluate_policy,
@@ -285,15 +287,18 @@ def test_manually_assembled_offline_policy_runs_real_cpu_gym_without_a_learner(m
 @pytest.mark.requires_optional("gymnasium")
 def test_complete_offline_package_round_trip_preserves_original_training(tmp_path, monkeypatch):
     scenario = offline_scenario()
-    contract = scenario.interaction.environment.describe()
-    policy = CompiledPolicy(
-        compile(scenario), scenario.policy.action_adapter.build(contract), contract
-    )
+    original_pipeline = compile(scenario)
+    tensors = original_pipeline.state_dict()
+    forbid_training(monkeypatch)
+    policy = load_offline_policy(scenario, tensors)
+    first = next(iter(tensors))
+    with pytest.raises(ValueError, match="installed pipeline"):
+        load_offline_policy(scenario, {**tensors, first: tensors[first].double()})
     original = lower_model(scenario)
     observation = TensorDict({"observation": torch.zeros(4)}, batch_size=[])
-    expected = policy(observation)["action"]
+    expected = CompiledPolicy.from_pipeline(original_pipeline)(observation)["action"]
+    assert torch.equal(policy(observation)["action"], expected)
     package = export_package(policy, tmp_path / "offline")
-    forbid_training(monkeypatch)
     assert lower_model(ResolvedConfig.load(package / "resolved_config.yaml")) == original
     for load in (load_package, load_inference_package):
         loaded, config, metadata = load(package)
@@ -309,6 +314,14 @@ def test_complete_offline_package_round_trip_preserves_original_training(tmp_pat
         assert lower_model(config) == original
     assert scenario.training is policy.pipeline.resolved_config.training
     assert lower_model(scenario) == original
+
+
+def test_offline_policy_requires_the_owners_custom_assembly_before_compilation(monkeypatch):
+    scenario = offline_scenario()
+    scenario.checkpoint_policy = FactorySpec(factory="test:custom_checkpoint_policy")
+    monkeypatch.setattr("nexuml.core.compiler.compile", forbidden)
+    with pytest.raises(ValueError, match="own checkpoint policy"):
+        load_offline_policy(scenario, {})
 
 
 @pytest.mark.requires_optional("PIL")

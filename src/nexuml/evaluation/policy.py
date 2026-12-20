@@ -27,6 +27,7 @@ from nexuml.core.types import (
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
+    TrainingSpec,
 )
 from nexuml.interaction.media import capture_rgb
 
@@ -146,6 +147,39 @@ def resolve_policy_evaluation(
         seed = scenario.training.seed
     definition = scenario.interaction.evaluation_environment or scenario.interaction.environment
     return definition, spec, seed
+
+
+def load_offline_policy(
+    scenario: ScenarioSpec, tensors: Mapping[str, torch.Tensor]
+) -> CompiledPolicy:
+    """Rebuild a policy from trusted supervised pipeline state without opening its data.
+
+    Returns:
+        The complete inference policy with the supplied numerical weights.
+
+    Raises:
+        ValueError: If the scenario or supplied tensors cannot restore the complete policy.
+    """
+    from nexuml.core.compiler import compile
+
+    if not isinstance(scenario.training, TrainingSpec):
+        raise ValueError("Offline policy restoration requires a supervised scenario")
+    if scenario.checkpoint_policy is not None:
+        raise ValueError("Offline policy restoration requires the scenario's own checkpoint policy")
+    pipeline = compile(scenario, restore_policy=True)
+    policy = CompiledPolicy.from_pipeline(pipeline)
+    if policy.action_adapter.state_dict() or (
+        policy.processor is not None and policy.processor.state_dict()
+    ):
+        raise ValueError("Offline restoration cannot infer action adapter or processor weights")
+    expected = pipeline.state_dict()
+    if expected.keys() != tensors.keys() or any(
+        tensors[name].shape != value.shape or tensors[name].dtype != value.dtype
+        for name, value in expected.items()
+    ):
+        raise ValueError("Offline policy tensors differ from the installed pipeline")
+    pipeline.load_state_dict(tensors, strict=True)
+    return policy
 
 
 def evaluate_policy(
@@ -556,6 +590,11 @@ def _evaluate_episodes(
     metrics.update(
         {key.replace("eval/rl/", "eval/policy/", 1): value for key, value in metrics.items()}
     )
+    if scene_sampling is not None:
+        evaluation_context["scene_task"] = scene_task
+        evaluation_context["scene_task_counts"] = scene_sampling.receipt(
+            sum(lengths), len(lengths) - horizon_limits
+        )
     if episode_report_sink is not None:
         episode_report_sink(
             {
