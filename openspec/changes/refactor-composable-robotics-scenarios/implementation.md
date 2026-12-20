@@ -469,5 +469,21 @@ The ordinary tensor loader rejects batches mixing absent and present target
 schemas, independent of row order, instead of silently discarding later
 labels. Matching target schemas retain explicit validity masks and valid zero
 actions. The 82-test collation, LeRobot ingestion and phase selection passed.
-Combined weighted training with actual corrections and exact interrupted
-continuation still need verification.
+A private joint-objective test verifies that the weighted training loss and
+gradients use only valid video and action rows, including a valid zero
+action. Combined fits with actual corrected recordings remain open.
+
+### Same-phase continuation comparison
+
+The CPU push flow-matching recipe ran to step four both uninterrupted and
+after a two-step checkpoint and `train --resume`, with the same recordings,
+encoder weights, seed and effective settings. Six trainable head and state
+projection tensors differed; the largest absolute difference was 0.000329465.
+The checkpoint restores optimizer and loop counters, but the normal
+DataLoader has no checkpointed sampling cursor, and training RNG is not
+restored. This does not meet exact continuation. Logs verified in
+`nex212-resume-parity.YC2c1W` on SeaweedFS.
+
+After the camera and batch validation changes, all four local wheels built
+and installed in an isolated target. Public imports loaded neither Isaac
+nor the private package. Thirty-three targeted installed tests passed.
