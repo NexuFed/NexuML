@@ -34,6 +34,7 @@ class LeRobotDataSource(DataSourceDefinition):
 
     Use ``DatasetSpec(source=..., split_type="keep")`` to retain episode splits.
     LeRobot and its dataset dependencies are imported only by ``build()``.
+    Set ``action_key=None`` for observation-only recordings.
     ``delta_timestamps`` requests windows in seconds for selected features.
     Each window has a native ``<feature>_is_pad`` mask: True marks edge padding.
     """
@@ -44,7 +45,7 @@ class LeRobotDataSource(DataSourceDefinition):
         Literal["train", "val", "test"], tuple[Annotated[int, Field(strict=True, ge=0)], ...]
     ]
     input_keys: tuple[str, ...] = ("observation.state",)
-    action_key: str = "action"
+    action_key: str | None = "action"
     imitation_eligible_key: str | None = Field(default=None, pattern=r"\S")
     delta_timestamps: dict[str, Annotated[tuple[FiniteFloat, ...], Field(min_length=1)]] = Field(
         default_factory=dict
@@ -52,8 +53,8 @@ class LeRobotDataSource(DataSourceDefinition):
 
     @field_validator("root", "repo_id", "action_key")
     @classmethod
-    def _nonempty_string(cls, value: str) -> str:
-        if not value.strip():
+    def _nonempty_string(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
             raise ValueError("root, repo_id and action_key must be nonempty")
         return value
 
@@ -70,15 +71,17 @@ class LeRobotDataSource(DataSourceDefinition):
             raise ValueError("input_keys must be unique")
         if self.action_key in self.input_keys:
             raise ValueError("input_keys must not include action_key")
-        selected_keys = {*self.input_keys, self.action_key}
+        selected_keys = set(self.input_keys)
+        if self.action_key is not None:
+            selected_keys.add(self.action_key)
         if unknown := self.delta_timestamps.keys() - selected_keys:
             raise ValueError(f"delta_timestamps uses unselected features: {sorted(unknown)}")
         if collisions := {f"{key}_is_pad" for key in self.delta_timestamps} & selected_keys:
             raise ValueError(
                 f"LeRobot padding masks collide with selected keys: {sorted(collisions)}"
             )
-        if self.imitation_eligible_key is not None and 0.0 not in self.delta_timestamps.get(
-            self.action_key, ()
+        if self.imitation_eligible_key is not None and (
+            self.action_key is None or 0.0 not in self.delta_timestamps.get(self.action_key, ())
         ):
             raise ValueError(
                 "LeRobot imitation eligibility requires an action window containing zero"
@@ -154,7 +157,9 @@ class _LeRobotDatasetRuntime(NexuDataset):
     def __init__(self, definition: LeRobotDataSource):
         root = Path(definition.root).expanduser().resolve()
         self._root = root
-        keys = (*definition.input_keys, definition.action_key)
+        keys = definition.input_keys
+        if definition.action_key is not None:
+            keys = (*keys, definition.action_key)
         self.info = _local_info(root, keys)
         delta_timestamps = {
             key: list(offsets) for key, offsets in definition.delta_timestamps.items()
@@ -263,6 +268,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         self.eligible_frame_indices: np.ndarray | None = None
         self.action_zero_offset: int | None = None
         if self.imitation_eligible_key is not None:
+            assert definition.action_key is not None
             offsets = definition.delta_timestamps[definition.action_key]
             self.action_zero_offset = offsets.index(0.0)
             meta = self._curate_imitation(meta, offsets)
@@ -351,7 +357,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
                 raise ValueError("No imitation-eligible action labels in the training split")
             actions = []
             offset = self.action_zero_offset
-            assert offset is not None
+            assert offset is not None and self.action_key is not None
             for index in self.eligible_frame_indices:
                 item = self._read_item(int(index))
                 value = item[self.action_key][offset]
@@ -374,7 +380,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             ) from error
         return item
 
-    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict]:
+    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
         if self.meta is None:
             raise ValueError("LeRobot frame metadata is unavailable")
         source_index = int(self.meta.iloc[index]["source_index"])
@@ -384,9 +390,14 @@ class _LeRobotDatasetRuntime(NexuDataset):
             if value.ndim == int(key in self.window_keys):
                 item[key] = value.unsqueeze(-1)
         x = TensorDict({key: item[key].clone() for key in self.input_keys}, batch_size=[])
-        y = TensorDict({self.action_key: item[self.action_key].clone()}, batch_size=[])
+        y = (
+            TensorDict({self.action_key: item[self.action_key].clone()}, batch_size=[])
+            if self.action_key is not None
+            else None
+        )
         for key in self.window_keys:
             target = y if key == self.action_key else x
+            assert target is not None
             mask_key = f"{key}_is_pad"
             mask = item[mask_key]
             if key == self.action_key and self.imitation_eligible_key is not None:
