@@ -275,6 +275,10 @@ the same named run to step 13 (`8b9050c0506c4520b4c24c69b9863c75`) and produced
 a separate package and standalone export. The original actor stayed intact.
 `evaluation.tar` in the same SeaweedFS archive retains the paced playback
 log and four independent episode reports; its digest verified on readback.
+With seed 73, the resumed package and standalone checkpoint export emitted
+exactly the same decoded actions for all eight prompts without importing
+Isaac. SeaweedFS `continuation.tar` retains the step-13 checkpoint, standalone
+package and parity receipt; its digest also verified on readback.
 
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
