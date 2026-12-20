@@ -742,6 +742,7 @@ class NexuSession:
         _sample_view=None,
         _sample_scope=None,
         _bounded_fit: bool = False,
+        _episode_fit: bool = False,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -765,6 +766,7 @@ class NexuSession:
         self._sample_view = _sample_view
         self._sample_scope = _sample_scope
         self._bounded_fit = _bounded_fit
+        self._episode_fit = _episode_fit
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
             from nexuml.execution.definitions import RayClusterExecution
@@ -883,12 +885,13 @@ class NexuSession:
                     self.trainer_checkpoint,
                     scenario=self.scenario,
                 )
-            elif self._sample_view is not None or self._bounded_fit:
+            elif self._sample_view is not None or self._bounded_fit or self._episode_fit:
                 self._runtime = create_runtime_artifacts(
                     self.scenario,
                     sample_view=self._sample_view,
                     sample_scope=self._sample_scope,
                     bounded_fit=self._bounded_fit,
+                    episode_fit=self._episode_fit,
                 )
             else:
                 self._runtime = create_runtime_artifacts(self.scenario)
@@ -1442,6 +1445,7 @@ def create_runtime_artifacts(
     sample_view=None,
     sample_scope=None,
     bounded_fit: bool = False,
+    episode_fit: bool = False,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
@@ -1471,7 +1475,10 @@ def create_runtime_artifacts(
         L.seed_everything(seed, workers=True)
     if sample_view is None:
         data_module = create_data_module_from_spec(scenario)
-        hydrated_scenario = _hydrate_scenario_from_dataset(scenario, data_module)
+        sample_dataset = data_module.bind_episode_training() if episode_fit else None
+        hydrated_scenario = _hydrate_scenario_from_dataset(
+            scenario, data_module, sample_dataset=sample_dataset
+        )
     else:
         from nexuml.data.creator import NexuDataCreator
 
@@ -1605,6 +1612,8 @@ def _move_batch_to_device(value: Any, device: torch.device) -> Any:
 def _hydrate_scenario_from_dataset(
     scenario: ScenarioSpec,
     data_module: NexuDataModule,
+    *,
+    sample_dataset: NexuDataset | None = None,
 ) -> ScenarioSpec:
     """Refresh data-related compile hints from the actual dataset view.
 
@@ -1613,14 +1622,15 @@ def _hydrate_scenario_from_dataset(
         ``num_classes``.
     """
     dataset = data_module.dataset
-    if len(dataset) == 0:
+    sample = dataset if sample_dataset is None else sample_dataset
+    if len(sample) == 0:
         return scenario
 
     if scenario.data.input_contracts:
-        x_sample, _ = dataset[0]
+        x_sample, _ = sample[0]
         CompiledPolicy._validate_fields(x_sample, scenario.data.input_contracts, "Dataset input")
     if scenario.interaction is not None and scenario.policy is not None:
-        x_sample, _ = dataset[0]
+        x_sample, _ = sample[0]
         contract = scenario.interaction.environment.describe()
         CompiledPolicy._validate_fields(x_sample, contract.observations, "Dataset input")
 
@@ -1631,7 +1641,7 @@ def _hydrate_scenario_from_dataset(
         if key in feature_shapes
     }
     if not input_shapes:
-        x_sample, _y_sample = dataset[0]
+        x_sample, _y_sample = sample[0]
         input_shapes = {
             key: list(value.shape)
             for key, value in x_sample.items()

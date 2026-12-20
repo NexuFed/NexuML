@@ -23,12 +23,21 @@ from typing import Any, Literal
 import lightning as L
 import numpy as np
 import torch
+from tensordict import TensorDict
+from torch.utils.data import Subset
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import EnvironmentDefinition
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model
-from nexuml.core.types import DataSpec, ReinforcementLearningSpec, ScenarioSpec, TrainingSpec
+from nexuml.core.types import (
+    DataSpec,
+    EpisodeSamplingSpec,
+    ReinforcementLearningSpec,
+    ScenarioSpec,
+    TrainingSpec,
+)
+from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
     SceneTaskSampling,
@@ -236,6 +245,10 @@ def _check_recipe(recipe) -> None:
     loader = recipe.data.loader
     if loader.num_workers or loader.weighted_sampling or loader.backend.component_name != "torch":
         raise ValueError("Local fit requires the deterministic single-process TorchLoader")
+    if loader.episode_sampling is not None:
+        if not isinstance(loader.episode_sampling, EpisodeSamplingSpec):
+            raise ValueError("Local fit requires a validated episode sampling specification")
+        EpisodeSamplingSpec.model_validate(loader.episode_sampling.model_dump())
 
 
 def _apply_trainable_scope(
@@ -357,10 +370,12 @@ class LocalFitResult:
 
 
 class _Consumption(L.Callback):
-    def __init__(self, *, record_lr: bool = False):
+    def __init__(self, *, record_lr: bool = False, record_epochs: bool = False):
         self.samples = 0
         self.record_lr = record_lr
+        self.record_epochs = record_epochs
         self.lr_changes = []
+        self.epoch_windows: dict[int, int] = {}
 
     def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
         if self.record_lr:
@@ -378,6 +393,37 @@ class _Consumption(L.Callback):
         if outputs is None or not torch.isfinite(outputs["loss"]).all():
             raise ValueError("Local fit produced a nonfinite loss")
         self.samples += batch[0].batch_size[0]
+        if self.record_epochs:
+            epoch = trainer.current_epoch
+            self.epoch_windows[epoch] = self.epoch_windows.get(epoch, 0) + batch[0].batch_size[0]
+
+
+def _weighted_episode_receipt(schedule: EpisodeSchedule, consumed: Mapping[int, int]):
+    counts = {
+        task: {
+            "eligible_episodes": schedule.eligible.get(task, (0, 0))[0],
+            "eligible_windows": schedule.eligible.get(task, (0, 0))[1],
+            "requested_draws_per_epoch": schedule.requested.get(task, 0),
+            "scheduled_draws_per_epoch": 0,
+            "completed_draws": 0,
+            "partial_draws": 0,
+            "consumed_windows": 0,
+        }
+        for task in sorted(schedule.eligible.keys() | schedule.requested.keys())
+    }
+    for task, _ in schedule.draws:
+        counts[task]["scheduled_draws_per_epoch"] += 1
+    for remaining in consumed.values():
+        for task, windows in schedule.draws:
+            if not remaining:
+                break
+            visited = min(remaining, len(windows))
+            remaining -= visited
+            counts[task]["consumed_windows"] += visited
+            counts[task]["completed_draws" if visited == len(windows) else "partial_draws"] += 1
+        if remaining:
+            raise ValueError("Weighted fit consumed windows outside its scheduled draws")
+    return counts
 
 
 def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
@@ -849,22 +895,83 @@ def _episode_receipt(dataset, recipe) -> tuple[int, int, str]:
     if train.empty:
         raise ValueError("Local fit has no eligible training windows")
     contract = recipe.interaction.environment.describe() if recipe.interaction is not None else None
+    source = recipe.data.datasets[0].source
+    observed = None
+    training_only = set()
     if contract is not None:
         recorded = getattr(dataset, "info", {}).get("provenance", {}).get("interaction_contract")
         expected = lower_model(contract)
+        declared = getattr(source, "interaction_contract", None)
+        if declared is not None:
+            if declared != contract:
+                raise ValueError("Local source and policy interaction contracts differ")
+            inputs = set(getattr(source, "input_keys", ()))
+            observed = {key: value for key, value in contract.observations.items() if key in inputs}
+            training_only = inputs - set(contract.observations)
+            if not observed or training_only - set(meta.columns):
+                raise ValueError("Local training-only inputs require recorded metadata")
+            expected["observations"] = {key: expected["observations"][key] for key in observed}
         if recorded != expected:
             raise ValueError("Local episode physical/processor contract differs from the recipe")
     digest = hashlib.sha256()
-    digest.update(meta[["episode_index", "frame_index", "timestamp", "split"]].to_json().encode())
+    digest.update(train[["episode_index", "frame_index", "timestamp", "split"]].to_json().encode())
     for index in range(len(dataset)):
+        if meta.iloc[index]["split"] != "train":
+            continue
         x, y = dataset[index]
         if y is None:
             raise ValueError("Local fit requires numeric target windows")
         if contract is not None:
-            if set(x.keys()) != set(contract.observations):
+            fields = contract.observations if observed is None else observed
+            if set(x.keys()) != set(fields) | training_only:
                 raise ValueError("Local data includes undeclared actor inputs")
-            CompiledPolicy._validate_fields(x, contract.observations, "Local observation")
-            CompiledPolicy._validate_fields(y, contract.actions, "Local target")
+            CompiledPolicy._validate_fields(x, fields, "Local observation")
+            for key in training_only:
+                value = x[key]
+                feature = getattr(dataset, "info", {}).get("features", {}).get(key, {})
+                if (
+                    not isinstance(value, torch.Tensor)
+                    or value.numel() != 1
+                    or list(value.shape) != feature.get("shape")
+                    or str(value.dtype).removeprefix("torch.") != feature.get("dtype")
+                    or value.item() != meta.iloc[index][key]
+                ):
+                    raise ValueError(f"Local training-only input {key!r} differs from metadata")
+            chunk = recipe.policy.action_chunk if recipe.policy is not None else None
+            offsets = getattr(source, "delta_timestamps", {})
+            for key, field in contract.actions.items():
+                value = y.get(key)
+                mask = y.get(f"{key}_is_pad")
+                if isinstance(value, torch.Tensor) and value.ndim == len(field.shape) + 1:
+                    horizon = value.shape[0]
+                    times = offsets.get(key)
+                    if (
+                        times is None
+                        or len(times) != horizon
+                        or contract.control_period_s is None
+                        or any(
+                            not math.isclose(t, i * contract.control_period_s, abs_tol=1e-6)
+                            for i, t in enumerate(times)
+                        )
+                        or (chunk is not None and chunk.horizon != horizon)
+                        or not isinstance(mask, torch.Tensor)
+                        or mask.dtype != torch.bool
+                        or tuple(mask.shape) != (horizon,)
+                    ):
+                        raise ValueError(f"Local target {key!r} requires an aligned masked window")
+                    CompiledPolicy._validate_fields(
+                        TensorDict({key: value}, batch_size=[horizon]), {key: field}, "Local target"
+                    )
+                else:
+                    if mask is not None:
+                        raise ValueError(f"Local target {key!r} has an unexpected padding mask")
+                    CompiledPolicy._validate_fields(y, {key: field}, "Local target")
+            if (
+                set(y.keys())
+                - set(contract.actions)
+                - {f"{key}_is_pad" for key in contract.actions}
+            ):
+                raise ValueError("Local data includes undeclared target inputs")
         for side, values in (("x", x), ("y", y)):
             numeric = dict(values.items())
             for value in numeric.values():
@@ -965,6 +1072,8 @@ def local_fit(
             raise ValueError("A sample fit requires a pipeline and cannot also bind episodes")
         if trusted_recipe.interaction is not None or trusted_recipe.policy is not None:
             raise ValueError("Sample views require an ordinary supervised dataset recipe")
+        if trusted_recipe.data.loader.episode_sampling is not None:
+            raise ValueError("Sample views cannot use episode sampling")
     if _interactive_continuation is not None and not interactive:
         raise ValueError("An interactive checkpoint requires reinforcement training")
     scope = _resolve_state_scope(interactive, state_scope)
@@ -1012,8 +1121,11 @@ def local_fit(
         )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
+    episode_sampling = trusted_recipe.data.loader.episode_sampling
     allowed_budgets = (
-        ({"steps"}, {"epochs"}, {"steps", "epochs"}) if samples else ({"steps"}, {"epochs"})
+        ({"steps"}, {"epochs"}, {"steps", "epochs"})
+        if samples or episode_sampling is not None
+        else ({"steps"}, {"epochs"})
     )
     if not isinstance(budget, Mapping) or set(budget) not in allowed_budgets:
         raise ValueError("budget requires steps or epochs")
@@ -1096,6 +1208,7 @@ def local_fit(
             enable_progress_bar=False,
             _sample_view=sample_view,
             _sample_scope=sample_scope,
+            _episode_fit=episode_sampling is not None,
         )
         if (
             samples
@@ -1116,8 +1229,11 @@ def local_fit(
             windows, episodes, data_hash = _episode_receipt(
                 session.data_module.dataset, trusted_recipe
             )
+        if episode_sampling is not None:
+            session.data_module.setup("fit")
+            session.data_module._val_ds = Subset(session.data_module._val_ds, [])
         implementation = _implementation_hash(session.pipeline)
-        consumption = _Consumption(record_lr=samples)
+        consumption = _Consumption(record_lr=samples, record_epochs=episode_sampling is not None)
         getattr(session.trainer, "callbacks").append(consumption)
         if samples:
             _seed_fit_rng(seed, device)
@@ -1140,7 +1256,7 @@ def local_fit(
                 metrics[key] = float(value)
         meta = session.data_module.dataset.meta
         assert meta is not None  # Checked before fitting by _episode_receipt.
-        if not samples and (meta["split"] == "val").any():
+        if not samples and episode_sampling is None and (meta["split"] == "val").any():
             for key, value in session.validate()[0].items():
                 if key == "val/loss":
                     metrics[key] = float(value)
@@ -1152,6 +1268,23 @@ def local_fit(
             }
         )
         fit_receipt = {}
+        if episode_sampling is not None:
+            schedule = session.data_module.episode_schedule
+            if schedule is None:
+                raise ValueError("Episode sampling did not bind a training schedule")
+            hit_steps = session.trainer.global_step == budget.get("steps")
+            if not hit_steps and (
+                "epochs" not in budget or session.trainer.current_epoch < budget["epochs"]
+            ):
+                raise ValueError("Weighted fit did not meet the approved budget")
+            fit_receipt = {
+                "stop_reason": "step_limit" if hit_steps else "epoch_limit",
+                "episode_sampling": {
+                    "unit": episode_sampling.unit,
+                    "schedule_sha256": _hash([lower_model(episode_sampling), schedule.draws]),
+                    "tasks": _weighted_episode_receipt(schedule, consumption.epoch_windows),
+                },
+            }
         if samples:
             (optimizer,) = session.trainer.optimizers
             (scheduler,) = session.trainer.lr_scheduler_configs
