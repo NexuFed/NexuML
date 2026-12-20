@@ -760,6 +760,44 @@ def test_hash_only_manifest_cannot_authorize_fit(tmp_path, monkeypatch, old_vers
         local_fit(**args)
 
 
+@pytest.mark.parametrize("role", ["loss", "metric"])
+def test_metric_rename_preserves_manifest_and_update(tmp_path, role):
+    baseline = request(tmp_path, robot=True)
+    original = baseline["trusted_recipe"]
+    if role == "metric":
+        original.pipeline.stages["loss"].append(
+            original.pipeline.stages["loss"][0].model_copy(update={"keys_out": ["local_metric"]})
+        )
+        original.training.metric_keys = ["local_metric"]
+        baseline["model_manifest"] = local_fit_manifest(original, baseline["initial_tensors"])
+    renamed = original.model_copy(deep=True)
+    renamed.pipeline.stages["loss"][-1].keys_out = ["independent"]
+    if role == "loss":
+        renamed.training.loss_keys = {"independent": 1}
+    else:
+        renamed.training.metric_keys = ["independent"]
+
+    assert local_fit_manifest(renamed, baseline["initial_tensors"]) == baseline["model_manifest"]
+    before = local_fit(**baseline)
+    after = local_fit(**{**baseline, "trusted_recipe": renamed})
+    assert before.provenance["fit_config_hash"] != after.provenance["fit_config_hash"]
+    assert before.updated_tensors.keys() == after.updated_tensors.keys()
+    for name, tensor in before.updated_tensors.items():
+        assert torch.equal(tensor, after.updated_tensors[name])
+
+
+def test_manifest_keeps_loss_alias_that_would_overwrite_policy_route(tmp_path):
+    baseline = request(tmp_path, robot=True)
+    original = baseline["trusted_recipe"]
+    renamed = original.model_copy(deep=True)
+    renamed.pipeline.stages["loss"][0].keys_out = ["prediction"]
+    renamed.training.loss_keys = {"prediction": 1}
+
+    changed = local_fit_manifest(renamed, baseline["initial_tensors"])
+    assert changed["manifest"]["tensors"] == baseline["model_manifest"]["manifest"]["tensors"]
+    assert changed["manifest"] != baseline["model_manifest"]["manifest"]
+
+
 def test_manifest_preserves_executable_stage_order(tmp_path):
     from nexuml import nn_module
 

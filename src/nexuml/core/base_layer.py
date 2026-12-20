@@ -38,6 +38,8 @@ class PipelineLayer(torch.nn.Module):
 
     sample_immutable_buffers: ClassVar[tuple[str, ...]] = ()
     sample_mutable_buffers: ClassVar[dict[str, Literal["local", "returned"]]] = {}
+    # Positions used only for training reports, never consumed by inference.
+    training_output_positions: ClassVar[tuple[int, ...]] = ()
 
     def declared_sample_buffers(self) -> dict[str, str]:
         """Return validated roles for persistent sample learner buffers.

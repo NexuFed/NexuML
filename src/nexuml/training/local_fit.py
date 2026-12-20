@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from functools import partial, wraps
@@ -497,6 +498,45 @@ def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
         raise ValueError("Interactive local fit requires typed single-actor physical semantics")
 
 
+def _declared_strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        yield from value
+        for item in value.values():
+            yield from _declared_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _declared_strings(item)
+
+
+def _training_output_aliases(pipeline, policy, semantics) -> set[str]:
+    reported = set(pipeline.loss_keys) | set(pipeline.metric_keys)
+    if not reported:
+        return set()
+    config = pipeline.resolved_config
+    inputs = set(config.data.input_shapes) | set(config.data.input_contracts)
+    inputs.add(config.data.feature_key)
+    if policy is not None:
+        for route in (policy, *policy.get("groups", {}).values()):
+            inputs.update(_declared_strings(route.get("action_adapter", {}).get("params")))
+            if "action_chunk" in route:
+                inputs.add(route["action_chunk"]["output_key"])
+    if semantics is not None:
+        inputs.update(semantics["observations"])
+        inputs.update(semantics["actions"])
+    outputs: Counter[str] = Counter()
+    for name in pipeline.stages:
+        for layer in config.pipeline.stages[name]:
+            outputs.update(layer.keys_out)
+            inputs.update(layer.keys_in)
+            if isinstance(layer.keys_in, dict):
+                inputs.update(layer.keys_in.values())
+            if layer.label_in_x and layer.label_key is not None:
+                inputs.update(_declared_strings(layer.label_key))
+    return {key for key in reported - inputs if outputs[key] == 1}
+
+
 def _model_manifest(model, initial_tensors, trainable_names, global_version, *, sample_view=False):
     if global_version is not None and (
         not isinstance(global_version, str)
@@ -527,11 +567,34 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
         actor and any(not name.startswith("pipeline.") for name in trainable)
     ):
         raise ValueError("Local fit only updates parameters of the shared pipeline")
+    contract = (
+        model.contract
+        if actor
+        else (config.interaction.environment.describe() if config.interaction is not None else None)
+    )
+    semantics = lower_model(contract) if contract is not None else None
+    policy = lower_model(config.policy) if config.policy is not None else None
+    aliases = _training_output_aliases(pipeline, policy, semantics)
     graph = []
-    for name in pipeline.stages:
+    for name, stage in pipeline.stages.items():
         layers = []
-        for layer in config.pipeline.stages[name]:
+        for layer, runtime in zip(config.pipeline.stages[name], stage.values(), strict=True):
             lowered = lower_model(layer)
+            if aliases.intersection(layer.keys_out) and not layer.meta_out:
+                training_outputs = runtime.training_output_positions
+                if (
+                    not training_outputs
+                    and (policy is None or (layer.label_key is not None and not layer.label_in_x))
+                    and not runtime.state_dict()
+                ):
+                    training_outputs = tuple(range(len(layer.keys_out)))
+                # Preserve executable routes and output order; only a local report label varies.
+                lowered["keys_out"] = [
+                    None if index in training_outputs and key in aliases else key
+                    for index, key in enumerate(layer.keys_out)
+                ]
+            if isinstance(layer.keys_in, dict):
+                lowered["keys_in"] = list(layer.keys_in.items())
             identities = layer.component.content_identities()
             if identities is not None:
                 params = lowered["component"]["params"]
@@ -556,16 +619,6 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
                     params[key] = content
             layers.append(lowered)
         graph.append((name, layers))
-    for _, layers in graph:
-        for layer in layers:
-            if isinstance(layer["keys_in"], dict):
-                layer["keys_in"] = list(layer["keys_in"].items())
-    contract = (
-        model.contract
-        if actor
-        else (config.interaction.environment.describe() if config.interaction is not None else None)
-    )
-    semantics = lower_model(contract) if contract is not None else None
     if semantics is not None:
         for key in ("num_envs", "critic_observations", "team_reward"):
             semantics.pop(key, None)
@@ -589,7 +642,7 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
     architecture = _hash(
         {
             "pipeline": graph,
-            "policy": lower_model(config.policy) if config.policy is not None else None,
+            "policy": policy,
             "inputs": None if actor else data["input_contracts"],
             "input_shapes": None if actor else data["input_shapes"],
             "num_classes": None if actor else data["num_classes"],

@@ -239,6 +239,7 @@ def test_native_chunk_fit_resume_and_export(
         ScenarioSpec,
         TrainingSpec,
     )
+    from nexuml.training import local_fit_manifest
     from nexuml.training.lightning import (
         NexuSession,
         create_runtime_artifacts_from_trainer_checkpoint,
@@ -312,6 +313,12 @@ def test_native_chunk_fit_resume_and_export(
         enable_progress_bar=False,
     )
     session = NexuSession.from_scenario(scenario, **settings)
+    initial_state = session.pipeline.state_dict()
+    renamed = scenario.model_copy(deep=True)
+    renamed.pipeline.stages["model"][0].keys_out[1] = "local_loss"
+    assert isinstance(renamed.training, TrainingSpec)
+    renamed.training.loss_keys = {"local_loss": 1}
+    assert local_fit_manifest(scenario, initial_state) == local_fit_manifest(renamed, initial_state)
 
     class StopAfterFirstEpoch(Callback):
         def on_train_epoch_end(self, trainer, pl_module):
