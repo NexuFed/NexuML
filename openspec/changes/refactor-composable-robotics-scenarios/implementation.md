@@ -192,8 +192,8 @@ those training paths. No qualification or operator check was promoted.
   exited 137 without a new checkpoint. The local cgroup recorded additional
   OOM kills during the run window. The ika workstation has a 20 GiB GPU and
   48 GiB pod memory limit; the current image has no LeRobot, PyAV or
-  LeRobot-Lance installation, and no existing shared mount for the recordings
-  and model bundle.
+  LeRobot-Lance installation. Its SeaweedFS mount is `/mnt/persistent`;
+  it does not mount the original JuiceFS recording and model paths.
 - The official AlohaMini 2 Pro URDF at `a8ebf772ee206d682412a01da23e25f917d5c107`
   contains 18 movable joints: seven per arm including its gripper, three mobile
   base axes and one lift. Its 26 mesh references, sensors, controllers and
@@ -235,3 +235,19 @@ those training paths. No qualification or operator check was promoted.
   All three phases started fresh and stopped at step one. These are execution
   receipts; mixed supervision, correction provenance, learned control and
   automated chaining remain open.
+
+### Workstation storage
+
+New runs write active checkpoints and MLflow to workstation-local storage.
+Lance finalization and Isaac asset locks stay local as well; the episodic
+acceptance ledger records failures for both operations directly on
+SeaweedFS. Completed artifacts go to `/mnt/seaweedfs/NexuML/experiments`.
+The archive `nex212-phase.MjYpi6` contains all three manual-phase checkpoints,
+the final actor, logs and the head comparison. Its two artifact digests
+verified on readback, and the final actor emitted a finite command after
+staging from the archive to local storage.
+
+The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
+workstation `NexuML/experiments` directory was read-only for the Isaac pod
+identity; the pre-existing `/mnt/persistent/nexuml/isaac-workstation`
+directory is writable there. No shared mount or permission settings changed.
