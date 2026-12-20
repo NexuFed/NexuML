@@ -1287,6 +1287,10 @@ class ScenarioSpec(SpecModel):
             ValueError: If snapshot evaluation is unavailable or incompatible.
         """
         if isinstance(self.training, TrainingSpec) and self.training.snapshot_every_n_steps:
+            if self.offline_policy is not None:
+                raise ValueError(
+                    "Offline snapshots require a policy compiled from the training pipeline"
+                )
             spec = self.policy_evaluation
             if not spec or not spec.episodes or not (spec.process or spec.ray):
                 raise ValueError(

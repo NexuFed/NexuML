@@ -186,6 +186,8 @@ def load_offline_policy(
             raise ValueError("Offline policy factory must return a CompiledPolicy")
         assert scenario.interaction is not None
         _validate_evaluation_contract(policy.contract, scenario.interaction.environment.describe())
+        if scenario.policy_handoff is not None:
+            policy.pipeline.resolved_config.policy_handoff = scenario.policy_handoff
     return policy
 
 

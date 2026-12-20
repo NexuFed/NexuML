@@ -526,15 +526,19 @@ class TestLocalLeRobot:
         assert selected.episode_tasks("val") == {}
         assert opened == []
         selected = restore_component(kind="data_source", value=lower_component(selected))
+        assert isinstance(selected, LeRobotDataSource)
         local = selected.build()
         assert opened == [(1, 2)]
         assert local.provenance["episode_view"] == view.model_dump()
+        assert local.meta is not None
         assert local.meta.groupby("episode_index").size().to_dict() == {1: 3, 2: 3}
         assert local.meta["split"].unique().tolist() == ["train"]
         _, end = local[2]
+        assert end is not None
         assert end["action_is_pad"].tolist() == [False, True]
         assert end["action"][:, 0].tolist() == [11.0, 11.0]
         _, start = local[3]
+        assert start is not None
         assert start["action_is_pad"].tolist() == [False, False]
         assert start["action"][:, 0].tolist() == [12.0, 12.0]
 

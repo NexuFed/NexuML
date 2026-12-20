@@ -1365,7 +1365,7 @@ def _evaluate_local(
                     frame_step=frame_step,
                     provenance=provenance,
                     spectator_port=spectator_port,
-                    **({"artifact_sink": artifact_sink} if artifact_sink is not None else {}),
+                    artifact_sink=artifact_sink,
                 )
                 if not metrics or metrics.get("eval/rl/episodes") == 0:
                     raise ValueError("Policy evaluation returned no completed episodes")

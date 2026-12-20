@@ -39,6 +39,7 @@ class RowDataset(NexuDataset):
     reads = []
 
     def __getitem__(self, index):
+        assert self.meta is not None
         row = int(self.meta.iloc[index]["row"])
         self.reads.append(row)
         observation = torch.tensor([row / 10, 1.0])
@@ -174,6 +175,7 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
         np.random.get_state(),
         torch.get_rng_state().clone(),
     )
+    assert isinstance(numpy_before, tuple)
     env_before = {
         key: os.environ.get(key)
         for key in ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
@@ -189,7 +191,9 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
     assert result.provenance["lr_changes"][0]["rates"] == [0.005]
     assert "train/loss/auxiliary" in result.metrics
     assert random.getstate() == python_before
-    assert np.array_equal(np.random.get_state()[1], numpy_before[1])
+    numpy_after = np.random.get_state()
+    assert isinstance(numpy_after, tuple)
+    assert np.array_equal(numpy_after[1], numpy_before[1])
     assert torch.equal(torch.get_rng_state(), torch_before)
     assert {key: os.environ.get(key) for key in env_before} == env_before
     again = local_fit(**args)

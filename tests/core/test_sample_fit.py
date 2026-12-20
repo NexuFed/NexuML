@@ -1,7 +1,9 @@
 """CPU regression tests for bounded sample continuation."""
 
 import importlib
+from collections.abc import Mapping
 from dataclasses import replace
+from typing import Any, TypedDict
 
 import pandas as pd
 import pytest
@@ -11,7 +13,7 @@ from tensordict import TensorDict
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
-from nexuml.core.types import DatasetSpec, OptimizerSpec, SchedulerSpec
+from nexuml.core.types import DatasetSpec, OptimizerSpec, ScenarioSpec, SchedulerSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NumericalCheckpointStore,
@@ -37,11 +39,22 @@ class Rows(DataSourceDefinition):
 
 class RowDataset(NexuDataset):
     def __getitem__(self, index):
+        assert self.meta is not None
         row = int(self.meta.iloc[index]["row"])
         observation = torch.tensor([row / 10, 1.0])
         return TensorDict({"observation": observation}, []), TensorDict(
             {"action": observation * 0.3}, []
         )
+
+
+class SampleFitArgs(TypedDict):
+    trusted_recipe: ScenarioSpec
+    initial_tensors: Mapping[str, torch.Tensor]
+    model_manifest: Mapping[str, Any]
+    sample_scope: SampleScope
+    sample_view: SampleView
+    budget: Mapping[str, int]
+    seed: int
 
 
 @pytest.fixture
@@ -66,7 +79,7 @@ def request_args(tmp_path):
     }
 
 
-def _next_args(args, tensors):
+def _next_args(args, tensors) -> SampleFitArgs:
     return {
         **args,
         "initial_tensors": tensors,
@@ -77,7 +90,7 @@ def _next_args(args, tensors):
 
 
 def test_optimizer_history_scheduler_matches_uninterrupted(request_args):
-    one = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
     history = SampleOptimizerHistory(keep_scheduler=True)
     first = local_fit(**one, sample_optimizer=history)
     second = local_fit(
@@ -93,7 +106,7 @@ def test_optimizer_history_scheduler_matches_uninterrupted(request_args):
 
 
 def test_private_resume_uses_the_new_assigned_weights(request_args, monkeypatch):
-    one = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
     first, checkpoint = fit_sample_checkpoint(**one, previous=None)
     assigned = {name: tensor + 0.1 for name, tensor in first.updated_tensors.items()}
     starts = []
@@ -135,7 +148,7 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
         factory=f"torch.optim.lr_scheduler:{name}", kwargs=settings
     )
     request_args = _next_args(request_args, request_args["initial_tensors"])
-    one = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
     first, checkpoint = fit_sample_checkpoint(**one, previous=None)
     store = NumericalCheckpointStore(tmp_path / "private")
     version = store.stage(checkpoint, expected_previous=None)
@@ -155,7 +168,7 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
 
 @pytest.mark.parametrize(("field", "value"), [("gamma", 0.9), ("step_size", 2), ("last_epoch", -1)])
 def test_private_resume_rejects_scheduler_drift(request_args, field, value):
-    one = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
     first, checkpoint = fit_sample_checkpoint(**one, previous=None)
     tag, entries = checkpoint.state["scheduler"]
     changed = [[key, value if key == field else current] for key, current in entries]
@@ -207,7 +220,7 @@ def test_private_and_returned_buffers_keep_separate_ownership(request_args, monk
         return train_step(module, batch, batch_idx)
 
     monkeypatch.setattr(NexuLightningModule, "training_step", update_buffers)
-    args = {
+    args: SampleFitArgs = {
         **request_args,
         "initial_tensors": base,
         "model_manifest": manifest,

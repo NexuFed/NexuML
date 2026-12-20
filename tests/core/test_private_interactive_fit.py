@@ -168,7 +168,8 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
         return loader
 
     monkeypatch.setattr(NexuRLLightningModule, "train_dataloader", before_collection)
-    args = dict(
+    fit_next = partial(
+        fit_interactive_checkpoint,
         trusted_recipe=recipe,
         initial_tensors=next_actor,
         model_manifest=next_manifest,
@@ -180,8 +181,8 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
         previous=checkpoint,
     )
     outer = torch.get_rng_state().clone()
-    second, successor = fit_interactive_checkpoint(**args)
-    retry, retried = fit_interactive_checkpoint(**args)
+    second, successor = fit_next()
+    retry, retried = fit_next()
     assert torch.equal(torch.get_rng_state(), outer)
     torch.testing.assert_close(second.updated_tensors, retry.updated_tensors, rtol=0, atol=0)
     assert successor.state == retried.state
@@ -199,21 +200,27 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
             _bounded_fit=True,
         )
         module = session.lightning_module
+        assert isinstance(module, NexuRLLightningModule)
         module.policy.load_state_dict(next_actor, strict=True)
         _apply_trainable_scope(module.policy, trainable)
-        module._bounded_collector_factory = partial(
-            build_collector,
-            scene_sampling=None,
-            rng_scope=partial(preserve_learner_rng, torch.device("cpu")),
+        setattr(
+            module,
+            "_bounded_collector_factory",
+            partial(
+                build_collector,
+                scene_sampling=None,
+                rng_scope=partial(preserve_learner_rng, torch.device("cpu")),
+            ),
         )
         callback = _InteractiveCheckpoint(selection, checkpoint)
         callback.bind(module, checkpoint.contract_sha256, checkpoint.implementation_sha256)
-        session.trainer.callbacks.append(callback)
+        getattr(session.trainer, "callbacks").append(callback)
         session.fit()
         standalone_state = {
             name: tensor.cpu().clone() for name, tensor in module.policy.state_dict().items()
         }
     torch.testing.assert_close(second.updated_tensors, standalone_state, rtol=0, atol=0)
+    assert callback.successor is not None
     assert successor.state == callback.successor.state
     torch.testing.assert_close(successor.tensors, callback.successor.tensors, rtol=0, atol=0)
     assert successor.steps == checkpoint.steps * 2
@@ -225,7 +232,7 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     assert after["progress"] == {"frames": 32, "batches": 2, "updates": 8}
     assert all(float(slot["step"]) == 8 for slot in after["optimizers"]["critic"]["state"].values())
     with pytest.raises(ValueError, match="Incompatible private interactive checkpoint"):
-        fit_interactive_checkpoint(**{**args, "selection": InteractiveContinuation()})
+        fit_next(selection=InteractiveContinuation())
     damaged = _unpacked(checkpoint)
     actor_slots = damaged["optimizers"]["actor"]["state"]
     del actor_slots[next(iter(actor_slots))]
@@ -237,4 +244,4 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
         tensors=tensors,
     )
     with pytest.raises(ValueError, match="Invalid private interactive numerical state"):
-        fit_interactive_checkpoint(**{**args, "previous": invalid})
+        fit_next(previous=invalid)

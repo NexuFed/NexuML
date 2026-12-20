@@ -142,6 +142,17 @@ class LayerDefinition(ComponentDefinition):
     kind = "layer"
     requires_post_train_fit: ClassVar[bool] = False
 
+    def content_identities(self) -> Mapping[str, str] | None:
+        """Map path and named path-map parameters to verified content SHA-256 digests.
+
+        Overrides must verify installed content and bind map names to their respective bytes.
+        All other parameters and routing remain part of the compatibility identity.
+
+        Returns:
+            Verified digests keyed by path parameter, or None for exact identity.
+        """
+        return None
+
     @abstractmethod
     def build(self, context: LayerBuildContext) -> Any:
         """Build the mutable pipeline layer runtime."""
@@ -153,6 +164,16 @@ class DataSourceDefinition(ComponentDefinition):
     kind = "data_source"
     # None is unknown; () declares that the source produces no labels.
     fixed_label_keys: ClassVar[tuple[str, ...] | None] = None
+
+    def numeric_policy_semantics(self) -> dict[str, Any] | None:
+        """Describe installed preprocessing and policy semantics, excluding private views.
+
+        Overrides must derive identities from verified installed content.
+
+        Returns:
+            JSON-compatible semantics, or None when not declared.
+        """
+        return None
 
     @abstractmethod
     def build(self) -> Any:

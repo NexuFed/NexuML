@@ -5,6 +5,7 @@ import builtins
 import json
 import sys
 import traceback
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -370,34 +371,31 @@ def test_scene_task_binding_is_optional_and_single_agent_only():
 def test_scene_task_declaration_requires_private_binding_or_legacy_actor_vector():
     reference = reference_environment()
     scene = SceneTaskContract(choices=("lift", "push"), observation="task", offset=0)
-    kwargs = {
-        "task": reference.task,
-        "task_config": isaac_task_config(configure_state_reference),
-        "scene_tasks": scene,
-        "contract": reference.contract,
-    }
+    environment = partial(
+        IsaacLabEnvironment,
+        task=reference.task,
+        task_config=isaac_task_config(configure_state_reference),
+        scene_tasks=scene,
+        contract=reference.contract,
+    )
     with pytest.raises(ValueError, match="one-hot vector"):
-        IsaacLabEnvironment(**kwargs, bindings=reference.bindings)
+        environment(bindings=reference.bindings)
     with pytest.raises(ValueError, match="one-hot vector"):
-        IsaacLabEnvironment(
-            **{
-                **kwargs,
-                "scene_tasks": scene.model_copy(update={"observation": "observation", "offset": 4}),
-            },
+        environment(
+            scene_tasks=scene.model_copy(update={"observation": "observation", "offset": 4}),
             bindings=reference.bindings,
         )
-    embedded = IsaacLabEnvironment(
-        **{**kwargs, "scene_tasks": scene.model_copy(update={"observation": "observation"})},
+    embedded = environment(
+        scene_tasks=scene.model_copy(update={"observation": "observation"}),
         bindings=reference.bindings,
     )
     assert IsaacLabEnvironment.model_validate_json(embedded.model_dump_json()) == embedded
     with pytest.raises(ValueError, match="one-hot vector"):
-        IsaacLabEnvironment(
-            **{**kwargs, "scene_tasks": scene.model_copy(update={"observation": "observation"})},
+        environment(
+            scene_tasks=scene.model_copy(update={"observation": "observation"}),
             bindings=IsaacBindings(observations={"observation": ("policy",)}, processing="raw"),
         )
-    private_raw = IsaacLabEnvironment(
-        **kwargs,
+    private_raw = environment(
         bindings=IsaacBindings(
             observations={"observation": ("policy",)},
             processing="raw",
@@ -406,8 +404,8 @@ def test_scene_task_declaration_requires_private_binding_or_legacy_actor_vector(
     )
     assert private_raw.bindings.processing == "raw"
     with pytest.raises(ValueError, match="installed manager config"):
-        IsaacLabEnvironment(
-            **{**kwargs, "task_config": None},
+        environment(
+            task_config=None,
             bindings=IsaacBindings(
                 observations={"observation": ("policy",)},
                 scene_task_observation=("evidence",),

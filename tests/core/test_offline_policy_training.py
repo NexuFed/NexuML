@@ -15,6 +15,7 @@ from nexuml.core.export import export_package, load_package_for_training
 from nexuml.core.types import (
     DataSpec,
     ExportSpec,
+    FactorySpec,
     InteractionContract,
     InteractionSpec,
     LayerSpec,
@@ -392,6 +393,24 @@ def test_undeclared_shapes_hydrate_from_actual_offline_inputs():
     assert runtime.policy.pipeline is runtime.pipeline
     assert runtime.lightning_module.scenario is not None
     assert runtime.lightning_module.scenario.data.input_shapes == {"observation": [3]}
+
+
+def test_factory_backed_policy_is_deferred_during_supervised_fit(tmp_path):
+    scenario = _scenario(steps=1)
+    scenario.policy = PolicySpec(action_adapter=DirectActionAdapter(source_key="inference_only"))
+    scenario.offline_policy = FactorySpec(factory="test:restoration_only")
+    session = _session(scenario, tmp_path)
+    result = session.run()
+    assert result.policy is None
+    assert session.trainer.global_step == 1
+
+
+def test_factory_backed_policy_rejects_training_snapshots():
+    scenario = _scenario()
+    scenario.offline_policy = FactorySpec(factory="test:restoration_only")
+    scenario.training.snapshot_every_n_steps = 1
+    with pytest.raises(ValueError, match="snapshots require a policy compiled"):
+        scenario.validate_offline_snapshots()
 
 
 @pytest.mark.parametrize("state_kind", ["parameter", "buffer", "nonpersistent_buffer"])

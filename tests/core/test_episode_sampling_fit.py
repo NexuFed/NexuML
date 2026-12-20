@@ -44,6 +44,7 @@ class Episodes(DataSourceDefinition):
             label_names=[],
         )
         if self.heldout_first:
+            assert dataset.meta is not None
             dataset.meta = pd.concat(
                 [
                     dataset.meta[dataset.meta["split"] != "train"],
@@ -57,8 +58,10 @@ class Episodes(DataSourceDefinition):
 
 class Frames(NexuDataset):
     reads = []
+    reject_heldout = False
 
     def __getitem__(self, index):
+        assert self.meta is not None
         row = self.meta.iloc[index]
         if getattr(self, "reject_heldout", False) and row["split"] != "train":
             raise AssertionError("Bounded fit read a held-out episode")
@@ -136,6 +139,7 @@ def test_standalone_hydration_retains_original_first_row(tmp_path):
     scenario = _request(tmp_path)["trusted_recipe"]
     scenario.data.datasets[0].source = Episodes(root=str(tmp_path), heldout_first=True)
     module = create_data_module_from_spec(scenario)
+    assert isinstance(module.dataset, Frames)
     module.dataset.reject_heldout = False
     Frames.reads.clear()
     _hydrate_scenario_from_dataset(scenario, module)
@@ -266,7 +270,7 @@ def test_training_only_metadata_and_masked_physical_targets(failure):
                 "features": {"task_index": {"shape": [1], "dtype": "int64"}},
             }
 
-        def __getitem__(self, _index):
+        def __getitem__(self, index):
             observation = torch.zeros(15)
             task = torch.tensor([5 if failure == "prompt" else 4], dtype=torch.int64)
             actions = torch.zeros(2, 5)

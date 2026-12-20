@@ -28,6 +28,7 @@ from torch.utils.data import Subset
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import EnvironmentDefinition
+from nexuml.core.factory import normalize_json_value
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import (
@@ -44,7 +45,7 @@ from nexuml.interaction.task_sampling import (
     allocate_task_quotas,
 )
 from nexuml.reinforcement.collector import TaskBatchCollector, build_collector
-from nexuml.training.lightning import AdditionalObjective, NexuSession
+from nexuml.training.lightning import AdditionalObjective, NexuLightningModule, NexuSession
 from nexuml.training.interactive_continuation import (
     InteractiveContinuation,
     _InteractiveCheckpoint,
@@ -526,10 +527,35 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
         actor and any(not name.startswith("pipeline.") for name in trainable)
     ):
         raise ValueError("Local fit only updates parameters of the shared pipeline")
-    graph = [
-        (name, [lower_model(layer) for layer in config.pipeline.stages[name]])
-        for name in pipeline.stages
-    ]
+    graph = []
+    for name in pipeline.stages:
+        layers = []
+        for layer in config.pipeline.stages[name]:
+            lowered = lower_model(layer)
+            identities = layer.component.content_identities()
+            if identities is not None:
+                params = lowered["component"]["params"]
+                if not isinstance(identities, Mapping) or not identities:
+                    raise ValueError("Layer content identities must be a nonempty mapping")
+                for key, digest in identities.items():
+                    location = params.get(key) if isinstance(key, str) else None
+                    named_paths = (
+                        isinstance(location, dict)
+                        and bool(location)
+                        and all(isinstance(value, str) for value in location.values())
+                    )
+                    if (
+                        not (isinstance(location, str) or named_paths)
+                        or not isinstance(digest, str)
+                        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+                    ):
+                        raise ValueError("Layer content identities require path fields and SHA-256")
+                    content: dict[str, Any] = {"content_sha256": digest}
+                    if isinstance(location, dict):
+                        content["names"] = list(location)
+                    params[key] = content
+            layers.append(lowered)
+        graph.append((name, layers))
     for _, layers in graph:
         for layer in layers:
             if isinstance(layer["keys_in"], dict):
@@ -550,6 +576,16 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
             for field in semantics[role].values():
                 field.pop("description", None)
     data = lower_model(config.data)
+    sources = ([config.data.source] if config.data.source is not None else []) + [
+        dataset.source for dataset in config.data.datasets
+    ]
+    data_semantics = []
+    for source in sources:
+        declared = source.numeric_policy_semantics()
+        if declared is not None:
+            if not isinstance(declared, dict) or not declared:
+                raise ValueError("Numeric policy semantics must be a nonempty JSON object")
+            data_semantics.append(normalize_json_value(declared, "numeric_policy_semantics"))
     architecture = _hash(
         {
             "pipeline": graph,
@@ -557,6 +593,7 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
             "inputs": None if actor else data["input_contracts"],
             "input_shapes": None if actor else data["input_shapes"],
             "num_classes": None if actor else data["num_classes"],
+            **({"numeric_policy_semantics": data_semantics} if data_semantics else {}),
             **({"sample_buffer_roles": mutable} if mutable else {}),
         }
     )
@@ -1188,6 +1225,7 @@ def local_fit(
         )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
+    assert isinstance(trusted_recipe.training, TrainingSpec)
     episode_sampling = trusted_recipe.data.loader.episode_sampling
     if samples:
         scheduler = trusted_recipe.training.scheduler
@@ -1253,11 +1291,11 @@ def local_fit(
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
     if batch_size is not None:
         scenario.data.loader.batch_size = batch_size
-        scenario.training.batch_size = batch_size
+        training.batch_size = batch_size
     if learning_rate is not None:
-        scenario.training.lr = learning_rate
-        scenario.training.optimizer.kwargs = {
-            **scenario.training.optimizer.kwargs,
+        training.lr = learning_rate
+        training.optimizer.kwargs = {
+            **training.optimizer.kwargs,
             "lr": learning_rate,
         }
     prefix = "pipeline." if scope == "actor" else ""
@@ -1300,7 +1338,7 @@ def local_fit(
             for _, _, layer in session.pipeline.iter_layers():
                 if (
                     isinstance(layer, PostTrainFitLayer)
-                    or type(layer).on_fit_end is not PipelineLayer.on_fit_end
+                    or getattr(type(layer), "on_fit_end", None) is not PipelineLayer.on_fit_end
                 ):
                     raise ValueError("Sample fits cannot use post-training mutation")
         if (
@@ -1314,15 +1352,17 @@ def local_fit(
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
         if samples:
-            session.lightning_module.additional_objective = additional_objective
-            session.lightning_module.sample_optimizer = sample_optimizer
+            assert sample_view is not None
+            module = session.lightning_module
+            assert isinstance(module, NexuLightningModule)
+            module.additional_objective = additional_objective
+            module.sample_optimizer = sample_optimizer
             if sample_optimizer is not None:
-                session.lightning_module.sample_optimizer_step_cap = budget.get("steps")
-            session.lightning_module.capture_batch_losses = True
+                module.sample_optimizer_step_cap = budget.get("steps")
+            module.capture_batch_losses = True
             session.data_module.train_generator = torch.Generator().manual_seed(
                 seed if sampler_seed is None else sampler_seed
             )
-        if samples:
             windows, episodes, data_hash = 0, 0, sample_view.sha256
         else:
             windows, episodes, data_hash = _episode_receipt(
@@ -1330,7 +1370,9 @@ def local_fit(
             )
         if episode_sampling is not None:
             session.data_module.setup("fit")
-            session.data_module._val_ds = Subset(session.data_module._val_ds, [])
+            validation = session.data_module._val_ds
+            assert validation is not None
+            session.data_module._val_ds = Subset(validation, [])
         implementation = _implementation_hash(session.pipeline)
         consumption = _Consumption(record_lr=samples, record_epochs=episode_sampling is not None)
         getattr(session.trainer, "callbacks").append(consumption)
@@ -1347,6 +1389,7 @@ def local_fit(
             ("consumed_samples" if samples else "consumed_windows"): float(consumption.samples),
         }
         if samples:
+            assert sample_view is not None
             metrics["eligible_samples"] = float(len(sample_view.indices))
             hit_steps = session.trainer.global_step == budget.get("steps")
             if not hit_steps and (
@@ -1673,14 +1716,13 @@ def evaluate_view(
         (report,) = session.test(dataloaders=loader)
         if _state_hash(session.pipeline.state_dict()) != expected["base"]["tensor_sha256"]:
             raise ValueError("Snapshot evaluation changed numeric model state")
+        module = session.lightning_module
+        assert isinstance(module, NexuLightningModule)
         metrics = {
             key: float(value)
             for key, value in {
                 **report,
-                **{
-                    f"test/{key}": value
-                    for key, value in session.lightning_module.evaluation_results.items()
-                },
+                **{f"test/{key}": value for key, value in module.evaluation_results.items()},
             }.items()
         }
         if not all(math.isfinite(value) for value in metrics.values()):

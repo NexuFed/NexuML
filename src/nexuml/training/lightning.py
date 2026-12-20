@@ -1507,6 +1507,7 @@ def create_runtime_artifacts(
     else:
         from nexuml.data.creator import NexuDataCreator
 
+        assert sample_scope is not None
         data_module = NexuDataCreator().build(
             scenario.data, scenario.training.batch_size, fixed_sample_splits=True
         )
@@ -1520,7 +1521,8 @@ def create_runtime_artifacts(
                 raise ValueError(f"Dataset input {key!r} does not match the approved shape")
         hydrated_scenario = scenario
     pipeline = compile(hydrated_scenario)
-    policy = _offline_policy(pipeline)
+    # Factory-backed policies are assembled from fitted state, not the loss graph.
+    policy = None if hydrated_scenario.offline_policy is not None else _offline_policy(pipeline)
 
     runtime_metadata: dict[str, Any] = {}
     load_report = None

@@ -153,7 +153,8 @@ class LeRobotDataSource(DataSourceDefinition):
         if not episodes:
             return {}
         root = Path(self.root).expanduser().resolve()
-        _local_info(root, (*self.input_keys, self.action_key))
+        keys = self.input_keys if self.action_key is None else (*self.input_keys, self.action_key)
+        _local_info(root, keys)
         if self.episode_view is not None and (
             self.metadata_revision() != self.episode_view.source_revision
         ):

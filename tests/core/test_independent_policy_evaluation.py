@@ -26,6 +26,7 @@ from nexuml.core.types import (
     FactorySpec,
     InteractionSpec,
     PolicyEvaluationSpec,
+    PolicyHandoffSpec,
     PolicyVideoSpec,
     PolicySpec,
     RLEvaluationSchedule,
@@ -348,6 +349,7 @@ def test_trusted_offline_factory_round_trip_and_strict_restoration():
     scenario.data.source = OfflineForbiddenSource()
     scenario.checkpoint_policy = FactorySpec(factory="test:custom_checkpoint_policy")
     scenario.offline_policy = FactorySpec.from_factory(build_test_offline_policy)
+    scenario.policy_handoff = PolicyHandoffSpec(evaluation_file="evaluate.py", playback_seed=91)
     restored = ResolvedConfig.from_yaml(
         ResolvedConfig.from_scenario(scenario).to_yaml()
     ).to_scenario()
@@ -370,6 +372,7 @@ def test_trusted_offline_factory_round_trip_and_strict_restoration():
     assert len(_offline_calls) == 1
     received, pipeline = _offline_calls[0]
     assert received is restored and policy.pipeline is not pipeline
+    assert policy.pipeline.resolved_config.policy_handoff == restored.policy_handoff
     for key, value in tensors.items():
         torch.testing.assert_close(pipeline.state_dict()[key], value, rtol=0, atol=0)
         torch.testing.assert_close(policy.pipeline.state_dict()[key], value, rtol=0, atol=0)

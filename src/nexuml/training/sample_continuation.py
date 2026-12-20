@@ -150,7 +150,9 @@ def _unpack(value: Any, tensors: dict[str, torch.Tensor]) -> Any:
 
 
 def _capture_rng(device):
-    engine, keys, *position = np.random.get_state()
+    engine, keys, *position = np.random.get_state(legacy=True)
+    if not isinstance(keys, np.ndarray):
+        raise ValueError("Private continuation requires a NumPy MT19937 RNG state")
     return {
         "torch_rng": torch.random.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,

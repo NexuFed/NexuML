@@ -1,8 +1,10 @@
 """Small synthetic unit fixtures, never native SO-101 demonstration evidence."""
 
 from dataclasses import asdict
+import hashlib
 import importlib
 import json
+from pathlib import Path
 from typing import Any, TypedDict
 
 import pandas as pd
@@ -13,7 +15,7 @@ from tensordict import TensorDict
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition, EnvironmentDefinition
-from nexuml.core.discovery import data_source
+from nexuml.core.discovery import data_source, layer
 from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_model
@@ -47,6 +49,38 @@ class UnitEpisodes(DataSourceDefinition):
 
     def build(self):
         return UnitDataset(self)
+
+
+@layer("local-fit-unit-content-head")
+class ContentHead(LatentRegressionHead):
+    asset_path: str
+    processors: dict[str, str] | None = None
+    action_setting: str = "position"
+
+    def content_identities(self):
+        digest = hashlib.sha256(Path(self.asset_path).read_bytes()).hexdigest()
+        identities = {"asset_path": digest}
+        if self.processors:
+            bindings = {
+                name: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                for name, path in self.processors.items()
+            }
+            identities["processors"] = hashlib.sha256(
+                json.dumps(bindings, sort_keys=True).encode()
+            ).hexdigest()
+        return identities
+
+
+@data_source("local-fit-unit-policy-semantics")
+class SemanticEpisodes(UnitEpisodes):
+    calibration_path: str
+    control_period: float = 0.02
+
+    def numeric_policy_semantics(self):
+        return {
+            "calibration": hashlib.sha256(Path(self.calibration_path).read_bytes()).hexdigest(),
+            "control_period": self.control_period,
+        }
 
 
 class UnitDataset(NexuDataset):
@@ -812,6 +846,105 @@ def test_manifest_distinguishes_ordered_inputs_from_local_recipe_metadata(tmp_pa
         reversed_route["manifest"]["architecture_sha256"]
         != initial["manifest"]["architecture_sha256"]
     )
+
+
+def test_manifest_content_identities_and_data_semantics(tmp_path):
+    first, relocated = tmp_path / "first", tmp_path / "relocated"
+    first.write_bytes(b"installed content")
+    relocated.write_bytes(first.read_bytes())
+    calibration = tmp_path / "calibration"
+    calibration.write_bytes(b"calibration")
+    scenario = recipe(tmp_path)
+    scenario.pipeline.stages["actor"][0].component = ContentHead(
+        num_outputs=2, asset_path=str(first)
+    )
+    scenario.data.datasets[0].source = SemanticEpisodes(
+        root=str(tmp_path), calibration_path=str(calibration)
+    )
+    state = compile(scenario).state_dict()
+    initial = local_fit_manifest(scenario, state)
+    scenario.pipeline.stages["actor"][0].component = ContentHead(
+        num_outputs=2, asset_path=str(relocated)
+    )
+    assert local_fit_manifest(scenario, state) == initial
+
+    relocated.write_bytes(b"different content")
+    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    relocated.write_bytes(first.read_bytes())
+    scenario.pipeline.stages["actor"][0].component = ContentHead(
+        num_outputs=2, asset_path=str(relocated), action_setting="velocity"
+    )
+    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    scenario.pipeline.stages["actor"][0].component = ContentHead(
+        num_outputs=3, asset_path=str(relocated)
+    )
+    changed_state = compile(scenario).state_dict()
+    assert local_fit_manifest(scenario, changed_state)["manifest"] != initial["manifest"]
+    scenario.pipeline.stages["actor"][0].component = ContentHead(
+        num_outputs=2, asset_path=str(relocated)
+    )
+    calibration.write_bytes(b"different calibration")
+    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    calibration.write_bytes(b"calibration")
+    scenario.data.datasets[0].source = SemanticEpisodes(
+        root=str(tmp_path / "another"), calibration_path=str(calibration), control_period=0.1
+    )
+    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+
+
+def test_manifest_keeps_named_content_routing(tmp_path):
+    source, relocated = tmp_path / "source", tmp_path / "relocated"
+    source.write_bytes(b"identical processor")
+    relocated.write_bytes(source.read_bytes())
+    scenario = recipe(tmp_path)
+    layer = scenario.pipeline.stages["actor"][0]
+    component = ContentHead(
+        num_outputs=2,
+        asset_path=str(source),
+        processors={"front": str(source), "wrist": str(source)},
+    )
+    layer.component = component
+    state = compile(scenario).state_dict()
+    initial = local_fit_manifest(scenario, state)
+    layer.component = component.model_copy(
+        update={"processors": {"front": str(relocated), "wrist": str(relocated)}}
+    )
+    assert local_fit_manifest(scenario, state) == initial
+    layer.component = component.model_copy(
+        update={"processors": {"wrist": str(relocated), "front": str(relocated)}}
+    )
+    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    relocated.write_bytes(b"other processor")
+    layer.component = component.model_copy(
+        update={"processors": {"front": str(source), "wrist": str(relocated)}}
+    )
+    one = local_fit_manifest(scenario, state)["manifest"]
+    layer.component = component.model_copy(
+        update={"processors": {"front": str(relocated), "wrist": str(source)}}
+    )
+    assert local_fit_manifest(scenario, state)["manifest"] != one
+
+
+def test_actor_manifest_binds_declared_data_semantics(tmp_path, monkeypatch):
+    interactive, base = _interactive_example()
+    offline = recipe(tmp_path, robot=True)
+    offline.policy = interactive.policy
+    loss = offline.pipeline.stages["loss"][0]
+    loss.keys_in = ["action_loc"]
+    offline.pipeline.stages = {**interactive.pipeline.stages, "loss": [loss]}
+    calibration = tmp_path / "calibration"
+    calibration.write_bytes(b"initial")
+    offline.data.datasets[0].source = SemanticEpisodes(
+        root=str(tmp_path), calibration_path=str(calibration)
+    )
+    initial = local_fit_manifest(offline, base, state_scope="actor")
+    calibration.write_bytes(b"changed")
+    assert local_fit_manifest(offline, base, state_scope="actor")["manifest"] != initial["manifest"]
+    monkeypatch.setattr(
+        SemanticEpisodes, "numeric_policy_semantics", lambda _: {"invalid": object()}
+    )
+    with pytest.raises(ValueError, match="numeric_policy_semantics"):
+        local_fit_manifest(offline, base, state_scope="actor")
 
 
 def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_path, monkeypatch):
