@@ -215,4 +215,23 @@ those training paths. No qualification or operator check was promoted.
   `233df59e71f4c483a4881d038e00121612fbcade771bb65ab500a5bbdf0c823c`.
   The public fit test also rejects a changed input contract before mutation
   and resumes after the original parent is removed. Native optimizer/RNG
-  equivalence, video-only phases and optional chaining remain open.
+  equivalence and optional chaining remain open.
+
+### Manual phase receipts
+
+- The LeRobot reader accepts `action_key=None`: it exposes camera windows
+  and their temporal masks, with no labels. The test builds, finalizes and
+  decodes a real action-free video fixture. The original action reader and
+  imitation eligibility checks still use the existing paths.
+- `push/visual.py` predicted the next wrist embedding without action targets;
+  run `559639fecec0490aaa6d17567a2c0e68` reached step one. The tested recording
+  was the same finalized push capture viewed without labels. The masking
+  test sets invalid future targets to NaN and confirms zero gradient there.
+- Run `2c84e31cd363404d9a75abcd50e0cfe9` transferred two wrist projection
+  tensors unchanged while fitting a new action head. Run
+  `60e24c3f408042488df37c409ddd3f2d` initialized from its action checkpoint,
+  copied eight selected tensors, updated the wrist projection and exported
+  a reloadable actor that emitted finite actions without future frames.
+  All three phases started fresh and stopped at step one. These are execution
+  receipts; mixed supervision, correction provenance, learned control and
+  automated chaining remain open.
