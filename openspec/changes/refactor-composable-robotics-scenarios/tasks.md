@@ -47,7 +47,7 @@
 
 - [x] 7.1 Implement explicit physical, checkpoint and selected-train-only normalization choices. Persist transforms in exports and check compatibility on transfer. Test constant and near-zero state and gripper variance through actual decoded open/close commands on a push-only fit.
 - [ ] 7.2 Separate checkpoint-specific dimensions from robot-specific projections. Verify physical tensor semantics, camera and arm order, delta/absolute commands, Cartesian rotations, frame, gripper and control periods with positive and negative tests.
-- [ ] 7.3 Exercise horizon one and chunked inference through the existing runtime. Verify stride, prompt changes, partial reset, no double buffering, actual timing and a two-rate reference/controller test with stale inputs.
+- [x] 7.3 Exercise horizon one and chunked inference through the existing runtime. Verify stride, prompt changes, partial reset, no double buffering, actual timing and a two-rate reference/controller test with stale inputs.
 
 ## 8. Complete private action heads
 

@@ -361,6 +361,19 @@ prompts under seed 73. The package and checkpoint were archived at
 `nex212-portable-smolvla.H9bwp7`; the digest verified. Legacy checkpoints
 with no archived stats still use the original restore path.
 
+### Two-rate controller reference
+
+The deterministic Arena bridge fixture feeds the existing compiled policy at
+25 Hz and holds each decoded absolute reference for four 100 Hz controller
+ticks. Horizon one replans on both reference ticks; horizon two consumes its
+second buffered action on the next reference tick. The fixture rejects a
+same-shaped incompatible mapping, rejects a reference whose observation is
+40 ms old, and requires a fresh sample after clearing the policy and
+controller together. Existing bridge tests cover selective reset and context
+changes. The 25-test Arena bridge suite passed. These two-rate measurements
+use a simulated clock; the paced playback and GPU replanning measurements
+above are separate evidence.
+
 ### Franka lift
 
 The private `franka/pick_lift/ppo.py` uses `IsaacContrib-Lift-Cube-Franka`
@@ -373,8 +386,10 @@ The lift package and report, the flow-matching report and head comparison
 logs are in `nex212-heads-franka.eniQfV/run.tar` on SeaweedFS. Its
 checksum verified.
 
-The separate absolute-IK binding specifies root-frame XYZ metres, WXYZ
-quaternion and signed jaw. On the disjoint strip at seed 17, the scripted
+The separate absolute-IK binding sends root-frame XYZ metres, an XYZW
+quaternion and signed jaw. The first run's mapping ID mislabeled the
+quaternion as WXYZ; Isaac Lab consumed XYZW and normalized it in the native
+controller. On the disjoint strip at seed 17, the scripted
 closed-jaw control passed in 149 ticks; the open-jaw control attempted the
 same lift and failed after 199 ticks. Standard `collect` retained all three
 training successes and both held-out episodes at 50 Hz (743 samples). It
