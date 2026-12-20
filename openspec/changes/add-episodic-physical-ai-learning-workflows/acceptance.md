@@ -451,7 +451,18 @@ compatible workers that already reported it cached. It allows queue time
 and limits the worker command to 80 minutes after launch. It stages
 NexuML `96e82615` and NexuLibrary `a3a23f0`, including the continuous
 playback fix, and scores separately exported policies from the resumed
-checkpoints. Its result is pending.
+checkpoints.
+
+The cached-image Job ran on `cip-gpu-2` (RTX 4000 Ada, driver 580.126.20).
+It installed uv-managed Python 3.12.15, synced the unchanged Physical AI
+lock from clean sources, installed NexuLibrary and launched native Isaac.
+Before the first PPO update, Isaac Lab tried to take the ground-plane
+asset download lock in `TMPDIR` on SeaweedFS and stopped with
+`OSError: [Errno 5] Input/output error`. The full `job.log` is retained in
+that Job's persistent run directory. `nexuml-ika-readiness-1220013015`
+repeats the same recipes and revisions with worker-local temporary
+files and asset cache, and explicit persistent directories for
+recordings, checkpoints, exports and MLflow. Its result is pending.
 
 ## Historical baseline
 
