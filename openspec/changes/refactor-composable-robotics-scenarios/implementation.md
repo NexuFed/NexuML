@@ -108,6 +108,9 @@ identities and the legacy SO-101 task factories already covered by
 - The compiled named-input Transformers test matched local BERT. The
   private pretrained route also emitted embeddings from cached AST, a local
   ViT and the existing timm ResNet path. No new dependency was added.
+  The rebuilt public wheel refused an empty-cache default load; explicit
+  opt-in fetched public `tiny-random-bert`. Its two-input forward output
+  matched the subsequent cache-only load exactly.
 - Installed public Franka Reach completed 40 PPO steps in a bounded native
   fit. G1 tracking failed before rollout: the locked Lab runtime does not
   contain `motion_tracking`; the historical staged module remains research
@@ -210,9 +213,15 @@ those training paths. No qualification or operator check was promoted.
    at `liyiteng/lerobot_alohamini@92b05d1a3978577fa87f84f6ed0f17beed8e4c8b`.
    All five USD layers matched their Git LFS identities. The asset opens
    with 20 movable joints, bounded mirrored clamps and authored drives.
-   Its camera YAML is separate from the USD. Three virtual-base links
-   have unresolved visual references; simulation and sensor outputs are
-   still open.
+   The private asset binding resolved all 20 joints and stepped for 24
+   ticks in PhysX. The lift axis drifted 112 mm without a hold controller.
+   In a separate zero-gravity probe, each 20 mm master-clamp command
+   moved only its own pair. The follower mirrored the master within
+   0.2 mm and both returned to zero. This verifies the authored coupling.
+   Three virtual-base links report invalid inertia and unresolved visual
+   references. The camera YAML, gravity-loaded control and task resets
+   remain unvalidated. `nex212-aloha-parallel.5DTqqd/native.tar` holds the
+   checked USD and logs on SeaweedFS.
 - Actual native `Flux3Policy` and `Cosmos3EdgePolicy` class imports pass here.
   The pinned Edge LIBERO config declares two 256×256 cameras, 20 Hz,
   16-step chunks and ten action values (position, 6D rotation and gripper)
@@ -230,6 +239,31 @@ those training paths. No qualification or operator check was promoted.
   selected and retained tensors, parameter/buffer kind, trainability and
   identity-based ties by stage. It rejects ambiguous distinct tensors sharing
   storage before loading. Native optimizer/RNG equivalence remains open.
+
+### SmolVLA normalization
+
+The maintained push specialist fitted one step with physical joint ranges
+(`a4f1a2db91d94f41b24481c2d7aed7bd`). A fresh fit using its saved statistics
+(`38ff1bde726f4943b9c9443ff1c16b99`) matched every fitted tensor, recorded the
+parent checkpoint digest and exported those exact transforms. The checkpoint
+was rejected when read against a 30 Hz contract. The reloaded actor converted
+injected −1 and +1 to the corresponding signed commands for all eight prompts,
+with finite normalized state. Earlier selected-train-only specialist parity
+covered push demonstrations whose jaw commands had zero variance. The logs,
+checkpoints and actors are checksum-verified in SeaweedFS
+`nex212-normalization.WQ6pqg`. These are normalization checks.
+
+### Native vision features with a private head
+
+The standard push action-head recipe accepts a local SmolVLA bundle instead
+of ResNet weights. A regression fit completed two GPU optimizer steps
+(`7be16b358a3f415184bb62ba58369b08`). Frozen vision and connector state
+matched the native checkpoint exactly. For both real camera slots, pooled
+features matched native preprocessing and `embed_image`; the unused third
+camera remained masked in the native reference. The standalone export
+matched the original actor's decoded actions exactly. This boundary uses
+camera features only. The checksum-verified checkpoint, actor, and logs
+are in `nex212-native-features.dPlaaE` on SeaweedFS.
 
 ### Manual phase receipts
 

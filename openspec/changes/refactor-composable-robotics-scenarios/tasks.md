@@ -16,7 +16,7 @@
 
 - [x] 3.1 Extract the public LeRobotPolicy definition and common runtime from ACT. Migrate ACT and Diffusion and verify native loss, masks, gradients, normalization, action chunks and reload parity.
 - [x] 3.2 Adapt private SmolVLA to the shared contract. Preserve native processing, trainable parameter selection and inference. Check public wheel imports without private packages or Isaac.
-- [ ] 3.3 Extract compatible HuggingFaceTransformer loading from existing pretrained code. Verify named inputs, offline cache, explicit fetch, freeze settings and a real consumer. Regression-test existing audio, timm and vision paths.
+- [x] 3.3 Extract compatible HuggingFaceTransformer loading from existing pretrained code. Verify named inputs, offline cache, explicit fetch, freeze settings and a real consumer. Regression-test existing audio, timm and vision paths.
 - [x] 3.4 Move shared chunk assembly out of ACT. Derive temporal views from compatible recording and model contracts. Replace PPO-first algorithm swapping with explicit learner selection. Test fresh rollouts versus replay.
 - [ ] 3.5 Check LeWAM and Cosmo stage ownership, checkpoint continuation and export through the standard lifecycle. Verify supported stages with real inputs. Record inaccessible stages separately. Keep FLUX preflight and native 30 Hz mapping requirements visible.
 
@@ -40,12 +40,12 @@
 
 - [x] 6.1 Reuse existing layer keys, policy adapters, checkpoint selectors and loss handling. Map code ownership to the design. Keep all new concrete heads, VLA/WAM adapters, robot logic and training recipes private. Check public wheel contents and isolated imports.
 - [x] 6.2 Build a private regression reference using a pretrained encoder, state projection and conditional MLP through ordinary pipeline layers. Train with masks and export an actor without future targets. Verify frozen and trainable state.
-- [ ] 6.3 Demonstrate selective native SmolVLA expert adaptation and a compatible pretrained VLA or WAM feature boundary feeding a new head. Preserve upstream processor parity and reject unsupported extraction.
+- [x] 6.3 Demonstrate selective native SmolVLA expert adaptation and a compatible pretrained VLA or WAM feature boundary feeding a new head. Preserve upstream processor parity and reject unsupported extraction.
 - [x] 6.4 Resolve stable semantic component groups from pipeline stages or native mappings. Report parameter and buffer membership, tied weights, trainability and counts. Test strict partial transfer, conflicts, unknown keys, incompatible semantics and unchanged excluded state.
 
 ## 7. Physical execution and normalization
 
-- [ ] 7.1 Implement explicit physical, checkpoint and selected-train-only normalization choices. Persist transforms in exports and check compatibility on transfer. Test constant and near-zero state and gripper variance through actual decoded open/close commands on a push-only fit.
+- [x] 7.1 Implement explicit physical, checkpoint and selected-train-only normalization choices. Persist transforms in exports and check compatibility on transfer. Test constant and near-zero state and gripper variance through actual decoded open/close commands on a push-only fit.
 - [ ] 7.2 Separate checkpoint-specific dimensions from robot-specific projections. Verify physical tensor semantics, camera and arm order, delta/absolute commands, Cartesian rotations, frame, gripper and control periods with positive and negative tests.
 - [ ] 7.3 Exercise horizon one and chunked inference through the existing runtime. Verify stride, prompt changes, partial reset, no double buffering, actual timing and a two-rate reference/controller test with stale inputs.
 
