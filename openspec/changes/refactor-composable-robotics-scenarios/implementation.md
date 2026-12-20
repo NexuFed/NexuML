@@ -219,9 +219,8 @@ those training paths. No qualification or operator check was promoted.
    moved only its own pair. The follower mirrored the master within
    0.2 mm and both returned to zero. This verifies the authored coupling.
    Three virtual-base links report invalid inertia and unresolved visual
-   references. The camera YAML, gravity-loaded control and task resets
-   remain unvalidated. `nex212-aloha-parallel.5DTqqd/native.tar` holds the
-   checked USD and logs on SeaweedFS.
+   references. `nex212-aloha-parallel.5DTqqd/native.tar` holds the checked USD
+   and initial logs on SeaweedFS; subsequent controls are reported below.
 - Actual native `Flux3Policy` and `Cosmos3EdgePolicy` class imports pass here.
   The pinned Edge LIBERO config declares two 256×256 cameras, 20 Hz,
   16-step chunks and ten action values (position, 6D rotation and gripper)
@@ -417,6 +416,10 @@ handoff still scored **0/5** on the old package
 (`5366a852167849b8a0771c2568d0aed3`). The corrected workflow rejects the
 same-width joint action and the old mapping for new fits. New capture, fit,
 export and reports verified in `nex212-franka-xyzw.RwXgVB/run.tar` on SeaweedFS.
+For seed 9000, the exported actor's first quaternion matched the live
+controller's desired unit quaternion after normalization, component for
+component in XYZW order. `nex212-franka-native-rotation.OqBSw2` retains this
+probe and log.
 
 ### Independent review
 
@@ -449,5 +452,22 @@ pulse within 0.81 mm; mirror error was under 0.001 mm. The opposite arm
 changed by at most 0.00003 rad, and resetting reproduced the baseline
 hold. The logs and probe are checksum-verified on SeaweedFS at
 `nex212-aloha-stand.qFflMN`. The upstream virtual-base inertia and missing
-placeholder visual warnings are still present. Camera rendering, reaching,
-object contact and the manipulation suite remain unverified.
+placeholder visual warnings are still present.
+
+All five camera mounts matched the supplied translation and orientation,
+the native parent-link transform, and 640×480 intrinsics (fx=fy=320).
+All produced nonconstant RGB with targets in the calibration scene. The
+front and back mounts on the base required a 120 mm near plane to see
+past the body mesh; it is recorded in the simulation binding. The views
+are configured at 30 Hz; task workspace visibility and timestamp alignment
+are still open. See `nex212-aloha-camera-bindings.W61520` on SeaweedFS.
+Reaching, object contact and the manipulation suite remain unverified.
+
+### Mixed supervision batch validation
+
+The ordinary tensor loader rejects batches mixing absent and present target
+schemas, independent of row order, instead of silently discarding later
+labels. Matching target schemas retain explicit validity masks and valid zero
+actions. The 82-test collation, LeRobot ingestion and phase selection passed.
+Combined weighted training with actual corrections and exact interrupted
+continuation still need verification.
