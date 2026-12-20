@@ -171,3 +171,67 @@ those training paths. No qualification or operator check was promoted.
   padded-target invariance, finite gradients, empty supervision, known
   flow velocity and DDIM noise and reverse-step parity. The public
   export/flow test selection passed 37 (one skipped).
+- Each private head reached two optimizer steps and resumed to four on the
+  same push capture. All 120 pretrained encoder tensors, including running
+  buffers, matched initialization and the first export; the head and state
+  projection updated. Standalone export reproduced eight decoded actions
+  exactly under seed 73 for all three heads. Regression and diffusion each
+  scored 0/3 on Arena development starts; flow matching stopped during the
+  second reset on both attempts. Regression completed 360 paced Viser ticks.
+  The [private evidence record](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/reports/robotics/so101/multitask-development.md#private-head-comparison-on-recorded-push)
+  records fit/evaluation evidence, parameter counts and CPU replanning
+  latency. All three overfit the same two synthetic chunks in the unit test;
+  that test does not demonstrate learning from the recorded push episode.
+- A portable encoder reload test removes the original weight file. Native
+  ACT and Diffusion tests remove the recording after exporting, check decoded
+  current-code reload and verify that an explicitly frozen parameter remains
+  frozen on resume.
+- The signed-jaw pooled actor completed 480 paced Viser ticks but the
+  all-task evaluation stopped after the 0/3 region result. The installed
+  12-step repeat reached fit startup with worker-local model copies, then
+  exited 137 without a new checkpoint. The local cgroup recorded additional
+  OOM kills during the run window. The ika workstation has a 20 GiB GPU and
+  48 GiB pod memory limit; the current image has no LeRobot, PyAV or
+  LeRobot-Lance installation, and no existing shared mount for the recordings
+  and model bundle.
+- The official AlohaMini 2 Pro URDF at `a8ebf772ee206d682412a01da23e25f917d5c107`
+  contains 18 movable joints: seven per arm including its gripper, three mobile
+  base axes and one lift. Its 26 mesh references, sensors, controllers and
+  actual task resets still need simulation verification. The local Isaac
+  installation has stock Franka lift and stack registrations. Those
+  registrations do not verify the required private collection/evaluation
+  bindings or any cross-embodiment training.
+- Actual native `Flux3Policy` and `Cosmos3EdgePolicy` class imports pass here.
+  The pinned Edge LIBERO config declares two 256×256 cameras, 20 Hz,
+  16-step chunks and ten action values (position, 6D rotation and gripper)
+  under domain 5. This is not a six-channel SO-101 joint policy. Imports and
+  config access do not qualify native processor execution or adaptation.
+- A standard push `action_head.py` child run selected the regression
+  checkpoint's encoder and state projection, strictly loaded 124 tensors
+  and fitted a fresh flow head for one optimizer step
+  (`8b12d684504248e08fc9494954fb6f8f`). Named resume reached step two
+  (`3ae555dec4264581b2f201e66badfb9d`) with the selected tensors unchanged.
+  The child receipt retained parent step four and digest
+  `233df59e71f4c483a4881d038e00121612fbcade771bb65ab500a5bbdf0c823c`.
+  The public fit test also rejects a changed input contract before mutation
+  and resumes after the original parent is removed. Native optimizer/RNG
+  equivalence and optional chaining remain open.
+
+### Manual phase receipts
+
+- The LeRobot reader accepts `action_key=None`: it exposes camera windows
+  and their temporal masks, with no labels. The test builds, finalizes and
+  decodes a real action-free video fixture. The original action reader and
+  imitation eligibility checks still use the existing paths.
+- `push/visual.py` predicted the next wrist embedding without action targets;
+  run `559639fecec0490aaa6d17567a2c0e68` reached step one. The tested recording
+  was the same finalized push capture viewed without labels. The masking
+  test sets invalid future targets to NaN and confirms zero gradient there.
+- Run `2c84e31cd363404d9a75abcd50e0cfe9` transferred two wrist projection
+  tensors unchanged while fitting a new action head. Run
+  `60e24c3f408042488df37c409ddd3f2d` initialized from its action checkpoint,
+  copied eight selected tensors, updated the wrist projection and exported
+  a reloadable actor that emitted finite actions without future frames.
+  All three phases started fresh and stopped at step one. These are execution
+  receipts; mixed supervision, correction provenance, learned control and
+  automated chaining remain open.

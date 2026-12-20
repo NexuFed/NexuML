@@ -1173,6 +1173,7 @@ class CheckpointLoadSpec(SpecModel):
     allow_missing: bool = True
     allow_shape_mismatch: bool = True
     freeze_loaded: bool = False
+    require_trainer_checkpoint: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class ExportSpec(SpecModel):

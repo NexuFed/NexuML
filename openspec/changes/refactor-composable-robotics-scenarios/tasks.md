@@ -39,7 +39,7 @@
 ## 6. Private pipeline composition and local transfer
 
 - [x] 6.1 Reuse existing layer keys, policy adapters, checkpoint selectors and loss handling. Map code ownership to the design. Keep all new concrete heads, VLA/WAM adapters, robot logic and training recipes private. Check public wheel contents and isolated imports.
-- [ ] 6.2 Build a private regression reference using a pretrained encoder, state projection and conditional MLP through ordinary pipeline layers. Train with masks and export an actor without future targets. Verify frozen and trainable state.
+- [x] 6.2 Build a private regression reference using a pretrained encoder, state projection and conditional MLP through ordinary pipeline layers. Train with masks and export an actor without future targets. Verify frozen and trainable state.
 - [ ] 6.3 Demonstrate selective native SmolVLA expert adaptation and a compatible pretrained VLA or WAM feature boundary feeding a new head. Preserve upstream processor parity and reject unsupported extraction.
 - [ ] 6.4 Resolve stable semantic component groups from pipeline stages or native mappings. Report parameter and buffer membership, tied weights, trainability and counts. Test strict partial transfer, conflicts, unknown keys, incompatible semantics and unchanged excluded state.
 
@@ -51,8 +51,8 @@
 
 ## 8. Complete private action heads
 
-- [ ] 8.1 Implement conditional diffusion training and iterative reverse sampling with configurable noise schedule, target, inference steps, masks, generator and checkpointed settings. Verify noise construction and reverse steps numerically.
-- [ ] 8.2 Implement conditional flow-matching training and inference with sampled times, interpolation, velocity targets and configurable integration. Test direction, endpoints and a known velocity field.
+- [x] 8.1 Implement conditional diffusion training and iterative reverse sampling with configurable noise schedule, target, inference steps, masks, generator and checkpointed settings. Verify noise construction and reverse steps numerically.
+- [x] 8.2 Implement conditional flow-matching training and inference with sampled times, interpolation, velocity targets and configurable integration. Test direction, endpoints and a known velocity field.
 - [ ] 8.3 Compare all three heads under a common backbone, action encoding, split and budget. Test mask invariance, finite gradients, small-set overfit, resume, seeded export and reload, actual simulated playback and scores. Record latency, memory, success and failures separately.
 
 ## 9. Native foundation model integrations

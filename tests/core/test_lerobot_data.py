@@ -129,14 +129,20 @@ assert not any(name.split('.')[0] in {'lerobot', 'isaaclab', 'isaacsim'}
 
 
 def _write_dataset(
-    root: Path, *, video: bool = False, image: bool = False, auxiliary: bool = False
+    root: Path,
+    *,
+    video: bool = False,
+    image: bool = False,
+    auxiliary: bool = False,
+    actions: bool = True,
 ) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
         "observation.state": {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]},
-        "action": {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]},
         "policy_revision": {"dtype": "string", "shape": (1,), "names": None},
     }
+    if actions:
+        features["action"] = {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]}
     kwargs = {}
     if video:
         pytest.importorskip("av")
@@ -169,10 +175,11 @@ def _write_dataset(
             for frame in range(3):
                 values = {
                     "observation.state": np.array([episode, frame], dtype=np.float32),
-                    "action": np.array([episode + 10, frame + 20], dtype=np.float32),
                     "task": f"test-task-{episode}",
                     "policy_revision": f"test-revision-{episode}",
                 }
+                if actions:
+                    values["action"] = np.array([episode + 10, frame + 20], dtype=np.float32)
                 if video or image:
                     values["observation.images.wrist"] = np.full(
                         (32, 32, 3), episode * 60 + frame * 10, dtype=np.uint8
@@ -196,6 +203,22 @@ def local_dataset(tmp_path):
 @pytest.fixture
 def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
+
+
+def test_observation_only_video_preserves_temporal_masks(tmp_path, forbid_network):
+    root = _write_dataset(tmp_path / "video-only", video=True, actions=False)
+    key = "observation.images.wrist"
+    source = _source(root, input_keys=(key,), action_key=None, delta_timestamps={key: (0.0, 0.1)})
+    train = source.build().get_split("train")
+    first, first_target = train[0]
+    last, last_target = train[2]
+    assert first_target is last_target is None
+    assert set(first.keys()) == {key, f"{key}_is_pad"}
+    assert first[key].shape == (2, 3, 32, 32)
+    assert first[f"{key}_is_pad"].tolist() == [False, False]
+    assert last[f"{key}_is_pad"].tolist() == [False, True]
+    assert not torch.equal(first[key][0], first[key][1])
+    assert torch.equal(last[key][0], last[key][1])
 
 
 @pytest.mark.parametrize("diffusion", [False, True], ids=["act", "diffusion"])

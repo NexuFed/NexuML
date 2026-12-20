@@ -165,7 +165,9 @@ def test_hdf5_episode_export_preserves_original_times_and_outcomes(recording, tm
         imitation_eligible_key="imitation_eligible",
     ).build()
     assert len(curated) == 1
-    assert curated[0][1]["action_is_pad"].tolist() == [False, True]
+    _, curated_actions = curated[0]
+    assert curated_actions is not None
+    assert curated_actions["action_is_pad"].tolist() == [False, True]
     assert len(native) == 3
     stats = curated.train_stats()["action"]
     assert stats["count"].tolist() == [1]

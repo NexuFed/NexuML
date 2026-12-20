@@ -296,6 +296,7 @@ def test_native_recording_exports_frames_actions_and_outcomes(tmp_path):
             delta_timestamps={"action": (0.0, 1 / 60)},
         ).build()
         _, actions = frames[0]
+        assert actions is not None
         assert actions["action"].shape == (2, 1)
 
 

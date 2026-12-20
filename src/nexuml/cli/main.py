@@ -1056,8 +1056,10 @@ def _evaluate_catalog(model_package, param, *, run_dir, device, override):
     failures = []
     for task in handoff.tasks:
         console.print(f"Evaluating task: {task}", markup=False)
-        if subprocess.run([*args, "--param", f"task={task}"], check=False).returncode:
-            failures.append(task)
+        code = subprocess.run([*args, "--param", f"task={task}"], check=False).returncode
+        if code:
+            failures.append(f"{task} (exit {code})")
+            console.print(f"Evaluation stopped for {failures[-1]}", markup=False)
     if failures:
         console.print(f"Evaluation incomplete for: {', '.join(failures)}", markup=False)
         raise typer.Exit(1)

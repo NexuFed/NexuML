@@ -383,6 +383,11 @@ class NexuLightningModule(L.LightningModule):
             checkpoint["nexuml_post_train"] = post_train_states
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        saved = checkpoint.get("hyper_parameters", {}).get("runtime_metadata", {})
+        if "parent_checkpoint" in saved:
+            self.hparams["runtime_metadata"].update(
+                parent_checkpoint=saved["parent_checkpoint"], load_report=saved["load_report"]
+            )
         if "nexuml_frozen_parameters" in checkpoint:
             frozen = set(checkpoint["nexuml_frozen_parameters"])
             parameters = dict(self.pipeline.named_parameters())
@@ -1479,6 +1484,7 @@ def create_runtime_artifacts(
     pipeline = compile(hydrated_scenario)
     policy = _offline_policy(pipeline)
 
+    runtime_metadata: dict[str, Any] = {}
     load_report = None
     if (
         apply_selective_checkpoint
@@ -1493,6 +1499,8 @@ def create_runtime_artifacts(
             checkpoint=hydrated_scenario.checkpoint,
         )
         load_report = report.to_dict()
+        if report.parent_checkpoint:
+            runtime_metadata["parent_checkpoint"] = report.parent_checkpoint
         logger.info(
             "Selective checkpoint load matched=%d missing=%d unexpected=%d mismatched=%d",
             len(report.matched),
@@ -1501,7 +1509,7 @@ def create_runtime_artifacts(
             len(report.shape_mismatched),
         )
 
-    runtime_metadata: dict[str, Any] = {"load_report": load_report or {}}
+    runtime_metadata["load_report"] = load_report or {}
     lightning_module = NexuLightningModule(pipeline, scenario=hydrated_scenario)
     auto_result = _resolve_auto_batch_size_if_needed(
         scenario=hydrated_scenario,

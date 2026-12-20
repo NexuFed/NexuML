@@ -6,7 +6,9 @@ import json
 import os
 import subprocess
 import sys
+from hashlib import file_digest
 from pathlib import Path
+from typing import Any
 
 import pytest
 import torch
@@ -28,6 +30,7 @@ from nexuml.core.types import (
     LayerSpec,
     PipelineSpec,
     ScenarioSpec,
+    TensorFieldContract,
     TrainingSpec,
 )
 from nexuml.data.export.runner import export_data_module
@@ -130,6 +133,82 @@ def test_strict_checkpoint_load_rejects_partial_tied_parameter(compiled_pipeline
             pipeline, path, include=["shared_a"], allow_missing=False, allow_shape_mismatch=False
         )
     torch.testing.assert_close(tied, torch.zeros(1))
+
+
+def test_parent_initialization_and_child_resume_use_separate_optimizer_state(tmp_path):
+    from nexuml.training.lightning import NexuSession
+    from nexuml_library.scenarios.asd.synthetic_linear_ae import (
+        synthetic_linear_ae_reconstruction,
+    )
+
+    parent = synthetic_linear_ae_reconstruction(
+        feature_shape=(8,), num_samples=32, hidden_dims=[4], batch_size=4, max_epochs=2
+    )
+    assert isinstance(parent.training, TrainingSpec)
+    parent.training.seed = 17
+    parent.training.max_steps = 1
+    parent.data.input_contracts = {"features": TensorFieldContract(shape=(8,), dtype="float32")}
+    settings: dict[str, Any] = dict(
+        accelerator="cpu", devices=1, enable_loggers=False, enable_progress_bar=False
+    )
+    trained = NexuSession(parent, log_dir=tmp_path / "parent", **settings).fit()
+    parent_path = tmp_path / "parent.ckpt"
+    trained.trainer.save_checkpoint(parent_path)
+    with parent_path.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
+
+    child = parent.model_copy(deep=True)
+    child.name = "child"
+    assert isinstance(child.training, TrainingSpec)
+    child.training.seed = 73
+    child.training.max_steps = 2
+    initial = NexuSession(child, log_dir=tmp_path / "child", **settings)
+    initial_state = initial.pipeline.state_dict()
+    child.checkpoint = CheckpointLoadSpec(
+        source=str(parent_path),
+        include=["stages.Encoder.*"],
+        allow_missing=False,
+        allow_shape_mismatch=False,
+        freeze_loaded=True,
+        require_trainer_checkpoint=True,
+    )
+    incompatible = child.model_copy(deep=True)
+    incompatible.data.input_contracts["features"] = TensorFieldContract(
+        shape=(8,), dtype="float32", rate_hz=25
+    )
+    rejected = compile(incompatible)
+    before_attempt = {key: value.clone() for key, value in rejected.state_dict().items()}
+    with pytest.raises(ValueError, match="different 'features' contract"):
+        load_weights(rejected, parent_path, checkpoint=child.checkpoint)
+    torch.testing.assert_close(rejected.state_dict(), before_attempt)
+    child_session = NexuSession(child, log_dir=tmp_path / "child", **settings)
+    parent_state = trained.pipeline.state_dict()
+    torch.testing.assert_close(
+        child_session.pipeline.state_dict(),
+        {
+            key: parent_state[key] if key.startswith("stages.Encoder.") else value
+            for key, value in initial_state.items()
+        },
+    )
+    child_session.fit()
+    assert child_session.trainer.global_step == 2
+    child_path = tmp_path / "child.ckpt"
+    child_session.trainer.save_checkpoint(child_path)
+    with parent_path.open("rb") as stream:
+        assert file_digest(stream, "sha256").hexdigest() == digest
+    parent_path.unlink()
+    extended = child.model_copy(deep=True)
+    assert isinstance(extended.training, TrainingSpec)
+    extended.training.max_steps = 3
+    resumed = NexuSession.from_trainer_checkpoint(
+        child_path, scenario=extended, log_dir=tmp_path / "child", **settings
+    ).fit()
+    assert resumed.trainer.global_step == 3
+    assert resumed.lightning_module.hparams["runtime_metadata"]["parent_checkpoint"] == {
+        "source": str(parent_path),
+        "sha256": digest,
+        "global_step": 1,
+    }
 
 
 def test_export_safetensors(compiled_pipeline, tmp_path):
