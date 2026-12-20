@@ -65,6 +65,12 @@ policy-only restoration separately. Train lifecycle tests accept the
 loader's typed-input keywords and still assert scope and cleanup order.
 The affected local regression selection passed 275 tests.
 
+[Hosted CI at `2c0b10fe`](https://github.com/NexuFed/NexuML/actions/runs/50410644264)
+passed all 14 jobs, including both Studio installation modes, native Isaac,
+packaging and Python 3.12–3.14. Subsequent commits for the ika operator
+handoff change documentation only; the worker run and human receipts are
+tracked below.
+
 The freshly converted five-episode dataset was also used directly by ACT:
 8 → 16 optimizer steps, with no Isaac imports in the instrumented resume,
 three paced Viser episodes, and a separate 0/3 Arena score on starts 166–168.
@@ -315,27 +321,87 @@ passed after restoring the original task source.
 ### Remaining human checks
 
 On the ika cluster, complete the [quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md)
-from a clean checkout. Use separate run directories for continuous joint PPO
-and separated camera ACT. Train directly with `joint_reach/continuous.py`
-and `pick_lift_spaced/act.py`; the matching development scores use
-`joint_reach/evaluation.py` and `pick_lift_spaced/camera_evaluation.py`.
+from clean checkouts on an allocated GPU worker with persistent run storage.
+Use separate run directories for continuous joint PPO and separated camera ACT:
+follow [joint PPO](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#joint-reach-ppo)
+or [capture and conversion](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#make-the-cube-lift-dataset)
+then [camera ACT](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#cube-lift-act).
 Use `scripts/physical_ai_video.sh` for both offline ACT training commands
 if the worker needs the locked FFmpeg libraries, as shown in the quickstart.
-For each, save the printed checkpoint, policy
-digest and playback start, observe several whole episodes, then record the
-independent Arena run ID and measured successes from the same package.
-Keep the tiny ACT smoke and an ACT success demonstration separate if the
-smoke policy never lifts.
+Resume and use the new policy directory printed by the CLI. Keep the
+bounded fit and any archived successful ACT demonstration in separate receipts.
 
-From the laptop, select the approved private ika Kubernetes context, wait
-for the worker's `Viser host:` line and run
-`kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "pod/$POD" 8081:8081`.
-Open `http://127.0.0.1:8081`, observe resets, close and reopen the tab,
-and stop playback in the worker terminal. Repeat the score with and without
-`--watch 8081`; confirm the package digest and per-condition outcomes match.
-Keep the MLflow IDs and `evaluation-episodes.json`, with the observed
-behavior and any confusing step. This needs a laptop session and an
-unaided second operator; automation has not supplied either.
+On the worker, with `CLI`, `POLICY`, `EVAL` and `RUN` from the quickstart:
+
+```bash
+"$CLI" play "$POLICY" --scenario-file "$EVAL" --param suite=development \
+  --viewer viser --real-time --seed 91 --device cuda:0
+```
+
+On the laptop, set `POD` to your allocated worker's pod name in `rglitza`.
+After `Viser host:` appears, use the approved ika context (`local` in the
+current kubeconfig):
+
+```bash
+kubectl --context local -n rglitza port-forward --address 127.0.0.1 "pod/$POD" 8081:8081
+```
+
+Open <http://127.0.0.1:8081>. Watch several whole episodes and resets.
+Close and reopen the tab, then interrupt the forwarding terminal and
+reconnect with the same command while playback is still running. Stop
+playback with Ctrl+C in the worker terminal. On the worker,
+`ss -H -ltn 'sport = :8081'` should now show no listener. Then run both
+scores on the worker, reconnecting from the laptop when the watched
+listener starts on the same port.
+
+```bash
+"$CLI" evaluate "$POLICY" --scenario-file "$EVAL" --param suite=development \
+  --run-dir "$RUN" --device cuda:0
+"$CLI" evaluate "$POLICY" --scenario-file "$EVAL" --param suite=development \
+  --run-dir "$RUN" --device cuda:0 --watch 8081
+```
+
+Save both printed **MLflow evaluation run** IDs. Use the
+[artifact download commands](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md#remote-viewing-and-results)
+on the mounted run directory. Set `HEADLESS` and `WATCHED` to the two
+downloaded `evaluation-episodes.json` paths and check the package and
+per-start outcomes:
+
+```bash
+"$VENV/bin/python" - "$POLICY/pipeline.package" "$HEADLESS" "$WATCHED" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+with Path(sys.argv[1]).open("rb") as package:
+    digest = hashlib.file_digest(package, "sha256").hexdigest()
+
+headless, watched = (json.loads(Path(path).read_text()) for path in sys.argv[2:])
+for report in (headless, watched):
+    assert report["source_package_sha256"] == digest, "Different policy packages"
+    assert report["completed_episodes"] == report["requested_episodes"] == 3
+    assert [row["seed"] for row in report["episodes"]] == [166, 167, 168]
+for field in ("suite", "suite_revision"):
+    assert headless[field] == watched[field], field
+for left, right in zip(headless["episodes"], watched["episodes"], strict=True):
+    for field in ("condition", "seed", "success"):
+        assert left[field] == right[field], (left["seed"], field)
+    print(f"Start {left['seed']}: success={left['success']}; "
+          f"ticks {left['episode_length']} headless / {right['episode_length']} watched")
+PY
+```
+
+Keep the native episode records and note any difference in durations or
+task metrics. Record the branch revisions, checkpoint and package, laptop
+route, behaviors observed, reconnect/stop/port reuse, outcomes, and any
+confusing steps. For §15.6, a second operator follows the published
+quickstart for both recipes without coaching and records their own results.
+Automation has not supplied either human receipt.
+
+The comparison command passed on the retained joint PPO and ACT report
+pairs and rejected a copy with a changed per-start success. The ACT reports
+still show the one-tick difference on start 168.
 
 #### Ika worker preparation
 
