@@ -21,8 +21,15 @@ from nexuml.core.export import (
     export_safetensors,
     infer,
     load_package,
+    load_weights,
 )
-from nexuml.core.types import LayerSpec, PipelineSpec, ScenarioSpec, TrainingSpec
+from nexuml.core.types import (
+    CheckpointLoadSpec,
+    LayerSpec,
+    PipelineSpec,
+    ScenarioSpec,
+    TrainingSpec,
+)
 from nexuml.data.export.runner import export_data_module
 from nexuml.training.lightning import create_data_module_from_spec
 from nexuml_library.layers.model.linear_encoder import LinearEncoder
@@ -78,6 +85,51 @@ def test_load_package_remaps_unavailable_cuda_storage(compiled_pipeline, tmp_pat
     loaded, _, _ = load_package(tmp_path / "pipeline.package")
     assert next(loaded.parameters()).device.type == "cpu"
     torch.testing.assert_close(loaded.state_dict(), compiled_pipeline.state_dict())
+
+
+def test_strict_checkpoint_load_checks_only_selected_tensors(compiled_pipeline, tmp_path):
+    pipeline = compiled_pipeline
+    before = {key: value.clone() for key, value in pipeline.state_dict().items()}
+    updated = {key: value + 1 for key, value in before.items() if key.startswith("stages.encode.")}
+    path = tmp_path / "source.pt"
+    torch.save(updated, path)
+    selection = CheckpointLoadSpec(
+        include=["stages.encode.*"], allow_missing=False, allow_shape_mismatch=False
+    )
+    report = load_weights(pipeline, path, checkpoint=selection, freeze_loaded=True)
+    assert set(report.matched) == updated.keys()
+    assert not report.missing
+    torch.testing.assert_close(pipeline.state_dict(), {**before, **updated})
+    for key, value in pipeline.named_parameters():
+        assert value.requires_grad == (key not in updated)
+
+    for changed, message in (
+        ({"stages.encode.unknown": torch.zeros(1)}, "unexpected"),
+        ({next(iter(updated)): next(iter(updated.values())).double()}, "Dtype mismatch"),
+    ):
+        torch.save({**updated, **changed}, path)
+        with pytest.raises(ValueError, match=message):
+            load_weights(pipeline, path, checkpoint=selection)
+        torch.testing.assert_close(pipeline.state_dict(), {**before, **updated})
+
+    with pytest.raises(ValueError, match="selects no target tensors"):
+        load_weights(
+            pipeline, path, include=["*unknown*"], allow_missing=False, allow_shape_mismatch=False
+        )
+
+
+def test_strict_checkpoint_load_rejects_partial_tied_parameter(compiled_pipeline, tmp_path):
+    pipeline = compiled_pipeline
+    tied = torch.nn.Parameter(torch.zeros(1))
+    pipeline.register_parameter("shared_a", tied)
+    pipeline.register_parameter("shared_b", tied)
+    path = tmp_path / "tied.pt"
+    torch.save({"shared_a": torch.ones(1)}, path)
+    with pytest.raises(ValueError, match="conflicts for tied tensors"):
+        load_weights(
+            pipeline, path, include=["shared_a"], allow_missing=False, allow_shape_mismatch=False
+        )
+    torch.testing.assert_close(tied, torch.zeros(1))
 
 
 def test_export_safetensors(compiled_pipeline, tmp_path):

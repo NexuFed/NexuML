@@ -1023,6 +1023,9 @@ def load_weights(
 ) -> LoadReport:
     """Selectively load weights into an already-compiled pipeline.
 
+    With selectors and both permissive flags disabled, every selected tensor
+    must match before any state is loaded. State outside the selection is retained.
+
     Returns:
         LoadReport summarising matched, missing, and excluded keys.
 
@@ -1039,10 +1042,10 @@ def load_weights(
     freeze_loaded = checkpoint.freeze_loaded if freeze_loaded is None else freeze_loaded
 
     state_dict, _, _ = _load_artifact(Path(source))
-    target_state = pipeline.state_dict()
+    strict_selection = bool(include or exclude) and not allow_missing and not allow_shape_mismatch
+    target_state = pipeline.state_dict(keep_vars=strict_selection)
     filtered_state: dict[str, torch.Tensor] = {}
     report = LoadReport()
-
     for key, value in state_dict.items():
         if include and not _matches_any(key, include):
             report.excluded.append(key)
@@ -1053,6 +1056,10 @@ def load_weights(
         if key not in target_state:
             report.unexpected.append(key)
             continue
+        if strict_selection and target_state[key].dtype != value.dtype:
+            raise ValueError(
+                f"Dtype mismatch for {key}: {value.dtype} vs {target_state[key].dtype}"
+            )
         if tuple(target_state[key].shape) != tuple(value.shape):
             report.shape_mismatched.append(key)
             if allow_shape_mismatch:
@@ -1064,7 +1071,37 @@ def load_weights(
         filtered_state[key] = value
         report.matched.append(key)
 
-    report.missing = [key for key in target_state.keys() if key not in filtered_state]
+    required = list(target_state)
+    if strict_selection:
+        required = [
+            key
+            for key in required
+            if (not include or _matches_any(key, include)) and not _matches_any(key, exclude)
+        ]
+        if report.unexpected:
+            raise ValueError(f"Invalid strict checkpoint selection: unexpected {report.unexpected}")
+        unmatched = [
+            pattern
+            for pattern in include
+            if not any(fnmatch.fnmatch(key, pattern) for key in required)
+        ]
+        if unmatched:
+            raise ValueError(f"Checkpoint include selects no target tensors: {unmatched}")
+        if not required:
+            raise ValueError("Strict checkpoint selection excludes every target tensor")
+        aliases: dict[int, str] = {}
+        for key, tensor in target_state.items():
+            earlier = aliases.setdefault(id(tensor), key)
+            if earlier == key:
+                continue
+            new, old = filtered_state.get(key), filtered_state.get(earlier)
+            if (new is None) != (old is None) or (
+                new is not None and old is not None and not torch.equal(new, old)
+            ):
+                raise ValueError(
+                    f"Checkpoint selection conflicts for tied tensors {earlier} and {key}"
+                )
+    report.missing = [key for key in required if key not in filtered_state]
     if report.missing and not allow_missing:
         raise ValueError(f"Missing keys after selective load: {report.missing}")
 

@@ -1287,9 +1287,9 @@ def _evaluate_local(
                 provenance["evaluation_scenario_parameters"] = supplied.scenario_parameters
                 if handoff is not None and handoff.training_tasks:
                     task = supplied.scenario_parameters.get("task")
-                    seen = task in handoff.training_tasks
-                    provenance["task_seen_in_training"] = seen
-                    console.print(f"  Task seen in training: {seen}", markup=False)
+                    selected = task in handoff.training_tasks
+                    provenance["task_selected_for_training"] = selected
+                    console.print(f"  Task selected for training: {selected}", markup=False)
             logging_spec = scenario.logging
             if is_policy:
                 from hashlib import file_digest

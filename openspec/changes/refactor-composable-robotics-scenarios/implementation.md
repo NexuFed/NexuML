@@ -131,3 +131,30 @@ the default when reloading earlier recipes. Full normalization variants and
 transfer remain open. Next build and compare private heads on a common view,
 then verify the native model and embodiment prerequisites before claiming
 those training paths. No qualification or operator check was promoted.
+
+- New pooled SmolVLA run `884ac285c3c94f0ebd1b4e76cc5798c1` fitted two
+  optimizer steps on the fresh four-task capture. Across those steps it
+  consumed one region and three push windows, zero stack windows. A task in
+  the sampled cohort is not necessarily observed before a short run stops;
+  the CLI reports selected tasks and MLflow retains the observed counts.
+- The G1 locomotion export completed all three development episodes with
+  the documented GR00T with-hand USD, MLflow `84aac42987394434b368bd83ef428af7`.
+  This velocity run does not expose a task-success count. It rejects the
+  handless motion-tracking USD; the two bindings are intentionally distinct.
+- Standard strict selective loading now checks selected tensor names,
+  shapes, dtypes and conflicts among tied parameters before mutation.
+  Excluded state keeps its initialization. Semantic embodiment compatibility,
+  group inventories and phase lineage remain separate open work.
+- [FLUX upstream notes](https://huggingface.co/docs/lerobot/en/flux3) and
+  [Cosmos3 upstream notes](https://huggingface.co/docs/lerobot/en/cosmos3)
+  were checked against the shared LeRobot 0.7.1 installation. Both packages
+  import; NATTEN and PEFT are absent. The FLUX text encoder request returned
+  401 without a credential available to this process; the prior authenticated
+  403 remains the latest authenticated result. The public Edge base and
+  LIBERO metadata returned 200, with about 9.14 GB each of weights.
+  Base `35d07f7f5ebedc020125dd06e87eee47109276ed` and LIBERO
+  `9d4de4350e416c12babc9a42db01ab0c5df9f82f` were inspected without fetching
+  weights. Existing SO-101 recordings are neither native FLUX 30 Hz data nor
+  a validated Edge embodiment view. No native fit, permission change or
+  dependency install was performed. Context7 returned a quota error;
+  API checks used installed source and upstream docs.
