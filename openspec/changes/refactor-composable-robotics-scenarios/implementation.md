@@ -260,6 +260,22 @@ initial weights verified all 345 declared frozen tensors bit-for-bit,
 weights), and 33 other unchanged tensors. Every checkpoint tensor under the
 native policy matched a source name. This does not establish learned control.
 
+The installed actor finished 480 paced Viser ticks in three episodes.
+Independent `evaluate --param tasks=all` scored **0/3 for every task**:
+region `8a8fb5cc058f48df8fea8c98c721675d`, push
+`743744b5aa504ea1bffcf6f00065c7ac`, red-on-blue
+`697b635b81ca4fb68f7c8d0601ab2034`, and blue-on-red
+`fcc0431ca3314ff3b16450a829e735ea`. Each finished MLflow run referred to
+the same original package digest
+`7245869bcded143309138e95294e4b093529223f88896f9cf0d9dfe3d4e02f9f`.
+Increasing only `training.max_steps` from 12 to 13 did not advance training:
+the existing epoch cap stopped the first continuation at step 12.
+Extending both `training.max_steps=13` and `training.max_epochs=4` advanced
+the same named run to step 13 (`8b9050c0506c4520b4c24c69b9863c75`) and produced
+a separate package and standalone export. The original actor stayed intact.
+`evaluation.tar` in the same SeaweedFS archive retains the paced playback
+log and four independent episode reports; its digest verified on readback.
+
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
 identity; the pre-existing `/mnt/persistent/nexuml/isaac-workstation`
