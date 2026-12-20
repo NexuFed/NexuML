@@ -617,7 +617,9 @@ playback and fixed Arena scoring in one trusted handoff. A fresh export then
 played 360 ticks and scored **0/3** through plain `play` and `evaluate`,
 with no handoff overrides (`c4b8a8e3a5244c548263f00e0ade36dc`). The older
 exports still work with the tutorial's explicit CUDA flag. Both commands
-and their outputs are in `nex212-reach-handoff.s000LN` on SeaweedFS.
+and their outputs are in `nex212-reach-handoff.s000LN` on SeaweedFS. A repeat
+using the final private wheel completed all 360 playback transitions via the
+same default. That wheel passed the full private suite: 429 tests, 29 skips.
 
 The three installed private push heads each completed one CPU step and
 exported anew (`nex212-clean-heads.pTB1Jj`); the earlier 0/3 scores for each
@@ -648,6 +650,54 @@ The tutorial CUDA playback correction is `077e167`. The tutorial worktree
 later fast-forwarded to upstream `180388d`, which adds separate NEX-255 SITE
 documentation. The local README, VS Code, devcontainer and test work stayed
 in place.
+
+### Fresh locked SmolVLA workstation replay
+
+The existing ika GPU pod installed the checked-in Physical AI group from
+`uv.lock` into a fresh environment, then loaded all four clean-built wheels
+from an isolated target. The test staged the compatible SO-101 dataset and
+local model bundle to worker-local disk, leaving the shared pod environment
+unchanged. The vendor image disabled managed Python downloads by default;
+enabling them for the temporary install gave the documented setup a clean
+Python 3.12 interpreter.
+
+The pooled recipe completed 12 GPU optimizer steps
+(`d777eeb2aae8406abdaea63901496399`), observed the intended 8/8/4/4 windows
+and resumed by run directory to step 13 (`2d7e834182744018a2b1999723e60f39`).
+The original package independently scored **0/3 per task** on 166–168:
+region `2c132a30c43949919bbb0a85d84b37e6`, push
+`a7805b64d3bb49baa2183ac76b02b9c2`, red-on-blue
+`724b15b866af44baa5bced061a5660f0`, and blue-on-red
+`117ffb39e67345fda889d1fdd8f0ef61`. All four reports matched the original
+package digest. The commands, lock and wheel digests, fit/resume history
+and score reports are in checksum-verified `pooled.tar` at
+`/mnt/persistent/nexuml/isaac-workstation/nex212-locked-smolvla.sNWhh0`
+on the ika SeaweedFS mount.
+
+The installed push specialist fitted two GPU updates on four push windows
+(`c4c84ec2c31b473a872cf9ebd531d532`) and scored **0/3 per task** on the
+same four suites. Its exported digest is
+`572cdfb980adc94c2c2fed56a57680b3dbbe2256ff6c74015989899cb4637955`.
+The local Kubernetes exec session timed out before the four-task score
+finished, but the evaluator kept running in the pod. All four reports
+eventually finished on the same starts and referenced that export; the
+checksum-verified `specialist.tar` in the same archive preserves the logs
+and reports.
+
+The locked pooled actor completed 480 paced Viser transitions in three
+episodes. Standard `export --checkpoint` wrote a standalone actor from
+step 13; both named packages retained their recorded digests. The original
+package digest is `9f213200fa884adaccfc7ac6a8279db3c692d88d3c6b0e1e89ae8594342b78d6`;
+the standalone digest is `822cef415381a59f7cd82a79535956a17632041af8b9c907fedc1a42d7a019d8`.
+Commands, logs and the standalone export are in checksum-verified
+`play-export.tar` in the same archive.
+
+The public [source CI run](https://github.com/NexuFed/NexuML/actions/runs/50682977993)
+passed static checks, documentation checks, simulator checks and the Python
+3.12 test job. The remaining matrix is tracked under §5.4. The private
+compatibility workflow does not trigger on this branch without a pull
+request, and the tutorial branch has no workflow. Their installed checks
+and known static baselines are recorded above.
 
 ### NEX-255 branch compatibility
 

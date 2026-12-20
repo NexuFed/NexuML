@@ -65,4 +65,4 @@ Keep original task IDs for existing receipts. [Expansion](../expand-robotics-mod
 ## 12. Expanded acceptance
 
 - [x] 12.1 Extend the workstation guide with short tested commands for SO-101 native and composed policies, manual phases and optional chaining. No extra user scripts. Verify from clean installs and retain the operator checks in 5.6.
-- [ ] 12.2 Extend existing evidence with SO-101 heads, SmolVLA, physical interface fixtures and phase lineage. Record unavailable pairs explicitly. Re-run affected tests, CI and strict validation. Keep earlier task receipts and D9 criteria intact. Review public/private boundaries and maintain the merge hold pending human review.
+- [x] 12.2 Extend existing evidence with SO-101 heads, SmolVLA, physical interface fixtures and phase lineage. Record unavailable pairs explicitly. Re-run affected tests, CI and strict validation. Keep earlier task receipts and D9 criteria intact. Review public/private boundaries and maintain the merge hold pending human review.
