@@ -361,6 +361,10 @@ listener starts on the same port.
   --run-dir "$RUN" --device cuda:0 --watch 8081
 ```
 
+`--run-dir` selects an existing named fit. For an archived policy without its
+named run, score from a new results directory, omit `--run-dir`, and use
+that directory as `RUN` for MLflow retrieval.
+
 Save both printed **MLflow evaluation run** IDs. Use the
 [artifact download commands](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md#remote-viewing-and-results)
 on the mounted run directory. Set `HEADLESS` and `WATCHED` to the two
@@ -402,6 +406,22 @@ Automation has not supplied either human receipt.
 The comparison command passed on the retained joint PPO and ACT report
 pairs and rejected a copy with a changed per-start success. The ACT reports
 still show the one-tick difference on start 168.
+
+#### Joint playback review follow-up
+
+[NexuLibrary `a3a23f0`](https://github.com/NexuFed/NexuLibrary/commit/a3a23f0)
+restores continuous goals in the development playback recipe. On the local
+GPU, the archived joint PPO package (`ec8b7dee…`) completed three paced
+Viser episodes at seed 91. Separate headless and watched Arena scores
+each succeeded on all three starts (166–168). Downloaded reports and six
+native condition files from MLflow runs `4c309dfdbaeb48119548e4d5da14ff76`
+and `3d334f81a3c24e309ee1d7c4f2db9fe1`. Package identity, native start/goal
+positions, final errors and ticks (10/10/9) match. Viser released port
+8081 after playback and scoring. Logs, package and recipe hashes, and
+downloads are under
+`/mnt/juicefs/NexuML/experiments/continuous-playback-review.uHczgc`.
+This verifies the recipe fix locally; the private laptop route and the
+second operator remain open.
 
 #### Ika worker preparation
 

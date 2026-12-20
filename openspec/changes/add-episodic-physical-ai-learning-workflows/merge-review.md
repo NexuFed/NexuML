@@ -126,3 +126,27 @@ runtime or human verification.
   for playback only; the user still opts in with `--viewer viser`. The
   quickstart separates bounded fits, successful training configurations
   and archived policy demonstrations.
+
+## Final handoff review
+
+The independent review checked the executable diffs through NexuML
+`2453ebc9`, NexuLibrary `88a2b4f` and the committed NexuMLTutorial
+`e97e183`. It found that the printed joint-reach playback command loaded
+the evaluation recipe's fixed-goal playback environment. The development
+recipe in [NexuLibrary `a3a23f0`](https://github.com/NexuFed/NexuLibrary/commit/a3a23f0)
+now applies the existing continuous-goal configuration to
+playback. Arena still owns the three independent development starts,
+and explicit legacy playback keeps the three original poses. The
+regression resolves the recipe named by the training handoff and checks
+the effective reset configuration and the unchanged Arena suite.
+The regression failed before the fix and passed afterward. NexuLibrary
+passed 338 robotics tests (29 skipped) and lint passed on the changed files.
+The NexuML scenario loader, playback and evaluation CLI selection passed
+121 tests. All 31 tutorial tests passed against an installed wheel built
+from the committed tutorial revision.
+
+The [final executable NexuML revision passed hosted CI](https://github.com/NexuFed/NexuML/actions/runs/50410644264).
+The [operator checks](acceptance.md#remaining-human-checks) still require
+private ika laptop access and an unaided second operator. Keep the merge
+on hold and leave the D9, common Ray runtime, unpublished WAM, live
+intervention and G1 learned-policy work open.
