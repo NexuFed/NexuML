@@ -290,22 +290,24 @@ def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample
     step((1, 2), (0.5, 0.75))
 
 
-def _goal_policy(sample, **schedule):
+def _goal_policy(sample, *, horizon=2, **schedule):
     _, contract, _ = sample
     contract = contract.model_copy(
-        update={"observations": {"goal": TensorFieldContract(shape=(10,), dtype="float32")}}
+        update={
+            "observations": {"goal": TensorFieldContract(shape=(horizon * 5,), dtype="float32")}
+        }
     )
     spec = PolicySpec(
         action_adapter=DirectActionAdapter(source_key="chunk"),
         action_chunk=ActionChunkSpec(
-            output_key="chunk", horizon=2, replan_on_change="goal", **schedule
+            output_key="chunk", horizon=horizon, replan_on_change="goal", **schedule
         ),
     )
     stages = PipelineSpec(
         stages={
             "model": [
                 LayerSpec(
-                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(2, 5)),
+                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(horizon, 5)),
                     keys_in=["goal"],
                     keys_out=["chunk"],
                 )
@@ -350,6 +352,69 @@ def test_chunk_overlap_excludes_discrete_tail_and_clears_on_reset_or_context_cha
     second, _ = policy.step(obs, reset)
     assert second["action"].tolist() == [[0.25] * 4 + [0.0], [0.0] * 5, [0.75] * 5]
     assert state["has_overlap"].all()
+
+
+@pytest.mark.parametrize("horizon", [1, 2])
+def test_slow_absolute_reference_is_held_for_fast_ticks_and_expires(sample, horizon):
+    source, contract, bindings = sample
+    reference_ms, controller_ms = 40, 10
+    field = contract.actions["action"].model_copy(update={"rate_hz": 1000 / reference_ms})
+    contract = contract.model_copy(
+        update={"actions": {"action": field}, "control_period_s": reference_ms / 1000}
+    )
+    policy = _goal_policy((source, contract, bindings), horizon=horizon, replan_stride=horizon)
+    bindings = bindings.model_copy(update={"observations": {"goal": ("policy",)}})
+    reference = ArenaPolicy(policy, policy.contract, bindings, deterministic=True)
+    native_reference = native(period=reference_ms / 1000)
+    wrong_field = field.model_copy(update={"mapping_id": "relative-target"})
+    with pytest.raises(ValueError, match="action"):
+        ArenaPolicy(
+            policy,
+            policy.contract.model_copy(update={"actions": {"action": wrong_field}}),
+            bindings,
+            deterministic=True,
+        )
+
+    commands = []
+    target = None
+
+    def publish(observed_at, first, second):
+        nonlocal target
+        goal = torch.tensor([[first] * 5 + [second] * (5 * (horizon - 1))])
+        target = (observed_at, reference.get_action(native_reference, {"policy": goal}))
+
+    def control(now):
+        # The deterministic controller holds one absolute setpoint. Its deadline
+        # starts at observation time, so late inference cannot refresh an old input.
+        if target is None:
+            raise ValueError("Missing controller reference")
+        observed_at, command = target
+        if not 0 <= now - observed_at < reference_ms:
+            raise ValueError("Stale controller reference")
+        commands.append((now, command[0, 0].item()))
+
+    publish(0, 0.25, 0.5)
+    for now in range(0, reference_ms, controller_ms):
+        control(now)
+    publish(40, 0.25, 0.5)
+    for now in range(40, 80, controller_ms):
+        control(now)
+    assert commands == [(now, 0.25) for now in range(0, 40, 10)] + [
+        (now, 0.5 if horizon == 2 else 0.25) for now in range(40, 80, 10)
+    ]
+    assert len(reference.action_ms) == 2
+    publish(70, 0.75, 0.875)
+    with pytest.raises(ValueError, match="Stale"):
+        control(110)
+    assert len(commands) == 8
+
+    reference.reset()
+    target = None
+    with pytest.raises(ValueError, match="Missing"):
+        control(120)
+    publish(120, 0.75, 0.875)
+    control(120)
+    assert commands[-1] == (120, 0.75)
 
 
 def test_runtime_identity_records_versions_without_admission_or_optional_curobo(monkeypatch):

@@ -148,6 +148,7 @@ class LoadReport:
     excluded: list[str] = field(default_factory=list)
     shape_mismatched: list[str] = field(default_factory=list)
     parent_checkpoint: dict[str, str | int] | None = None
+    stage_inventory: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, list[str]]:
         return {
@@ -1054,6 +1055,53 @@ def _matches_any(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
 
 
+def _stage_inventory(pipeline: CompiledPipeline, selected: set[str]) -> dict[str, Any]:
+    """Describe registered stage tensors; aliases mean identical Python objects.
+
+    Returns:
+        Stage tensors, identity-based alias groups, and unique parameter counts.
+    """
+    stages: dict[str, Any] = {}
+    aliases: dict[int, list[str]] = {}
+    unique_parameters: dict[int, torch.Tensor] = {}
+    for stage_name, stage in pipeline.stages.items():
+        tensors: dict[str, Any] = {}
+        parameters: dict[int, torch.Tensor] = {}
+        for kind, entries in (
+            ("parameter", stage.named_parameters(remove_duplicate=False)),
+            ("buffer", stage.named_buffers(remove_duplicate=False)),
+        ):
+            for name, tensor in entries:
+                full_name = f"stages.{stage_name}.{name}"
+                tensors[full_name] = {
+                    "kind": kind,
+                    "shape": list(tensor.shape),
+                    "dtype": str(tensor.dtype),
+                    "state": "selected" if full_name in selected else "retained",
+                }
+                aliases.setdefault(id(tensor), []).append(full_name)
+                if kind == "parameter":
+                    tensors[full_name]["trainable"] = tensor.requires_grad
+                    parameters[id(tensor)] = tensor
+                    unique_parameters[id(tensor)] = tensor
+        stages[stage_name] = {
+            "tensors": tensors,
+            "parameter_elements": _parameter_counts(parameters),
+        }
+    return {
+        "stages": stages,
+        "alias_groups": [names for names in aliases.values() if len(names) > 1],
+        "parameter_elements": _parameter_counts(unique_parameters),
+        "alias_identity": "python_object",
+    }
+
+
+def _parameter_counts(parameters: dict[int, torch.Tensor]) -> dict[str, int]:
+    trainable = sum(param.numel() for param in parameters.values() if param.requires_grad)
+    frozen = sum(param.numel() for param in parameters.values() if not param.requires_grad)
+    return {"total": trainable + frozen, "trainable": trainable, "frozen": frozen}
+
+
 def load_weights(
     pipeline: CompiledPipeline,
     source: str | Path,
@@ -1140,6 +1188,14 @@ def load_weights(
         ]
         if unmatched:
             raise ValueError(f"Checkpoint include selects no target tensors: {unmatched}")
+        if checkpoint.require_trainer_checkpoint:
+            unmatched = [
+                pattern
+                for pattern in exclude
+                if not any(fnmatch.fnmatch(key, pattern) for key in target_state)
+            ]
+            if unmatched:
+                raise ValueError(f"Checkpoint exclude selects no target tensors: {unmatched}")
         if not required:
             raise ValueError("Strict checkpoint selection excludes every target tensor")
         aliases: dict[int, str] = {}
@@ -1153,6 +1209,25 @@ def load_weights(
             ):
                 raise ValueError(
                     f"Checkpoint selection conflicts for tied tensors {earlier} and {key}"
+                )
+        storage_groups: dict[tuple[torch.device, int], list[tuple[str, torch.Tensor]]] = {}
+        registered = dict(pipeline.named_buffers(remove_duplicate=False))
+        registered.update(target_state)
+        for key, tensor in registered.items():
+            if tensor.layout != torch.strided or tensor.device.type == "meta":
+                continue
+            storage = tensor.untyped_storage()
+            if storage.nbytes() and storage.data_ptr():
+                storage_groups.setdefault((tensor.device, storage.data_ptr()), []).append(
+                    (key, tensor)
+                )
+        for group in storage_groups.values():
+            if len({id(tensor) for _, tensor in group}) > 1 and any(
+                name in filtered_state for name, _ in group
+            ):
+                raise ValueError(
+                    f"Checkpoint selection touches distinct tensors sharing storage: "
+                    f"{[name for name, _ in group]}"
                 )
     report.missing = [key for key in required if key not in filtered_state]
     if report.missing and not allow_missing:
@@ -1190,6 +1265,9 @@ def load_weights(
         for name, param in pipeline.named_parameters():
             if name in matched_prefixes:
                 param.requires_grad_(False)
+
+    if checkpoint.require_trainer_checkpoint:
+        report.stage_inventory = _stage_inventory(pipeline, set(report.matched))
 
     return report
 

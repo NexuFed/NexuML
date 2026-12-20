@@ -17,6 +17,10 @@ Each phase SHALL be independently runnable with a normal training scenario. A la
 - **WHEN** training resumes in the action phase
 - **THEN** counters, model, optimizer, scheduler, random state and applicable native state continue from the child's last complete checkpoint
 
+#### Scenario: Deterministic mid-epoch continuation
+- **WHEN** the same seeded recorded-data fit runs uninterrupted and with a fresh-process restart from a completed mid-epoch checkpoint under identical deterministic settings
+- **THEN** the consumed sample sequence, stochastic training inputs, losses and resulting training state match exactly through the next epoch boundary
+
 ### Requirement: Optional linear automation
 Operators SHALL be able to invoke the same sequence automatically through standard training with one scenario per phase and a separate run directory per phase.
 

@@ -204,10 +204,12 @@ class LeRobotBackend(ExportBackend):
             The recording identity, split membership and original feature schema.
 
         Raises:
-            ValueError: If some of the expected raw rows were not written.
+            ValueError: If rows are incomplete or a split cannot be represented.
         """
         if self.written != self.expected:
             raise ValueError(f"LeRobot export wrote {self.written} of {self.expected} raw rows")
+        if any(ids[-1] - ids[0] + 1 != len(ids) for ids in self.splits.values()):
+            raise ValueError("LeRobot export requires contiguous episode ranges for each split")
         assert self.writer is not None
         self.writer.save_episode()
         self.close()

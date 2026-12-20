@@ -135,6 +135,88 @@ def test_strict_checkpoint_load_rejects_partial_tied_parameter(compiled_pipeline
     torch.testing.assert_close(tied, torch.zeros(1))
 
 
+def test_parent_inventory_counts_identity_and_distinguishes_buffers(compiled_pipeline, tmp_path):
+    from nexuml.core.serialization import lower_model
+
+    pipeline = compiled_pipeline
+    stage = pipeline.stages["encode"]
+    tied = torch.nn.Parameter(torch.ones(3))
+    stage.register_parameter("shared_a", tied)
+    stage.register_parameter("shared_b", tied)
+    stage.register_buffer("running", torch.zeros(2))
+    path = tmp_path / "parent.ckpt"
+    torch.save(
+        {
+            "pytorch-lightning_version": "test",
+            "state_dict": {f"pipeline.{k}": v + 1 for k, v in pipeline.state_dict().items()},
+            "optimizer_states": [],
+            "loops": {},
+            "global_step": 1,
+            "epoch": 0,
+            "hyper_parameters": {"scenario": lower_model(pipeline.resolved_config)},
+        },
+        path,
+    )
+    selection = CheckpointLoadSpec(
+        include=["stages.encode.*"],
+        allow_missing=False,
+        allow_shape_mismatch=False,
+        freeze_loaded=True,
+        require_trainer_checkpoint=True,
+    )
+    before = {name: tensor.clone() for name, tensor in pipeline.state_dict().items()}
+    with pytest.raises(ValueError, match="exclude selects no target tensors"):
+        load_weights(pipeline, path, checkpoint=selection, exclude=["stages.unknown.*"])
+    torch.testing.assert_close(pipeline.state_dict(), before)
+    report = load_weights(pipeline, path, checkpoint=selection)
+    inventory = report.stage_inventory
+    assert inventory is not None
+    tensors = inventory["stages"]["encode"]["tensors"]
+    assert tensors["stages.encode.running"] == {
+        "kind": "buffer",
+        "shape": [2],
+        "dtype": "torch.float32",
+        "state": "selected",
+    }
+    assert all(
+        item["state"] == "retained" for item in inventory["stages"]["decode"]["tensors"].values()
+    )
+    assert ["stages.encode.shared_a", "stages.encode.shared_b"] in inventory["alias_groups"]
+    assert tensors["stages.encode.shared_a"]["trainable"] is False
+    counts = inventory["parameter_elements"]
+    assert counts["total"] == sum(p.numel() for p in pipeline.parameters())
+    assert counts["frozen"] == sum(p.numel() for p in pipeline.parameters() if not p.requires_grad)
+    assert counts["trainable"] + counts["frozen"] == counts["total"]
+    assert "stage_inventory" not in report.to_dict()
+
+
+@pytest.mark.parametrize("both_selected", [False, True])
+def test_strict_checkpoint_rejects_distinct_shared_storage(
+    compiled_pipeline, tmp_path, both_selected
+):
+    pipeline = compiled_pipeline
+    stage = pipeline.stages["encode"]
+    first = torch.nn.Parameter(torch.ones(3))
+    second = torch.nn.Parameter(first.detach())
+    stage.register_parameter("shared_a", first)
+    stage.register_parameter("shared_b", second)
+    before = {name: tensor.clone() for name, tensor in pipeline.state_dict().items()}
+    path = tmp_path / "source.pt"
+    source = {"stages.encode.shared_a": torch.full((3,), 2.0)}
+    if both_selected:
+        source["stages.encode.shared_b"] = torch.full((3,), 3.0)
+    torch.save(source, path)
+    with pytest.raises(ValueError, match="distinct tensors sharing storage"):
+        load_weights(
+            pipeline,
+            path,
+            include=list(source),
+            allow_missing=False,
+            allow_shape_mismatch=False,
+        )
+    torch.testing.assert_close(pipeline.state_dict(), before)
+
+
 def test_parent_initialization_and_child_resume_use_separate_optimizer_state(tmp_path):
     from nexuml.training.lightning import NexuSession
     from nexuml_library.scenarios.asd.synthetic_linear_ae import (
@@ -182,6 +264,8 @@ def test_parent_initialization_and_child_resume_use_separate_optimizer_state(tmp
         load_weights(rejected, parent_path, checkpoint=child.checkpoint)
     torch.testing.assert_close(rejected.state_dict(), before_attempt)
     child_session = NexuSession(child, log_dir=tmp_path / "child", **settings)
+    inventory = child_session.lightning_module.hparams["runtime_metadata"]["stage_inventory"]
+    assert inventory["stages"]["Encoder"]["parameter_elements"]["frozen"] > 0
     parent_state = trained.pipeline.state_dict()
     torch.testing.assert_close(
         child_session.pipeline.state_dict(),
@@ -209,6 +293,7 @@ def test_parent_initialization_and_child_resume_use_separate_optimizer_state(tmp
         "sha256": digest,
         "global_step": 1,
     }
+    assert resumed.lightning_module.hparams["runtime_metadata"]["stage_inventory"] == inventory
 
 
 def test_export_safetensors(compiled_pipeline, tmp_path):

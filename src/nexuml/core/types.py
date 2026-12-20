@@ -1245,6 +1245,9 @@ class ScenarioSpec(SpecModel):
         default_factory=dict, exclude_if=lambda value: not value
     )
     run_dir: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    training_phases: dict[str, ScenarioSpec] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     pipeline: PipelineSpec = Field(default_factory=PipelineSpec)
     training: TrainingSpec | ReinforcementLearningSpec = Field(default_factory=TrainingSpec)
     data: DataSpec = Field(default_factory=DataSpec)

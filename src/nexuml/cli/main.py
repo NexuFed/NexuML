@@ -234,6 +234,7 @@ def train_cmd(
     _configure_runtime_warnings()
     from nexuml.cli.run_directory import local_rank_config, local_rank_scenario
 
+    rank_scenario = local_rank_scenario()
     if resume is not None:
         if any(
             (
@@ -252,14 +253,31 @@ def train_cmd(
         from nexuml.cli.run_directory import resolve_run_checkpoint
 
         run_dir = resume.expanduser().resolve()
+        phase_plan = (run_dir / "training-phases.json").is_file()
+        if phase_plan and rank_scenario is None:
+            if max_epochs is not None or override or artifact_dir is not None:
+                raise typer.BadParameter(
+                    "A phase plan resumes its saved scenarios without overrides."
+                )
+            from nexuml.cli.training_phases import run_phases
+
+            try:
+                run_phases(run_dir, None, watch=watch)
+            except (OSError, ValueError) as exc:
+                raise typer.BadParameter(str(exc)) from exc
+            return
+        checkpoint_root = run_dir
+        if phase_plan and rank_scenario is not None:
+            assert rank_scenario.run_dir is not None
+            checkpoint_root = Path(rank_scenario.run_dir)
         try:
-            trainer_checkpoint = resolve_run_checkpoint(run_dir)
+            trainer_checkpoint = resolve_run_checkpoint(checkpoint_root)
         except (OSError, ValueError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         if os.environ.get("LOCAL_RANK", "0") == "0":
             console.print(f"  Resuming checkpoint: {trainer_checkpoint}", markup=False)
 
-    if (rank_scenario := local_rank_scenario()) is not None:
+    if rank_scenario is not None:
         from nexuml.execution import run
 
         run(
@@ -332,6 +350,21 @@ def train_cmd(
             "[red]Provide a scenario/config/scenario-file, --resume or --trainer-checkpoint[/red]"
         )
         raise typer.Exit(1)
+
+    if scenario is not None and scenario.training_phases:
+        if scenario_file is None or run_dir is None:
+            raise typer.BadParameter("A phase plan requires --scenario-file and --run-dir.")
+        if any((execution_profile, trainer_checkpoint, stage, override, max_epochs, artifact_dir)):
+            raise typer.BadParameter(
+                "A phase plan uses its authored child settings without overrides."
+            )
+        from nexuml.cli.training_phases import run_phases
+
+        try:
+            run_phases(run_dir, scenario, watch=watch)
+        except (OSError, ValueError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        return
 
     if execution_profile is not None:
         if scenario is None:
