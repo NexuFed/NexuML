@@ -1724,7 +1724,13 @@ def _hydrate_scenario_from_dataset(
     if scenario.data.input_contracts:
         x_sample, _ = sample[0]
         CompiledPolicy._validate_fields(x_sample, scenario.data.input_contracts, "Dataset input")
-    if scenario.interaction is not None and scenario.policy is not None:
+    contract = None
+    # Factory-backed learners can use training inputs distinct from deployment observations.
+    if (
+        scenario.interaction is not None
+        and scenario.policy is not None
+        and scenario.offline_policy is None
+    ):
         x_sample, _ = sample[0]
         contract = scenario.interaction.environment.describe()
         CompiledPolicy._validate_fields(x_sample, contract.observations, "Dataset input")
@@ -1762,7 +1768,7 @@ def _hydrate_scenario_from_dataset(
             "data": scenario.data.model_copy(update=update),
         }
     )
-    if scenario.interaction is not None and scenario.policy is not None:
+    if contract is not None:
         CompiledPolicy._validate_dataset_contract(hydrated_scenario.data, contract)
     return hydrated_scenario
 

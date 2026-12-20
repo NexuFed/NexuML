@@ -474,6 +474,12 @@ def test_undeclared_shapes_hydrate_from_actual_offline_inputs():
 
 def test_factory_backed_policy_is_deferred_during_supervised_fit(tmp_path):
     scenario = _scenario(steps=1)
+    environment = scenario.interaction.environment
+    environment.contract.observations["instruction_id"] = TensorFieldContract(
+        shape=(), dtype="int64", num_values=2
+    )
+    with pytest.raises(ValueError, match="Dataset input.*instruction_id"):
+        create_runtime_artifacts(scenario)
     scenario.policy = PolicySpec(action_adapter=DirectActionAdapter(source_key="inference_only"))
     scenario.offline_policy = FactorySpec(factory="test:restoration_only")
     session = _session(scenario, tmp_path)
