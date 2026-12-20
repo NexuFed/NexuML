@@ -369,11 +369,41 @@ seven Panda joint commands, signed binary gripper and 20 ms period. The
 proprioception-only PPO smoke reached 80 optimizer steps and exported a
 policy. Independent evaluation on the disjoint cube reset strip completed
 five episodes and scored **0/5** (`c2855809b34f4975b02a3f59949b5de6`).
-Scripted contact-only lift, expert collection, other placement and
-stacking tasks, and learned control remain unverified.
 The lift package and report, the flow-matching report and head comparison
 logs are in `nex212-heads-franka.eniQfV/run.tar` on SeaweedFS. Its
 checksum verified.
+
+The separate absolute-IK binding specifies root-frame XYZ metres, WXYZ
+quaternion and signed jaw. On the disjoint strip at seed 17, the scripted
+closed-jaw control passed in 149 ticks; the open-jaw control attempted the
+same lift and failed after 199 ticks. Standard `collect` retained all three
+training successes and both held-out episodes at 50 Hz (743 samples). It
+starts each strip in a separate native process because Kit PhysX cannot
+relaunch in the same process. The initial collection fault was traced to an
+eager standalone USD import used only for a recorder type cast.
+
+The private one-command regression head fitted two steps
+(`1168a75e533b4ecd8cb3b619525c277a`), resumed to four
+(`f511408aaa894c1c81fe14bff68b93a8`), exported separately and scored **0/5**
+(`c240a18a0a064519a610b029162220fa`). The maintained package from a fresh
+two-step fit (`fc6db421eabb489b892328757bbd632d`) completed one full paced
+Viser episode (250 ticks) and scored **0/5** through its installed handoff
+(`3d1c698eb47e40eea0fd2419462df618`). SeaweedFS
+`nex212-franka-ik.VcwiwV/run.tar` retains the raw and finalized recordings,
+checkpoints, policies, matched controls and reports with a verified digest.
+Franka placement, push, stacking and learned lift remain open.
+
+### Independent review
+
+The public, private and tutorial diffs were independently reviewed at the
+development revisions, with a second pass on the recorder/split guard and
+Franka integration. Review found a missing native split contiguity guard;
+the writer now rejects an unrepresentable range, and standard and Lance
+exports were tested with interleaved original episode IDs. The SO-101
+tutorial now scores the chosen resumed package explicitly, and the public
+CartPole example passes its run directory as a scenario argument instead
+of rewriting the file. The G1 tutorial already explicitly installed the
+private checkout; no setup change was needed for that finding.
 
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod
