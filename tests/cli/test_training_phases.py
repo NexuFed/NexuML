@@ -13,7 +13,7 @@ from nexuml.cli.main import app
 RECIPE = """
 from torch import nn
 from nexuml import nn_module
-from nexuml.core.types import (CheckpointLoadSpec, DataSpec, LayerSpec, PipelineSpec,
+from nexuml.core.types import (CheckpointLoadSpec, DataSpec, ExportSpec, LayerSpec, PipelineSpec,
                                ScenarioSpec, TrainingSpec)
 from nexuml_library.data.synthetic import SyntheticDataset
 from nexuml_library.layers.loss.regression_loss import RegressionLoss
@@ -150,7 +150,9 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
     recipe = _recipe(tmp_path)
     recipe.write_text(
         RECIPE.replace(
-            "second.checkpoint =", "second.training.max_epochs = 2\n    second.checkpoint ="
+            "second.checkpoint =",
+            "second.training.max_epochs = 2\n    second.exports = [ExportSpec()]\n"
+            "    second.checkpoint =",
         )
     )
     result = runner.invoke(app, ["train", "--scenario-file", str(recipe), "--run-dir", str(root)])
@@ -165,6 +167,9 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
     assert result.exit_code != 0 and "missing or changed" in result.output
     assert calls == ["first", "second"]
     parent_path.write_bytes(original_bytes)
+    original_policy = root / "second" / "policy"
+    original_policy.mkdir()
+    (original_policy / "existing").touch()
     result = runner.invoke(app, ["train", "--resume", str(root)])
     assert result.exit_code == 0, (result.output, result.exception)
     assert calls == ["first", "second", "second"]
@@ -173,6 +178,14 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
     metadata = json.loads((root / "training-phases.json").read_text())
     assert metadata["phases"][0]["output"] == parent
     assert metadata["phases"][1]["parent"] == parent
+    package = next(
+        Path(entry["path"]).parent
+        for entry in metadata["phases"][1]["artifacts"]
+        if Path(entry["path"]).name == "metadata.json"
+    )
+    assert package.name.startswith("policy-resume-")
+    assert package.name in result.output.replace("\n", "").replace(" ", "")
+    assert (original_policy / "existing").is_file()
 
 
 def test_invalid_plan_does_not_create_run(tmp_path):

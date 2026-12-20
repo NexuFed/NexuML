@@ -250,7 +250,9 @@ actions `d947bf5333f64c8b976578d6de913378`, refine
 `cc0cd4851166421fbbcd3acaa09b6c4d`. Resuming the completed chain verified
 its checkpoints and skipped all three. The CPU CLI tests exercised manual
 parity, interrupted-child restart, missing checkpoint output and a
-replaced parent rejected before downstream work.
+replaced parent rejected before downstream work. SeaweedFS archive
+`nex212-linear.1PUffY/run.tar` retains the three checkpoints, final actor
+and lineage; its checksum passed.
 
 ### Workstation storage
 
@@ -303,6 +305,28 @@ injected jaw commands −1 and +1 exactly for all eight prompts. On starts
 paraphrases. All reported initial states matched the installed pooled run.
 `nex212-push-specialist-verified.3AL6NE` on SeaweedFS holds checkpoints and
 the eight reports; both archives passed checksum verification.
+
+The next installed-wheel push-only fit (`59ca1eb8523f47b8b08915bfc3176cd3`)
+archived its state and action normalization tensors and resumed from step
+two to step three (`5a96f5a24c5b4da496d5ae6b67fdb28d`). Standalone export
+completed with the recorded dataset and both original pretrained weight
+files absent from their configured locations. With the local model bundle
+also removed, network connections and private-library/Isaac imports blocked,
+fresh GPU inference matched the resumed package exactly on all eight
+prompts under seed 73. The package and checkpoint were archived at
+`nex212-portable-smolvla.H9bwp7`; the digest verified. Legacy checkpoints
+with no archived stats still use the original restore path.
+
+### Franka lift
+
+The private `franka/pick_lift/ppo.py` uses `IsaacContrib-Lift-Cube-Franka`
+and the task's registered PhysX settings. The live binding checked the
+seven Panda joint commands, signed binary gripper and 20 ms period. The
+proprioception-only PPO smoke reached 80 optimizer steps and exported a
+policy. Independent evaluation on the disjoint cube reset strip completed
+five episodes and scored **0/5** (`c2855809b34f4975b02a3f59949b5de6`).
+Scripted contact-only lift, expert collection, other placement and
+stacking tasks, and learned control remain unverified.
 
 The same SeaweedFS volume is visible on ika at `/mnt/persistent`. The
 workstation `NexuML/experiments` directory was read-only for the Isaac pod

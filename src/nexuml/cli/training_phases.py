@@ -136,6 +136,7 @@ def run_phases(root: Path, scenario: ScenarioSpec | None, *, watch: int | None =
     Raises:
         ValueError: If the plan is invalid, lineage changed, or a phase failed.
     """
+    from nexuml.cli.main import _print_training_receipt
     from nexuml.execution import run
     from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
 
@@ -251,5 +252,6 @@ def run_phases(root: Path, scenario: ScenarioSpec | None, *, watch: int | None =
             phase["status"] = "completed"
             _save(root, metadata)
             previous = phase["output"]
+            _print_training_receipt(result)
             print(f"Completed phase {name}: {output_path}", flush=True)
             del result

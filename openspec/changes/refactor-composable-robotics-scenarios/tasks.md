@@ -9,13 +9,13 @@
 
 - [x] 2.1 Write failing tests for push-only, each stack order, a pair, all four and an added compatible task. Cover missing labels, invalid budgets, split leakage, reordered indices and unseen evaluation prompts.
 - [x] 2.2 Move subset, weights, sampling budget and seed into the NexuLibrary scenario. Reproduce the old four-task preset. Report train-only statistics, parents, windows and observed exposure. Keep held-out attempts intact.
-- [ ] 2.3 Decouple the export catalog from recorded labels. Remove concrete cohort branching from SmolVLA. Verify processor inputs, prompt changes, selective resets and seeded standalone export parity without recordings.
+- [x] 2.3 Decouple the export catalog from recorded labels. Remove concrete cohort branching from SmolVLA. Verify processor inputs, prompt changes, selective resets and seeded standalone export parity without recordings.
 - [x] 2.4 Replace private specialist comparison scripts with maintained scenarios. Score push-only and pooled packages across their common catalog and retain per-task outcomes. Test matched resets, paraphrases and impossible or unknown instructions.
 
 ## 3. Share model and learner code
 
 - [x] 3.1 Extract the public LeRobotPolicy definition and common runtime from ACT. Migrate ACT and Diffusion and verify native loss, masks, gradients, normalization, action chunks and reload parity.
-- [ ] 3.2 Adapt private SmolVLA to the shared contract. Preserve native processing, trainable parameter selection and inference. Check public wheel imports without private packages or Isaac.
+- [x] 3.2 Adapt private SmolVLA to the shared contract. Preserve native processing, trainable parameter selection and inference. Check public wheel imports without private packages or Isaac.
 - [ ] 3.3 Extract compatible HuggingFaceTransformer loading from existing pretrained code. Verify named inputs, offline cache, explicit fetch, freeze settings and a real consumer. Regression-test existing audio, timm and vision paths.
 - [x] 3.4 Move shared chunk assembly out of ACT. Derive temporal views from compatible recording and model contracts. Replace PPO-first algorithm swapping with explicit learner selection. Test fresh rollouts versus replay.
 - [ ] 3.5 Check LeWAM and Cosmo stage ownership, checkpoint continuation and export through the standard lifecycle. Verify supported stages with real inputs. Record inaccessible stages separately. Keep FLUX preflight and native 30 Hz mapping requirements visible.
