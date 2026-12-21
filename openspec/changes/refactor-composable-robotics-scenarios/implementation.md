@@ -693,11 +693,34 @@ Commands, logs and the standalone export are in checksum-verified
 `play-export.tar` in the same archive.
 
 The public [source CI run](https://github.com/NexuFed/NexuML/actions/runs/50682977993)
-passed static checks, documentation checks, simulator checks and the Python
-3.12 test job. The remaining matrix is tracked under §5.4. The private
+passed static checks, documentation checks, simulator checks, the Isaac Lab
+job and the Python 3.12–3.14 test matrix. Distribution builds, validation
+and wheel rebuilds passed. A newer evidence-only push superseded that run
+during the first installed wheel smoke, so the aggregate was cancelled.
+On the pushed evidence revision `25657a31`,
+[CI](https://github.com/NexuFed/NexuML/actions/runs/50690598164) passed the
+Python 3.12–3.14 matrix, simulator tests, static checks, documentation and
+Studio checks, and all public wheel smoke tests, including the rebuilt
+wheels. The first Isaac Lab attempt reached its 40-minute timeout during
+dependency installation. The
+[targeted retry](https://github.com/NexuFed/NexuML/actions/runs/50690598164/job/156454237632)
+passed the native GPU smoke, and the aggregate CI check finished green
+on attempt 2. The exact native PhysX CartPole transition test also passed
+in the fresh locked ika environment. Its first pod invocation inherited
+the vendor image's `PYTHONPATH` and imported the image's old public
+library; clearing that inherited search path let the locked interpreter
+run the selected checkout. Both logs and checksums are in the locked
+SmolVLA archive above.
+The revisions differ only in these OpenSpec receipts. The private
 compatibility workflow does not trigger on this branch without a pull
 request, and the tutorial branch has no workflow. Their installed checks
 and known static baselines are recorded above.
+
+`openspec validate refactor-composable-robotics-scenarios --strict` and
+`openspec validate expand-robotics-models-and-embodiments --strict` both
+passed. The refactor is at 34/35 and the expansion remains at 0/14.
+`uv lock --check` passed, and the expansion and episodic change files match
+the upstream split commit.
 
 ### NEX-255 branch compatibility
 
@@ -713,6 +736,12 @@ evaluators and SmolVLA camera/width validation alongside the recorder and
 approved offline normalization changes. Saved factory names and the historical
 sampling preset are compatibility inputs. No combined branch was built;
 neither NEX-255 worktree nor branch was modified.
+
+The parallel integration branches subsequently incorporated the NEX-212
+code. Their current local heads, NexuML `9ca1755e` and NexuLibrary
+`aa5eacbf`, contain `25657a31` and `9929346`, respectively. The earlier
+textual overlaps were reconciled there in `7a6533ca` and `c3285d7`.
+This ancestry check does not verify the combined behavior.
 
 The [episodic merge hold](../add-episodic-physical-ai-learning-workflows/acceptance.md)
 still applies. A laptop operator must verify private Viser and MLflow access,
