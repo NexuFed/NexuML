@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from itertools import islice
 from typing import TYPE_CHECKING
 
@@ -126,8 +127,11 @@ class TorchLoaderBackend:
             and not persistent
             and not isinstance(dataset, IterableDataset)
         )
-        loader = _ResumableDataLoader if resumable else DataLoader
-        options = {"epoch": trainer.current_epoch} if resumable else {"generator": generator}
+        loader = (
+            partial(_ResumableDataLoader, epoch=trainer.current_epoch)
+            if resumable
+            else partial(DataLoader, generator=generator)
+        )
         return loader(
             dataset,
             batch_size=module.loader_spec.batch_size,
@@ -143,5 +147,4 @@ class TorchLoaderBackend:
             prefetch_factor=module.loader_spec.prefetch_factor
             if module.loader_spec.num_workers > 0
             else None,
-            **options,
         )

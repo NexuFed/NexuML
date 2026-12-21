@@ -7,7 +7,11 @@ import torch
 from tensordict import TensorDict
 
 from nexuml.core.types import TrainingSpec
-from nexuml.data.loaders.torch_backend import TorchLoaderBackend, _collate_tensordict
+from nexuml.data.loaders.torch_backend import (
+    TorchLoaderBackend,
+    _collate_tensordict,
+    _ResumableDataLoader,
+)
 
 
 @pytest.mark.parametrize("labeled_first", [False, True])
@@ -71,4 +75,5 @@ def test_explicit_training_generator_owns_bounded_loader_state():
 
     module.train_generator = None
     ordinary = backend.create_loader(module, [], split="train")
+    assert isinstance(ordinary, _ResumableDataLoader)
     assert ordinary.state_dict()["nexuml_consumed_batches"] == 0
