@@ -25,11 +25,11 @@ A local specialist and a shared policy need comparable inputs, action semantics 
 
 ### Modified Capabilities
 
-None. These additions complement the active [episodic workflows](../add-episodic-physical-ai-learning-workflows/design.md) and NexuLibrary's `add-so101-multitask-vla`. Their qualification and operator requirements remain open until independently satisfied.
+None. These additions complement the [episodic workflows](../2026-12-22-add-episodic-physical-ai-learning-workflows/design.md) and NexuLibrary's `add-so101-multitask-vla`. Their qualification and operator requirements remain open until independently satisfied.
 
 ## Scope boundary
 
-Finish the framework on SO-101 with live and recorded workflows. Preserve existing models, robot bindings, saved artifacts and prior evidence through regression checks. [Expansion](../expand-robotics-models-and-embodiments/proposal.md) owns FLUX 3 Action, Cosmos 3 Edge, LeWAM/Cosmo qualification, AlohaMini, Franka, G1 and centralized cross-robot experiments. These are independent of this change’s completion. Existing D9 and human review gates remain in force.
+Finish the framework on SO-101 with live and recorded workflows. Preserve existing models, robot bindings, saved artifacts and prior evidence through regression checks. [Expansion](../../expand-robotics-models-and-embodiments/proposal.md) owns FLUX 3 Action, Cosmos 3 Edge, LeWAM/Cosmo qualification, AlohaMini, Franka, G1 and centralized cross-robot experiments. These are independent of this change’s completion. Existing D9 and human review gates remain in force.
 
 ## Impact
 

@@ -1,6 +1,6 @@
 # Tasks
 
-Continue the deferred work from [the original checklist](../refactor-composable-robotics-scenarios/tasks.md). Source IDs refer to the pre-split change at `80964331`. Reuse existing code and measurements. Check off only independently verified outcomes.
+Continue the deferred work from [the original checklist](../archive/2026-12-22-refactor-composable-robotics-scenarios/tasks.md). Source IDs refer to the pre-split change at `80964331`. Reuse existing code and measurements. Check off only independently verified outcomes.
 
 ## 1. Native model qualification (original 3.5 and 9)
 

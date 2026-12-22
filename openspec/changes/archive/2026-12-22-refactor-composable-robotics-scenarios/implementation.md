@@ -12,7 +12,7 @@ VS Code, devcontainer and test work. The remote tutorial ref is the baseline.
 - NexuLibrary `cleanup/nex-212-library-configs`: `30d16b58db888ccee37ce92deb028362b5ae3813`
 - NexuMLTutorial `rg/robotics`: `e97e183367edf7b5ade4b1ca6781cee516c4e0b6`
 
-Keep the [episodic acceptance](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+Keep the [episodic acceptance](../2026-12-22-add-episodic-physical-ai-learning-workflows/acceptance.md)
 and NexuLibrary `add-so101-multitask-vla` requirements active. Preserve explicit
 scenario paths and parameters, `export-dataset`, `--trainer-checkpoint`,
 standalone export and explicit play/evaluate bindings. Keep the saved
@@ -495,7 +495,7 @@ code and receipts. NexuLibrary was already at its remote head `104a1d23`.
 The tutorial fast-forwarded from `51fefcb4` to `a2751c84`; the local
 README edit was reapplied and verified, and its VS Code, devcontainer and
 test edits remained in place. There were no divergent local commits.
-[Expansion](../expand-robotics-models-and-embodiments/tasks.md) retains
+[Expansion](../../expand-robotics-models-and-embodiments/tasks.md) retains
 the deferred qualification work.
 
 On the split baseline, ordinary CPU push `action_head.py` with
@@ -743,7 +743,7 @@ code. Their current local heads, NexuML `9ca1755e` and NexuLibrary
 textual overlaps were reconciled there in `7a6533ca` and `c3285d7`.
 This ancestry check does not verify the combined behavior.
 
-The [episodic merge hold](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+The [episodic merge hold](../2026-12-22-add-episodic-physical-ai-learning-workflows/acceptance.md)
 still applies. A laptop operator must verify private Viser and MLflow access,
 including reconnect and port reuse. A second operator must follow the joint
 reach and camera ACT lift guides unaided and record the selected packages and

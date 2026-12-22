@@ -1,6 +1,6 @@
 # Tasks
 
-Keep original task IDs for existing receipts. [Expansion](../expand-robotics-models-and-embodiments/tasks.md) takes 3.5, sections 9–10 and the additional robot and model parts of 5.2 and 12. Historical checked items retain their original evidence scope.
+Keep original task IDs for existing receipts. [Expansion](../../expand-robotics-models-and-embodiments/tasks.md) takes 3.5, sections 9–10 and the additional robot and model parts of 5.2 and 12. Historical checked items retain their original evidence scope.
 
 ## 1. Preserve existing behavior
 

@@ -17,7 +17,7 @@ Additional checkpoints and robots need independent evidence for access, timing, 
 
 ### Modified Capabilities
 
-None. Build on the public interfaces retained in [the SO-101 refactor](../refactor-composable-robotics-scenarios/design.md). Use its existing scenario and training paths.
+None. Build on the public interfaces retained in [the SO-101 refactor](../archive/2026-12-22-refactor-composable-robotics-scenarios/design.md). Use its existing scenario and training paths.
 
 ## Impact
 

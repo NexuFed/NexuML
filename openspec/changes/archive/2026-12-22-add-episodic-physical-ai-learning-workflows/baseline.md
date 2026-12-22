@@ -553,7 +553,7 @@ Arena profile was added to the workspace lock.
   Sim `6.2.0.0`, TorchRL `0.14.0`. Retain the prepared Isaac lane and a separate
   simulator-free data/model consumer lane. Maintain the existing binary-only
   constraint for the Isaac image.
-- [Archived Arena proof](../archive/2026-12-03-decouple-simulation-learning-and-evaluation/arena-native-evidence.md):
+- [Archived Arena proof](../2026-12-03-decouple-simulation-learning-and-evaluation/arena-native-evidence.md):
   Arena source `a2f421e918952ee139a9f1a7ef8f9b23047a99df` with Lab source
   `70ab24fec3eabf51222817db0cdb5a4e7133bd7e` and the Sim versions above
   qualified headless SO-101 reaching. The current Arena release branch at

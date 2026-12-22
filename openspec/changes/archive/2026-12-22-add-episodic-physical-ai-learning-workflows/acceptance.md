@@ -598,7 +598,7 @@ a live arm-scale discrepancy under nominal metadata. Capture, mixed-lane
 resets and first-tick contacts, Arena setup/rollout/close and brightness admission, historical
 action-setting comparisons, and the region/tray, single-order SmolVLA,
 sequence and G1 diagnostics are in
-[NexuLibrary's native checks](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
+[NexuLibrary's native checks](../../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
 Those checks use the shared Isaac Lab 3.0 lock. The hosted Isaac CI failure
 was an Ubuntu package-download failure before simulator execution. The
 workflow now obtains headers from writable uv-managed Python; the hosted
@@ -614,7 +614,7 @@ seed-17 score remains 27/50. On matched clear long starts the fixed teacher
 made contact but failed to deliver red into the goal radius. A fresh
 16-start follow-up settled 1/16 each with fixed and speed-capped sweeps,
 with one gain and one loss. See the
-[NexuLibrary push diagnostic](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md)
+[NexuLibrary push diagnostic](../../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md)
 for the collection audit, failures, contact traces and paired results.
 Improve the teacher's delivery before a matched-budget fit. The 35/50
 screen and later scoring prerequisites stay unchanged. No learned-quality
@@ -622,7 +622,7 @@ or runtime gate closed in this handoff.
 
 ## Native Arena scoring and tracking
 
-The [NexuLibrary verification record](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md#independent-arena-and-tracking-verification)
+The [NexuLibrary verification record](../../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md#independent-arena-and-tracking-verification)
 identifies official Arena and generic Isaac entry points, shared
 cross-model conditions, native episode and media artifacts recovered
 from MLflow and TensorBoard, checkpoint/export lineage, and the timing
@@ -665,15 +665,15 @@ remain in force.
   The cached NVIDIA base and verified `imgui` build reached native
   execution despite the private Harbor pull timeout. This is Kubernetes
   runtime evidence; the Ray worker and WAM installation gates remain open.
-- **Push:** [fresh paired development trials](../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
+- **Push:** [fresh paired development trials](../../../../../NexuLibrary/reports/robotics/so101/push-development-diagnostic.md#delivery-follow-up)
   favored the open jaw by 4/16 to 1/16, with a paired interval spanning
   zero and more distractor contacts. Keep the existing default and the
   35/50 screen; no new fit or reserved run.
-- **Region/tray:** a [ten-tick arm hold at opening](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#arm-hold-at-learned-opening)
+- **Region/tray:** a [ten-tick arm hold at opening](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#arm-hold-at-learned-opening)
   changed region 5/8→5/8 and tray 4/8→3/8 on paired development resets.
   The only tray loss had diverged before opening, so it cannot be
   attributed to the hold. There is no evidence for changing retraction.
-- **SmolVLA:** on [single-order development resets](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#smolvla-closure-gating-diagnostic),
+- **SmolVLA:** on [single-order development resets](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#smolvla-closure-gating-diagnostic),
   a simulator-only closure gate gave the same 1/8 lift outcome. Preventing
   five premature closures did not bring the tool into the approach
   radius on any of those starts. The [offline camera comparison](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/so101/curriculum-controls.md#smolvla-camera-pairing-and-jaw-timing)
@@ -686,17 +686,17 @@ remain in force.
   69,111-update checkpoint restored bit-exact CPU actions, and its
   re-export matched the prior development score and outcomes (1/8)
   via native Arena. The frozen 12/50 validation result remains unchanged.
-- **G1:** [the recovered teacher and student](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
+- **G1:** [the recovered teacher and student](../../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#frozen-teacher-and-student-on-matched-development-seeds)
   both scored 0/8 on matched development seeds with four changing
   commands. The student completed one full episode and missed both
   velocity limits. The stronger zero-entropy export also showed
-  [weak response on isolated forward and yaw pairs](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#isolated-forward-and-yaw-response).
-  A [matched forward-only training screen](../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#forward-only-curriculum-on-matched-starts)
+  [weak response on isolated forward and yaw pairs](../../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#isolated-forward-and-yaw-response).
+  A [matched forward-only training screen](../../../../../NexuLibrary/reports/robotics/unitree_g1/ppo-scale.md#forward-only-curriculum-on-matched-starts)
   did not improve forward command response on eight fresh development
   starts, so it did not advance to changing commands or distillation.
   The [matched-budget RSL-RL reference](https://github.com/NexuFed/NexuLibrary/blob/fb7a20eb6edc3e28bb452a1448049943324e3675/reports/robotics/unitree_g1/ppo-scale.md#native-rsl-rl-walking-reference)
   also missed the survival screen (1/8 at each forward command).
-  The separate [full-clip tracking diagnosis](../../../../NexuLibrary/reports/robotics/unitree_g1/motion-tracking.md#full-clip-wrist-and-anchor-diagnosis)
+  The separate [full-clip tracking diagnosis](../../../../../NexuLibrary/reports/robotics/unitree_g1/motion-tracking.md#full-clip-wrist-and-anchor-diagnosis)
   attributes the first wrist failures to both low torso height and
   additional wrist error relative to the torso. Removing reset jitter
   did not eliminate failure in the single diagnostic control.
@@ -706,7 +706,7 @@ remain in force.
   518-update ACT fit reduced mean right wrist error from 120 to 109 mm
   on matched offline frames; its raw left quaternion norm error grew.
   Stationary-base behavior and Pink/AGILE Apple-to-Plate remain open.
-- **Lift teacher:** the original [privileged PPO teacher results](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#reserved-state-teacher-qualification)
+- **Lift teacher:** the original [privileged PPO teacher results](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#reserved-state-teacher-qualification)
   meet the SO-101 teacher floors for all three seeds. The current-lock
   confirmation rerun `raysubmit_yC8FZGqvsMxNwbGG` did not enter the
   simulator. The allocated worker's `wait-gcs-ready` init container
@@ -714,7 +714,7 @@ remain in force.
   for this submission was accepted. The head still reports Ray 2.57.0
   against locked 2.58.1. A separate read-only `ray-data` mount recovered
   the exact historical exports and trainer checkpoints. The original
-  packages predate semantic action admission. The [verified re-export](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#re-export-for-current-native-action-admission)
+  packages predate semantic action admission. The [verified re-export](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#re-export-for-current-native-action-admission)
   keeps the original tensors and adds the verified native mapping.
   The local current-lock rerun matched all 300 historical benchmark and
   confirmation outcomes and reached 46/50, 50/50 and 49/50 on the
@@ -733,12 +733,12 @@ remain in force.
   local wheels added only `lerobot-policy-wam` and `cosmo-small-wam`;
   existing package versions were unchanged. Git publication,
   installed-worker proof and model quality are separate open gates.
-- **Sequence:** the [Arena handoff follow-up](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#paired-arena-comparison-of-scripted-handoff-timing)
+- **Sequence:** the [Arena handoff follow-up](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#paired-arena-comparison-of-scripted-handoff-timing)
   completed the same 10/12 nominal and 2/2 recovery development layouts
   for fixed and settled timing. Settled timing shortened successful
   runs. The earlier paired loss remains, and learned sequence quality
   remains open.
-- **Corrective learning:** two [automated correction rounds](../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#act-correction-round-one--aggregated-student)
+- **Corrective learning:** two [automated correction rounds](../../../../../NexuLibrary/reports/robotics/so101/curriculum-controls.md#act-correction-round-one--aggregated-student)
   across seeds 17/42/73 already demonstrate student-visited suffixes,
   repeated aggregation and matched-budget evaluation. Fresh results
   were 142/150 corrected versus 136/150 IK-only on 50 shared layouts.
@@ -746,7 +746,7 @@ remain in force.
   and OpenXR runtime are unavailable.
 
 Receipts and checksums are in `qualification-follow-up` under the
-[NexuLibrary handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
+[NexuLibrary handoff evidence directory](../../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md).
 
 ## Reproduce the environment
 
