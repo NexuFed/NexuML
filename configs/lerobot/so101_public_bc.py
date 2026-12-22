@@ -1,11 +1,10 @@
 """Offline LeRobot SO-101 cloning: nexuml train --scenario-file this_file.py.
 
-Set NEXUML_SO101_DATA_ROOT to the staged pinned LeRobot snapshot and
-NEXUML_SO101_OUTPUT_ROOT to a new owned output directory. This is offline block
+Set data_root to the staged pinned LeRobot snapshot and output_root to a
+new run directory. This is offline block
 stacking, not the simulator-specific SO-101 joint-reach recipe.
 """
 
-import os
 from pathlib import Path
 
 from nexuml.core.types import (
@@ -27,19 +26,23 @@ from nexuml_library.layers.head.regression_head import LatentRegressionHead
 from nexuml_library.layers.loss.regression_loss import RegressionLoss
 
 
-def scenario() -> ScenarioSpec:
+def scenario(
+    *,
+    data_root: str | Path = "data/armnetbench_block_stack",
+    output_root: str | Path = "runs/so101-public-bc",
+) -> ScenarioSpec:
     """Declare a bounded state-to-command fit with episode-disjoint held-out data.
 
     Returns:
         An ordinary supervised GPU scenario, without a native policy contract.
 
     Raises:
-        ValueError: If output paths are relative or would modify the dataset.
+        ValueError: If the output root is inside the dataset.
     """
-    data = Path(os.environ["NEXUML_SO101_DATA_ROOT"])
-    output = Path(os.environ["NEXUML_SO101_OUTPUT_ROOT"])
-    if not data.is_absolute() or not output.is_absolute() or output.is_relative_to(data):
-        raise ValueError("use absolute data/output roots; outputs must not modify the dataset")
+    data = Path(data_root).resolve()
+    output = Path(output_root).resolve()
+    if output.is_relative_to(data):
+        raise ValueError("outputs must not modify the dataset")
     return ScenarioSpec(
         name="public-so101-block-stack-bc",
         data=DataSpec(

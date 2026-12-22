@@ -14,6 +14,7 @@ from nexuml.core.types import (
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
 )
+from nexuml.interaction.task_sampling import SceneTaskContract
 from .isaaclab_config import (
     IsaacBindings,
     IsaacTaskConfigSpec,
@@ -36,6 +37,9 @@ class IsaacLabEnvironment(EnvironmentDefinition):
     physics: str | None = "isaacsim_physx"
     presets: tuple[str, ...] = ()
     task_config: IsaacTaskConfigSpec | None = None
+    scene_tasks: SceneTaskContract | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     contract: InteractionContract
     bindings: IsaacBindings
     replay_view: (
@@ -60,6 +64,21 @@ class IsaacLabEnvironment(EnvironmentDefinition):
 
     @model_validator(mode="after")
     def _validate_profile(self):
+        if (tasks := self.scene_tasks) is not None:
+            field = self.contract.observations.get(tasks.observation)
+            if (
+                self.task_config is None
+                or self.arena_factory is not None
+                or self.contract.groups
+                or self.bindings.processing != "processed"
+                or field is None
+                or field.dtype != "float32"
+                or len(field.shape) != 1
+                or tasks.offset + len(tasks.choices) > field.shape[0]
+            ):
+                raise ValueError(
+                    "Scene tasks require an installed manager config and one-hot vector"
+                )
         if self.arena_factory is not None and (
             ":" in self.task
             or self.physics != "isaacsim_physx"
@@ -150,6 +169,7 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         for factory in (
             self.task_config,
             self.arena_factory,
+            self.bindings.action_mapping,
             self.bindings.direct_controls,
             self.bindings.verify_group_controls,
         ):
@@ -167,6 +187,9 @@ class IsaacLabEnvironment(EnvironmentDefinition):
 
     def describe(self) -> InteractionContract:
         return self.contract
+
+    def describe_scene_tasks(self) -> SceneTaskContract | None:
+        return self.scene_tasks
 
     def validate_local_fit(self) -> None:
         """Allow local simulation learning without viewer access.
@@ -281,6 +304,10 @@ class IsaacLabEnvironment(EnvironmentDefinition):
         if ray_train and collector_backend != "process":
             raise ValueError("Ray Train Viser requires one synchronous process collector per rank")
 
+    def validate_evaluation_spectator(self) -> None:
+        if self.arena_factory is not None:
+            raise ValueError("Isaac Arena composition does not support a live evaluation spectator")
+
     def _validate_direct_devices(
         self, training: ReinforcementLearningSpec, device: str | None, learner_index: int | None
     ) -> None:
@@ -355,6 +382,15 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                 raise ValueError(f"Isaac {viewer} playback requires single-agent PhysX state")
         elif viewer != "headless":
             raise ValueError(f"Isaac {viewer} playback is not qualified")
+
+    def validate_local_task_sequence(self, tasks: tuple[EnvironmentDefinition, ...]) -> None:
+        """Require one task for this job; the native app cannot restart between batches.
+
+        Raises:
+            ValueError: If collecting the sequence would require another native environment.
+        """
+        if len(tasks) != 1 or tasks[0] != self:
+            raise ValueError("Isaac direct collection requires one task per native job scope")
 
     def build(self, context: EnvironmentBuildContext) -> "EnvironmentRuntime":
         if self.arena_factory is not None and context.render_mode is not None:

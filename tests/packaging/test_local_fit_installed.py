@@ -16,8 +16,6 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_installed_library_fit_without_server_or_simulator(tmp_path, monkeypatch):
-    if "NEXUML_SO101_DATA" in os.environ:
-        pytest.fail("private SO-101 installed-wheel verification is no longer available")
     forbidden = {"fastapi", "uvicorn", "grpc", "isaacsim", "isaaclab", "omni", "pxr"}
 
     class BlockOptional(importlib.abc.MetaPathFinder):

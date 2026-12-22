@@ -2,6 +2,7 @@
 
 import inspect
 from collections.abc import Callable, Mapping
+from importlib import import_module
 from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import ConfigDict, Field, StrictInt, field_validator, model_validator
@@ -78,6 +79,7 @@ class IsaacTaskConfigSpec(FactorySpec):
         Raises:
             TypeError: If execution does not supply exactly one configuration.
         """
+        plan = runtime_kwargs.pop("scene_task_plan", None)
         if len(runtime_args) == 1 and not runtime_kwargs:
             cfg = runtime_args[0]
         elif not runtime_args and set(runtime_kwargs) == {"cfg"}:
@@ -86,8 +88,9 @@ class IsaacTaskConfigSpec(FactorySpec):
             raise TypeError("Isaac task customization requires exactly one config")
         fn = self.resolve()
         factory_target(fn, label=type(self).__name__)
-        _validate_signature(fn, self.kwargs)
-        result = fn(cfg, **self.kwargs)
+        kwargs = self.kwargs if plan is None else {**self.kwargs, "scene_task_plan": plan}
+        _validate_signature(fn, kwargs)
+        result = fn(cfg, **kwargs)
         return cfg if result is None else result
 
 
@@ -136,6 +139,7 @@ class IsaacBindings(SpecModel):
     direct_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    action_mapping: FactorySpec | None = Field(default=None, exclude_if=lambda value: value is None)
     verify_group_controls: FactorySpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -155,7 +159,13 @@ class IsaacBindings(SpecModel):
                 group.playback_options for group in self.groups.values()
             ):
                 raise ValueError("Native task reset options require single-agent playback")
-            if self.direct_controls or any(group.direct_controls for group in self.groups.values()):
+            if (
+                self.direct_controls
+                or self.action_mapping
+                or any(
+                    group.direct_controls or group.action_mapping for group in self.groups.values()
+                )
+            ):
                 raise ValueError(
                     "Procedural control verification requires a single-agent direct task"
                 )
@@ -165,9 +175,91 @@ class IsaacBindings(SpecModel):
             raise ValueError("Native bindings require observations or groups")
         if self.manager_action_term and (self.groups or self.direct_controls):
             raise ValueError("A manager action term requires single-agent manager bindings")
+        if self.action_mapping and (self.direct_controls or self.manager_action_term):
+            raise ValueError("A native mapping verifier owns all bound action terms")
         if any(group.manager_action_term for group in self.groups.values()):
             raise ValueError("A grouped binding cannot select a manager action term")
         return self
+
+    def verify_action_mapping(self, native, field) -> bool:
+        """Check custom native controls before any policy action.
+
+        Returns:
+            Whether the custom verifier checked the bound action.
+
+        Raises:
+            ValueError: If the runtime cannot confirm the declared mapping.
+        """
+        if self.action_mapping is None and field.mapping_id is None:
+            return False
+        if (
+            self.action_mapping is None
+            or field.mapping_id is None
+            or self.action_mapping.build(native) != field.mapping_id
+        ):
+            raise ValueError("Native action mapping differs from the declared contract")
+        return True
+
+    def verify_affine_controls(self, native, field) -> bool:
+        """Check the same declared Isaac manager controls in replay and Arena.
+
+        Returns:
+            Whether the action field declares a physical mapping to check.
+
+        Raises:
+            ValueError: If the instantiated action term differs from the contract.
+        """
+        physical = field.physical
+        if physical is None:
+            return False
+
+        import torch
+
+        manager = getattr(native, "action_manager", None)
+        name = self.manager_action_term
+        if name is not None and (manager is None or tuple(manager.active_terms) != (name,)):
+            raise ValueError("Native Isaac action terms differ from the declared binding")
+        if manager is None or len(manager.active_terms) != 1:
+            raise ValueError("Declared physical controls require a verifiable native action term")
+        term = manager.get_term(manager.active_terms[0])
+        descriptor = term.IO_descriptor
+        mdp = import_module("isaaclab.envs.mdp")
+        position = isinstance(term.cfg, mdp.JointPositionActionCfg)
+        if not (
+            (physical.control_mode == "effort" and isinstance(term.cfg, mdp.JointEffortActionCfg))
+            or (
+                physical.control_mode == "absolute_position"
+                and position
+                and not term.cfg.use_default_offset
+            )
+            or (
+                physical.control_mode == "relative_position"
+                and position
+                and term.cfg.use_default_offset
+            )
+        ):
+            raise ValueError("Native physical control mode differs from the declared contract")
+        implementation = (
+            mdp.JointEffortAction if physical.control_mode == "effort" else mdp.JointPositionAction
+        )
+        configured = term.cfg.class_type
+        if isinstance(configured, str):
+            configured = import_module("isaaclab.utils.string").string_to_callable(configured)
+        if type(term) is not implementation or configured is not implementation:
+            raise ValueError(
+                "Native Isaac action implementation/control mode differs from the policy"
+            )
+        scale, offset = torch.as_tensor(descriptor.scale), torch.as_tensor(descriptor.offset)
+        if (
+            tuple(descriptor.joint_names) != physical.joints
+            or not torch.allclose(scale, scale.new_tensor(physical.scale), rtol=0, atol=1e-6)
+            or not torch.allclose(
+                offset, offset.new_tensor(physical.offset or (0.0,)), rtol=0, atol=1e-6
+            )
+            or term.cfg.clip is not None
+        ):
+            raise ValueError("Native joint order/scale/offset/clipping differs from the policy")
+        return True
 
 
 class WebRTCSpec(SpecModel):

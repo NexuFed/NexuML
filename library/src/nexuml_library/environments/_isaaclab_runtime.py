@@ -76,8 +76,8 @@ def _runtime_viser(viewer, context):
         return viewer
     return (viewer or ViserSpec()).model_copy(
         update={
-            "purposes": ("train",),
-            "train_rank": 0,
+            "purposes": (context.purpose,),
+            "train_rank": 0 if context.purpose == "train" else None,
             "port": context.spectator_port,
             "bind_address": "127.0.0.1",
             "visible_env_indices": (0,),
@@ -384,7 +384,14 @@ def _create_environment(owner, definition, context):
         cfg.compute_final_obs = True
         physics_type = type(cfg.sim.physics)
         if definition.task_config is not None:
-            cfg = definition.task_config.build(cfg)
+            cfg = definition.task_config.build(
+                cfg,
+                **(
+                    {"scene_task_plan": context.scene_sampling.plan}
+                    if context.scene_sampling is not None
+                    else {}
+                ),
+            )
             cfg = resolve_presets(
                 cfg,
                 selected=(
@@ -401,6 +408,8 @@ def _create_environment(owner, definition, context):
         raise TypeError("Native customization must produce a manager/direct RL config")
     if owner._marl != bool(owner.contract.groups):
         raise ValueError("Native DirectMARL type and declared grouped contract must agree")
+    if context.scene_sampling is not None and not isinstance(cfg, native_envs.ManagerBasedRLEnvCfg):
+        raise ValueError("Native scene task sampling requires a manager-based environment")
     if (
         cfg.scene.num_envs != context.num_envs
         or torch.device(cfg.sim.device) != device
@@ -463,7 +472,6 @@ def _create_environment(owner, definition, context):
             viewer,
             context.num_envs,
             controls=owner.playback_controls,
-            kit=has_kit(),
         )
         owner._spectator_type = cfg.sim.visualizer_cfgs[0].class_type
     owner._context_class = import_module("isaaclab.sim").SimulationContext
@@ -580,6 +588,12 @@ class _IsaacLabRuntime:
         self._marl = False
         self._marl_boundary = None
         self._bindings = definition.bindings
+        self._scene_sampling = context.scene_sampling
+        if self._scene_sampling is not None and (
+            definition.scene_tasks is None
+            or definition.scene_tasks.choices != self._scene_sampling.plan.choices
+        ):
+            raise ValueError("Native task plan does not match the installed scene task choices")
         self._rendering = context.render_mode == "rgb_array"
         self._terminal_frame = None
         self._in_step = False
@@ -675,6 +689,8 @@ class _IsaacLabRuntime:
             if tuple(space.shape) != self._observation_fields[key].shape:
                 raise ValueError("Native Isaac observation dimensions/device contract mismatch")
         self._validate_sensors()
+        if self._bindings.verify_action_mapping(env, action_field):
+            return
         if self._bindings.direct_controls is not None:
             if not self._direct:
                 raise ValueError("Procedural control verification requires a native direct task")
@@ -687,71 +703,7 @@ class _IsaacLabRuntime:
                     "Native direct physical controls differ from the declared contract"
                 )
             return
-        self._validate_bound_controls()
-
-    @staticmethod
-    def _validate_action_implementation(term, implementation):
-        configured = term.cfg.class_type
-        if isinstance(configured, str):
-            configured = import_module("isaaclab.utils.string").string_to_callable(configured)
-        if type(term) is not implementation or configured is not implementation:
-            raise ValueError(
-                "Native Isaac action implementation/control mode differs from the policy"
-            )
-
-    def _validate_bound_controls(self):
-        field = self.contract.actions[self._bindings.action]
-        if field.mapping_id is not None:
-            raise ValueError("A non-affine control mapping needs a native task verifier")
-        physical = field.physical
-        if physical is None:
-            return
-        manager = getattr(self.native, "action_manager", None)
-        name = self._bindings.manager_action_term
-        if name is not None and (manager is None or tuple(manager.active_terms) != (name,)):
-            raise ValueError("Native Isaac action terms differ from the declared binding")
-        if manager is None or len(manager.active_terms) != 1:
-            raise ValueError("Declared physical controls require a verifiable native action term")
-        term = manager.get_term(manager.active_terms[0])
-        descriptor = term.IO_descriptor
-        mdp = import_module("isaaclab.envs.mdp")
-        position = isinstance(term.cfg, mdp.JointPositionActionCfg)
-        if not (
-            (physical.control_mode == "effort" and isinstance(term.cfg, mdp.JointEffortActionCfg))
-            or (
-                physical.control_mode == "absolute_position"
-                and position
-                and not term.cfg.use_default_offset
-            )
-            or (
-                physical.control_mode == "relative_position"
-                and position
-                and term.cfg.use_default_offset
-            )
-        ):
-            raise ValueError("Native physical control mode differs from the declared contract")
-        self._validate_action_implementation(
-            term,
-            mdp.JointEffortAction if physical.control_mode == "effort" else mdp.JointPositionAction,
-        )
-        scale, offset = torch.as_tensor(descriptor.scale), torch.as_tensor(descriptor.offset)
-        if (
-            tuple(descriptor.joint_names) != physical.joints
-            or not torch.allclose(
-                scale,
-                torch.tensor(physical.scale, device=scale.device, dtype=scale.dtype),
-                rtol=0,
-                atol=1e-6,
-            )
-            or not torch.allclose(
-                offset,
-                torch.tensor(physical.offset or (0.0,), device=offset.device, dtype=offset.dtype),
-                rtol=0,
-                atol=1e-6,
-            )
-            or term.cfg.clip is not None
-        ):
-            raise ValueError("Native joint order/scale/offset/clipping differs from the policy")
+        self._bindings.verify_affine_controls(env, action_field)
 
     def _validate_sensors(self):
         if any(
@@ -840,7 +792,10 @@ class _IsaacLabRuntime:
                 observations, _ = self.native.reset(
                     seed=seed, env_ids=reset.nonzero(as_tuple=False).flatten()
                 )
-            self._process_reset(self._state(observations), reset)
+            raw = self._state(observations)
+            if self._scene_sampling is not None:
+                self._scene_sampling.reset(raw, reset)
+            self._process_reset(raw, reset)
         if self._pending_reset is not None:
             self._pending_reset &= ~requested
         assert self._observation is not None
@@ -934,6 +889,8 @@ class _IsaacLabRuntime:
             raise ValueError("Native Isaac rewards must be finite")
         raw = self._state(observations)
         self._pending_reset = terminated | truncated
+        if self._scene_sampling is not None:
+            self._scene_sampling.step(raw, self._pending_reset)
         final = raw.clone()
         if self._pending_reset.any():
             if "final_obs" not in info:

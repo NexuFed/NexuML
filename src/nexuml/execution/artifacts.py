@@ -1,12 +1,38 @@
 """Requested exports reuse existing NexuML export functions and native results."""
 
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 
-def export_local_training(result: Any, requests: list[Any]) -> list[dict[str, str]]:
-    """Write one RL export after all ranks participate in checkpointing.
+def export_adapted_policy(
+    factory: Any, source: Any, output: Path, *, checkpoint: Path | None = None
+) -> Path:
+    """Export a checkpoint or fitted module through the recipe's policy adapter.
+
+    Returns:
+        The exported policy directory.
+
+    Raises:
+        TypeError: If the adapter builds something other than a compiled policy.
+    """
+    from nexuml.core.export import export_package
+    from nexuml.core.policy import CompiledPolicy
+
+    policy = factory.build(source)
+    if not isinstance(policy, CompiledPolicy):
+        raise TypeError("The checkpoint policy factory must return a CompiledPolicy")
+    return export_package(
+        policy,
+        output,
+        lightning_module=None if isinstance(source, Path) else source,
+        checkpoint_path=checkpoint,
+    )
+
+
+def export_local_training(result: Any, scenario: Any) -> list[dict[str, str]]:
+    """Write one export after the required ranks participate in checkpointing.
 
     Returns:
         Artifact references on the exporting rank, or none on non-owner ranks.
@@ -14,15 +40,28 @@ def export_local_training(result: Any, requests: list[Any]) -> list[dict[str, st
     from nexuml.training.reinforcement import NexuRLLightningModule
 
     module = result.lightning_module
-    if not isinstance(module, NexuRLLightningModule) or result.trainer.world_size == 1:
+    requests = scenario.exports
+    reinforcement = isinstance(module, NexuRLLightningModule)
+    if not (reinforcement or scenario.run_dir or scenario.checkpoint_policy):
         return export_requests(result, requests)
-    with TemporaryDirectory(prefix="nexuml-rl-export-") as directory:
+
+    trainer = result.trainer
+    if trainer.world_size == 1:
+        return export_requests(result, requests)
+    temp = (
+        TemporaryDirectory(prefix=".nexuml-export-", dir=scenario.run_dir)
+        if trainer.is_global_zero
+        else nullcontext()
+    )
+    with temp as directory:
         checkpoint = None
         if any(request.kind == "train_package" for request in requests):
-            checkpoint = str(Path(directory) / "checkpoint.ckpt")
-            result.trainer.save_checkpoint(checkpoint)
-        with module._rank_guard("export"):
-            if result.trainer.is_global_zero:
+            checkpoint = trainer.strategy.broadcast(
+                str(Path(directory) / "checkpoint.ckpt") if directory is not None else None
+            )
+            trainer.save_checkpoint(checkpoint)
+        with module._rank_guard("export") if reinforcement else nullcontext():
+            if trainer.is_global_zero:
                 return export_requests(result, requests, checkpoint)
     return []
 
@@ -41,13 +80,25 @@ def export_requests(
     for request in requests:
         output = Path(request.output or "exported_model")
         if request.kind == "train_package":
-            path = export_package(
-                source.policy if getattr(source, "policy", None) is not None else source.pipeline,
-                output,
-                lightning_module=source.lightning_module,
-                trainer=source.trainer if checkpoint is None else None,
-                checkpoint_path=checkpoint,
-            )
+            scenario = getattr(source.lightning_module, "scenario", None)
+            factory = getattr(scenario, "checkpoint_policy", None)
+            if factory is None:
+                path = export_package(
+                    source.policy
+                    if getattr(source, "policy", None) is not None
+                    else source.pipeline,
+                    output,
+                    lightning_module=source.lightning_module,
+                    trainer=source.trainer if checkpoint is None else None,
+                    checkpoint_path=checkpoint,
+                )
+            else:
+                path = export_adapted_policy(
+                    factory,
+                    source.lightning_module,
+                    output,
+                    checkpoint=Path(checkpoint) if checkpoint else None,
+                )
             paths = [file for file in path.rglob("*") if file.is_file()]
         elif request.kind == "safetensors":
             path = export_safetensors(

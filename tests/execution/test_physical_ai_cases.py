@@ -1548,7 +1548,7 @@ class PhysicalAICasesTest(unittest.TestCase):
         )
         self.assertEqual(config.policy_evaluation.episodes, 0)
         config.name = "unapproved-factory"
-        with self.assertRaisesRegex(self.g["Blocked"], "21 matrix"):
+        with self.assertRaisesRegex(self.g["Blocked"], "fixed matrix"):
             self.g["_prepare_recipe"](self.config, self.root, {})
         config.name = "cartpole-ppo"
         config.training = SimpleNamespace()

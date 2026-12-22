@@ -1,9 +1,8 @@
-"""Pinned private spectator construction; importing this module starts no native runtime."""
+"""Private spectator construction; importing this module starts no native runtime."""
 
 from contextlib import contextmanager
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, distribution
-from importlib.util import find_spec
+from importlib.metadata import distribution
 import atexit
 import json
 import os
@@ -39,32 +38,11 @@ _SOURCE_HASHES = {
         "isaaclab/managers/curriculum_manager.py": (
             "1957b936c18c93bb5073863afdcc7b06737645d1e8a04b00c1f8daf258c9bbd0"
         ),
-        "isaaclab/sim/simulation_context.py": (
-            "4878dabac6e761437717ca037a763886c448b90d705cae3d58dcef50bb992ded"
-        ),
-        "isaaclab_newton/physics/newton_manager.py": (
-            "20cf0270ad6074ec031edf4ccb1fb6543b55bd0924b18917ed5d629665cc65c6"
-        ),
-        "isaaclab_newton/physics/newton_manager_cfg.py": (
-            "bf3597578cefc80530dc973cc8fd35eb686aa8550665b138ee06acf85aba6831"
-        ),
-        "isaaclab_visualizers/newton/newton_visualization_markers.py": (
-            "5f602148f91f6c0057b5165d6870f8e2cf718ece0c2a9daed2a60898af0510a1"
-        ),
         "isaaclab_visualizers/viser/viser_visualizer.py": (
             "01899931ba1b58db548bd460cfa440d4bb3763c7ca0ab9cfeb8ce312c24578ae"
         ),
-        "isaaclab_visualizers/viser/viser_visualizer_cfg.py": (
-            "0174ce641bf7e03a28e7f097c06b2c47b99461b7d15040d7bbb4c88637cda3ab"
-        ),
-        "isaaclab_visualizers/newton_adapter.py": (
-            "3f50d2c1687dff0ebc3d8e03764b164f2d09ccb6574c6d25b6d343e059d9f3ec"
-        ),
     },
     "newton": {
-        "newton/_src/viewer/viewer.py": (
-            "9400c3f98a88708ff604821ffacd65d033fcf8c2925bd2aa51c1b6cdbe9de94a"
-        ),
         "newton/_src/viewer/viewer_viser.py": (
             "18f3b4d032f75393112e7a65d9fb0ad063133dbc586ba7fd022187dcd4db0008"
         ),
@@ -72,7 +50,6 @@ _SOURCE_HASHES = {
     "viser": {
         "viser/_viser.py": "377a13103970fadac1022408400e378b3c79c03a6cfcb494f21d2518cc2a7634",
         "viser/infra/_infra.py": "fbb1cd3c9983d9e636ad6574fc3532f7b39015e8968d4d32a94d76d387bab71f",
-        "viser/_gui_api.py": "31bfedabb159e23bd9cd878fe1deae7d3fe75dcb10d94634948526a25d9a8853",
         "viser/_client_autobuild.py": (
             "62f4668ca699edb261ad71b6d7cbf9bb82ff6c0971607b268977fc8e28c631ee"
         ),
@@ -80,45 +57,12 @@ _SOURCE_HASHES = {
 }
 
 
-_SIM_BUNDLE_VERSION = "6.2.0-rc.14+release.52805.02189a84.gl"
-_SIM_BUNDLE_INIT_SHA256 = "c6f9f064b9dd5a9fca8b52cb5c94484d0f334ff82ded06e525e6edc0196a3469"
-
-
-def _qualify_isaacsim():
-    try:
-        installed = distribution("isaacsim")
-    except PackageNotFoundError:
-        # The official container bundles the SDK without a pip distribution.
-        spec = find_spec("isaacsim")
-        if spec is None or spec.origin is None:
-            raise RuntimeError("Unqualified Isaac Sim SDK bundle") from None
-        origin = Path(spec.origin).resolve()
-        if origin.parts[-3:] != ("python_packages", "isaacsim", "__init__.py"):
-            raise RuntimeError("Unqualified Isaac Sim SDK bundle origin") from None
-        try:
-            version = (origin.parents[2] / "VERSION").read_text().strip()
-            digest = sha256(origin.read_bytes()).hexdigest()
-        except OSError as error:
-            raise RuntimeError("Unverifiable Isaac Sim SDK bundle") from error
-        if version != _SIM_BUNDLE_VERSION or digest != _SIM_BUNDLE_INIT_SHA256:
-            raise RuntimeError("Unqualified Isaac Sim SDK bundle identity") from None
-    else:
-        if installed.version != "6.2.0.0":
-            raise RuntimeError(f"Unqualified spectator distribution: isaacsim {installed.version}")
-
-
-def _qualify_installation(*, kit=True):
-    if kit:
-        _qualify_isaacsim()
-    for name, expected in (
-        ("isaaclab", "3.0.0"),
-        ("newton", "1.6.1"),
-        ("viser", "1.1.1"),
-    ):
+def _qualify_installation():
+    # Private scene/manager reads and server lifecycle must remain display-only and
+    # bounded (including frontend autobuild); re-audit these implementations on change.
+    for name, sources in _SOURCE_HASHES.items():
         installed = distribution(name)
-        if installed.version != expected:
-            raise RuntimeError(f"Unqualified spectator distribution: {name} {installed.version}")
-        for relative, digest in _SOURCE_HASHES.get(name, {}).items():
+        for relative, digest in sources.items():
             if (
                 sha256(Path(str(installed.locate_file(relative))).read_bytes()).hexdigest()
                 != digest
@@ -183,7 +127,7 @@ def _validate_configuration(cfg):
         raise ValueError("Spectator selection must not consume task RNG")
 
 
-def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
+def configure_spectator(cfg, spec, num_envs, *, controls=None):
     """Select only the qualified private native subtype before environment construction.
 
     Raises:
@@ -209,7 +153,7 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
     cfg.sim.default_visualizer_cfg = None
     cfg.sim.visualizer_cfgs = [
         ViserVisualizerCfg(
-            class_type=spectator_visualizer_type(controls=controls, kit=kit),
+            class_type=spectator_visualizer_type(controls=controls),
             bind_address=spec.bind_address,
             port=spec.port,
             share=False,
@@ -227,7 +171,7 @@ def configure_spectator(cfg, spec, num_envs, *, controls=None, kit=True):
     ]
 
 
-def spectator_visualizer_type(*, controls=None, kit=True):
+def spectator_visualizer_type(*, controls=None):
     """Return the qualified native subtype without changing vendor globals.
 
     Returns:
@@ -236,7 +180,7 @@ def spectator_visualizer_type(*, controls=None, kit=True):
     Raises:
         RuntimeError: If installed/runtime identities are not qualified.
     """
-    _qualify_installation(kit=kit)
+    _qualify_installation()
     from isaaclab_visualizers.viser.viser_visualizer import NewtonViewerViser, ViserVisualizer
     from isaaclab_visualizers.newton_adapter import apply_viewer_visible_worlds
     from isaaclab_visualizers.newton_adapter import resolve_visible_env_indices
@@ -564,7 +508,7 @@ def spectator_visualizer_type(*, controls=None, kit=True):
         def _create_viewer(self, record_to_viser, metadata=None):
             _validate_configuration(self.cfg)
             _check_signal_ownership()
-            _qualify_installation(kit=kit)
+            _qualify_installation()
             if record_to_viser is not None:
                 raise ValueError("Spectator native recording/static playback is unsupported")
             if self._viewer is not None:

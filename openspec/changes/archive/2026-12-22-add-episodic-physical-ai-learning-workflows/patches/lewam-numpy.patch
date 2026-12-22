@@ -1,0 +1,9 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -13,5 +13,5 @@
+ dependencies = [
+   "lerobot>=0.7,<0.8",
+-  "numpy>=2.0,<2.3",
++  "numpy>=2.0,<2.4",
+   "Pillow>=10.4",
+   "safetensors>=0.4",

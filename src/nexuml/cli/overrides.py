@@ -65,7 +65,7 @@ def apply_overrides(scenario: Any, overrides: list[str]) -> Any:
         The mutated *scenario* instance.
 
     Raises:
-        ValueError: If an override string is malformed or has an empty path segment.
+        ValueError: If an override is malformed or changes a frozen field.
         KeyError: If a path segment does not exist on the scenario.
     """
     if not overrides:
@@ -93,6 +93,14 @@ def apply_overrides(scenario: Any, overrides: list[str]) -> Any:
             raise KeyError(f"Override path not found: {key!r}") from exc
 
         attr = parts[-1]
+        for parent, part in [*parents, (obj, attr)]:
+            if isinstance(parent, BaseModel):
+                field = type(parent).model_fields.get(part)
+                if field is not None and field.frozen:
+                    raise ValueError(
+                        f"Field is frozen: {part!r}. Select a complete scenario instead."
+                    )
+
         new_value = _coerce_value(raw)
 
         if isinstance(obj, dict):

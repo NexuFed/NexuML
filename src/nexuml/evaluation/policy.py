@@ -6,8 +6,10 @@ from contextlib import contextmanager
 import hashlib
 import json
 import math
+from pathlib import Path
 import random
 import sys
+from typing import TypedDict
 
 import numpy as np
 import torch
@@ -27,6 +29,11 @@ from nexuml.core.types import (
     ScenarioSpec,
 )
 from nexuml.interaction.media import capture_rgb
+
+
+class _BenchmarkOptions(TypedDict, total=False):
+    spectator_port: int
+    artifact_sink: Callable[[Path, str], None]
 
 
 @contextmanager
@@ -129,7 +136,10 @@ def resolve_policy_evaluation(
     if scenario.interaction is None or scenario.policy is None:
         raise ValueError("Policy evaluation requires scenario.interaction and scenario.policy")
     if scenario.policy_evaluation is None:
-        raise ValueError("Evaluation requires scenario.policy_evaluation")
+        raise ValueError(
+            "Evaluation requires scenario.policy_evaluation; supply the matching "
+            "--scenario-file or a config with a positive episode budget."
+        )
     spec = PolicyEvaluationSpec.model_validate(lower_model(scenario.policy_evaluation))
     seed = spec.seed
     if seed is None and isinstance(scenario.training, ReinforcementLearningSpec):
@@ -144,8 +154,10 @@ def evaluate_policy(
     *,
     media_sink: Callable | None = None,
     episode_report_sink: Callable[[dict], None] | None = None,
+    artifact_sink: Callable[[Path, str], None] | None = None,
     frame_step: int = 0,
     provenance: dict | None = None,
+    spectator_port: int | None = None,
 ) -> dict[str, float]:
     """Evaluate the complete deployable mapping using a fresh environment.
 
@@ -156,6 +168,10 @@ def evaluate_policy(
         ValueError: If generic video is requested for a benchmark that owns its rollout.
     """
     definition, spec, seed = resolve_policy_evaluation(scenario)
+    if spectator_port is not None:
+        if not spec.episodes:
+            raise ValueError("--watch requires at least one evaluation episode")
+        definition.validate_evaluation_spectator()
     if spec.episodes == 0:
         return {}
     evaluation_context = {}
@@ -172,7 +188,12 @@ def evaluate_policy(
     if isinstance(definition, BenchmarkEnvironmentDefinition):
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
-        metrics, report = definition.run_benchmark(policy, spec)
+        options: _BenchmarkOptions = {}
+        if spectator_port is not None:
+            options["spectator_port"] = spectator_port
+        if artifact_sink is not None:
+            options["artifact_sink"] = artifact_sink
+        metrics, report = definition.run_benchmark(policy, spec, **options)
         if episode_report_sink is not None:
             episode_report_sink({**evaluation_context, **_report_provenance(provenance), **report})
         return metrics
@@ -187,6 +208,7 @@ def evaluate_policy(
         provenance=provenance,
         evaluation_context=evaluation_context,
         require_reward=isinstance(scenario.training, ReinforcementLearningSpec),
+        spectator_port=spectator_port,
     )
 
 
@@ -202,6 +224,7 @@ def _evaluate_episodes(
     provenance,
     evaluation_context,
     require_reward,
+    spectator_port,
 ) -> dict[str, float]:
     """Execute scalar episodes and bounded media independently of training.
 
@@ -217,7 +240,7 @@ def _evaluate_episodes(
     returns, lengths = [], []
     grouped_returns = {}
     successes = []
-    task_errors, violations = {}, {}
+    task_errors, trajectory_errors, violations = {}, {}, {}
     outcome_signature = None
     reward_signature = None
     terminated = truncated = 0
@@ -241,6 +264,7 @@ def _evaluate_episodes(
                     device=str(device),
                     num_envs=1,
                     render_mode="rgb_array" if spec.video.enabled else None,
+                    spectator_port=spectator_port,
                 )
             )
             _validate_evaluation_contract(policy.contract, runtime.contract)
@@ -294,6 +318,8 @@ def _evaluate_episodes(
                 }
                 episode_success = False
                 episode_errors = {}
+                error_sums = {}
+                episode_counts = {}
                 trace = (
                     deque(maxlen=trace_limit)
                     if episode_report_sink is not None and failure_trace is None
@@ -399,9 +425,12 @@ def _evaluate_episodes(
                                 "Task outcomes require finite nonnegative scalar metrics"
                             )
                         if name in counters:
-                            violations[name] = violations.get(name, 0.0) + float(value.item())
+                            episode_counts[name] = episode_counts.get(name, 0.0) + float(
+                                value.item()
+                            )
                         else:
                             episode_errors[name] = float(value.item())
+                            error_sums[name] = error_sums.get(name, 0.0) + episode_errors[name]
                     if reward is not None:
                         total += float(reward.item())
                     steps += 1
@@ -436,6 +465,9 @@ def _evaluate_episodes(
                     ):
                         grouped_returns.setdefault((group, agent), []).append(float(value))
                 lengths.append(steps)
+                means = {name: value / steps for name, value in error_sums.items()}
+                for name, count in episode_counts.items():
+                    violations[name] = violations.get(name, 0.0) + count
                 if episode_report_sink is not None:
                     episode_rows.append(
                         {
@@ -445,6 +477,8 @@ def _evaluate_episodes(
                             "return": total if reward_signature else None,
                             "task_success": episode_success if outcome_signature[0] else None,
                             "task_errors": episode_errors,
+                            "mean_task_errors": means,
+                            "task_counts": episode_counts,
                             "termination_reason": (
                                 "native_terminated"
                                 if term
@@ -466,6 +500,7 @@ def _evaluate_episodes(
                     successes.append(episode_success)
                 for name, value in episode_errors.items():
                     task_errors.setdefault(name, []).append(value)
+                    trajectory_errors.setdefault(name, []).append(means[name])
         finally:
             primary = sys.exception()
             if runtime is not None:
@@ -494,6 +529,8 @@ def _evaluate_episodes(
         metrics[f"eval/rl/{group}/{agent}/return_mean"] = sum(values) / len(values)
     for name, values in task_errors.items():
         metrics[f"eval/rl/final_{name}_mean"] = sum(values) / len(values)
+        # Give each reset equal weight even when failures shorten a rollout.
+        metrics[f"eval/rl/trajectory_{name}_mean"] = sum(trajectory_errors[name]) / len(values)
     for name, value in violations.items():
         key = f"eval/rl/{name}"
         if key in metrics:
@@ -551,4 +588,9 @@ def _report_provenance(provenance: dict | None) -> dict:
             checkpoint.get("sha256") if isinstance(checkpoint, Mapping) else None
         ),
         "source_training_frames": source.get("source_training_frames"),
+        **{
+            key: source[key]
+            for key in ("source_mlflow_run_id", "source_package_sha256")
+            if source.get(key) is not None
+        },
     }

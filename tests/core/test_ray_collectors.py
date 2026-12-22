@@ -313,8 +313,8 @@ def test_ray_factories_copied_policy_sync_and_iterator_exhaustion(
 @pytest.mark.requires_optional("torchrl")
 @pytest.mark.requires_optional("gymnasium")
 def test_ray_collector_placement_on_borrowed_cluster(local_ray, monkeypatch):
+    from ray._private.gcs_utils import ActorTableData
     from ray._private.state import state
-    from ray.core.generated.gcs_pb2 import ActorTableData  # ty: ignore[import-not-found]
     from tensordict.nn import TensorDictModule
 
     existing = local_ray.get_runtime_context().gcs_address
@@ -869,6 +869,10 @@ def test_ray_placement_never_falls_back_to_local(
     import ray
     from ray._private import services
 
+    from nexuml.reinforcement import ray_collector
+
+    # Exercise placement after version admission; the real guard has its own test.
+    monkeypatch.setattr(ray_collector, "version", lambda name: "0.14.0")
     monkeypatch.delenv("RAY_ADDRESS", raising=False)
     if env_address is not None:
         monkeypatch.setenv("RAY_ADDRESS", env_address)

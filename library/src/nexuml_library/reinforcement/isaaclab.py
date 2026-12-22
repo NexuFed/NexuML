@@ -1,6 +1,6 @@
-"""Shared PPO composition for a single native Isaac Lab GPU batch."""
+"""Compose a single native Isaac Lab GPU batch with an explicit learner."""
 
-from nexuml.core.components import EnvironmentDefinition
+from nexuml.core.components import EnvironmentDefinition, RLAlgorithmDefinition
 from nexuml.core.types import (
     CollectorSpec,
     InteractionSpec,
@@ -13,8 +13,6 @@ from nexuml.core.types import (
     TensorBoardSpec,
 )
 
-from .algorithms.ppo import PPO
-
 
 def isaac_ppo(
     name: str,
@@ -25,12 +23,12 @@ def isaac_ppo(
     *,
     pipeline: PipelineSpec,
     policy: PolicySpec,
-    algorithm: PPO,
+    algorithm: RLAlgorithmDefinition,
 ) -> ScenarioSpec:
-    """Compose PPO with a direct GPU collector sized for the native batch.
+    """Compose a learner with a direct GPU collector sized for the native batch.
 
     Returns:
-        The scenario with the supplied actor, action interpretation and PPO settings.
+        The scenario with the supplied actor, action interpretation and learner settings.
     """
     return ScenarioSpec(
         name=name,

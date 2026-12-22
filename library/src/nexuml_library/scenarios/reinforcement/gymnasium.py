@@ -12,7 +12,35 @@ from nexuml.core.types import (
 from nexuml_library.action_adapters.adapters import GaussianActionAdapter, CategoricalActionAdapter
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.reinforcement.algorithms.ppo import PPO
+from nexuml_library.reinforcement.algorithms.sac import SAC
+from nexuml_library.reinforcement.algorithms.td3 import TD3
 from nexuml_library.reinforcement.policies import continuous_policy_mlp, discrete_policy_mlp
+
+
+@scenario("pendulum-sac")
+def pendulum_sac(total_frames=50_000, frames_per_batch=64) -> ScenarioSpec:
+    """Train a stochastic actor with one entropy and twin-Q update per frame.
+
+    Returns:
+        The direct Pendulum SAC scenario.
+    """
+    spec = pendulum_ppo(total_frames, frames_per_batch)
+    spec.name = "pendulum-sac"
+    spec.training.algorithm = SAC(updates_per_batch=frames_per_batch)
+    return spec
+
+
+@scenario("pendulum-td3")
+def pendulum_td3(total_frames=50_000, frames_per_batch=64) -> ScenarioSpec:
+    """Train the bounded Pendulum actor with one critic update per collected frame.
+
+    Returns:
+        The direct Pendulum TD3 scenario.
+    """
+    spec = pendulum_ppo(total_frames, frames_per_batch)
+    spec.name = "pendulum-td3"
+    spec.training.algorithm = TD3(updates_per_batch=frames_per_batch)
+    return spec
 
 
 @scenario("pendulum-ppo")

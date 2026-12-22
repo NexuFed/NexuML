@@ -429,7 +429,10 @@ def test_uid_checked_cancel_waits_for_foreground_deletion(tmp_path, monkeypatch)
         "cancel", value.execution, {"reference": reference.model_dump()}, DiscoveryBudget()
     )
     assert result["status"] == "cancelled" and len(reads) == 3
-    assert len(deletes) == 1 and deletes[0][1]["body"] == {
+    assert len(deletes) == 1
+    with client.ApiClient() as api:
+        body = api.sanitize_for_serialization(deletes[0][1]["body"])
+    assert body == {
         "preconditions": {"uid": "owned"},
         "propagationPolicy": "Foreground",
     }
@@ -462,7 +465,10 @@ def test_s3_handoff_uses_conditional_put(tmp_path, monkeypatch):
     [("Job", "job.yaml"), ("RayJob", "ray-job.yaml"), ("PyTorchJob", "pytorch-job.yaml")],
 )
 def test_documented_template_api_handoff_and_exact_dry_run(tmp_path, monkeypatch, mode, filename):
+    from urllib.parse import urlsplit
+
     from ruamel.yaml import YAML
+    from urllib3 import HTTPResponse
 
     path = (
         Path(__file__).resolve().parents[2]
@@ -472,17 +478,24 @@ def test_documented_template_api_handoff_and_exact_dry_run(tmp_path, monkeypatch
     value = scenario(tmp_path, mode, YAML(typ="safe").load(path))
     plan = template_plan(value)
     assert plan["manifest"]["apiVersion"] == value.execution.api_version
-    fake_api(monkeypatch)
-    monkeypatch.setattr(native, "_access", lambda *args: True)
+    api = client.ApiClient()
+    monkeypatch.setattr(native, "_client", lambda execution, budget: (api, "selected"))
     monkeypatch.setattr(native, "_check_quota", lambda *args: [])
     calls = []
-    monkeypatch.setattr(
-        native,
-        "_create",
-        lambda api, execution, manifest, budget, **options: calls.append((manifest, options)),
-    )
+
+    def request(method, url, *, body, **kwargs):
+        parsed = urlsplit(url)
+        calls.append((method, parsed.path, parsed.query, json.loads(body)))
+        return HTTPResponse(
+            status=201, body=body.encode(), headers={"Content-Type": "application/json"}
+        )
+
+    monkeypatch.setattr(api.rest_client.pool_manager, "request", request)
     native._native("preflight", value.execution, {"manifest": plan["manifest"]}, DiscoveryBudget())
-    assert calls == [(plan["manifest"], {"dry_run": True})]
+    review, create = calls
+    assert review[3]["spec"]["resourceAttributes"]["resource"] == value.execution.plural
+    target = f"/apis/{value.execution.api_version}/namespaces/default/{value.execution.plural}"
+    assert create == ("POST", target, "dryRun=All", plan["manifest"])
 
 
 def test_denied_create_and_unsafe_entrypoint_do_not_submit(tmp_path, monkeypatch):

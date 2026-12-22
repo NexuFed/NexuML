@@ -16,12 +16,15 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.torch_adapter import nn_module
 from nexuml.core.types import (
     ActionChunkSpec,
+    FactorySpec,
     LayerSpec,
     PipelineSpec,
+    PolicyEvaluationSpec,
     PolicySpec,
     SensorProcessingContract,
     TensorFieldContract,
 )
+from nexuml.evaluation.policy import evaluate_policy
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.evaluation import arena
 from nexuml_library.evaluation.arena import ArenaPolicy, run_arena_condition
@@ -61,6 +64,84 @@ def test_arena_bridge_decodes_the_synthetic_policy_without_remapping(sample):
     action = adapter.get_action(native(2), {"policy": observations})
     assert action.shape == (2, 5)
     assert torch.equal(action, expected)
+    assert len(adapter.action_ms) == 1 and adapter.action_ms[0] >= 0
+
+
+def test_arena_watch_rejects_conflicting_outputs_before_native_launch(sample):
+    policy, contract, bindings = sample
+    scenario = physical_ppo()
+    suite = arena.ArenaBenchmarkEnvironment(
+        suite="synthetic",
+        revision="1",
+        contract=contract,
+        bindings=bindings,
+        factory=FactorySpec.from_factory(native),
+        conditions={"start": 13},
+    )
+    scenario.interaction.evaluation_environment = suite.model_copy(update={"kit_viewer": True})
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    with pytest.raises(ValueError, match="Kit viewer"):
+        evaluate_policy(policy, scenario, spectator_port=8081)
+    scenario.interaction.evaluation_environment = suite
+    scenario.policy_evaluation.video.enabled = True
+    with pytest.raises(ValueError, match="generic replay video"):
+        evaluate_policy(policy, scenario, spectator_port=8081)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "suite=benchmark",
+        "revision=2",
+        'conditions={"other":32}',
+        "conditions.development-13=32",
+        "factory.kwargs.perturbation=control",
+    ],
+)
+def test_cli_cannot_override_arena_suite_identity(sample, tmp_path, override):
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+    from nexuml.core.export import export_package
+
+    policy, contract, bindings = sample
+    scenario = physical_ppo()
+    scenario.interaction.evaluation_environment = arena.ArenaBenchmarkEnvironment(
+        suite="development",
+        revision="1",
+        contract=contract,
+        bindings=bindings,
+        factory=FactorySpec.from_factory(native),
+        conditions={"development-13": 13},
+    )
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    config = tmp_path / "score.yaml"
+    config.write_text(ResolvedConfig.from_scenario(scenario).to_yaml())
+    package = export_package(policy, tmp_path / "policy")
+    result = CliRunner().invoke(
+        app,
+        [
+            "evaluate",
+            str(package),
+            "--config",
+            str(config),
+            "-O",
+            f"interaction.evaluation_environment.{override}",
+        ],
+    )
+    assert result.exit_code != 0 and "Field is frozen" in result.output
+
+
+def test_arena_suite_timing_and_uncertainty():
+    rows = [{"success": i < 45, "episode_length": 2} for i in range(50)]
+    metrics = arena._suite_metrics(rows, list(reversed(range(1, 101))), 4)
+    assert metrics["eval/rl/steps_per_second"] == 25
+    assert metrics["eval/rl/action_p95_ms"] == 95
+    assert metrics["eval/rl/action_p99_ms"] == 99
+    assert metrics["eval/rl/success_wilson95_low"] == pytest.approx(0.7864, abs=1e-4)
+    assert metrics["eval/rl/success_wilson95_high"] == pytest.approx(0.9565, abs=1e-4)
+    assert arena._suite_metrics(rows[-3:], [1], 1)["eval/rl/success_wilson95_low"] == 0
+    assert arena._suite_metrics(rows[:3], [1], 1)["eval/rl/success_wilson95_high"] == 1
 
 
 @pytest.mark.parametrize("mismatch", ["joints", "mode", "period", "processing", "observation"])
@@ -209,7 +290,134 @@ def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample
     step((1, 2), (0.5, 0.75))
 
 
-def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_pins(monkeypatch):
+def _goal_policy(sample, *, horizon=2, **schedule):
+    _, contract, _ = sample
+    contract = contract.model_copy(
+        update={
+            "observations": {"goal": TensorFieldContract(shape=(horizon * 5,), dtype="float32")}
+        }
+    )
+    spec = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="chunk"),
+        action_chunk=ActionChunkSpec(
+            output_key="chunk", horizon=horizon, replan_on_change="goal", **schedule
+        ),
+    )
+    stages = PipelineSpec(
+        stages={
+            "model": [
+                LayerSpec(
+                    component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(horizon, 5)),
+                    keys_in=["goal"],
+                    keys_out=["chunk"],
+                )
+            ]
+        }
+    )
+    config = ResolvedConfig.from_scenario(physical_ppo()).model_copy(
+        update={"pipeline": stages, "policy": spec}
+    )
+    pipeline = compile_pipeline(
+        stages, context=compile_context_from_interaction(contract), resolved_config=config
+    )
+    return CompiledPolicy.from_pipeline(pipeline, contract).eval()
+
+
+def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
+    policy = _goal_policy(sample, replan_stride=2)
+    goal = torch.zeros(2, 10)
+    goal[:, 5:] = 0.5
+    obs = TensorDict({"goal": goal}, batch_size=(2,))
+    _, state = policy.step(obs, policy.initialize_state((2,)))
+    goal[1, 0] = 0.75
+    actions, updated = policy.step(obs, state)
+    assert actions["action"][:, 0].tolist() == [0.5, 0.75]
+    assert updated["cursor"].tolist() == [2, 1]
+    assert state["context"][1, 0] == 0
+
+
+def test_chunk_overlap_excludes_discrete_tail_and_clears_on_reset_or_context_change(sample):
+    with pytest.raises(ValueError, match="full stride"):
+        _goal_policy(sample, replan_stride=2, blend_prefix=4)
+    with pytest.raises(ValueError, match="prefix within"):
+        _goal_policy(sample, replan_stride=1, blend_prefix=6)
+    policy = _goal_policy(sample, replan_stride=1, blend_prefix=4)
+    goal = torch.zeros(3, 10)
+    goal[:, 5:] = 0.5
+    obs = TensorDict({"goal": goal}, batch_size=(3,))
+    first, state = policy.step(obs, policy.initialize_state((3,)))
+    assert not first["action"].any()
+    reset = policy.reset_state(state, torch.tensor([False, True, False]))
+    goal[2, :5] = 0.75
+    second, _ = policy.step(obs, reset)
+    assert second["action"].tolist() == [[0.25] * 4 + [0.0], [0.0] * 5, [0.75] * 5]
+    assert state["has_overlap"].all()
+
+
+@pytest.mark.parametrize("horizon", [1, 2])
+def test_slow_absolute_reference_is_held_for_fast_ticks_and_expires(sample, horizon):
+    source, contract, bindings = sample
+    reference_ms, controller_ms = 40, 10
+    field = contract.actions["action"].model_copy(update={"rate_hz": 1000 / reference_ms})
+    contract = contract.model_copy(
+        update={"actions": {"action": field}, "control_period_s": reference_ms / 1000}
+    )
+    policy = _goal_policy((source, contract, bindings), horizon=horizon, replan_stride=horizon)
+    bindings = bindings.model_copy(update={"observations": {"goal": ("policy",)}})
+    reference = ArenaPolicy(policy, policy.contract, bindings, deterministic=True)
+    native_reference = native(period=reference_ms / 1000)
+    wrong_field = field.model_copy(update={"mapping_id": "relative-target"})
+    with pytest.raises(ValueError, match="action"):
+        ArenaPolicy(
+            policy,
+            policy.contract.model_copy(update={"actions": {"action": wrong_field}}),
+            bindings,
+            deterministic=True,
+        )
+
+    commands = []
+    target = None
+
+    def publish(observed_at, first, second):
+        nonlocal target
+        goal = torch.tensor([[first] * 5 + [second] * (5 * (horizon - 1))])
+        target = (observed_at, reference.get_action(native_reference, {"policy": goal}))
+
+    def control(now):
+        # The deterministic controller holds one absolute setpoint. Its deadline
+        # starts at observation time, so late inference cannot refresh an old input.
+        if target is None:
+            raise ValueError("Missing controller reference")
+        observed_at, command = target
+        if not 0 <= now - observed_at < reference_ms:
+            raise ValueError("Stale controller reference")
+        commands.append((now, command[0, 0].item()))
+
+    publish(0, 0.25, 0.5)
+    for now in range(0, reference_ms, controller_ms):
+        control(now)
+    publish(40, 0.25, 0.5)
+    for now in range(40, 80, controller_ms):
+        control(now)
+    assert commands == [(now, 0.25) for now in range(0, 40, 10)] + [
+        (now, 0.5 if horizon == 2 else 0.25) for now in range(40, 80, 10)
+    ]
+    assert len(reference.action_ms) == 2
+    publish(70, 0.75, 0.875)
+    with pytest.raises(ValueError, match="Stale"):
+        control(110)
+    assert len(commands) == 8
+
+    reference.reset()
+    target = None
+    with pytest.raises(ValueError, match="Missing"):
+        control(120)
+    publish(120, 0.75, 0.875)
+    control(120)
+    assert commands[-1] == (120, 0.75)
+
+
+def test_runtime_identity_records_versions_without_admission_or_optional_curobo(monkeypatch):
     versions = {
         "isaaclab-arena": "0.4.1",
         "isaaclab": "3.0.2",
@@ -218,19 +426,24 @@ def test_runtime_admission_allows_compatible_minor_series_without_exact_commit_p
     }
     monkeypatch.setattr(arena, "version", versions.__getitem__)
     monkeypatch.setattr(arena, "_source_revision", lambda p: "git-id" if p == "isaaclab" else None)
-    monkeypatch.setattr(arena, "find_spec", lambda _: object())
     assert arena._runtime_identity() == {
         "arena": {"version": "0.4.1", "revision": None},
         "isaac_lab": {"version": "3.0.2", "revision": "git-id"},
         "curobo": {"version": "0.9.0", "revision": None},
         "isaac_sim": {"version": "6.2.1.0", "revision": None},
     }
-    monkeypatch.setattr(arena, "find_spec", lambda _: None)
-    with pytest.raises(RuntimeError, match="no curobo import package"):
-        arena._runtime_identity()
     versions["isaaclab"] = "2.3.0"
-    with pytest.raises(RuntimeError, match="requires Isaac Lab 3.0"):
-        arena._runtime_identity()
+
+    def optional_version(package):
+        if package in ("nvidia-curobo", "isaacsim"):
+            raise arena.PackageNotFoundError(package)
+        return versions[package]
+
+    monkeypatch.setattr(arena, "version", optional_version)
+    identity = arena._runtime_identity()
+    assert identity["isaac_lab"]["version"] == "2.3.0"
+    assert identity["curobo"] == {"version": None, "revision": None}
+    assert identity["isaac_sim"] == {"version": None, "revision": None}
 
 
 @pytest.mark.parametrize("records", ["valid", "duplicate", "unknown_success", "missing"])

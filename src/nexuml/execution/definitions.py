@@ -40,8 +40,14 @@ class LocalExecution(ExecutionBackendDefinition):
                 trainer_checkpoint=Path(checkpoint) if checkpoint is not None else None,
                 supplied=scenario if kwargs.get("evaluation_inputs", True) else None,
                 scenario_file=kwargs.get("evaluation_scenario_file"),
+                spectator_port=kwargs.get("spectator_port"),
                 device=kwargs.get("device"),
                 override=list(kwargs.get("overrides", ())),
+                **{
+                    key: kwargs[key]
+                    for key in ("handoff_parameters", "handoff_run_dir")
+                    if kwargs.get(key) is not None
+                },
             )
         if operation == "export":
             from nexuml.cli.main import _export_local
@@ -79,7 +85,7 @@ class LocalExecution(ExecutionBackendDefinition):
                 if session.scenario.exports:
                     from nexuml.execution.artifacts import export_local_training
 
-                    result.artifacts.extend(export_local_training(result, session.scenario.exports))
+                    result.artifacts.extend(export_local_training(result, session.scenario))
                 if on_completed is not None:
                     on_completed(result)
                 return result
@@ -211,6 +217,10 @@ class RayJobsSDKExecution(ExecutionBackendDefinition):
 
         argv = _ray_job_argv("<remote-config>", **kwargs)
         if isinstance(self.inner, RayClusterExecution):
+            if kwargs.get("run_dir") is not None or scenario.run_dir:
+                raise ValueError(
+                    "--run-dir requires a local training process on the Ray Jobs worker"
+                )
             if argv[0] != "train":
                 raise ValueError("Ray Jobs inner Ray Train supports training only")
             if self.entrypoint_num_gpus:
@@ -331,6 +341,8 @@ class RayClusterExecution(ExecutionBackendDefinition):
         from nexuml.execution.semantics import ensure_distributed_semantics, preflight_rl_training
         from nexuml.core.types import ReinforcementLearningSpec, StrategySpec
 
+        if scenario.run_dir is not None:
+            raise ValueError("--run-dir requires local training on the execution worker")
         training = scenario.training
         if isinstance(training, ReinforcementLearningSpec):
             if not isinstance(self.workers, int):

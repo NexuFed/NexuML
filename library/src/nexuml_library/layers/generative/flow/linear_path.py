@@ -12,11 +12,12 @@ from nexuml.core.components import LayerBuildContext, LayerDefinition
 from nexuml.core.discovery import layer
 
 
-def _linear_path(
+def linear_path(
     x0: torch.Tensor,
     x1: torch.Tensor,
     t: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return the interpolated sample and velocity from noise to target."""
     t = t.reshape(t.shape[0], *([1] * (x1.ndim - 1)))
     return (1.0 - t) * x0 + t * x1, x1 - x0
 
@@ -49,7 +50,7 @@ class _LinearFlowPathRuntime(PipelineLayer):
         x1 = cast(torch.Tensor, x[keys_in[0]])
         x0 = torch.randn_like(x1)
         t = torch.rand((x1.shape[0], 1), device=x1.device, dtype=x1.dtype)
-        xt, target_velocity = _linear_path(x0, x1, t)
+        xt, target_velocity = linear_path(x0, x1, t)
 
         x[self.keys_out[0]] = xt
         x[self.keys_out[1]] = t

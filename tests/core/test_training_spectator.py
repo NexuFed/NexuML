@@ -32,6 +32,10 @@ def test_isaac_launch_viewer_uses_only_rank_zero_and_never_changes_definition(mo
     assert not env.build(EnvironmentBuildContext("train"))
     assert env.build(EnvironmentBuildContext("train", spectator_port=8081))
     assert not env.build(EnvironmentBuildContext("train", worker_rank=1, spectator_port=8081))
+    assert not env.build(EnvironmentBuildContext("eval"))
+    assert env.build(EnvironmentBuildContext("eval", spectator_port=8081))
+    assert selected[-1].bind_address == "127.0.0.1"
+    assert selected[-1].train_rank is None and not selected[-1].playback_controls
     assert env.viewer is None
     assert selected[1].port == 8081
     assert selected[1].visible_env_indices == (0,)

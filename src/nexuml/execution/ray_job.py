@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
@@ -92,6 +93,11 @@ def _ray_job_argv(
     export_kind: str = "train_package",
     playback: dict[str, Any] | None = None,
     spectator_port: int | None = None,
+    run_dir: str | Path | None = None,
+    worker_recipe: str | None = None,
+    parameters: Sequence[str] = (),
+    fetch_missing: bool = False,
+    max_epochs: int | None = None,
     **_kwargs: Any,
 ) -> list[str]:
     """Validate operation inputs without reading worker paths and build literal CLI argv.
@@ -104,12 +110,20 @@ def _ray_job_argv(
     """
     if operation not in {"train", "evaluate", "export", "play"}:
         raise ValueError("ray-jobs-sdk operation must be train, evaluate, export or play")
+    if run_dir is not None and (operation != "train" or not Path(run_dir).is_absolute()):
+        raise ValueError("Named Ray Jobs training requires an absolute --run-dir on the worker")
+    if worker_recipe is not None and operation != "train":
+        raise ValueError("Worker recipe construction is available for training")
+    if (parameters or fetch_missing or max_epochs is not None) and worker_recipe is None:
+        raise ValueError("Ray Jobs recipe arguments require a staged worker recipe")
     if playback is not None and operation != "play":
         raise ValueError(f"{operation} does not accept playback")
     if spectator_port is not None and (
-        operation != "train" or type(spectator_port) is not int or not 1 <= spectator_port <= 64535
+        operation not in ("train", "evaluate")
+        or type(spectator_port) is not int
+        or not 1 <= spectator_port <= 64535
     ):
-        raise ValueError("Training Viser requires a port from 1 to 64535 and operation=train")
+        raise ValueError("Viser requires a port from 1 to 64535 and operation=train or evaluate")
     if export_kind != "train_package":
         raise ValueError("Ray Jobs SDK checkpoint export supports complete train_package only")
     inputs = {
@@ -155,7 +169,7 @@ def _ray_job_argv(
                 raise ValueError(f"{name} must be a nonempty argument without NUL bytes")
     if isinstance(overrides, str) or not isinstance(overrides, (list, tuple)):
         raise ValueError("overrides must be a sequence of literal -O arguments")
-    if overrides and operation != "evaluate":
+    if overrides and operation != "evaluate" and worker_recipe is None:
         raise ValueError(f"{operation} does not accept overrides; use the resolved scenario")
     if any(
         not isinstance(value, str) or not value.strip() or "\x00" in value for value in overrides
@@ -178,6 +192,8 @@ def _ray_job_argv(
             if _kwargs.keys() - {"review"}:
                 raise ValueError("play accepts only fixed inputs and playback options")
             return argv + _playback_argv(playback)
+        if spectator_port is not None:
+            argv += ["--watch", str(spectator_port)]
         for value in overrides:
             argv += ["-O", value]
         return argv
@@ -193,7 +209,21 @@ def _ray_job_argv(
             "--output",
             str(output),
         ]
-    argv = ["train", "--config", config_path]
+    argv = (
+        ["train", "--scenario-file", worker_recipe]
+        if worker_recipe is not None
+        else ["train", "--config", config_path]
+    )
+    for value in parameters:
+        argv += ["--param", value]
+    for value in overrides:
+        argv += ["-O", value]
+    if fetch_missing:
+        argv += ["--fetch-missing"]
+    if max_epochs is not None:
+        argv += ["--max-epochs", str(max_epochs)]
+    if run_dir is not None:
+        argv += ["--run-dir", str(run_dir)]
     if trainer_checkpoint is not None:
         argv += ["--trainer-checkpoint", str(trainer_checkpoint)]
     if spectator_port is not None:
@@ -294,7 +324,7 @@ def _submit_ray_job(
         ValueError: If execution or command inputs are invalid.
         RuntimeError: If the optional Jobs SDK is unavailable.
     """
-    from nexuml.execution._ray_job_inputs import stage_job_inputs
+    from nexuml.execution._ray_job_inputs import _SCENARIO_ROOT, stage_job_inputs
     from nexuml.execution.definitions import RayClusterExecution, RayJobsSDKExecution
 
     if not isinstance(scenario.execution, RayJobsSDKExecution):
@@ -339,6 +369,13 @@ def _submit_ray_job(
         inner = inner.model_copy(update={"target": target})
     remote = scenario.model_copy(update={"execution": inner})
     with TemporaryDirectory(prefix="nexuml-ray-inputs-") as directory:
+        if kwargs.get("worker_recipe") is not None:
+            from nexuml.core.serialization import lower_component
+
+            if scenario_file is None or argv[2] != scenario_file.name:
+                raise ValueError("Ray Jobs worker recipe must select the staged scenario file")
+            argv[2] = str(Path(_SCENARIO_ROOT) / scenario_file.name)
+            argv += ["-O", f"execution={json.dumps(lower_component(inner))}"]
         remote = stage_job_inputs(
             Path(directory),
             remote,
@@ -370,7 +407,8 @@ def _remote_entrypoint(
 ) -> str:
     from nexuml.core.config import ResolvedConfig
 
-    config = ResolvedConfig.from_scenario(scenario).to_yaml()
+    uses_config = argv[1] != "--scenario-file"
+    config = ResolvedConfig.from_scenario(scenario).to_yaml() if uses_config else ""
     config_index = 3 if argv[0] in {"evaluate", "play"} else 2
     bootstrap = "\n".join(
         [
@@ -387,15 +425,21 @@ def _remote_entrypoint(
             "signal.signal(signal.SIGINT, on_stop)",
             "with TemporaryDirectory(prefix='nexuml-ray-job-') as directory:",
             "    config = Path(directory) / 'scenario.yaml'",
-            f"    config.write_text({config!r}, encoding='utf-8')",
             f"    argv = {argv!r}",
-            f"    argv[{config_index}] = str(config)",
+            *(
+                [
+                    f"    config.write_text({config!r}, encoding='utf-8')",
+                    f"    argv[{config_index}] = str(config)",
+                ]
+                if uses_config
+                else []
+            ),
             *(
                 [
                     "    from nexuml.execution.ray_job import _validate_remote_resume",
                     f"    _validate_remote_resume(config, {str(trainer_checkpoint)!r})",
                 ]
-                if argv[0] == "train" and trainer_checkpoint is not None
+                if uses_config and argv[0] == "train" and trainer_checkpoint is not None
                 else []
             ),
             "    if cancel_signal: raise SystemExit(128 + cancel_signal)",

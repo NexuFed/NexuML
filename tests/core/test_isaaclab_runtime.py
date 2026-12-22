@@ -14,7 +14,7 @@ from tensordict import TensorDict
 
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.types import FactorySpec, PhysicalTensorContract, SensorProcessingContract
-from nexuml_library.environments import _isaaclab_runtime
+from nexuml_library.environments import _isaaclab_runtime, isaaclab_config
 from nexuml_library.environments.isaaclab import (
     IsaacLabEnvironment,
     IsaacBindings,
@@ -177,6 +177,7 @@ def forbid_native_and_cuda(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
     monkeypatch.setattr(_isaaclab_runtime, "import_module", native_module)
+    monkeypatch.setattr(isaaclab_config, "import_module", native_module)
     for name in ("is_available", "init", "_lazy_init"):
         monkeypatch.setattr(torch.cuda, name, forbidden_cuda)
 
@@ -373,7 +374,7 @@ def test_native_lazy_action_target_is_resolved_before_identity_validation(
 ):
     native = _FakeNative()
     native.term.cfg.class_type = "native.actions:JointEffortAction"
-    original_import = _isaaclab_runtime.import_module
+    original_import = isaaclab_config.import_module
     resolved = []
 
     def native_module(name):
@@ -386,7 +387,7 @@ def test_native_lazy_action_target_is_resolved_before_identity_validation(
             return SimpleNamespace(string_to_callable=resolve)
         return original_import(name)
 
-    monkeypatch.setattr(_isaaclab_runtime, "import_module", native_module)
+    monkeypatch.setattr(isaaclab_config, "import_module", native_module)
     instance = make_runtime(native)
     assert resolved == ["native.actions:JointEffortAction"]
     assert instance.native is native
@@ -751,8 +752,7 @@ def test_exact_spectator_selection_and_partial_native_ownership(
     count = 1 if purpose == "eval" else 3
     native_launch.native.num_envs = count
 
-    def configure(cfg, spec, num_envs, *, controls=None, kit):
-        assert kit is False
+    def configure(cfg, spec, num_envs, *, controls=None):
         assert spec.port == 8080 and num_envs == count
         if enable_controls and purpose == "play":
             assert controls is not None and controls.num_envs == count and controls.selected_reset

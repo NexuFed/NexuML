@@ -8,9 +8,11 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+import random
 from typing import Any, cast
 
 import lightning as L
+import numpy as np
 import torch
 import yaml
 from tensordict import TensorDict
@@ -47,6 +49,10 @@ if torch.cuda.is_available():
 class NexuLightningModule(L.LightningModule):
     """Lightning module wrapping a CompiledPipeline."""
 
+    snapshot_port: int | None = None
+    _pending_snapshot = None
+    _last_snapshot_step = 0
+
     def __init__(
         self,
         pipeline: CompiledPipeline | None = None,
@@ -66,6 +72,7 @@ class NexuLightningModule(L.LightningModule):
         self.fit_device: str | None = None
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
+        self._resume_rng: dict[str, Any] | None = None
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
             scenario.evaluation.algorithms if scenario is not None else []
         )
@@ -192,11 +199,75 @@ class NexuLightningModule(L.LightningModule):
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
 
     def on_fit_start(self):
+        if self.scenario is not None:
+            self.scenario.validate_offline_snapshots()
         self.fit_device = str(self.device)
         self.pipeline.call_layer_hook("on_fit_start")
 
     def on_fit_end(self):
+        self._finish_snapshot(wait=True)
         self.pipeline.call_layer_hook("on_fit_end")
+
+    def on_train_batch_end(self, outputs, batch, batch_idx):
+        if self.scenario is None or not isinstance(self.scenario.training, TrainingSpec):
+            return
+        interval = self.scenario.training.snapshot_every_n_steps
+        if not interval or not self.trainer.is_global_zero:
+            return
+        self._finish_snapshot(wait=False)
+        step = self.global_step
+        if step <= self._last_snapshot_step or step % interval:
+            return
+        self._last_snapshot_step = step
+        spec = self.scenario.policy_evaluation
+        assert spec is not None
+        placement = spec.process or spec.ray
+        assert placement is not None
+        blocking = placement.scheduling == "blocking"
+        if self._pending_snapshot is not None:
+            logger.info("Skipped offline snapshot at step %d: evaluator busy", step)
+            return
+        from nexuml.evaluation._process import launch_snapshot
+
+        self._pending_snapshot = launch_snapshot(
+            _offline_policy(self.pipeline),
+            self.scenario,
+            owner=self,
+            spectator_port=self.snapshot_port,
+        )
+        if blocking:
+            self._finish_snapshot(wait=True)
+
+    def _finish_snapshot(self, *, wait):
+        if self._pending_snapshot is None:
+            return
+        from lightning.pytorch.utilities.exceptions import SIGTERMException
+        from nexuml.tracking.logger import log_text_artifact
+        import json
+
+        def check_cancelled():
+            if self.trainer.received_sigterm:
+                raise SIGTERMException
+
+        report = self._pending_snapshot.result(wait=wait, check_cancelled=check_cancelled)
+        if report is None:
+            return
+        self.close_snapshot()
+        step = report["source_training_batches"]
+        logger.info("Offline policy snapshot step %d: %s", step, report["metrics"])
+        if self.trainer.loggers:
+            log_text_artifact(
+                self.trainer.loggers,
+                json.dumps(report, allow_nan=False),
+                f"evaluation-step-{step:012d}.json",
+            )
+            for sink in self.trainer.loggers:
+                sink.log_metrics(report["metrics"], step=step)
+
+    def close_snapshot(self):
+        if self._pending_snapshot is not None:
+            pending, self._pending_snapshot = self._pending_snapshot, None
+            pending.close()
 
     def on_train_epoch_end(self):
         self.pipeline.call_layer_hook("on_train_epoch_end")
@@ -251,6 +322,31 @@ class NexuLightningModule(L.LightningModule):
         }
 
     def on_save_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        from nexuml.tracking.logger import mlflow_run_id
+
+        if run_id := mlflow_run_id(getattr(self._trainer, "loggers", None)):
+            checkpoint["nexuml_mlflow_run_id"] = run_id
+        training = self.scenario.training if self.scenario is not None else None
+        if (
+            self._trainer is not None
+            and self._trainer.world_size == 1
+            and isinstance(training, TrainingSpec)
+            and training.deterministic
+        ):
+            algorithm, keys, position, has_gaussian, gaussian = np.random.get_state()
+            checkpoint["nexuml_fit_rng"] = {
+                "python": random.getstate(),
+                "numpy": (algorithm, np.asarray(keys).tolist(), position, has_gaussian, gaussian),
+                "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state(self.device)
+                if self.device.type == "cuda"
+                else None,
+            }
+        checkpoint["nexuml_frozen_parameters"] = [
+            name
+            for name, parameter in self.pipeline.named_parameters()
+            if not parameter.requires_grad
+        ]
         checkpoint["nexuml_eval"] = {
             "results": dict(self._eval_results),
             "algorithms_blob": self._serialize_algorithms(),
@@ -270,6 +366,27 @@ class NexuLightningModule(L.LightningModule):
             checkpoint["nexuml_post_train"] = post_train_states
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        self._resume_rng = checkpoint.get("nexuml_fit_rng")
+        fit_loop = checkpoint.get("loops", {}).get("fit_loop", {})
+        loaders = fit_loop.get("state_dict", {}).get("combined_loader", [])
+        if self._resume_rng is not None and len(loaders) == 1:
+            consumed = loaders[0].get("nexuml_consumed_batches")
+            if consumed is not None:
+                self._restore_epoch_position(fit_loop, consumed)
+        saved = checkpoint.get("hyper_parameters", {}).get("runtime_metadata", {})
+        if "parent_checkpoint" in saved:
+            self.hparams["runtime_metadata"].update(
+                parent_checkpoint=saved["parent_checkpoint"], load_report=saved["load_report"]
+            )
+            if "stage_inventory" in saved:
+                self.hparams["runtime_metadata"]["stage_inventory"] = saved["stage_inventory"]
+        if "nexuml_frozen_parameters" in checkpoint:
+            frozen = set(checkpoint["nexuml_frozen_parameters"])
+            parameters = dict(self.pipeline.named_parameters())
+            if unknown := frozen - parameters.keys():
+                raise ValueError(f"Checkpoint has unknown frozen parameters: {sorted(unknown)}")
+            for name, parameter in parameters.items():
+                parameter.requires_grad_(name not in frozen)
         state = checkpoint.get("nexuml_eval", {}) or {}
         self._eval_results = dict(state.get("results", {}))
         blob = state.get("algorithms_blob")
@@ -287,6 +404,45 @@ class NexuLightningModule(L.LightningModule):
                     if saved.get("fitted"):
                         layer._set_fit_state(saved.get("state") or {})
                         layer._fitted = True
+
+    @staticmethod
+    def _restore_epoch_position(fit_loop: dict[str, Any], consumed: int) -> None:
+        # Step caps close Lightning's epoch even if only part of the stream ran.
+        epoch = fit_loop["epoch_progress"]
+        if epoch["current"]["processed"] != epoch["current"]["started"]:
+            return
+        for progress in epoch.values():
+            if consumed:
+                progress["processed"] -= 1
+            progress["completed"] = progress["processed"]
+        if not consumed:
+            # The next iterator represents a new epoch, not the finished one.
+            batch = fit_loop["epoch_loop.batch_progress"]
+            batch["current"] = dict.fromkeys(batch["current"], 0)
+            batch["is_last_batch"] = False
+
+    def on_train_start(self) -> None:
+        if self._resume_rng is None:
+            training = self.scenario.training if self.scenario is not None else None
+            if (
+                self.trainer.ckpt_path
+                and isinstance(training, TrainingSpec)
+                and training.deterministic
+            ):
+                logger.warning(
+                    "Checkpoint has no exact training RNG state; continuation can differ"
+                )
+            return
+        state = self._resume_rng
+        random.setstate(state["python"])
+        algorithm, keys, position, has_gaussian, gaussian = state["numpy"]
+        np.random.set_state(
+            (algorithm, np.asarray(keys, dtype=np.uint32), position, has_gaussian, gaussian)
+        )
+        torch.set_rng_state(state["torch"].cpu())
+        if self.device.type == "cuda" and state["cuda"] is not None:
+            torch.cuda.set_rng_state(state["cuda"].cpu(), device=self.device)
+        self._resume_rng = None
 
     @classmethod
     def load_from_checkpoint(
@@ -620,7 +776,6 @@ class NexuSession:
 
         self.accelerator = accelerator
         self.devices = devices
-        self.log_dir = resolve_logs_root(log_dir)
         self.enable_progress_bar = enable_progress_bar
         self.enable_loggers = enable_loggers
         self.trainer_checkpoint = (
@@ -631,20 +786,34 @@ class NexuSession:
             raise ValueError("num_nodes must be positive.")
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
+        self.log_dir = resolve_logs_root(
+            log_dir, root=Path(self.scenario.run_dir) if self.scenario.run_dir else None
+        )
         self.spectator_port = spectator_port
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
             from nexuml.execution.definitions import RayClusterExecution
 
             EnvironmentBuildContext("train", spectator_port=spectator_port)
-            if not isinstance(self.scenario.training, ReinforcementLearningSpec):
-                raise ValueError("Watching requires a reinforcement-learning scenario")
             if self.scenario.interaction is None:
                 raise ValueError("Watching requires a training environment")
-            self.scenario.interaction.environment.validate_training_spectator(
-                ray_train=isinstance(self.scenario.execution, RayClusterExecution),
-                collector_backend=self.scenario.training.collector.backend,
-            )
+            if isinstance(self.scenario.training, ReinforcementLearningSpec):
+                self.scenario.interaction.environment.validate_training_spectator(
+                    ray_train=isinstance(self.scenario.execution, RayClusterExecution),
+                    collector_backend=self.scenario.training.collector.backend,
+                )
+            else:
+                spec = self.scenario.policy_evaluation
+                if (
+                    not self.scenario.training.snapshot_every_n_steps
+                    or not spec
+                    or not spec.process
+                ):
+                    raise ValueError("Offline --watch requires scheduled process snapshots")
+                interaction = self.scenario.interaction
+                (
+                    interaction.evaluation_environment or interaction.environment
+                ).validate_evaluation_spectator()
 
         self._runtime: RuntimeArtifacts | None = None
         self._trainer: L.Trainer | None = None
@@ -743,8 +912,10 @@ class NexuSession:
                 self._runtime = create_runtime_artifacts(self.scenario)
             if self.spectator_port is not None:
                 module = self._runtime.lightning_module
-                assert isinstance(module, NexuRLLightningModule)
-                module.spectator_port = self.spectator_port
+                if isinstance(module, NexuRLLightningModule):
+                    module.spectator_port = self.spectator_port
+                else:
+                    module.snapshot_port = self.spectator_port
         return self._runtime
 
     def build_trainer(self) -> L.Trainer:
@@ -855,11 +1026,13 @@ class NexuSession:
         except BaseException as error:
             if isinstance(error, SIGTERMException) and error.code is None:
                 error.code = 143
-            if isinstance(module, NexuRLLightningModule):
-                try:
+            try:
+                if isinstance(module, NexuRLLightningModule):
                     module.close_fit_resources()
-                except BaseException as cleanup_error:
-                    error.add_note(f"RL cleanup also failed: {cleanup_error!r}")
+                else:
+                    module.close_snapshot()
+            except BaseException as cleanup_error:
+                error.add_note(f"Fit cleanup also failed: {cleanup_error!r}")
             raise
         if isinstance(module, NexuRLLightningModule):
             module.close_fit_resources()
@@ -1053,10 +1226,11 @@ class NexuSession:
         if self.trainer_checkpoint is not None:
             if scenario is not None and isinstance(scenario.training, ReinforcementLearningSpec):
                 return scenario
-            return load_scenario_from_trainer_checkpoint(
+            saved = load_scenario_from_trainer_checkpoint(
                 self.trainer_checkpoint,
                 fallback=scenario,
             )
+            return _offline_continuation(saved, scenario)
         assert scenario is not None
         return scenario
 
@@ -1077,6 +1251,15 @@ class NexuSession:
 
             self._trainer_loggers = [DummyLogger()]
         self._trainer_callbacks = build_callbacks(getattr(self.scenario, "callbacks", []))
+        if self.scenario.run_dir:
+            from lightning.pytorch.callbacks import ModelCheckpoint
+
+            if not any(
+                isinstance(callback, ModelCheckpoint) for callback in self._trainer_callbacks
+            ):
+                self._trainer_callbacks.append(
+                    ModelCheckpoint(dirpath=self.log_dir / "checkpoints", save_last=True)
+                )
 
     def _log_run_metadata_artifacts(self) -> None:
         if self._run_metadata_logged:
@@ -1302,6 +1485,7 @@ def create_runtime_artifacts(
     pipeline = compile(hydrated_scenario)
     policy = _offline_policy(pipeline)
 
+    runtime_metadata: dict[str, Any] = {}
     load_report = None
     if (
         apply_selective_checkpoint
@@ -1316,6 +1500,9 @@ def create_runtime_artifacts(
             checkpoint=hydrated_scenario.checkpoint,
         )
         load_report = report.to_dict()
+        if report.parent_checkpoint:
+            runtime_metadata["parent_checkpoint"] = report.parent_checkpoint
+            runtime_metadata["stage_inventory"] = report.stage_inventory
         logger.info(
             "Selective checkpoint load matched=%d missing=%d unexpected=%d mismatched=%d",
             len(report.matched),
@@ -1324,7 +1511,7 @@ def create_runtime_artifacts(
             len(report.shape_mismatched),
         )
 
-    runtime_metadata: dict[str, Any] = {"load_report": load_report or {}}
+    runtime_metadata["load_report"] = load_report or {}
     lightning_module = NexuLightningModule(pipeline, scenario=hydrated_scenario)
     auto_result = _resolve_auto_batch_size_if_needed(
         scenario=hydrated_scenario,
@@ -1500,6 +1687,8 @@ def train(
 def load_scenario_from_trainer_checkpoint(
     checkpoint_path: str | Path,
     fallback: ScenarioSpec | None = None,
+    *,
+    resume_tracking: bool = False,
 ) -> ScenarioSpec:
     """Load serialized scenario metadata from a Lightning Trainer checkpoint.
 
@@ -1520,7 +1709,52 @@ def load_scenario_from_trainer_checkpoint(
                 f"Checkpoint '{checkpoint_path}' does not contain serialized scenario metadata."
             )
         return fallback
-    return ScenarioSpec.model_validate(restore_model_data(scenario_data, ScenarioSpec))
+    scenario = ScenarioSpec.model_validate(restore_model_data(scenario_data, ScenarioSpec))
+    if resume_tracking and scenario.run_dir and scenario.logging and scenario.logging.mlflow:
+        if run_id := checkpoint.get("nexuml_mlflow_run_id"):
+            # A continuation can change the fit budget; the original run's parameters are immutable.
+            scenario.logging.mlflow.run_id = None
+            scenario.logging.mlflow.parent_run_id = run_id
+    return scenario
+
+
+def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
+    if requested is None or not isinstance(saved.training, TrainingSpec):
+        return saved
+    # An unextended resume uses the checkpoint's own job scope and exports.
+    if (
+        not requested.run_dir
+        and isinstance(requested.training, TrainingSpec)
+        and (
+            requested.training.max_steps,
+            requested.training.max_epochs,
+        )
+        == (saved.training.max_steps, saved.training.max_epochs)
+    ):
+        return saved
+    for name in ("pipeline", "interaction", "policy"):
+        if getattr(requested, name) != getattr(saved, name):
+            raise ValueError(f"Offline resume requires unchanged checkpoint {name}")
+    # Compile hints are filled from the actual dataset before checkpointing.
+    if (
+        requested.data.model_copy(
+            update={"input_shapes": saved.data.input_shapes, "num_classes": saved.data.num_classes}
+        )
+        != saved.data
+    ):
+        raise ValueError("Offline resume requires unchanged checkpoint data")
+    budget = {"max_steps", "max_epochs"}
+    if not isinstance(requested.training, TrainingSpec) or requested.training.model_dump(
+        exclude=budget
+    ) != saved.training.model_dump(exclude=budget):
+        raise ValueError("Offline resume only supports changing the training budget")
+    updates = {"training": requested.training, "exports": requested.exports}
+    if requested.run_dir:
+        updates.update(
+            run_dir=requested.run_dir,
+            logging=requested.logging,
+        )
+    return saved.model_copy(update=updates)
 
 
 def create_runtime_artifacts_from_trainer_checkpoint(
@@ -1558,6 +1792,7 @@ def create_runtime_artifacts_from_trainer_checkpoint(
             checkpoint_path, pipeline=pipeline, scenario=restored_scenario, strict=True
         )
         return RuntimeArtifacts(pipeline, module, None, policy=policy)
+    restored_scenario = _offline_continuation(restored_scenario, scenario)
     if restored_scenario.interaction is None or restored_scenario.policy is None:
         seed = getattr(restored_scenario.training, "seed", None)
         if seed is not None:

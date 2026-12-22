@@ -67,8 +67,10 @@ The prepared image remains the route for remote graphics.
 
 The workspace overrides conflicting upstream declarations. Isaac Sim Core's
 `filelock==3.25.2` is replaced by LeRobot's `>=4.2.1,<5` range. Sim Kernel's
-NumPy 2.3.1, Click 8.3.3 and WebSockets below 15 are replaced by the common
-NumPy 2.2, Click security floor and WebSockets 16 ranges. Lab 3.0's Transformers
+Click 8.3.3 and WebSockets below 15 are replaced by the Click security floor
+and WebSockets 16 ranges. Let uv resolve NumPy against Sim Kernel, Numba and
+cmeel-boost together. A global NumPy override bypassed Numba's upper bound
+and broke its import. Lab 3.0's Transformers
 5.10.4 pin is replaced by the tested 5.22 family. LeRobot uses Sim's headless
 OpenCV provider so two distributions cannot overwrite the same `cv2` module.
 The existing Requests and urllib3 security floors and the packaging override
@@ -193,8 +195,7 @@ It must not start an app, register the task itself, or return a live
 environment. Keep the observation/action contract and bindings explicit.
 
 For SO-101 joint-reaching fit and held-out Arena evaluation, see
-`configs/robotics/so101_joint_reach/README.md` in
-[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal). Arena scoring
+the [NexuLibrary robotics quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md) (internal). Arena scoring
 runs in its native evaluator, not in `play`.
 
 ### Play a trained policy headlessly

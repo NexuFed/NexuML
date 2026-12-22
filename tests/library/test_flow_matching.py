@@ -13,7 +13,7 @@ from nexuml.training.lightning import NexuLightningModule, create_runtime_artifa
 from nexuml_library.evaluation.visualizers.flow import FlowVisualizer
 from nexuml_library.layers.generative.flow.euler import EulerIntegrator
 from nexuml_library.scenarios.flow.mnist_flow_matching import mnist_flow_matching
-from nexuml_library.layers.generative.flow.linear_path import LinearFlowPath, _linear_path
+from nexuml_library.layers.generative.flow.linear_path import LinearFlowPath, linear_path
 from nexuml_library.layers.generative.flow.vector_field import TimeConditionedVectorField
 from nexuml_library.layers.loss.flow_matching_loss import FlowMatchingLoss
 from nexuml_library.layers.model.flow import Flow, UNetFlow
@@ -26,7 +26,7 @@ def test_linear_path_equations_are_exact() -> None:
     x1 = torch.tensor([[2.0, 4.0], [5.0, 3.0]])
     t = torch.tensor([[0.25], [0.75]])
 
-    state, velocity = _linear_path(x0, x1, t)
+    state, velocity = linear_path(x0, x1, t)
 
     assert torch.allclose(state, torch.tensor([[0.5, 2.5], [4.0, 2.0]]))
     assert torch.equal(velocity, torch.tensor([[2.0, 2.0], [4.0, 4.0]]))
@@ -52,7 +52,7 @@ def test_linear_path_runtime_obeys_tensordict_contract() -> None:
     assert t.shape == (2, 1)
     assert target_velocity.shape == features.shape
     assert torch.all((t >= 0.0) & (t <= 1.0))
-    expected_state, _ = _linear_path(recovered_x0, features, t)
+    expected_state, _ = linear_path(recovered_x0, features, t)
     assert torch.allclose(out["flow_state"], expected_state)
 
 

@@ -1,11 +1,43 @@
 """Robotics opt-in metadata stays separate from consumer environment selection."""
 
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tomllib
 
 from packaging.requirements import Requirement
 from packaging.version import Version
+
+
+def test_sync_rewrites_nested_git_urls_without_mutating_user_config(tmp_path):
+    config = tmp_path / "existing config"
+    original = "[user]\n\tname = Existing\n"
+    config.write_text(original)
+    uv = tmp_path / "uv"
+    uv.write_text(
+        """#!/bin/sh
+set -eu
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+cd "$(dirname "$UV_PROJECT_ENVIRONMENT")"
+test "$(git config --get user.name)" = Existing
+git ls-remote --get-url git@github.com:NVIDIA/Isaac-GR00T.git
+echo "$GIT_CONFIG_GLOBAL"
+"""
+    )
+    uv.chmod(0o700)
+    url, overlay = subprocess.check_output(
+        [sys.executable, "scripts/sync_physical_ai.py", tmp_path / "env"],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GIT_CONFIG_GLOBAL": str(config),
+        },
+        text=True,
+    ).splitlines()
+    assert url == "https://github.com/NVIDIA/Isaac-GR00T.git"
+    assert not Path(overlay).exists()
+    assert config.read_text() == original
 
 
 def test_install_tiers_compose_library_features():
@@ -140,17 +172,13 @@ def test_exact_dependency_versions_live_in_the_lock():
                     )
 
 
-def test_numpy_override_supports_python314_wheels():
+def test_workspace_respects_native_numpy_requirements():
+    # A global override let uv select NumPy 2.5 even though Numba rejected it at import.
     core = tomllib.loads(Path("pyproject.toml").read_text())
-    overrides = [
-        Requirement(item)
+    assert not any(
+        isinstance(item, str) and Requirement(item).name == "numpy"
         for item in core["tool"]["uv"]["override-dependencies"]
-        if isinstance(item, str) and Requirement(item).name == "numpy"
-    ]
-    for python, version in [("3.13", "2.2"), ("3.14", "2.3.3")]:
-        marker_env = {"python_version": python, "python_full_version": python + ".0"}
-        selected = [req for req in overrides if req.marker and req.marker.evaluate(marker_env)]
-        assert len(selected) == 1 and str(selected[0].specifier) == ">=" + version
+    )
 
 
 def test_download_dependency_does_not_leak_netrc_to_a_different_host(tmp_path, monkeypatch):

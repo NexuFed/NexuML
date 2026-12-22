@@ -1,25 +1,30 @@
 """Offline supervised policy assembly, budget and artifact regression proofs."""
 
 import json
+import random
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
 from pydantic import ValidationError
 from tensordict import TensorDict
 from torch import nn
 
-from nexuml import nn_module
+from nexuml import nn_module, scheduler
 from nexuml.core.export import export_package, load_package_for_training
 from nexuml.core.types import (
     DataSpec,
+    ExportSpec,
     InteractionContract,
     InteractionSpec,
     LayerSpec,
     PhysicalTensorContract,
     PipelineSpec,
+    PolicyEvaluationSpec,
     PolicySpec,
+    ProcessEvaluationSpec,
     ScenarioSpec,
     TensorFieldContract,
     TrainingSpec,
@@ -154,6 +159,53 @@ def test_supervised_policy_optimizes_same_pipeline_with_seeded_step_budget(tmp_p
     assert any(gradient.count_nonzero() for gradient in gradients)
 
 
+def test_offline_snapshots_require_independent_placement_and_opt_in():
+    scenario = _scenario()
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1)
+    with pytest.raises(ValueError, match="scheduled process snapshots"):
+        NexuSession(scenario, spectator_port=8081)
+    scenario.training.snapshot_every_n_steps = 1
+    with pytest.raises(ValueError, match="process or Ray"):
+        ScenarioSpec.model_validate(scenario)
+
+
+def test_offline_snapshot_uses_fresh_process_and_optimizer_step(tmp_path, monkeypatch):
+    import os
+
+    scenario = _scenario(steps=3)
+    scenario.training.snapshot_every_n_steps = 2
+    scenario.policy_evaluation = PolicyEvaluationSpec(
+        episodes=1,
+        seed=7,
+        max_steps_per_episode=3,
+        process=ProcessEvaluationSpec(scheduling="skip_if_busy"),
+    )
+    scenario.interaction.environment.contract.actions["action"] = TensorFieldContract(
+        shape=(1,), dtype="float32", low=-2, high=2
+    )
+    scenario.pipeline.stages["actor"].append(
+        LayerSpec(component=nn_module(nn.Linear, 3, 1), keys_in=["command"], keys_out=["torque"])
+    )
+    scenario.policy = PolicySpec(
+        action_adapter=DirectActionAdapter(source_key="torque", clip_to_bounds=True)
+    )
+    reports = []
+
+    def capture(loggers, text, name):
+        if name.startswith("evaluation-step-"):
+            reports.append(json.loads(text))
+
+    monkeypatch.setattr("nexuml.tracking.logger.log_text_artifact", capture)
+    session = _session(scenario, tmp_path)
+    session.fit()
+    (report,) = reports
+    assert report["source_training_frames"] is None
+    assert report["source_training_batches"] == 2
+    assert report["evaluator_pid"] != os.getpid()
+    assert report["metrics"]["eval/rl/length_mean"] == 3
+    assert session.trainer.global_step == 3
+
+
 def test_ordinary_supervised_training_retains_defaults_and_no_policy(tmp_path):
     scenario = _scenario(offline=False)
     scenario.training = TrainingSpec(
@@ -163,6 +215,94 @@ def test_ordinary_supervised_training_retains_defaults_and_no_policy(tmp_path):
     assert result.policy is None
     assert result.trainer.max_steps == -1 and result.trainer.global_step == 3
     assert scenario.training.seed is None and scenario.training.deterministic is False
+
+
+def test_training_only_stage_extends_checkpoint_budget_without_a_policy(tmp_path):
+    session = _session(_scenario(steps=2, offline=False), tmp_path / "first")
+    session.fit()
+    checkpoint = tmp_path / "stage.ckpt"
+    session.trainer.save_checkpoint(checkpoint)
+    resumed = NexuSession.from_trainer_checkpoint(
+        checkpoint,
+        scenario=_scenario(steps=4, offline=False),
+        log_dir=tmp_path / "next",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    )
+    resumed.fit()
+    assert resumed.runtime.policy is None
+    training = resumed.pipeline.resolved_config.training
+    assert isinstance(training, TrainingSpec) and training.max_steps == 4
+    assert resumed.trainer.global_step == 4
+    assert all(int(state["step"]) == 4 for state in resumed.trainer.optimizers[0].state.values())
+
+
+@pytest.mark.parametrize(("workers", "stop"), [(0, 2), (2, 2), (0, 3)])
+def test_seeded_resume_matches_batches_rng_and_state_across_epoch(
+    tmp_path, monkeypatch, workers, stop
+):
+    observed = []
+    train_step = NexuLightningModule.training_step
+
+    def trace(module, batch, batch_idx):
+        x, y = batch
+        draws = (random.random(), float(np.random.random()), torch.rand(()).item())
+        y = y.clone()
+        y["reconstruction_target"] += sum(draws)
+        loss = train_step(module, (x, y), batch_idx)
+        observed.append(
+            (module.current_epoch, batch_idx, x["observation"].tolist(), draws, loss.item())
+        )
+        return loss
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", trace)
+
+    def scenario(steps):
+        spec = _scenario(steps=steps)
+        spec.training.max_epochs = 2
+        spec.data.loader.num_workers = workers
+        if workers:
+            spec.data.loader.prefetch_factor = 2
+        spec.training.scheduler = scheduler(torch.optim.lr_scheduler.StepLR, step_size=1, gamma=0.5)
+        spec.pipeline.stages["actor"].insert(
+            1,
+            LayerSpec(
+                component=nn_module(nn.BatchNorm1d, 3),
+                keys_in=["command"],
+                keys_out=["command"],
+            ),
+        )
+        return spec
+
+    full = _session(scenario(5), tmp_path / "full").fit()
+    expected = observed.copy()
+    assert [entry[:2] for entry in expected] == [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)]
+    observed.clear()
+
+    interrupted = _session(scenario(stop), tmp_path / "interrupted").fit()
+    checkpoint = interrupted.trainer.checkpoint_callback.best_model_path
+    resumed = NexuSession.from_trainer_checkpoint(
+        checkpoint,
+        scenario=scenario(5),
+        log_dir=tmp_path / "resume",
+        enable_loggers=False,
+        enable_progress_bar=False,
+    ).fit()
+
+    assert observed == expected
+    torch.testing.assert_close(
+        resumed.lightning_module.state_dict(), full.lightning_module.state_dict(), rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        resumed.trainer.optimizers[0].state_dict(),
+        full.trainer.optimizers[0].state_dict(),
+        rtol=0,
+        atol=0,
+    )
+    assert (
+        resumed.trainer.lr_scheduler_configs[0].scheduler.state_dict()
+        == full.trainer.lr_scheduler_configs[0].scheduler.state_dict()
+    )
 
 
 def test_offline_policy_checkpoint_export_reload_and_resume(tmp_path):
@@ -229,15 +369,27 @@ for source in (root / 'policy', root / 'policy/pipeline.package'):
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
-    state["hyper_parameters"]["scenario"]["training"]["max_steps"] = 5
-    torch.save(state, checkpoint_path)
+    continuation = _scenario(steps=5)
+    continuation.exports = [ExportSpec(kind="train_package", output=str(tmp_path / "next"))]
+    changed = continuation.model_copy(deep=True)
+    changed.training.lr *= 2
+    with pytest.raises(ValueError, match="training budget"):
+        NexuSession.from_trainer_checkpoint(checkpoint_path, scenario=changed)
+    changed = continuation.model_copy(deep=True)
+    changed.data.train_split = 0.5
+    with pytest.raises(ValueError, match="unchanged checkpoint data"):
+        NexuSession.from_trainer_checkpoint(checkpoint_path, scenario=changed)
     resumed = NexuSession.from_trainer_checkpoint(
         checkpoint_path,
+        scenario=continuation,
         log_dir=tmp_path / "resume",
         enable_progress_bar=False,
         enable_loggers=False,
     )
     resumed.fit()
+    assert resumed.scenario.exports == continuation.exports
+    training = resumed.pipeline.resolved_config.training
+    assert isinstance(training, TrainingSpec) and training.max_steps == 5
     assert resumed.runtime.policy is not None
     assert resumed.trainer.global_step == 5
     assert not torch.equal(resumed.runtime.policy(observation)["action"], expected)

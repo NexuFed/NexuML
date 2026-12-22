@@ -4,6 +4,8 @@ import builtins
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pytest
@@ -85,7 +87,7 @@ def test_replay_moves_portable_cpu_policy_only_with_explicit_device(
     if explicit_device:
         command += ["--device", expected]
     result = runner.invoke(app, command)
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == (0 if episodes else 2), result.output
     assert placements == expected_placements
     assert all(parameter.device.type == "cpu" for parameter in policy.parameters())
 
@@ -263,6 +265,92 @@ def test_checkpoint_replay_rejects_model_before_data_build(monkeypatch, tmp_path
     assert "--trainer-checkpoint requires a complete policy checkpoint" in result.output
 
 
+def test_watch_preserves_episode_results(policy_packages, native_logging, monkeypatch):
+    pytest.importorskip("pygame")
+    from nexuml_library.environments import _rgb_spectator
+
+    frames, closed = [], []
+
+    class Viewer:
+        def __init__(self, port):
+            assert port == 8081
+
+        def publish(self, render):
+            frames.append(render().tobytes())
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(_rgb_spectator, "RgbSpectator", Viewer)
+    command = [
+        "evaluate",
+        str(policy_packages["cartpole-ppo"]),
+        "-O",
+        "logging.mlflow={}",
+        "-O",
+        "policy_evaluation.episodes=2",
+        "-O",
+        "policy_evaluation.seed=17",
+    ]
+    for options in ([], ["--watch", "8081"]):
+        result = runner.invoke(app, command + options)
+        assert result.exit_code == 0, (result.output, result.exception)
+        if not options:
+            assert not frames and not closed
+    reports = [
+        json.loads(text)["episodes"]
+        for _, text, name in native_logging.artifacts
+        if name == "evaluation-episodes.json"
+    ]
+    assert len(reports) == 2 and reports[0] == reports[1]
+    assert len(set(frames)) > 1 and closed == [True]
+
+
+def test_tensorboard_keeps_native_benchmark_report(replay_source, native_logging, monkeypatch):
+    from nexuml.core.types import FactorySpec
+    from nexuml_library.environments.isaaclab_config import IsaacBindings
+    from nexuml_library.evaluation.arena import ArenaBenchmarkEnvironment
+
+    scenario = replay_source.config.to_scenario()
+    scenario.interaction.evaluation_environment = ArenaBenchmarkEnvironment(
+        suite="synthetic",
+        revision="1",
+        contract=scenario.interaction.environment.describe(),
+        bindings=IsaacBindings(observations={"observation": ("policy",)}),
+        factory=FactorySpec.from_factory(cartpole_ppo),
+        conditions={"start": 13},
+    )
+    replay_source.config = ResolvedConfig.from_scenario(scenario)
+    rows = [{"seed": 13, "success": False, "failure_trace": [{"step": 1}]}]
+    native = []
+
+    def benchmark(self, policy, spec, *, artifact_sink):
+        with TemporaryDirectory() as output:
+            path = Path(output) / "episodes.jsonl"
+            path.write_text(json.dumps(rows[0]) + "\n")
+            artifact_sink(path, "evaluation/arena/0")
+        return {"eval/rl/episodes": 1.0}, {"episodes": rows}
+
+    def log_native(loggers, path, *, artifact_path):
+        native.append((path, artifact_path, path.read_text()))
+
+    monkeypatch.setattr("nexuml.tracking.logger.log_artifact", log_native)
+    monkeypatch.setattr(
+        ArenaBenchmarkEnvironment,
+        "run_benchmark",
+        benchmark,
+    )
+    result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=1"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert native_logging.configs[0][0].mlflow is None
+    artifacts = {name: text for _, text, name in native_logging.artifacts}
+    assert json.loads(artifacts["evaluation-episodes.json"])["episodes"] == rows
+    ((path, destination, contents),) = native
+    assert not path.exists()
+    assert destination == "evaluation/arena/0"
+    assert json.loads(contents) == rows[0]
+
+
 def test_mlflow_policy_replay_publishes_episode_results(policy_packages, native_logging):
     result = runner.invoke(
         app,
@@ -334,6 +422,8 @@ def test_packaged_scalar_replay_without_training_or_encoders(
     [
         ("pipeline={}", "packaged policy/pipeline"),
         ("policy.action_adapter={}", "packaged policy/pipeline"),
+        ("policy.action_chunk.horizon=16", "packaged policy/pipeline"),
+        ("policy.action_chunk.replan_stride=2", "packaged policy/pipeline"),
         ("training.total_frames=32", "not supported for replay"),
         ("interaction.environment.env_name=Pendulum-v1", "not supported for replay"),
         ("exports=[]", "not supported for replay"),
@@ -541,9 +631,13 @@ def test_failure_finalizes_all_loggers_without_masking_primary(
     assert result.output.index("Evaluation failed:") < result.output.index("close failure")
 
 
-def test_finalization_failure_is_not_success(replay_source, native_logging):
+def test_finalization_failure_is_not_success(replay_source, native_logging, monkeypatch):
     native_logging.loggers = [RecordingLogger(RuntimeError("close failure")), RecordingLogger()]
-    result = runner.invoke(app, ["evaluate", "package", "-O", "policy_evaluation.episodes=0"])
+    monkeypatch.setattr(
+        "nexuml.evaluation.policy.evaluate_policy",
+        lambda *args, **kwargs: {"eval/rl/episodes": 1.0},
+    )
+    result = runner.invoke(app, ["evaluate", "package"])
     assert result.exit_code != 0
     assert "close failure" in result.output and "Evaluation complete" not in result.output
     assert all(logger.statuses == ["success"] for logger in native_logging.loggers)

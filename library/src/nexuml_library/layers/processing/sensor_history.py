@@ -86,7 +86,13 @@ class _SensorHistoryRuntime(nn.Module):
             if sensor.raw_layout != "vector" or len(shape) != 1:
                 raise ValueError(f"State sensor {key!r} requires a vector layout")
             frame_shape = shape
-        elif field.modality in {"rgb", "depth", "segmentation"}:
+        elif field.modality in {"rgb", "video", "depth", "segmentation"}:
+            if field.modality == "video" and (
+                sensor.raw_layout != "CHW"
+                or sensor.raw_dtype != "float32"
+                or sensor.units != "normalized"
+            ):
+                raise ValueError(f"Video sensor {key!r} requires normalized float32 CHW frames")
             if sensor.raw_layout == "HWC" and len(shape) == 3:
                 channels, height, width = shape[2], shape[0], shape[1]
             elif sensor.raw_layout == "CHW" and len(shape) == 3:
@@ -95,7 +101,7 @@ class _SensorHistoryRuntime(nn.Module):
                 channels, (height, width) = 1, shape
             else:
                 raise ValueError(f"Image sensor {key!r} has incompatible raw layout/shape")
-            if field.modality == "rgb":
+            if field.modality in {"rgb", "video"}:
                 if channels != 3 or sensor.raw_layout == "HW":
                     raise ValueError(f"RGB sensor {key!r} requires three declared channels")
                 output_channels = 3

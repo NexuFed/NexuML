@@ -96,6 +96,7 @@ _RUNTIME_EXTERN_PATTERNS = [
     "huggingface_hub.**",
     "datasets.**",
     "lerobot.**",
+    "diffusers.**",
     "nvidia.**",
     "onnxscript.**",
     "optuna.**",
@@ -146,6 +147,8 @@ class LoadReport:
     unexpected: list[str] = field(default_factory=list)
     excluded: list[str] = field(default_factory=list)
     shape_mismatched: list[str] = field(default_factory=list)
+    parent_checkpoint: dict[str, str | int] | None = None
+    stage_inventory: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, list[str]]:
         return {
@@ -556,14 +559,17 @@ def _policy_requirement_modules(exporter: PackageExporter) -> set[str]:
     return required
 
 
-def _load_checkpoint_metadata(checkpoint_path: Path) -> dict[str, Any]:
+def _load_checkpoint_metadata(
+    checkpoint_path: Path, *, raw: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Load and normalize Lightning checkpoint provenance for package metadata.
 
     Returns:
         JSON-safe dictionary of checkpoint-derived metadata.
     """
     checkpoint_path = Path(checkpoint_path)
-    raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    if raw is None:
+        raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     if not isinstance(raw, dict):
         return {"source": str(checkpoint_path)}
 
@@ -711,7 +717,7 @@ def export_package(
         checkpoint_path = Path(checkpoint_path)
         checkpoint_raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         if isinstance(checkpoint_raw, dict):
-            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path)
+            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path, raw=checkpoint_raw)
             if policy is None:
                 training_state = _training_state_from_checkpoint(checkpoint_raw)
         # Preserve the original checkpoint as a sidecar.
@@ -721,6 +727,25 @@ def export_package(
             shutil.copy2(checkpoint_path, path / CHECKPOINT_SIDECAR)
 
     if policy is not None:
+        from nexuml.tracking.logger import mlflow_run_id
+
+        if isinstance(checkpoint_raw, dict):
+            owner_config = checkpoint_raw.get("hyper_parameters", {}).get("scenario") or {}
+            handoff = owner_config.get("policy_handoff")
+        else:
+            owner_config = getattr(lightning_module, "scenario", None) or config
+            declared = getattr(owner_config, "policy_handoff", None)
+            handoff = declared.model_dump(mode="json") if declared is not None else None
+        if handoff:
+            metadata["policy_handoff"] = handoff
+        owner_trainer = trainer or getattr(lightning_module, "_trainer", None)
+        run_id = (
+            checkpoint_raw.get("nexuml_mlflow_run_id")
+            if isinstance(checkpoint_raw, dict)
+            else mlflow_run_id(getattr(owner_trainer, "loggers", None))
+        )
+        if isinstance(run_id, str) and run_id:
+            metadata["source_mlflow_run_id"] = run_id
         frames = None
         if isinstance(config.training, ReinforcementLearningSpec):
             if checkpoint_path is not None:
@@ -825,12 +850,13 @@ def export_package(
 def _load_packaged_payload(package_path: Path) -> dict[str, Any]:
     importer = PackageImporter(str(package_path))
     try:
-        return importer.load_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME)
+        return importer.load_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME, map_location="cpu")
     except Exception:
         # Legacy fallback used by older NexuFL adapters.
         legacy_pipeline = importer.load_pickle(
             LEGACY_PACKAGE_PICKLE_PACKAGE,
             LEGACY_PACKAGE_PICKLE_NAME,
+            map_location="cpu",
         )
         resolved_config = _normalize_config(getattr(legacy_pipeline, "resolved_config", None))
         if resolved_config is not None:
@@ -911,7 +937,7 @@ def _normalize_config(config: Any) -> ResolvedConfig | None:
 
 
 def _load_artifact(
-    source: Path,
+    source: Path, *, record_parent: bool = False
 ) -> tuple[dict[str, torch.Tensor], ResolvedConfig | None, dict[str, Any]]:
     source = Path(source)
     if source.is_dir():
@@ -939,7 +965,36 @@ def _load_artifact(
         metadata = dict(payload.get("metadata", {}))
         return payload["state_dict"], config, metadata
 
-    raw = torch.load(source, map_location="cpu", weights_only=True)
+    metadata = {}
+    config = None
+    digest = None
+    with source.open("rb") as stream:
+        if record_parent:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            stream.seek(0)
+        raw = torch.load(stream, map_location="cpu", weights_only=True)
+    if digest is not None:
+        hyper_parameters = raw.get("hyper_parameters") if isinstance(raw, dict) else None
+        if (
+            not isinstance(raw, dict)
+            or "pytorch-lightning_version" not in raw
+            or not isinstance(raw.get("state_dict"), dict)
+            or not isinstance(raw.get("optimizer_states"), list)
+            or not isinstance(raw.get("loops"), dict)
+            or type(raw.get("global_step")) is not int
+            or raw["global_step"] < 0
+            or type(raw.get("epoch")) is not int
+            or raw["epoch"] < 0
+            or not isinstance(hyper_parameters, dict)
+            or not isinstance(hyper_parameters.get("scenario"), dict)
+        ):
+            raise ValueError(f"Phase initialization needs a complete trainer checkpoint: {source}")
+        metadata["parent_checkpoint"] = {
+            "source": str(source.resolve()),
+            "sha256": digest,
+            "global_step": raw["global_step"],
+        }
+        config = _normalize_config(hyper_parameters["scenario"])
     # Lightning .ckpt files wrap model weights: {"state_dict": {...}, "epoch": N, ...}
     # The pipeline is stored as self.pipeline, so keys carry a "pipeline." prefix.
     # Strip it so the keys match the exported-package convention.
@@ -952,14 +1007,14 @@ def _load_artifact(
                     for k, v in inner.items()
                     if k.startswith("policy.pipeline.")
                 },
-                None,
-                {},
+                config,
+                metadata,
             )
         prefix = "pipeline."
         state_dict = {
             (k[len(prefix) :] if k.startswith(prefix) else k): v for k, v in inner.items()
         }
-        return state_dict, None, {}
+        return state_dict, config, metadata
     return raw, None, {}
 
 
@@ -986,6 +1041,53 @@ def _matches_any(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
 
 
+def _stage_inventory(pipeline: CompiledPipeline, selected: set[str]) -> dict[str, Any]:
+    """Describe registered stage tensors; aliases mean identical Python objects.
+
+    Returns:
+        Stage tensors, identity-based alias groups, and unique parameter counts.
+    """
+    stages: dict[str, Any] = {}
+    aliases: dict[int, list[str]] = {}
+    unique_parameters: dict[int, torch.Tensor] = {}
+    for stage_name, stage in pipeline.stages.items():
+        tensors: dict[str, Any] = {}
+        parameters: dict[int, torch.Tensor] = {}
+        for kind, entries in (
+            ("parameter", stage.named_parameters(remove_duplicate=False)),
+            ("buffer", stage.named_buffers(remove_duplicate=False)),
+        ):
+            for name, tensor in entries:
+                full_name = f"stages.{stage_name}.{name}"
+                tensors[full_name] = {
+                    "kind": kind,
+                    "shape": list(tensor.shape),
+                    "dtype": str(tensor.dtype),
+                    "state": "selected" if full_name in selected else "retained",
+                }
+                aliases.setdefault(id(tensor), []).append(full_name)
+                if kind == "parameter":
+                    tensors[full_name]["trainable"] = tensor.requires_grad
+                    parameters[id(tensor)] = tensor
+                    unique_parameters[id(tensor)] = tensor
+        stages[stage_name] = {
+            "tensors": tensors,
+            "parameter_elements": _parameter_counts(parameters),
+        }
+    return {
+        "stages": stages,
+        "alias_groups": [names for names in aliases.values() if len(names) > 1],
+        "parameter_elements": _parameter_counts(unique_parameters),
+        "alias_identity": "python_object",
+    }
+
+
+def _parameter_counts(parameters: dict[int, torch.Tensor]) -> dict[str, int]:
+    trainable = sum(param.numel() for param in parameters.values() if param.requires_grad)
+    frozen = sum(param.numel() for param in parameters.values() if not param.requires_grad)
+    return {"total": trainable + frozen, "trainable": trainable, "frozen": frozen}
+
+
 def load_weights(
     pipeline: CompiledPipeline,
     source: str | Path,
@@ -998,6 +1100,9 @@ def load_weights(
     freeze_loaded: bool | None = None,
 ) -> LoadReport:
     """Selectively load weights into an already-compiled pipeline.
+
+    With selectors and both permissive flags disabled, every selected tensor
+    must match before any state is loaded. State outside the selection is retained.
 
     Returns:
         LoadReport summarising matched, missing, and excluded keys.
@@ -1014,11 +1119,20 @@ def load_weights(
     )
     freeze_loaded = checkpoint.freeze_loaded if freeze_loaded is None else freeze_loaded
 
-    state_dict, _, _ = _load_artifact(Path(source))
-    target_state = pipeline.state_dict()
+    strict_selection = bool(include or exclude) and not allow_missing and not allow_shape_mismatch
+    source = Path(source)
+    if checkpoint.require_trainer_checkpoint and (
+        source.suffix != ".ckpt" or not source.is_file() or not strict_selection
+    ):
+        raise ValueError(
+            "Phase initialization needs a trainer .ckpt file and strict include/exclude selectors"
+        )
+    state_dict, source_config, metadata = _load_artifact(
+        source, record_parent=checkpoint.require_trainer_checkpoint
+    )
+    target_state = pipeline.state_dict(keep_vars=strict_selection)
     filtered_state: dict[str, torch.Tensor] = {}
-    report = LoadReport()
-
+    report = LoadReport(parent_checkpoint=metadata.get("parent_checkpoint"))
     for key, value in state_dict.items():
         if include and not _matches_any(key, include):
             report.excluded.append(key)
@@ -1029,6 +1143,10 @@ def load_weights(
         if key not in target_state:
             report.unexpected.append(key)
             continue
+        if strict_selection and target_state[key].dtype != value.dtype:
+            raise ValueError(
+                f"Dtype mismatch for {key}: {value.dtype} vs {target_state[key].dtype}"
+            )
         if tuple(target_state[key].shape) != tuple(value.shape):
             report.shape_mismatched.append(key)
             if allow_shape_mismatch:
@@ -1040,9 +1158,91 @@ def load_weights(
         filtered_state[key] = value
         report.matched.append(key)
 
-    report.missing = [key for key in target_state.keys() if key not in filtered_state]
+    required = list(target_state)
+    if strict_selection:
+        required = [
+            key
+            for key in required
+            if (not include or _matches_any(key, include)) and not _matches_any(key, exclude)
+        ]
+        if report.unexpected:
+            raise ValueError(f"Invalid strict checkpoint selection: unexpected {report.unexpected}")
+        unmatched = [
+            pattern
+            for pattern in include
+            if not any(fnmatch.fnmatch(key, pattern) for key in required)
+        ]
+        if unmatched:
+            raise ValueError(f"Checkpoint include selects no target tensors: {unmatched}")
+        if checkpoint.require_trainer_checkpoint:
+            unmatched = [
+                pattern
+                for pattern in exclude
+                if not any(fnmatch.fnmatch(key, pattern) for key in target_state)
+            ]
+            if unmatched:
+                raise ValueError(f"Checkpoint exclude selects no target tensors: {unmatched}")
+        if not required:
+            raise ValueError("Strict checkpoint selection excludes every target tensor")
+        aliases: dict[int, str] = {}
+        for key, tensor in target_state.items():
+            earlier = aliases.setdefault(id(tensor), key)
+            if earlier == key:
+                continue
+            new, old = filtered_state.get(key), filtered_state.get(earlier)
+            if (new is None) != (old is None) or (
+                new is not None and old is not None and not torch.equal(new, old)
+            ):
+                raise ValueError(
+                    f"Checkpoint selection conflicts for tied tensors {earlier} and {key}"
+                )
+        storage_groups: dict[tuple[torch.device, int], list[tuple[str, torch.Tensor]]] = {}
+        registered = dict(pipeline.named_buffers(remove_duplicate=False))
+        registered.update(target_state)
+        for key, tensor in registered.items():
+            if tensor.layout != torch.strided or tensor.device.type == "meta":
+                continue
+            storage = tensor.untyped_storage()
+            if storage.nbytes() and storage.data_ptr():
+                storage_groups.setdefault((tensor.device, storage.data_ptr()), []).append(
+                    (key, tensor)
+                )
+        for group in storage_groups.values():
+            if len({id(tensor) for _, tensor in group}) > 1 and any(
+                name in filtered_state for name, _ in group
+            ):
+                raise ValueError(
+                    f"Checkpoint selection touches distinct tensors sharing storage: "
+                    f"{[name for name, _ in group]}"
+                )
+    report.missing = [key for key in required if key not in filtered_state]
     if report.missing and not allow_missing:
         raise ValueError(f"Missing keys after selective load: {report.missing}")
+
+    if checkpoint.require_trainer_checkpoint:
+        assert source_config is not None
+        target_config = pipeline.resolved_config
+        stages = {name.split(".")[1] for name in required if name.startswith("stages.")}
+        for stage in sorted(stages):
+            source_layers = source_config.pipeline.stages.get(stage, ())
+            target_layers = target_config.pipeline.stages[stage]
+            if [lower_model(layer) for layer in source_layers] != [
+                lower_model(layer) for layer in target_layers
+            ]:
+                raise ValueError(
+                    f"Parent checkpoint stage {stage!r} has different layer definitions"
+                )
+            for layer in target_layers:
+                inputs = (
+                    layer.keys_in.values() if isinstance(layer.keys_in, dict) else layer.keys_in
+                )
+                for key in inputs:
+                    if source_config.data.input_contracts.get(
+                        key
+                    ) != target_config.data.input_contracts.get(key):
+                        raise ValueError(
+                            f"Parent checkpoint stage {stage!r} has a different {key!r} contract"
+                        )
 
     pipeline.load_state_dict(filtered_state, strict=False)
 
@@ -1051,6 +1251,9 @@ def load_weights(
         for name, param in pipeline.named_parameters():
             if name in matched_prefixes:
                 param.requires_grad_(False)
+
+    if checkpoint.require_trainer_checkpoint:
+        report.stage_inventory = _stage_inventory(pipeline, set(report.matched))
 
     return report
 
@@ -1090,7 +1293,7 @@ def load_package(
                 resolved_config=config,
             )
             if isinstance(scenario.training, ReinforcementLearningSpec)
-            else compile_pipeline(scenario)
+            else compile_pipeline(scenario, restore_policy=True)
         )
         policy = CompiledPolicy.from_pipeline(pipeline, contract)
         adapter_state = Path(path) / "action_adapter_state.pt"

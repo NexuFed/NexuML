@@ -27,15 +27,17 @@ def run_workflow(record, root, env, stage):
 
     staging = runpy.run_path(str(Path(__file__).with_name("physical_ai_public_data.py")))
     cli = [sys.executable, "-m", "nexuml.cli.main"]
-    scenario = ["--scenario-file", "configs/lerobot/so101_public_bc.py"]
     with staging["staged_dataset"]() as (data, manifest):
-        private = {
-            **env,
-            "NEXUML_SO101_DATA_ROOT": str(data),
-            "NEXUML_SO101_OUTPUT_ROOT": str(root),
-            "HF_HUB_OFFLINE": "1",
-            "HF_DATASETS_OFFLINE": "1",
-        }
+        recipe = Path("configs/lerobot/so101_public_bc.py").resolve()
+        configured = root / "public_fit.py"
+        configured.write_text(
+            "from runpy import run_path\n\n"
+            "def scenario():\n"
+            f"    build = run_path({str(recipe)!r})['scenario']\n"
+            f"    return build(data_root={str(data)!r}, output_root={str(root)!r})\n"
+        )
+        scenario = ["--scenario-file", str(configured)]
+        private = {**env, "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1"}
         record["public_training"] = {
             "source_uri": staging["SOURCE_URI"],
             "manifest_sha256": staging["MANIFEST_SHA256"],

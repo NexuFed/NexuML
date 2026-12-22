@@ -142,6 +142,7 @@ class NexuRLLightningModule(L.LightningModule):
         if not isinstance(self.algorithm, torch.nn.Module):
             raise TypeError("RL algorithms must build a checkpointable nn.Module")
         self._collector = None
+        self._bounded_collector_factory = None
         self.spectator_port: int | None = None
         self._evaluation_cache = None
         self._pending_evaluation: tuple[tuple, ProcessEvaluation | RayEvaluation] | None = None
@@ -169,6 +170,10 @@ class NexuRLLightningModule(L.LightningModule):
         return self.algorithm.configure_optimizers()
 
     def on_save_checkpoint(self, checkpoint):
+        from nexuml.tracking.logger import mlflow_run_id
+
+        if run_id := mlflow_run_id(getattr(self._trainer, "loggers", None)):
+            checkpoint["nexuml_mlflow_run_id"] = run_id
         checkpoint["rl_interaction_contract"] = lower_model(self.policy.contract)
         checkpoint["rl_task_identity"] = _resume_task(self.scenario)
         if self.trainer.world_size > 1:
@@ -220,10 +225,20 @@ class NexuRLLightningModule(L.LightningModule):
                     * self.training_spec.collector.num_envs_per_collector
                 )
             with self._rank_guard("collector setup"):
-                self._collector = build_collector(
+                factory = self._bounded_collector_factory or build_collector
+                algorithm = self.training_spec.algorithm
+                warmup = getattr(algorithm, "warmup_frames", 0)
+                if warmup:
+                    algorithm = algorithm.model_copy(
+                        update={"warmup_frames": max(0, warmup - int(self.frames))}
+                    )
+                self._collector = factory(
                     self.scenario.interaction.environment,
                     self._fit_training(
-                        total_frames=remaining // world_size, frames_per_batch=rank_batch, seed=seed
+                        total_frames=remaining // world_size,
+                        frames_per_batch=rank_batch,
+                        seed=seed,
+                        algorithm=algorithm,
                     ),
                     self.algorithm.rollout_policy,
                     self.device,
@@ -534,21 +549,9 @@ class NexuRLLightningModule(L.LightningModule):
             {name: value.detach().to("cpu", copy=True) for name, value in state.items()},
         )
         if independent:
-            if spec.ray is not None:
-                from nexuml.evaluation._ray import RayEvaluation
+            from nexuml.evaluation._process import launch_snapshot
 
-                pending = RayEvaluation(self.policy, self.scenario, owner=self, spec=spec.ray)
-            else:
-                from nexuml.evaluation._process import ProcessEvaluation
-
-                assert spec.process is not None
-                pending = ProcessEvaluation(
-                    self.policy,
-                    self.scenario,
-                    owner=self,
-                    timeout_s=spec.process.timeout_s,
-                    device=spec.process.device,
-                )
+            pending = launch_snapshot(self.policy, self.scenario, owner=self)
             self._pending_evaluation = (request, pending)
             if allow_skip:
                 return {}

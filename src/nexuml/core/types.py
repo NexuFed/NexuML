@@ -511,11 +511,22 @@ class ActionChunkSpec(SpecModel):
     output_key: str = Field(pattern=r"\S")
     horizon: int = Field(gt=0)
     replan_stride: int = Field(gt=0)
+    blend_prefix: int | None = Field(
+        default=None,
+        gt=0,
+        exclude_if=lambda value: value is None,
+        description="Average leading continuous channels with the prior plan at matching ticks.",
+    )
+    replan_on_change: str | None = Field(
+        default=None, pattern=r"\S", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_stride(self) -> Self:
         if self.replan_stride > self.horizon:
             raise ValueError("Action chunk replan_stride cannot exceed the horizon")
+        if self.blend_prefix is not None and 2 * self.replan_stride > self.horizon:
+            raise ValueError("Blending requires a full stride of overlapping predictions")
         return self
 
 
@@ -629,6 +640,9 @@ class TrainingSpec(SpecModel):
     progress_bar_keys: list[str] | Literal["all", "none"] = Field(default_factory=lambda: ["loss"])
     max_epochs: int = 10
     max_steps: int | None = Field(default=None, gt=0)
+    snapshot_every_n_steps: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda value: value is None
+    )
     seed: int | None = None
     deterministic: bool = False
     batch_size: BatchSizeSpec = 64
@@ -895,12 +909,14 @@ class TemporalDatasetSpec(SpecModel):
 
     Timestamps are in seconds. Text features live in metadata, while typed tensor
     fields describe a single recorded frame before temporal windows are selected.
+    An optional embodiment identity can be carried into downstream dataset exports.
     """
 
     timestamp_key: _DataColumn = "timestamp"
     episode_key: _DataColumn | None = None
     stream_key: _DataColumn | None = None
     split_group_key: _DataColumn | None = None
+    embodiment_id: _DataColumn | None = Field(default=None, exclude_if=lambda value: value is None)
     rate_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     features: dict[_DataColumn, TensorFieldContract | Literal["text"]] = Field(default_factory=dict)
     feature_timestamp_keys: dict[_DataColumn, _DataColumn] = Field(default_factory=dict)
@@ -1157,6 +1173,7 @@ class CheckpointLoadSpec(SpecModel):
     allow_missing: bool = True
     allow_shape_mismatch: bool = True
     freeze_loaded: bool = False
+    require_trainer_checkpoint: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class ExportSpec(SpecModel):
@@ -1168,10 +1185,29 @@ class ExportSpec(SpecModel):
     exclude: list[str] = Field(default_factory=list)
 
 
+class PolicyHandoffSpec(SpecModel):
+    """Development recipes and inputs used in the training receipt."""
+
+    evaluation_file: str
+    evaluation_scenario: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    parameters: dict[str, str] = Field(default_factory=dict)
+    playback_seed: int | None = None
+    device: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    tasks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    training_tasks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+
+
 class ScenarioSpec(SpecModel):
     """Complete scenario specification combining all components."""
 
     name: str
+    scenario_parameters: dict[str, Any] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    run_dir: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    training_phases: dict[str, ScenarioSpec] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     pipeline: PipelineSpec = Field(default_factory=PipelineSpec)
     training: TrainingSpec | ReinforcementLearningSpec = Field(default_factory=TrainingSpec)
     data: DataSpec = Field(default_factory=DataSpec)
@@ -1186,8 +1222,38 @@ class ScenarioSpec(SpecModel):
     callbacks: list[CallbackSpec] = Field(default_factory=list)
     tuning: TuningSpec | None = None
     checkpoint: CheckpointLoadSpec | None = None
+    checkpoint_policy: FactorySpec | None = Field(
+        default=None,
+        description="Build a policy from a fitted Lightning module or a checkpoint path.",
+        exclude_if=lambda value: value is None,
+    )
+    policy_handoff: PolicyHandoffSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     exports: list[ExportSpec] = Field(default_factory=list)
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
+
+    @model_validator(mode="after")
+    def _validate_offline_snapshots(self) -> Self:
+        self.validate_offline_snapshots()
+        return self
+
+    def validate_offline_snapshots(self) -> None:
+        """Check snapshot options again after mutable scenario edits.
+
+        Raises:
+            ValueError: If snapshot evaluation is unavailable or incompatible.
+        """
+        if isinstance(self.training, TrainingSpec) and self.training.snapshot_every_n_steps:
+            spec = self.policy_evaluation
+            if not spec or not spec.episodes or not (spec.process or spec.ray):
+                raise ValueError(
+                    "Offline snapshots require positive episodes and process or Ray evaluation"
+                )
+            if spec.video.enabled:
+                raise ValueError("Use play for offline policy recordings")
+            if spec.ray and spec.ray.py_executable:
+                raise ValueError("Offline snapshots use the existing Ray Python environment")
 
     @model_validator(mode="after")
     def validate_reinforcement(self) -> Self:

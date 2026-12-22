@@ -77,28 +77,28 @@ def staged_artifact_path(
         yield Path(tmp_dir) / Path(artifact_name).name
 
 
-def _normalize_mlflow_tracking_uri(tracking_uri: str) -> str:
+def _normalize_mlflow_tracking_uri(tracking_uri: str, *, root: Path | None = None) -> str:
     """Normalize local MLflow file-store URIs.
 
     Returns:
         Normalized tracking URI string with relative paths resolved to absolute.
     """
-    tracking_uri = resolve_logs_file_uri(tracking_uri)
+    tracking_uri = resolve_logs_file_uri(tracking_uri, root=root)
     if tracking_uri.startswith("sqlite:///") and not tracking_uri.startswith("sqlite:////"):
         db_path = tracking_uri[len("sqlite:///") :]
         if db_path and not db_path.startswith("/"):
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"
     if tracking_uri.startswith("file://") and not tracking_uri.startswith("file:///"):
         local_path = tracking_uri[len("file://") :]
         if local_path and not local_path.startswith("/"):
-            return resolve_logs_root(local_path).resolve().as_uri()
+            return resolve_logs_root(local_path, root=root).resolve().as_uri()
     if tracking_uri.startswith("sqlite://") and not tracking_uri.startswith("sqlite:///"):
         db_path = tracking_uri[len("sqlite://") :]
         if db_path and not db_path.startswith("/"):
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"
@@ -107,7 +107,7 @@ def _normalize_mlflow_tracking_uri(tracking_uri: str) -> str:
         if db_path.startswith("//"):
             return tracking_uri
         if db_path:
-            resolved = resolve_logs_root(db_path)
+            resolved = resolve_logs_root(db_path, root=root)
             if resolved.suffix == "":
                 resolved = resolved.with_suffix(".db")
             return f"sqlite:///{resolved.resolve()}"
@@ -463,6 +463,19 @@ def iter_loggers(logger_obj: Any) -> list[Any]:
     return [logger_obj]
 
 
+def mlflow_run_id(loggers: Any) -> str | None:
+    """Return the originating run identity from the configured Lightning loggers."""
+    backends = iter_loggers(loggers)
+    if not backends:
+        return None
+    from lightning.pytorch.loggers import MLFlowLogger
+
+    for backend in backends:
+        if isinstance(backend, MLFlowLogger):
+            return backend.run_id
+    return None
+
+
 def log_artifact(
     logger_obj: Any,
     source_path: str | Path,
@@ -701,7 +714,7 @@ def _evaluation_pillow() -> Any:
         from PIL import Image
     except ImportError as exc:
         raise RuntimeError(
-            "Evaluation recording requires Pillow; install nexuml[classic] or nexuml[robotics]."
+            "Evaluation recording requires Pillow; install with `pip install Pillow`."
         ) from exc
     return Image
 
@@ -714,7 +727,7 @@ def _evaluation_mp4_info() -> dict[str, Any]:
     except ImportError as exc:
         raise RuntimeError(
             "MP4 evaluation recording requires ImageIO and imageio-ffmpeg; "
-            "install nexuml[classic] or nexuml[robotics]."
+            "install with `pip install 'imageio[ffmpeg]'`."
         ) from exc
     try:
         # This resolver uses installed executables only, never ImageIO's download API.
@@ -732,7 +745,7 @@ def _evaluation_mp4_info() -> dict[str, Any]:
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         raise RuntimeError(
             "MP4 recording requires an installed FFmpeg executable with libx264 support; "
-            "install nexuml[classic] or nexuml[robotics], or set IMAGEIO_FFMPEG_EXE "
+            "install `imageio-ffmpeg` or set IMAGEIO_FFMPEG_EXE "
             "to a compatible executable."
         ) from exc
     return {
@@ -874,7 +887,8 @@ def log_evaluation_media(
         for path in [*paths.values(), metadata_path]:
             log_artifact(logger_obj, path, artifact_path="evaluation")
         if writers:
-            from tensorboard.compat.proto.summary_pb2 import Summary
+            # Protobuf creates Summary at import time from its descriptor.
+            from tensorboard.compat.proto.summary_pb2 import Summary  # ty: ignore[missing-module-member]
 
             height, width = frames[0].shape[:2]
             summary = Summary(

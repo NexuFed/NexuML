@@ -802,6 +802,12 @@ def test_cli_discovery_config_train_and_export_checkpoint(name, tmp_path, monkey
     for key, value in policy.state_dict().items():
         assert torch.equal(value, restored.state_dict()[key])
 
+    resumed = runner.invoke(
+        app, ["train", "--trainer-checkpoint", str(checkpoint), "-O", "training.total_frames=48"]
+    )
+    assert resumed.exit_code == 0, resumed.output + repr(resumed.exception)
+    assert "Physical training frames: 48" in resumed.output
+
 
 @pytest.mark.requires_optional("torchrl")
 @pytest.mark.requires_optional("gymnasium")

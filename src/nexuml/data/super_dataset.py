@@ -53,6 +53,9 @@ class SuperDataset(NexuDataset):
         if merge_labels is not None:
             merged = self._apply_merge_labels(merged, meta_data_list, merge_labels)
 
+        modalities = {ds.modality for ds in self.meta_data_list.values()}
+        if len(modalities) == 1:
+            kwargs.setdefault("modality", modalities.pop())
         super().__init__(meta=merged, label_names=label_names, **kwargs)
         start_methods = {
             dataset.worker_start_method

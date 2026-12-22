@@ -6,6 +6,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -257,7 +258,12 @@ def test_studio_setup_scopes_cpu_index_to_torch(mode, platform, tmp_path, monkey
         assert install[install.index("--torch-backend") + 1] == "cpu"
     else:
         assert "--torch-backend" not in install
-    assert str((tmp_path / "core.whl").resolve()) + "[api]" in install
+    wheel_requirement = next(arg for arg in install if ".whl[" in arg)
+    wheel, extra = wheel_requirement.removesuffix("]").rsplit("[", 1)
+    assert wheel == str((tmp_path / "core.whl").resolve())
+    with (setup.parents[1] / "pyproject.toml").open("rb") as project:
+        extras = tomllib.load(project)["project"]["optional-dependencies"]
+    assert extra == "studio" and extras[extra]
     assert str((tmp_path / "library.whl").resolve()) in install
     assert json.loads((root / "runtime.json").read_text())["STUDIO_TEST_PYTHON"] == str(executable)
     process.terminate.assert_called_once()

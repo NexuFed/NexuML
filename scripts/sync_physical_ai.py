@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import tomllib
 
 
@@ -32,12 +33,22 @@ def main() -> None:
 
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(args.environment.resolve())}
     env.pop("VIRTUAL_ENV", None)
-    # Arena declares its public submodules with SSH URLs. Use HTTPS for this sync only.
-    index = int(env.get("GIT_CONFIG_COUNT", "0"))
-    env["GIT_CONFIG_COUNT"] = str(index + 1)
-    env[f"GIT_CONFIG_KEY_{index}"] = "url.https://github.com/.insteadOf"
-    env[f"GIT_CONFIG_VALUE_{index}"] = "git@github.com:"
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    # Recursive AutoData → Arena clones on Ray lost the command-scope URL rewrite.
+    with TemporaryDirectory() as directory:
+        config = Path(directory) / "gitconfig"
+        xdg = Path(env.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        inherited = [xdg / "git/config", Path.home() / ".gitconfig"]
+        if "GIT_CONFIG_GLOBAL" in env:
+            inherited = [Path(env["GIT_CONFIG_GLOBAL"]).absolute()]
+        for path in inherited:
+            if path.is_file():
+                subprocess.run(
+                    ["git", "config", "--file", config, "--add", "include.path", path], check=True
+                )
+        with config.open("a") as stream:
+            stream.write('[url "https://github.com/"]\n\tinsteadOf = git@github.com:\n')
+        env["GIT_CONFIG_GLOBAL"] = str(config)
+        subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 
 if __name__ == "__main__":

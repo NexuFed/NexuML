@@ -254,6 +254,7 @@ def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, mon
                 info={
                     "task_success": torch.tensor(first and runtime.steps == 2),
                     "task_errors": {"joint_error_rad": torch.tensor(runtime.steps / 100)},
+                    "task_counts": {"contacts": torch.tensor(int(runtime.steps % 2 == 0))},
                 },
             )
 
@@ -268,6 +269,13 @@ def test_episode_report_keeps_later_failure_and_bounded_terminal_trace(fake, mon
     assert report["requested_episodes"] == report["completed_episodes"] == 2
     assert [r["seed"] for r in report["episodes"]] == [7, 8]
     assert [r["task_success"] for r in report["episodes"]] == [True, False]
+    assert [r["task_counts"]["contacts"] for r in report["episodes"]] == [1, 75]
+    assert metrics["eval/rl/contacts"] == 76
+    assert [r["mean_task_errors"]["joint_error_rad"] for r in report["episodes"]] == pytest.approx(
+        [0.02, 0.755]
+    )
+    assert metrics["eval/rl/trajectory_joint_error_rad_mean"] == pytest.approx(0.3875)
+    assert metrics["eval/rl/final_joint_error_rad_mean"] == pytest.approx(0.765)
     assert [r["termination_reason"] for r in report["episodes"]] == [
         "native_terminated",
         "evaluation_horizon",
@@ -599,7 +607,7 @@ def test_invalid_rendering_prerequisites(fake, monkeypatch, error):
     elif error == "empty":
         runtime.frame = np.zeros((0, 1, 3), dtype=np.uint8)
     elif error == "dtype":
-        runtime.frame = runtime.frame.astype(np.float32)
+        monkeypatch.setattr(runtime, "frame", runtime.frame.astype(np.float32))
     else:
         monkeypatch.setattr(runtime, "render_frame", None)
     monkeypatch.setattr(FakeEnvironment, "factory", lambda: runtime)

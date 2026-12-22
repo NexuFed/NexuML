@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pickle
+import queue
 import socket
 import subprocess
 import sys
@@ -128,14 +129,20 @@ assert not any(name.split('.')[0] in {'lerobot', 'isaaclab', 'isaacsim'}
 
 
 def _write_dataset(
-    root: Path, *, video: bool = False, image: bool = False, auxiliary: bool = False
+    root: Path,
+    *,
+    video: bool = False,
+    image: bool = False,
+    auxiliary: bool = False,
+    actions: bool = True,
 ) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
         "observation.state": {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]},
-        "action": {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]},
         "policy_revision": {"dtype": "string", "shape": (1,), "names": None},
     }
+    if actions:
+        features["action"] = {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]}
     kwargs = {}
     if video:
         pytest.importorskip("av")
@@ -168,10 +175,11 @@ def _write_dataset(
             for frame in range(3):
                 values = {
                     "observation.state": np.array([episode, frame], dtype=np.float32),
-                    "action": np.array([episode + 10, frame + 20], dtype=np.float32),
                     "task": f"test-task-{episode}",
                     "policy_revision": f"test-revision-{episode}",
                 }
+                if actions:
+                    values["action"] = np.array([episode + 10, frame + 20], dtype=np.float32)
                 if video or image:
                     values["observation.images.wrist"] = np.full(
                         (32, 32, 3), episode * 60 + frame * 10, dtype=np.uint8
@@ -197,7 +205,26 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
-def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_network):
+def test_observation_only_video_preserves_temporal_masks(tmp_path, forbid_network):
+    root = _write_dataset(tmp_path / "video-only", video=True, actions=False)
+    key = "observation.images.wrist"
+    source = _source(root, input_keys=(key,), action_key=None, delta_timestamps={key: (0.0, 0.1)})
+    train = source.build().get_split("train")
+    first, first_target = train[0]
+    last, last_target = train[2]
+    assert first_target is last_target is None
+    assert set(first.keys()) == {key, f"{key}_is_pad"}
+    assert first[key].shape == (2, 3, 32, 32)
+    assert first[f"{key}_is_pad"].tolist() == [False, False]
+    assert last[f"{key}_is_pad"].tolist() == [False, True]
+    assert not torch.equal(first[key][0], first[key][1])
+    assert torch.equal(last[key][0], last[key][1])
+
+
+@pytest.mark.parametrize("diffusion", [False, True], ids=["act", "diffusion"])
+def test_native_chunk_fit_resume_and_export(
+    local_video_dataset, tmp_path, forbid_network, diffusion
+):
     from lerobot.processor import TransitionKey
     from lightning.pytorch import Callback
 
@@ -218,11 +245,16 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
     )
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
-    from nexuml_library.layers.model.lerobot_act import LeRobotACT, _LeRobotACTRuntime
+    from nexuml_library.layers.model.lerobot_act import LeRobotACT
+    from nexuml_library.layers.model.lerobot_policy import ChunkPolicyRuntime
+    from nexuml_library.layers.model.lerobot_diffusion import LeRobotDiffusion
 
     inputs = ("observation.state", "observation.images.wrist")
+    horizon = 4 if diffusion else 2
     source = _source(
-        local_video_dataset, input_keys=inputs, delta_timestamps={"action": (0.0, 0.1)}
+        local_video_dataset,
+        input_keys=inputs,
+        delta_timestamps={"action": tuple(i / 10 for i in range(horizon))},
     )
     shapes = {inputs[0]: (2,), inputs[1]: (3, 32, 32)}
     contract = InteractionContract(
@@ -234,39 +266,43 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         control_period_s=0.1,
     )
     scenario = ScenarioSpec(
-        name="native_act_smoke",
+        name="native_chunk_smoke",
         data=DataSpec(
             datasets=[DatasetSpec(source=source, split_type="keep")],
             input_shapes=shapes,
         ),
         interaction=InteractionSpec(
             environment=IsaacLabEnvironment(
-                task="Synthetic-ACT",
+                task="Synthetic-Chunk",
                 contract=contract,
                 bindings=IsaacBindings(observations={key: (key,) for key in inputs}),
             )
         ),
         policy=PolicySpec(
             action_adapter=DirectActionAdapter(source_key="action_chunk"),
-            action_chunk=ActionChunkSpec(output_key="action_chunk", horizon=2, replan_stride=2),
+            action_chunk=ActionChunkSpec(
+                output_key="action_chunk", horizon=horizon, replan_stride=2
+            ),
         ),
         pipeline=PipelineSpec(
             stages={
                 "model": [
                     LayerSpec(
-                        component=LeRobotACT(
+                        component=LeRobotDiffusion(down_dims=(16, 32), num_inference_steps=2)
+                        if diffusion
+                        else LeRobotACT(
                             dim_model=32,
                             dim_feedforward=64,
                             n_encoder_layers=1,
                             n_vae_encoder_layers=1,
                         ),
                         keys_in=list(inputs),
-                        keys_out=["action_chunk", "act_loss"],
+                        keys_out=["action_chunk", "native_loss"],
                     )
                 ]
             }
         ),
-        training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"act_loss": 1}),
+        training=TrainingSpec(max_epochs=2, batch_size=2, lr=1e-4, loss_keys={"native_loss": 1}),
     )
     settings: dict[str, Any] = dict(
         accelerator=os.environ.get("NEXUML_TEST_ACT_ACCELERATOR", "cpu"),
@@ -283,32 +319,50 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
 
     getattr(session.trainer, "callbacks").append(StopAfterFirstEpoch())
     weight_name = "stages.model.00_LeRobotACT.policy.model.action_head.weight"
+    if diffusion:
+        weight_name = "stages.model.00_LeRobotDiffusion.policy.diffusion.unet.final_conv.1.weight"
+    frozen_name, frozen_parameter = next(
+        (name, parameter)
+        for name, parameter in session.pipeline.named_parameters()
+        if name != weight_name and parameter.requires_grad
+    )
+    frozen_parameter.requires_grad_(False)
+    frozen_initial = frozen_parameter.detach().cpu().clone()
     initial = session.pipeline.state_dict()[weight_name].clone()
     session.fit()
     after_fit = session.pipeline.state_dict()[weight_name].cpu().clone()
     assert not torch.equal(initial, after_fit)
-    saved = tmp_path / "act.ckpt"
+    saved = tmp_path / "chunk.ckpt"
     session.trainer.save_checkpoint(saved)
     resumed = NexuSession.from_trainer_checkpoint(saved, **settings)
     resumed.fit()
     assert resumed.trainer.global_step > session.trainer.global_step
     assert not torch.equal(after_fit, resumed.pipeline.state_dict()[weight_name].cpu())
+    continued_frozen = dict(resumed.pipeline.named_parameters())[frozen_name]
+    assert not continued_frozen.requires_grad
+    torch.testing.assert_close(continued_frozen.detach().cpu(), frozen_initial, rtol=0, atol=0)
     resumed.trainer.save_checkpoint(saved)
 
     resumed.pipeline.cpu().eval()
     frames = source.build().get_split("test")
     observation, targets = frames[2]
-    assert targets is not None and targets["action_is_pad"].tolist() == [False, True]
+    assert targets is not None and targets["action_is_pad"].tolist() == [False] + [True] * (
+        horizon - 1
+    )
     x, y = observation.unsqueeze(0), targets.unsqueeze(0)
     with torch.no_grad():
         ((_, _, act),) = resumed.pipeline.iter_layers()
-        assert isinstance(act, _LeRobotACTRuntime)
+        assert isinstance(act, ChunkPolicyRuntime)
+        if diffusion:
+            assert act.policy.config.do_mask_loss_for_padding
+        observations = {key: x[key].unsqueeze(1) if diffusion else x[key] for key in inputs}
         processed = act.normalizer(
             {
-                TransitionKey.OBSERVATION: {key: x[key] for key in inputs},
+                TransitionKey.OBSERVATION: observations,
                 TransitionKey.ACTION: y["action"],
             }
         )
+        rng = torch.get_rng_state()
         native_loss, _ = act.policy(
             {
                 **processed[TransitionKey.OBSERVATION],
@@ -316,10 +370,14 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
                 "action_is_pad": y["action_is_pad"],
             }
         )
-        expected_loss = resumed.pipeline(x.clone(), y)[0]["act_loss"]
+        torch.set_rng_state(rng)
+        expected_loss = resumed.pipeline(x.clone(), y)[0]["native_loss"]
         torch.testing.assert_close(expected_loss, native_loss.expand_as(expected_loss))
-        y["action"][0, 1] = -999.0
-        torch.testing.assert_close(resumed.pipeline(x.clone(), y)[0]["act_loss"], expected_loss)
+        if not diffusion:
+            y["action"][0, 1] = -999.0
+            torch.testing.assert_close(
+                resumed.pipeline(x.clone(), y)[0]["native_loss"], expected_loss
+            )
         expected = resumed.pipeline(x.clone(), None)[0]["action_chunk"]
         policy = resumed.runtime.policy
         assert policy is not None
@@ -329,13 +387,19 @@ def test_native_act_fit_resume_and_export(local_video_dataset, tmp_path, forbid_
         keep = state.clone()
         state = policy.reset_state(state, torch.tensor([True, False]))
         second, _ = policy.step(batch, state)
-        torch.testing.assert_close(second["action"], expected[0])
+        torch.testing.assert_close(second["action"], expected[0, :2])
         torch.testing.assert_close(keep["cursor"], torch.ones(2, dtype=torch.int64))
     example = tmp_path / "recorded-input.pt"
     torch.save((x.to_dict(), expected), example)
     output = tmp_path / "package"
     export_package(policy, output)
     local_video_dataset.rename(tmp_path / "recording-unavailable")
+    from nexuml.core.export import load_package
+
+    rebuilt, _, _ = load_package(output)
+    rebuilt.eval()
+    with torch.inference_mode():
+        torch.testing.assert_close(rebuilt(x.clone())["action"], expected[:, 0])
     restored = create_runtime_artifacts_from_trainer_checkpoint(saved, require_policy=True)
     assert restored.data_module is None and restored.policy is not None
     restored.policy.eval()
@@ -354,7 +418,9 @@ from nexuml.core.export import load_inference_package
 
 class InferenceOnly(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni', 'lerobot'}:
+        if fullname.split('.')[0] in {'isaaclab', 'isaacsim', 'omni'} or (
+            sys.argv[4] == 'act' and fullname.split('.')[0] == 'lerobot'
+        ):
             raise AssertionError(fullname)
 
 sys.meta_path.insert(0, InferenceOnly())
@@ -363,7 +429,7 @@ policy, _, _ = load_inference_package(sys.argv[2])
 observation = TensorDict(inputs, [1])[0]
 state = policy.initialize_state()
 with torch.inference_mode():
-    for action in expected[0]:
+    for action in expected[0, :2]:
         output, state = policy.step(observation, state)
         torch.testing.assert_close(output['action'], action)
     batched = torch.stack([observation] * 3)
@@ -380,6 +446,7 @@ with torch.inference_mode():
             str(example),
             str(output / "pipeline.package"),
             settings["accelerator"],
+            "diffusion" if diffusion else "act",
         ],
         capture_output=True,
         text=True,
@@ -560,6 +627,11 @@ class TestLocalLeRobot:
         stats = dataset.train_stats()["observation.state"]
         np.testing.assert_array_equal(stats["count"], [6])
         np.testing.assert_allclose(stats["mean"], [1, 1])
+        selected = dataset.train_stats(episodes=[2])["observation.state"]
+        np.testing.assert_array_equal(selected["count"], [3])
+        np.testing.assert_allclose(selected["mean"], [2, 1])
+        with pytest.raises(ValueError, match="training split"):
+            dataset.train_stats(episodes=[1])
         single = _source(local_dataset).build().get_split("val")
         np.testing.assert_allclose(single.train_stats()["observation.state"]["mean"], [2, 1])
         selected_val_only = _source(local_dataset, split_episodes={"val": (1,)}).build()
@@ -598,6 +670,7 @@ class TestLocalLeRobot:
         dataset = module.dataset
         assert isinstance(dataset, SuperDataset)
         assert len(dataset) == 12
+        assert dataset.modality == "robot"
         assert dataset.label_names == []
         assert dataset.meta is not None
         assert set(dataset.meta["index"]) == set(range(3, 9))
@@ -854,7 +927,9 @@ class TestLocalLeRobot:
         torch.testing.assert_close(y["action_is_pad"][2], converted[5][1]["action_is_pad"])
 
     @pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
-    def test_native_lerobot_export_orders_raw_episodes_and_reopens(self, tmp_path, backend):
+    def test_native_lerobot_export_orders_raw_episodes_and_reopens(
+        self, tmp_path, backend, monkeypatch
+    ):
         if backend == "lerobot_lance":
             pytest.importorskip("lerobot_lancedb")
         from nexuml.data.export import export_data_module
@@ -863,10 +938,15 @@ class TestLocalLeRobot:
         key = "observation.images.wrist"
         depth = "observation.depth"
         recorded = _write_dataset(tmp_path / "source", video=True, auxiliary=True)
-        source = _source(recorded, input_keys=("observation.state", key, depth))
+        source = _source(
+            recorded,
+            input_keys=("observation.state", key, depth),
+            split_episodes={"train": (0, 2), "val": (1,)},
+        )
         temporal = TemporalDatasetSpec(
             episode_key="episode_index",
             split_group_key="policy_revision",
+            embodiment_id="test-arm",
             rate_hz=10,
             features={
                 "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
@@ -896,6 +976,13 @@ class TestLocalLeRobot:
         if backend == "lerobot":
             config = tmp_path / "recording.yaml"
             ResolvedConfig.from_scenario(ScenarioSpec(name="recording", data=spec)).save(config)
+            recipe = tmp_path / "recording.py"
+            recipe.write_text(
+                "from pathlib import Path\n"
+                "from nexuml.core.config import ResolvedConfig\n"
+                "def scenario(*, recording: Path):\n"
+                "    return ResolvedConfig.load(recording).to_scenario()\n"
+            )
             result = subprocess.run(
                 [
                     sys.executable,
@@ -903,8 +990,10 @@ class TestLocalLeRobot:
                     "-m",
                     "nexuml",
                     "export-dataset",
-                    "--config",
-                    str(config),
+                    "--scenario-file",
+                    str(recipe),
+                    "--param",
+                    f"recording={config}",
                     "--backend",
                     backend,
                     "--split",
@@ -912,37 +1001,58 @@ class TestLocalLeRobot:
                     "--split",
                     "val",
                     "--output",
-                    str(output),
+                    output.name,
                 ],
+                cwd=tmp_path,
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
                 capture_output=True,
                 text=True,
                 timeout=60,
             )
             assert result.returncode == 0, result.stdout + result.stderr
+            assert f"Finalized dataset: {output}" in result.stdout
+            assert "train: 2 episodes" in result.stdout
+            assert "val: 1 episode" in result.stdout
         else:
             module.dataset = module.dataset.take(range(len(module.dataset) - 1, -1, -1))
-            export_data_module(module, output, backend=backend, splits=["train", "val"])
+            # Simulate one stalled video encoder; the first RGB frame must survive.
+            put = queue.Queue.put
+            stalled = False
+
+            def put_frame(q, item, *args, **kwargs):
+                nonlocal stalled
+                if not stalled and isinstance(item, np.ndarray) and item.ndim == 3:
+                    stalled = True
+                    raise queue.Full
+                return put(q, item, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(queue.Queue, "put", put_frame)
+                export_data_module(module, output, backend=backend, splits=["train", "val"])
+            assert stalled
         native = _source(
-            output, input_keys=source.input_keys, split_episodes={"train": (0,), "val": (1,)}
+            output, input_keys=source.input_keys, split_episodes={"train": (0, 1), "val": (2,)}
         ).build()
-        assert native.info["splits"] == {"train": "0:1", "val": "1:2"}
-        assert native.meta["task"].tolist() == ["test-task-2"] * 3 + ["test-task-0"] * 3
+        assert native.info["splits"] == {"train": "0:2", "val": "2:3"}
+        assert native.info["robot_type"] == "test-arm"
+        assert native.meta["task"].tolist() == (
+            ["test-task-0"] * 3 + ["test-task-2"] * 3 + ["test-task-1"] * 3
+        )
         assert (
             native.meta["policy_revision"].tolist()
-            == ["test-revision-2"] * 3 + ["test-revision-0"] * 3
+            == ["test-revision-0"] * 3 + ["test-revision-2"] * 3 + ["test-revision-1"] * 3
         )
-        assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 2)
+        assert native.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2] * 3)
         assert native.temporal is not None
-        assert native.meta[native.temporal.episode_key].tolist() == [0] * 3 + [1] * 3
-        assert native.meta["recorded_episode_index"].tolist() == [2] * 3 + [0] * 3
+        assert native.meta[native.temporal.episode_key].tolist() == [0] * 3 + [1] * 3 + [2] * 3
+        assert native.meta["recorded_episode_index"].tolist() == [0] * 3 + [2] * 3 + [1] * 3
         assert native.temporal.features["action"] == temporal.features["action"]
         assert (
             native.meta[native.temporal.split_group_key].tolist()
             == native.meta["policy_revision"].tolist()
         )
         with pytest.raises(ValueError, match="do not match the recorded NexuML splits"):
-            _source(output, split_episodes={"train": (1,)}).build()
+            _source(output, split_episodes={"train": (2,)}).build()
 
         restored = ExportedDataset(output)
         assert len(restored.extra["content_sha256"]) == 64

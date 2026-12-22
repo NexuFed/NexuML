@@ -25,6 +25,18 @@ class LeRobotBackend(ExportBackend):
     requires_raw_episodes = True
     stage_local_output = True
 
+    @classmethod
+    def check_requirements(cls) -> None:
+        _module("lerobot.datasets.lerobot_dataset")
+        av = _module("av")
+        try:
+            av.codec.Codec("libx264", "w")
+        except ValueError as error:
+            raise RuntimeError(
+                "LeRobot export needs the H.264 encoder (libx264). "
+                "Use the locked robotics environment with nexuml-library[robot-data]."
+            ) from error
+
     def __init__(
         self,
         *,
@@ -38,7 +50,7 @@ class LeRobotBackend(ExportBackend):
         self.temporal = temporal
         self.rows = rows
         self.repo_id = repo_id
-        self.robot_type = robot_type
+        self.robot_type = temporal.embodiment_id if robot_type is None else robot_type
         self.label_prefix = label_prefix
         self.writer = None
         self.written = 0
@@ -121,6 +133,8 @@ class LeRobotBackend(ExportBackend):
             video_backend="pyav",
             rgb_encoder=_module("lerobot.configs").RGBEncoderConfig(vcodec="h264"),
             streaming_encoding=any(feature["dtype"] == "video" for feature in features.values()),
+            # Offline export must wait for every frame or later commands lose RGB alignment.
+            encoder_drop_on_full=False,
             encoder_threads=1,
         )
 
@@ -190,10 +204,12 @@ class LeRobotBackend(ExportBackend):
             The recording identity, split membership and original feature schema.
 
         Raises:
-            ValueError: If some of the expected raw rows were not written.
+            ValueError: If rows are incomplete or a split cannot be represented.
         """
         if self.written != self.expected:
             raise ValueError(f"LeRobot export wrote {self.written} of {self.expected} raw rows")
+        if any(ids[-1] - ids[0] + 1 != len(ids) for ids in self.splits.values()):
+            raise ValueError("LeRobot export requires contiguous episode ranges for each split")
         assert self.writer is not None
         self.writer.save_episode()
         self.close()
@@ -224,6 +240,11 @@ class LeRobotBackend(ExportBackend):
 @register_export_backend("lerobot_lance")
 class LeRobotLanceBackend(LeRobotBackend):
     """Convert a finalized native recording to the read-only LeRobot Lance layout."""
+
+    @classmethod
+    def check_requirements(cls) -> None:
+        super().check_requirements()
+        _module("lerobot_lancedb.convert")
 
     def initialize(
         self,

@@ -1,7 +1,7 @@
 """Typed component definitions and explicit runtime build contexts."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NamedTuple
@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NamedTuple
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from torch import nn
 
     from nexuml.core import types as specs
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
         PolicyEvaluationSpec,
         ReinforcementLearningSpec,
     )
+    from nexuml.interaction import task_sampling
     from nexuml.interaction.runtime import EnvironmentRuntime
 
 
@@ -193,6 +196,7 @@ class EnvironmentBuildContext:
     render_mode: Literal["rgb_array"] | None = None
     viewer: PlaybackViewer | None = None
     spectator_port: int | None = None
+    scene_sampling: "task_sampling.SceneTaskSampling | None" = None
 
     def __post_init__(self) -> None:
         if self.purpose not in ("train", "eval", "play"):
@@ -204,11 +208,15 @@ class EnvironmentBuildContext:
         ):
             raise ValueError("An explicit playback viewer requires purpose='play' and a known mode")
         if self.spectator_port is not None and (
-            self.purpose != "train"
+            self.purpose not in ("train", "eval")
             or type(self.spectator_port) is not int
             or not 1 <= self.spectator_port <= 64535
         ):
-            raise ValueError("Training Viser requires purpose='train' and a port from 1 to 64535")
+            raise ValueError("Viser requires training or evaluation and a port from 1 to 64535")
+        if self.scene_sampling is not None and (
+            self.purpose != "train" or self.spectator_port is not None
+        ):
+            raise ValueError("Scene task sampling requires a headless training context")
 
 
 class EnvironmentDefinition(ComponentDefinition):
@@ -270,6 +278,14 @@ class EnvironmentDefinition(ComponentDefinition):
         """
         raise ValueError("This environment does not support a live training spectator")
 
+    def validate_evaluation_spectator(self) -> None:
+        """Require provider opt-in for read-only evaluation viewing.
+
+        Raises:
+            ValueError: If the provider cannot serve a spectator.
+        """
+        raise ValueError("This environment does not support a live evaluation spectator")
+
     def validate_local_fit(self) -> None:
         """Require explicit provider support for bounded simulated online learning.
 
@@ -277,6 +293,13 @@ class EnvironmentDefinition(ComponentDefinition):
             ValueError: If the provider does not support interactive local fit.
         """
         raise ValueError("This environment does not support interactive local fit")
+
+    def validate_local_task_sequence(self, tasks: tuple["EnvironmentDefinition", ...]) -> None:
+        """Check whether the provider can open each task in one bounded job."""
+
+    def describe_scene_tasks(self) -> "task_sampling.SceneTaskContract | None":
+        """Return the choices admitted within an installed scene, if supported."""
+        return None
 
     def validate_playback(self, viewer: PlaybackViewer) -> None:
         """Require provider opt-in before continuous policy interaction.
@@ -304,9 +327,14 @@ class BenchmarkEnvironmentDefinition(EnvironmentDefinition):
 
     @abstractmethod
     def run_benchmark(
-        self, policy: "CompiledPolicy", spec: "PolicyEvaluationSpec"
+        self,
+        policy: "CompiledPolicy",
+        spec: "PolicyEvaluationSpec",
+        *,
+        spectator_port: int | None = None,
+        artifact_sink: "Callable[[Path, str], None] | None" = None,
     ) -> tuple[dict[str, float], dict[str, Any]]:
-        """Return the suite's scalar metrics and native per-episode report."""
+        """Return the suite's metrics and report; deliver files before deleting staging."""
 
 
 class ActionAdapterDefinition(ComponentDefinition):
@@ -331,6 +359,7 @@ class RLAlgorithmDefinition(ComponentDefinition):
 
     kind = "rl_algorithm"
     supports_bounded_local_fit: ClassVar[bool] = False
+    requires_single_learner: ClassVar[bool] = False
 
     def validate_distributed_training(self, frames_per_batch: int, world_size: int) -> None:
         """Require an algorithm that preserves its update semantics under DDP.

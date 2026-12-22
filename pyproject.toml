@@ -64,6 +64,7 @@ classic = [
 ]
 robotics = [
     "nexuml-library[robotics]>=0.2,<0.3",
+    "mlflow>=2.0",
     "ray[default,train]>=2.57,<2.59",
     "kubernetes>=36",
     "boto3>=1.34",
@@ -89,7 +90,7 @@ studio = [
 # Gives the workspace lock one PyTorch wheel family without pinning editable consumers.
 workspace-cuda130 = ["torch", "torchaudio", "torchvision", "torchcodec"]
 # Primary Physical AI workspace; use scripts/sync_physical_ai.py for its source-build allowlist.
-physical-ai = ["nexuml[robotics]", "isaaclab-arena"]
+physical-ai = ["nexuml[robotics]", "isaaclab-arena", "autodata", "timm>=1.0"]
 # Learners and test jobs that need reinforcement without a native simulator.
 rl-worker = ["nexuml-library>=0.2,<0.3", "torchrl>=0.14", "gymnasium>=1", "ray[default,train]>=2.57,<2.59"]
 # Newton/MJWarp headless workers use Lab without the Isaac Sim/Kit extra.
@@ -189,9 +190,6 @@ override-dependencies = [
     { package = { name = "isaacsim-kernel", version = "6.2.0.0" }, dependencies = ["click>=8.4.2,<9", "websockets>=16.1.1,<17"] },
     # Sim and Arena use the same ONNX Runtime module; keep the workspace's CPU provider.
     { package = { name = "isaacsim-robot", version = "6.2.0.0" }, dependencies = ["onnxruntime>=1.26,<2"] },
-    # NumPy 2.3.3 introduced ordinary CPython 3.14 wheels.
-    "numpy>=2.2; python_version < '3.14'",
-    "numpy>=2.3.3; python_version >= '3.14'",
     "urllib3>=2.8.0",
     # Sim's 2.32.3 pin predates the CVE-2024-47081 netrc credential-leak fix.
     "requests>=2.32.4",
@@ -224,6 +222,7 @@ default = true
 members = ["library"]
 
 [tool.uv.sources]
+autodata = { git = "https://github.com/isaac-sim/AutoData.git", branch = "main" }
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena.git", branch = "main" }
 torch = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]
 torchvision = [{ index = "pytorch-cu130", group = "workspace-cuda130" }]

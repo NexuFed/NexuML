@@ -81,16 +81,62 @@ zero and spaced at the recorded rate. Declare layer outputs
 `{"act_loss": 1.0}`. NexuML trains the native masked loss and saves its
 Lightning checkpoints. The exported ACT inference graph includes the
 train-only normalization and returns a full chunk in the recording's
-original action units. It runs in the separate Isaac profile without
-importing LeRobot or opening the training dataset. Re-export a trainer
+original action units. It runs without importing LeRobot or opening
+the training dataset. Re-export a trainer
 checkpoint if an older ACT package requires the training version of
 LeRobot in the simulator environment.
+
+For Diffusion Policy, use `LeRobotDiffusion` from
+`nexuml_library.layers.model.lerobot_diffusion` with the same window and
+loss wiring. Include `observation.state` and at least one camera or
+`observation.environment_state`. The default three U-Net stages require
+a horizon divisible by eight. The layer uses one current observation,
+training-split min/max for state and actions, and mean/std for RGB.
+Training samples noise and masks padded loss terms. Inference uses ten
+DDIM steps from the same seeded noise per lane for repeatable replanning.
+The package needs LeRobot and Diffusers, but no recording or simulator.
+
+To extend a local offline fit (including a training-only stage), pass the same scenario file and
+`--trainer-checkpoint PATH` to `nexuml train`. Increase the **total**
+`training.max_epochs` or `training.max_steps` and select a fresh export
+directory in the scenario. Resume retains the saved data, policy and
+optimizer settings. A checkpoint alone reuses its saved budget and outputs.
+
 To execute one action per simulator step, set `PolicySpec.action_chunk` to
 `ActionChunkSpec(output_key="action_chunk", horizon=..., replan_stride=...)`
 and point `DirectActionAdapter.source_key` at the same output. The horizon
 matches the action window; the stride is how many actions to use before
 replanning. Evaluation and playback reset pending actions with each
-environment episode.
+environment episode. For a changing task, set `replan_on_change="task_id"`
+on the chunk spec and declare `task_id` in the observation contract. A new
+value discards pending commands only for the affected environments.
+
+For overlapping plans, `blend_prefix=5` averages the first five continuous
+action channels with the previous plan's predictions for the same ticks.
+Remaining channels, such as a binary gripper command, always use the new
+plan. The action must be a floating-point vector and the horizon at least
+twice the stride. Blending happens before decoding. The first plan after
+reset or a task change uses only new predictions. Omit `blend_prefix` to
+execute each new plan directly.
+
+For occasional independent rollouts during an offline fit, set
+`training.snapshot_every_n_steps` to an optimizer-step interval. For
+example, on a machine with room for both training and simulation:
+
+```bash
+nexuml train --scenario-file "$SCENARIO" --watch 8081 \
+  -O training.snapshot_every_n_steps=500 \
+  -O 'policy_evaluation={"episodes":1,"seed":166,"max_steps_per_episode":120,"process":{"device":"cuda:0","timeout_s":180,"scheduling":"skip_if_busy"}}'
+```
+
+Only the evaluator opens the simulator and optional loopback viewer.
+The default schedule waits for each result. `skip_if_busy` keeps at
+most one snapshot running, skips overlapping intervals and drains the
+last accepted job at fit end. Reports identify the source update and
+package digest; offline training has no physical frame count. To reserve
+a separate GPU on an already connected Ray runtime, replace `process`
+with `"ray":{"num_gpus":1,"timeout_s":180}` and omit `--watch`.
+Use `play` separately for recordings.
 
 Export the complete policy from the fitted `NexuSession`. In the consumer,
 load the package and pass one unbatched TensorDict with the same observation
@@ -179,8 +225,10 @@ Keep the recorded split when selecting an episode from a NexuML export.
 
 The companion reader decodes Lance RGB through TorchCodec. A locked Python
 install still needs shared FFmpeg libraries and, for the CUDA TorchCodec
-wheel, the matching CUDA NPP runtime. Standard LeRobot reads use PyAV;
-use that export on stock workers without those system libraries.
+wheel, the matching CUDA NPP runtime. Run the normal training command on a
+worker where these libraries are available to the loader. On stock workers
+without them, export as standard LeRobot (`--backend lerobot`), which uses
+PyAV for video reads.
 
 To imitate only expert or corrected interval labels, keep a per-frame
 boolean metadata column and pass its name as `imitation_eligible_key`.
@@ -232,8 +280,14 @@ To create that HDF5 file in an Isaac Lab manager task, call
 observation paths. For example, `observations={"rgb": ("images", "rgb")}`
 with `channels_last=("rgb",)` writes CHW camera frames under
 `frames/observations/rgb`. `frames/timestamp` carries the episode clock;
-`actions` carries commands and `processed_actions` carries native control
-targets. `transitions` keeps reward and termination flags. Set the episode
+`actions` carries commands and `processed_actions` carries native action
+term outputs, which can still be Cartesian poses rather than joint targets.
+For diagnostic ground truth, map a native observation such as
+`"object_position": ("policy", "object_pos")` and pass
+`privileged=("object_position",)`. The recorder writes that tensor under
+`frames/privileged/object_position` instead of `frames/observations`.
+Keep it out of deployable policy inputs. `transitions` keeps reward and
+termination flags. Set the episode
 budget in the evaluation scenario and use a separate collection run from
 your held-out benchmark. Read `output/dataset.hdf5` in the data consumer.
 

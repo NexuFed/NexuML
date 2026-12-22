@@ -1,7 +1,10 @@
 """Attach native HDF5 recording to an Isaac Lab manager task configuration."""
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedRLEnv
 
 
 def configure_episode_recording(
@@ -10,11 +13,13 @@ def configure_episode_recording(
     output: str,
     observations: dict[str, tuple[str, ...]],
     channels_last: tuple[str, ...] = (),
+    privileged: tuple[str, ...] = (),
     max_steps: int = 1024,
 ) -> None:
     """Record pre-action observations and native transitions in a new local directory.
 
     The native recorder owns reset handling, episode success and HDF5 writes.
+    Privileged keys are written under frames/privileged, outside policy observations.
     A rollout must supply its own total episode or step budget.
 
     Raises:
@@ -22,7 +27,7 @@ def configure_episode_recording(
     """
     import torch
 
-    from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg
+    from isaaclab.envs import ManagerBasedRLEnvCfg
     from isaaclab.envs.mdp.recorders.recorders_cfg import (
         PostStepProcessedActionsRecorderCfg,
         PostStepStatesRecorderCfg,
@@ -45,10 +50,13 @@ def configure_episode_recording(
         raise ValueError("Record named observation tensors with nonempty native paths")
     if not set(channels_last) <= observations.keys() or max_steps < 1:
         raise ValueError("Recording requires mapped camera keys and a positive per-episode limit")
+    if not set(privileged) <= observations.keys():
+        raise ValueError("Privileged recording keys must have native observation paths")
 
     class ObservationsAndOutcomes(RecorderTerm):
         def record_pre_step(self):
-            env = cast(ManagerBasedRLEnv, self._env)
+            # Importing the environment class while configuring loads USD before Kit.
+            env = cast("ManagerBasedRLEnv", self._env)
             step = env.episode_length_buf
             if (step >= max_steps).any():
                 raise ValueError(f"Native recording exceeded {max_steps} steps without a reset")
@@ -63,6 +71,7 @@ def configure_episode_recording(
                 initial = select_state(env.scene.get_state(is_relative=True))
                 env.recorder_manager.add_to_episodes("initial_state", initial, starting.tolist())
             fields = {}
+            private = {}
             for key, path in observations.items():
                 value: Any = env.obs_buf
                 for part in path:
@@ -73,14 +82,18 @@ def configure_episode_recording(
                     value = value[part]
                 if not isinstance(value, torch.Tensor):
                     raise ValueError(f"Native recorder observation {key!r} must be a tensor")
-                fields[key] = value.movedim(-1, -3) if key in channels_last else value
-            return "frames", {
+                target = private if key in privileged else fields
+                target[key] = value.movedim(-1, -3) if key in channels_last else value
+            frames = {
                 "observations": fields,
                 "timestamp": step.double() * env.step_dt,
             }
+            if private:
+                frames["privileged"] = private
+            return "frames", frames
 
         def record_post_step(self):
-            env = cast(ManagerBasedRLEnv, self._env)
+            env = cast("ManagerBasedRLEnv", self._env)
             return "transitions", {
                 "reward": env.reward_buf,
                 "terminated": env.reset_terminated,

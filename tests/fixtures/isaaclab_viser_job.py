@@ -155,14 +155,6 @@ def browser_job(mode, output, port):
         policy = policy.to("cuda:0").eval()
         assert policy.pipeline.resolved_config.interaction is not None
         definition = policy.pipeline.resolved_config.interaction.environment
-        if viewing:
-            definition = definition.model_copy(
-                update={
-                    "viewer": ViserSpec(
-                        purposes=("eval",), port=port, eye=(4.0, -4.0, 4.0), lookat=(0.0, 0.0, 2.0)
-                    )
-                }
-            )
         with definition.job_scope():
             runtime = definition.build(
                 EnvironmentBuildContext(
@@ -170,6 +162,7 @@ def browser_job(mode, output, port):
                     device="cuda:0",
                     num_envs=1,
                     seed=11,
+                    spectator_port=port if viewing else None,
                 )
             )
             try:

@@ -1015,6 +1015,58 @@ def test_profile_uses_registered_schema_and_submission_cwd(tmp_path, monkeypatch
     assert execution.verify == "relative/ca.pem"
 
 
+def test_cli_stages_named_recipe_without_opening_submitter_data(tmp_path, jobs_client):
+    import ast
+
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text("raise AssertionError('recipe must run on the worker')\n")
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(json.dumps(lower_component(RayJobsSDKExecution(setup_command=None))))
+    result = CliRunner().invoke(
+        app,
+        [
+            "train",
+            "--scenario-file",
+            str(recipe),
+            "--execution-profile",
+            str(profile),
+            "--run-dir",
+            "/worker/run with spaces",
+            "--param",
+            "data=/worker/data",
+            "-O",
+            "training.max_steps=8",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    code = shlex.split(jobs_client.submission["entrypoint"])[-1]
+    assignment = next(line for line in code.splitlines() if line.startswith("    argv = "))
+    argv = ast.literal_eval(assignment.split(" = ", 1)[1])
+    assert argv[:3] == ["train", "--scenario-file", "_nexuml_scenario/recipe.py"]
+    assert argv[argv.index("--run-dir") + 1] == "/worker/run with spaces"
+    assert argv[argv.index("--param") + 1] == "data=/worker/data"
+    assert "training.max_steps=8" in argv
+    assert json.loads(argv[-1].removeprefix("execution="))["type"] == "local"
+
+
+def test_named_run_does_not_claim_submitter_paths_for_ray_train(tmp_path):
+    from nexuml.execution.service import run
+
+    root = tmp_path / "not-shared"
+    worker = RayClusterExecution()
+    scenario = ScenarioSpec(name="remote", execution=worker, run_dir=str(root))
+    with pytest.raises(ValueError, match="requires local training"):
+        run(scenario)
+    scenario.execution = RayJobsSDKExecution(inner=worker, entrypoint_num_gpus=0)
+    with pytest.raises(ValueError, match="requires a local training process"):
+        run(scenario, run_dir=root)
+    assert not root.exists()
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -1130,11 +1182,14 @@ def test_normal_evaluate_cli_dispatches_through_sdk(jobs_client, tmp_path):
     scenario = ScenarioSpec(name="eval", execution=RayJobsSDKExecution(setup_command=None))
     config = tmp_path / "eval.yaml"
     config.write_text(ResolvedConfig.from_scenario(scenario).to_yaml())
-    result = CliRunner().invoke(app, ["evaluate", "/worker/policy", "--config", str(config)])
+    result = CliRunner().invoke(
+        app, ["evaluate", "/worker/policy", "--config", str(config), "--watch", "8081"]
+    )
     assert result.exit_code == 0, (result.output, result.exception)
     assert jobs_client.count == 1
     entrypoint = shlex.split(jobs_client.submission["entrypoint"])[-1]
     assert "['evaluate', '/worker/policy', '--config'" in entrypoint
+    assert "'--watch', '8081'" in entrypoint
 
 
 def test_live_training_port_crosses_jobs_boundary_only_as_a_launch_argument(jobs_client):

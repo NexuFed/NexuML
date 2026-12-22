@@ -71,8 +71,12 @@ def test_nn_module_captures_factory_and_normalizes_values() -> None:
     assert nested.args == [{"a": [True, 2.5], "z": [1, None]}]
 
 
-def test_direct_modules_use_only_the_universal_registry_identity() -> None:
-    names = {entry.name for entry in get_component_registry().entries(kind="layer")}
+def test_builtin_direct_modules_use_only_the_universal_registry_identity() -> None:
+    names = {
+        entry.name
+        for entry in get_component_registry().entries(kind="layer")
+        if entry.import_target.startswith(("nexuml.", "nexuml_library."))
+    }
 
     assert "NnModule" in names
     assert names.isdisjoint({"IdentityLayer", "Dropout", "Flatten"})

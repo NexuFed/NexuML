@@ -49,7 +49,15 @@ class CompiledPolicy(nn.Module):
         if (chunk := self.action_chunk) is not None:
             if contract.groups or len(contract.actions) != 1:
                 raise ValueError("Action chunks require one flat action field")
+            if (key := chunk.replan_on_change) is not None and key not in contract.observations:
+                raise ValueError("Chunk replanning requires a declared observation")
             field = next(iter(contract.actions.values()))
+            if chunk.blend_prefix is not None and (
+                len(field.shape) != 1
+                or chunk.blend_prefix > field.shape[0]
+                or not getattr(torch, field.dtype).is_floating_point
+            ):
+                raise ValueError("Blending requires a prefix within a floating-point action vector")
             if pipeline.input_sizes.get(chunk.output_key) != (chunk.horizon, *field.shape):
                 raise ValueError(
                     "The pipeline action chunk output must match the horizon and action shape"
@@ -218,6 +226,16 @@ class CompiledPolicy(nn.Module):
                 batch_size=batch_size,
                 device=device or "cpu",
             )
+            if chunk.blend_prefix is not None:
+                state["overlap"] = torch.zeros_like(state["pending"][..., : chunk.blend_prefix])
+                state["has_overlap"] = torch.zeros_like(state["cursor"], dtype=torch.bool)
+            if (key := chunk.replan_on_change) is not None:
+                context = self.contract.observations[key]
+                state["context"] = torch.zeros(
+                    (*batch_size, *context.shape),
+                    device=device,
+                    dtype=getattr(torch, context.dtype),
+                )
             if self.processor is not None:
                 state["processor"] = cast(Any, self.processor).initialize_state(
                     batch_size, device=state.device
@@ -278,12 +296,32 @@ class CompiledPolicy(nn.Module):
             flat = result.reshape(-1)
             cursor = cast(torch.Tensor, flat["cursor"])
             replan = cursor >= chunk.replan_stride
+            if (key := chunk.replan_on_change) is not None:
+                current = observation.reshape(-1)[key]
+                previous = flat["context"]
+                if current.shape != previous.shape or current.dtype != previous.dtype:
+                    raise ValueError("Chunk context must match its declared shape and dtype")
+                changed = (current != previous).reshape(len(flat), -1).any(dim=1)
+                replan |= changed
+                if chunk.blend_prefix is not None:
+                    flat["has_overlap"].masked_fill_(changed, False)
+                previous.copy_(current)
             pending = cast(torch.Tensor, flat["pending"])
             if replan.any():
                 needing_plan = cast(TensorDict, observation.reshape(-1)[replan])
                 output = self.forward_parameters(needing_plan)
                 proposed = self._chunk_tensor(output, chunk)
-                pending[replan] = proposed[:, : chunk.replan_stride]
+                stride = chunk.replan_stride
+                pending[replan] = proposed[:, :stride]
+                if (width := chunk.blend_prefix) is not None:
+                    current_plan = proposed[:, :stride, :width]
+                    pending[replan, :, :width] = torch.where(
+                        flat["has_overlap"][replan, None, None],
+                        (current_plan + flat["overlap"][replan]) / 2,
+                        current_plan,
+                    )
+                    flat["overlap"][replan] = proposed[:, stride : 2 * stride, :width]
+                    flat["has_overlap"][replan] = True
                 cursor[replan] = 0
             selected = pending[torch.arange(len(flat), device=cursor.device), cursor]
             cursor.add_(1)
@@ -314,7 +352,7 @@ class CompiledPolicy(nn.Module):
                 for index, actor_id in enumerate(actor_ids):
                     actor = cast(CompiledPolicy, self.actors[actor_id])
                     local = self._local_observation(child, index, actor)
-                    local_state = cast(TensorDict, group_state[..., index])
+                    local_state = group_state[..., index]
                     if actor.processor is None:
                         outputs.append(actor(local, deterministic=deterministic))
                         states.append(local_state.clone())
@@ -358,6 +396,11 @@ class CompiledPolicy(nn.Module):
             mask_shape = (*mask.shape, *(1,) * (pending.ndim - mask.ndim))
             pending.masked_fill_(mask.reshape(mask_shape), 0)
             result["cursor"].masked_fill_(mask, chunk.replan_stride)
+            if chunk.blend_prefix is not None:
+                result["has_overlap"].masked_fill_(mask, False)
+                result["overlap"].masked_fill_(mask.reshape(mask_shape), 0)
+            if chunk.replan_on_change is not None:
+                result["context"][mask] = 0
             if self.processor is not None:
                 result["processor"] = cast(Any, self.processor).reset_state(
                     state["processor"], mask
@@ -380,7 +423,7 @@ class CompiledPolicy(nn.Module):
                 states = []
                 for index, actor_id in enumerate(actor_ids):
                     actor = cast(CompiledPolicy, self.actors[actor_id])
-                    local = cast(TensorDict, child[..., index])
+                    local = child[..., index]
                     states.append(
                         actor.reset_state(local, mask)
                         if actor.processor is not None
@@ -490,7 +533,7 @@ class CompiledPolicy(nn.Module):
 
     @staticmethod
     def _local_observation(child: TensorDict, index: int, actor: "CompiledPolicy") -> TensorDict:
-        local = cast(TensorDict, child[..., index])
+        local = child[..., index]
         local = local.select(*actor.contract.observations, strict=False).clone()
         spec = actor.pipeline.resolved_config.policy
         assert spec is not None

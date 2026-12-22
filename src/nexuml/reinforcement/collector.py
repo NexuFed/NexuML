@@ -87,6 +87,7 @@ def build_collector(
     *,
     contract=None,
     spectator_port=None,
+    scene_sampling=None,
 ) -> Any:
     """Build TorchRL collection at the execution site, with the Ray teardown repair.
 
@@ -99,6 +100,8 @@ def build_collector(
     """
     preflight_rl_training(definition, training, device=str(device))
     spec = training.collector
+    if scene_sampling is not None and spec.backend != "direct":
+        raise ValueError("Scene task sampling requires a direct collector")
     worker_policy = policy
     policy_device = str(device) if spec.policy_device == "auto" else spec.policy_device
     for name, value in (
@@ -142,6 +145,7 @@ def build_collector(
         worker_rank=rank,
         num_envs=spec.num_envs_per_collector,
         spectator_port=spectator_port,
+        scene_sampling=scene_sampling,
     )
     factories = [
         EnvironmentFactory(
@@ -215,6 +219,9 @@ def build_collector(
             # Native CUDA simulators share the default stream. Fence the batch before IPC.
             topology.update(no_cuda_sync=True, post_collect_hook=_finish_cuda_batch)
     collector = None
+    warmup = getattr(training.algorithm, "warmup_frames", 0)
+    if warmup:
+        topology["init_random_frames"] = warmup
     try:
         collector = constructor(
             direct_environment if direct_environment is not None else factories,
@@ -235,6 +242,66 @@ def build_collector(
         elif direct_environment is not None:
             direct_environment.close()
         raise
+
+
+class TaskBatchCollector:
+    """Run one direct collector at a time over complete task batches."""
+
+    def __init__(self, tasks, segments, policy, device, rank, *, contract):
+        self.tasks = tasks
+        self.segments = segments
+        self.rollout_policy = policy
+        self.device = device
+        self.rank = rank
+        self.contract = contract
+        self.current_task = None
+        self._active = None
+
+    @property
+    def policy(self):
+        if self._active is None:
+            raise RuntimeError("Task collector has no active segment")
+        return self._active.policy
+
+    def update_policy_weights_(self, weights):
+        if self._active is None:
+            raise RuntimeError("Task collector has no active segment")
+        self._active.update_policy_weights_(weights)
+
+    def __iter__(self):
+        for task, settings in self.segments:
+            frames = settings.frames_per_batch
+            self.current_task = task
+            self._active = build_collector(
+                self.tasks[task],
+                settings,
+                self.rollout_policy,
+                self.device,
+                self.rank,
+                contract=self.contract,
+            )
+            try:
+                rollouts = iter(self._active)
+                for _ in range(settings.total_frames // frames):
+                    batch = next(rollouts, None)
+                    if batch is None or batch.numel() != frames or batch.names[-1] != "time":
+                        raise RuntimeError(
+                            "Task collector did not produce its full on-policy batch"
+                        )
+                    yield batch
+            except BaseException as error:
+                try:
+                    self.shutdown()
+                except BaseException as cleanup:
+                    error.add_note(f"Task collector cleanup also failed: {cleanup}")
+                raise
+            else:
+                self.shutdown()
+
+    def shutdown(self):
+        if self._active is not None:
+            collector, self._active = self._active, None
+            collector.shutdown()
 
 
 class RolloutDataset(IterableDataset):

@@ -13,10 +13,8 @@ optional live Viser, automatic policy export and fresh-process evaluation.
 Start with the [local and Ray CartPole tutorial](https://github.com/NexuFed/NexuMLTutorial/blob/main/tutorials/09_cartpole_local_and_ray.md)
 for the same workflow with Gymnasium, MuJoCo, or Isaac Lab.
 
-For simulated SO-101 joint reach and pick and place, see
-`configs/robotics/so101_joint_reach/README.md` and
-`configs/robotics/so101_pick_place/README.md` in
-[NexuLibrary](https://github.com/NexuFed/NexuLibrary) (internal).
+For simulated SO-101 joint reach and manipulation, see the
+[NexuLibrary robotics quickstart](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/README.md) (internal).
 
 ## Scenario settings
 
@@ -28,6 +26,42 @@ PPO `update_epochs` repeats updates within a batch, not dataset epochs. Batch bo
 can round the final frame count. Evaluation builds a fresh environment and reports episode
 return mean/std, mean length, termination and truncation counts. Set
 `interaction.evaluation_environment` to override the evaluation definition.
+
+## Reading Arena results
+
+`eval/rl/action_p50_ms`, `action_p95_ms` and `action_p99_ms` measure wall
+time from binding observations through decoded action validation, including
+first calls. `steps_per_second` includes resets and episode recording, but
+excludes condition construction and teardown. `peak_torch_cuda_bytes` is
+the peak allocated by PyTorch during the suite, not total simulator VRAM.
+The 95% Wilson bounds describe episode successes. Repeated starts are not
+independent evidence of generalization; compare policies on matched starts.
+
+## Continuous control with replay
+
+Run `OMP_NUM_THREADS=1 nexuml train pendulum-td3 -O training.total_frames=8192`
+or substitute `pendulum-sac`. Both use one direct collector and one learner.
+The first 1,024 frames use random actions. Each subsequent 64-frame batch
+triggers 64 updates from a 100,000-transition CPU replay buffer. Set
+`training.algorithm.updates_per_batch` to change this ratio. Warm-up must
+cover whole batches. Replay must fit both a collection batch and a sampled
+minibatch. Samples move to the learner device for optimization.
+
+TD3 uses the bounded policy mode with additive exploration during collection.
+It updates the actor and targets every second critic step. SAC learns a
+temperature with the stochastic policy. Both use the pre-reset observation
+and bootstrap time limits, but not true terminations. Export the actor for
+deterministic evaluation. Resume with
+`nexuml train --trainer-checkpoint "$CHECKPOINT" -O training.total_frames=16384`.
+The budget is cumulative. Replay contents, optimizer state, targets and
+update counters resume; simulator and random streams restart, so continuation
+is not bitwise exact. Distributed replay is unsupported.
+
+For Ray Train, use `RayClusterExecution(workers=1, resources_per_worker={"CPU": 1})`
+with `training.strategy="auto"` and a direct collector. Ray places the
+process; its trainer owns replay. Additional learners and explicit DDP are
+rejected. For CUDA, reserve one whole GPU and select GPU training and
+collector devices on that worker.
 
 ## Fast CPU round trip
 
@@ -505,17 +539,17 @@ partitions are 40 train/5 validation/5 test, with six state/action channels and 
 bounded 64-step GPU fit. Do not use random frame-level splits.
 
 On the prepared worker, first stage the pinned snapshot into owned disk scratch.
-Set absolute roots, keeping outputs outside the original dataset:
+Copy the recipe to a new run directory and set `data_root` to the staged
+dataset and `output_root` to that run directory. Keep it outside the dataset:
 
 ```bash
-export NEXUML_SO101_DATA_ROOT=/absolute/path/to/staged-dataset
-export NEXUML_SO101_OUTPUT_ROOT=/absolute/path/to/new-fit
-nexuml train --scenario-file configs/lerobot/so101_public_bc.py
-nexuml export --scenario-file configs/lerobot/so101_public_bc.py \
-  --checkpoint "$NEXUML_SO101_OUTPUT_ROOT/checkpoints/last.ckpt" \
-  --output "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model"
-nexuml evaluate "$NEXUML_SO101_OUTPUT_ROOT/checkpoint-model" \
-  --scenario-file configs/lerobot/so101_public_bc.py --device cuda:0
+RUN=/absolute/path/to/new-fit
+# Copy configs/lerobot/so101_public_bc.py to "$RUN/fit.py" and set its roots.
+nexuml train --scenario-file "$RUN/fit.py"
+nexuml export --scenario-file "$RUN/fit.py" \
+  --checkpoint "$RUN/checkpoints/last.ckpt" \
+  --output "$RUN/checkpoint-model"
+nexuml evaluate "$RUN/checkpoint-model" --scenario-file "$RUN/fit.py" --device cuda:0
 ```
 
 This uses a **local-root** LeRobot reader, not a direct-S3-root API. Stage the

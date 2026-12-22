@@ -17,6 +17,50 @@ from nexuml.core.serialization import lower_component, restore_component
 runner = CliRunner()
 
 
+def test_collect_retains_recordings_if_recipe_fails(tmp_path, monkeypatch):
+    from nexuml_library.data.lerobot_export import LeRobotBackend
+
+    recipe = tmp_path / "collect.py"
+    recipe.write_text(
+        "from pathlib import Path\n"
+        "def scenario(*, capture_dir: Path, episodes: int):\n"
+        "    capture_dir.mkdir()\n"
+        "    (capture_dir / 'attempts').write_text(str(episodes))\n"
+        "    raise ValueError('test capture interrupted')\n"
+    )
+    output = tmp_path / "dataset"
+    arguments = [
+        "collect",
+        "--scenario-file",
+        str(recipe),
+        "--output",
+        str(output),
+        "--episodes",
+        "3",
+        "--backend",
+        "lerobot",
+    ]
+
+    def missing_writer():
+        raise ImportError("LeRobot export requires nexuml-library[robot-data]")
+
+    monkeypatch.setattr(LeRobotBackend, "check_requirements", staticmethod(missing_writer))
+    result = runner.invoke(app, arguments)
+    assert result.exit_code == 1
+    assert "nexuml-library[robot-data]" in result.output
+    assert not (tmp_path / "dataset.recordings").exists()
+
+    monkeypatch.setattr(LeRobotBackend, "check_requirements", staticmethod(lambda: None))
+    result = runner.invoke(app, arguments)
+    assert result.exit_code == 1
+    assert "test capture interrupted" in result.output
+    assert not output.exists()
+    assert (tmp_path / "dataset.recordings" / "attempts").read_text() == "3"
+    retry = runner.invoke(app, arguments)
+    assert retry.exit_code == 1
+    assert "Raw recordings already exist" in retry.output
+
+
 def test_cli_help():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0

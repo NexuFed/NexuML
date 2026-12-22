@@ -83,6 +83,9 @@ def _prepare_session_trainer(session: Any) -> L.Trainer:
 
     training = session.scenario.training
     reinforcement = isinstance(training, ReinforcementLearningSpec)
+    if reinforcement and training.algorithm.requires_single_learner:
+        # Ray owns placement. Even one-rank DDP expects gradients during replay warm-up.
+        return session.build_trainer()
     callbacks = list(session.trainer_callbacks)
     if not reinforcement:
         callbacks.append(RayTrainReportCallback())
