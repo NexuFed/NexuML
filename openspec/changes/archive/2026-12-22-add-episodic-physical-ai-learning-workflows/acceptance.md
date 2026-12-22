@@ -326,8 +326,8 @@ Use separate run directories for continuous joint PPO and separated camera ACT:
 follow [joint PPO](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#joint-reach-ppo)
 or [capture and conversion](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#make-the-cube-lift-dataset)
 then [camera ACT](https://github.com/NexuFed/NexuLibrary/blob/cleanup/nex-212-library-configs/configs/robotics/EXPERIMENTS.md#cube-lift-act).
-Use `scripts/physical_ai_video.sh` for both offline ACT training commands
-if the worker needs the locked FFmpeg libraries, as shown in the quickstart.
+For Lance RGB, use a worker that provides the
+[shared FFmpeg and CUDA runtime libraries](../../../../docs/src/content/docs/how-to/lerobot-data.mdx#read-a-converted-lance-dataset).
 Resume and use the new policy directory printed by the CLI. Keep the
 bounded fit and any archived successful ACT demonstration in separate receipts.
 
@@ -879,7 +879,8 @@ step 24 pkg  a555b20dab71e7178a0ddac84bba1f8dc3a9ec736b0ebf118b08423a1ea99ee3
 `raysubmit_xAbic5AczcDxhbLs` verified that lock and all five artifacts
 above, then read the same export in a new job. Job-local FFmpeg major
 names exposed the locked PyAV libraries to TorchCodec without changing
-the image (see `scripts/physical_ai_video.sh`). Process maps confirmed
+the image via the [historical launcher](https://github.com/NexuFed/NexuML/blob/3c2ef1dc/scripts/physical_ai_video.sh).
+Process maps confirmed
 `av.libs/libavutil-…so.59.39.100` and `libtorchcodec_core7.so`. Both
 readers returned identical inputs, targets and two-step padding for 64
 training and 32 test windows, without importing Isaac Lab.
@@ -932,7 +933,7 @@ Ray Train or installation of the two unpublished WAM packages (0.6).
 
 `raysubmit_X8RzuWNMU9Y7xKz3` completed the entire public cycle in
 `/mnt/data/nexuml-runs/episodic-cycle-c112da429213` using `13417fe7…`
-and `scripts/physical_ai_video.sh`. The native HDF5 digest matched the
+and that historical launcher. The native HDF5 digest matched the
 previous cycle. Both CUDA fits left simulator imports empty. All four
 optimizer slots and weights advanced 16→24; MSE 1.065914→1.023915.
 Headless and watched evaluation each returned 0.05439246. Both playback
