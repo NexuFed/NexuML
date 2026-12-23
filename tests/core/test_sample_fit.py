@@ -1,6 +1,7 @@
 """CPU regression tests for bounded sample continuation."""
 
 import importlib
+import pickle
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, TypedDict
@@ -9,6 +10,7 @@ import pandas as pd
 import pytest
 import torch
 from tensordict import TensorDict
+from torch.utils.data import Dataset
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
@@ -17,9 +19,12 @@ from nexuml.core.types import DatasetSpec, OptimizerSpec, ScenarioSpec, Schedule
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NumericalCheckpointStore,
+    SampleCheckpoint,
+    SampleEvaluation,
     SampleOptimizerHistory,
     SampleScope,
     SampleView,
+    evaluate_view,
     fit_sample_checkpoint,
     local_fit,
     local_fit_manifest,
@@ -58,7 +63,7 @@ class SampleFitArgs(TypedDict):
 
 
 @pytest.fixture
-def request_args(tmp_path):
+def request_args(tmp_path) -> SampleFitArgs:
     scenario = recipe(tmp_path)
     scenario.data.datasets = [DatasetSpec(source=Rows(), split_type="keep")]
     scenario.data.loader.shuffle_train = False
@@ -87,6 +92,230 @@ def _next_args(args, tensors) -> SampleFitArgs:
             args["trusted_recipe"], tensors, sample_scope=args["sample_scope"]
         ),
     }
+
+
+def test_sample_public_types_keep_their_serialized_import_paths(request_args):
+    module = importlib.import_module("nexuml.training.local_fit")
+    assert module.SampleScope is SampleScope
+    assert module.SampleView is SampleView
+    assert module.SampleEvaluation is SampleEvaluation
+    for key in ("sample_view", "sample_scope"):
+        value = request_args[key]
+        assert pickle.loads(pickle.dumps(value)) == value
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    _, checkpoint = fit_sample_checkpoint(**one, previous=None)
+    assert isinstance(checkpoint, SampleCheckpoint)
+    assert checkpoint.profile == "sample-state-v3"
+
+
+class ShiftTargets(Dataset):
+    def __init__(self, source):
+        self.source = source
+
+    def __len__(self):
+        return len(self.source)
+
+    def __getitem__(self, index):
+        inputs, targets = self.source[index]
+        targets["action"].add_(1 + torch.rand(()))
+        return inputs, targets
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_training_only_transform_preserves_order_budget_and_retry(
+    request_args: SampleFitArgs, monkeypatch, shuffle
+):
+    from nexuml.training import SampleViewTransform
+
+    rows = {}
+    get_row = RowDataset.__getitem__
+
+    def shared_row(dataset, index):
+        row = int(dataset.meta.iloc[index]["row"])
+        if row not in rows:
+            rows[row] = get_row(dataset, index)
+        return rows[row]
+
+    monkeypatch.setattr(RowDataset, "__getitem__", shared_row)
+    batches = []
+    train_step = NexuLightningModule.training_step
+
+    def observe(module, batch, batch_idx):
+        inputs, targets = batch
+        batches.append((inputs["observation"].clone(), targets["action"].clone()))
+        return train_step(module, batch, batch_idx)
+
+    def fit(options, **kwargs):
+        batches.clear()
+        return local_fit(**options, **kwargs), list(batches)
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", observe)
+    scenario = request_args["trusted_recipe"]
+    scenario.data.loader.shuffle_train = shuffle
+    args = {
+        **_next_args(request_args, request_args["initial_tensors"]),
+        "budget": {"epochs": 2, "steps": 4},
+        "batch_size": 2,
+        "sampler_seed": 77,
+    }
+    val = SampleView("rows-v1", "val", (2, 0))
+    val_scope = SampleScope("rows-v1", "val")
+
+    def evaluate_base():
+        return evaluate_view(
+            scenario,
+            request_args["initial_tensors"],
+            val,
+            sample_scope=val_scope,
+            model_manifest=local_fit_manifest(
+                scenario, request_args["initial_tensors"], sample_scope=val_scope
+            ),
+            seed=19,
+        )
+
+    evaluation = evaluate_base()
+    plain, plain_batches = fit(args)
+    transform: SampleViewTransform = ShiftTargets
+    changed, changed_batches = fit(args, sample_view_transform=transform)
+    retry, retry_batches = fit(args, sample_view_transform=transform)
+    assert set(rows) == {1, 2, 3, 4, 7, 9, 11}
+    for inputs, targets in rows.values():
+        torch.testing.assert_close(targets["action"], inputs["observation"] * 0.3)
+    assert evaluate_base() == evaluation
+    assert evaluation.samples == 2
+    if not shuffle:
+        assert [round(float(row[0]) * 10) for inputs, _ in changed_batches for row in inputs] == [
+            7,
+            2,
+            4,
+            1,
+            3,
+            7,
+            2,
+        ]
+    torch.testing.assert_close(
+        [inputs for inputs, _ in plain_batches],
+        [inputs for inputs, _ in changed_batches],
+        rtol=0,
+        atol=0,
+    )
+    rng = torch.Generator().manual_seed(request_args["seed"])
+    for (_, original), (_, updated) in zip(plain_batches, changed_batches, strict=True):
+        offsets = torch.stack([1 + torch.rand((), generator=rng) for _ in original])
+        torch.testing.assert_close(updated, original + offsets[:, None], rtol=0, atol=0)
+    assert any(
+        not torch.equal(plain.updated_tensors[k], changed.updated_tensors[k])
+        for k in plain.updated_tensors
+    )
+    assert changed.metrics == retry.metrics
+    assert changed.provenance == retry.provenance
+    torch.testing.assert_close(retry_batches, changed_batches, rtol=0, atol=0)
+    torch.testing.assert_close(retry.updated_tensors, changed.updated_tensors, rtol=0, atol=0)
+    for result in (plain, changed):
+        assert result.metrics["eligible_samples"] == 5
+        assert result.metrics["consumed_samples"] == 7
+        assert result.metrics["optimizer_steps"] == 4
+        assert result.provenance["sampler_seed"] == 77
+        assert result.provenance["data_hash"] == request_args["sample_view"].sha256
+        assert result.provenance["stop_reason"] == "step_limit"
+    epoch_limited, _ = fit(
+        {**args, "budget": {"epochs": 1, "steps": 100}}, sample_view_transform=transform
+    )
+    assert epoch_limited.provenance["stop_reason"] == "epoch_limit"
+    assert epoch_limited.metrics["consumed_samples"] == 5
+    assert epoch_limited.metrics["optimizer_steps"] == 3
+
+
+def test_sample_transform_rejects_unsupported_view_changes(request_args, monkeypatch):
+    from torch.utils.data import Subset
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("incompatible transform reached numerical training")
+
+    monkeypatch.setattr(NexuLightningModule, "training_step", forbidden)
+    with pytest.raises(ValueError, match="callable"):
+        local_fit(**request_args, sample_view_transform=object())
+    with pytest.raises(ValueError, match="approved row count"):
+        local_fit(**request_args, sample_view_transform=lambda view: Subset(view, [0]))
+    with pytest.raises(ValueError, match="indexed dataset"):
+        local_fit(**request_args, sample_view_transform=lambda _: iter([0]))
+    with pytest.raises(ValueError, match="authorized train view"):
+        local_fit(
+            **{**request_args, "sample_scope": None, "sample_view": None},
+            sample_view_transform=forbidden,
+        )
+    with pytest.raises(ValueError, match="unauthorized index"):
+        local_fit(
+            **{**request_args, "sample_scope": SampleScope("rows-v1", "train", frozenset({1}))},
+            sample_view_transform=forbidden,
+        )
+
+
+def test_private_transformed_sample_resume_binds_transform_identity(
+    request_args, tmp_path, monkeypatch
+):
+    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+
+    def fit(args: SampleFitArgs, previous: SampleCheckpoint | None = None):
+        return fit_sample_checkpoint(
+            **args,
+            previous=previous,
+            sample_view_transform=ShiftTargets,
+            sample_view_transform_id="shift-v1",
+        )
+
+    first, checkpoint = fit(one)
+    store = NumericalCheckpointStore(tmp_path / "transformed")
+    saved = store.stage(checkpoint, expected_previous=None)
+    store.promote(saved, expected_previous=None)
+    rebound: SampleFitArgs = {**_next_args(one, first.updated_tensors), "seed": 123}
+    resumed, successor = fit(rebound, store.load(saved))
+    retry, retry_checkpoint = fit(rebound, store.load(saved))
+    uninterrupted, control_checkpoint = fit(request_args)
+    assert retry.provenance == resumed.provenance
+    assert successor.steps == retry_checkpoint.steps == control_checkpoint.steps == 4
+    assert successor.epochs == retry_checkpoint.epochs == control_checkpoint.epochs == 2
+    assert successor.profile == "sample-state-v3"
+    assert successor.state == retry_checkpoint.state == control_checkpoint.state
+    torch.testing.assert_close(successor.tensors, retry_checkpoint.tensors, rtol=0, atol=0)
+    torch.testing.assert_close(successor.tensors, control_checkpoint.tensors, rtol=0, atol=0)
+    torch.testing.assert_close(
+        resumed.updated_tensors, uninterrupted.updated_tensors, rtol=0, atol=0
+    )
+    plain, plain_checkpoint = fit_sample_checkpoint(**one, previous=None)
+    assert not all(
+        torch.equal(first.updated_tensors[k], plain.updated_tensors[k])
+        for k in first.updated_tensors
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("incompatible transform reached the sample source")
+
+    monkeypatch.setattr(Rows, "build", forbidden)
+    for prior, transform, identity in [
+        (checkpoint, None, None),
+        (checkpoint, ShiftTargets, "shift-v2"),
+        (plain_checkpoint, ShiftTargets, "shift-v1"),
+    ]:
+        with pytest.raises(ValueError, match="Incompatible private sample checkpoint"):
+            fit_sample_checkpoint(
+                **rebound,
+                previous=prior,
+                sample_view_transform=transform,
+                sample_view_transform_id=identity,
+            )
+    for transform, identity in [
+        (ShiftTargets, None),
+        (None, "shift-v1"),
+        (ShiftTargets, " "),
+    ]:
+        with pytest.raises(ValueError, match="transform requires a compatibility identity"):
+            fit_sample_checkpoint(
+                **one,
+                previous=None,
+                sample_view_transform=transform,
+                sample_view_transform_id=identity,
+            )
 
 
 def test_optimizer_history_scheduler_matches_uninterrupted(request_args):

@@ -12,7 +12,7 @@ VS Code, devcontainer and test work. The remote tutorial ref is the baseline.
 - NexuLibrary `cleanup/nex-212-library-configs`: `30d16b58db888ccee37ce92deb028362b5ae3813`
 - NexuMLTutorial `rg/robotics`: `e97e183367edf7b5ade4b1ca6781cee516c4e0b6`
 
-Keep the [episodic acceptance](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+Keep the [episodic acceptance](../2026-12-22-add-episodic-physical-ai-learning-workflows/acceptance.md)
 and NexuLibrary `add-so101-multitask-vla` requirements active. Preserve explicit
 scenario paths and parameters, `export-dataset`, `--trainer-checkpoint`,
 standalone export and explicit play/evaluate bindings. Keep the saved
@@ -495,7 +495,7 @@ code and receipts. NexuLibrary was already at its remote head `104a1d23`.
 The tutorial fast-forwarded from `51fefcb4` to `a2751c84`; the local
 README edit was reapplied and verified, and its VS Code, devcontainer and
 test edits remained in place. There were no divergent local commits.
-[Expansion](../expand-robotics-models-and-embodiments/tasks.md) retains
+[Expansion](../../expand-robotics-models-and-embodiments/tasks.md) retains
 the deferred qualification work.
 
 On the split baseline, ordinary CPU push `action_head.py` with
@@ -693,11 +693,34 @@ Commands, logs and the standalone export are in checksum-verified
 `play-export.tar` in the same archive.
 
 The public [source CI run](https://github.com/NexuFed/NexuML/actions/runs/50682977993)
-passed static checks, documentation checks, simulator checks and the Python
-3.12 test job. The remaining matrix is tracked under §5.4. The private
+passed static checks, documentation checks, simulator checks, the Isaac Lab
+job and the Python 3.12–3.14 test matrix. Distribution builds, validation
+and wheel rebuilds passed. A newer evidence-only push superseded that run
+during the first installed wheel smoke, so the aggregate was cancelled.
+On the pushed evidence revision `25657a31`,
+[CI](https://github.com/NexuFed/NexuML/actions/runs/50690598164) passed the
+Python 3.12–3.14 matrix, simulator tests, static checks, documentation and
+Studio checks, and all public wheel smoke tests, including the rebuilt
+wheels. The first Isaac Lab attempt reached its 40-minute timeout during
+dependency installation. The
+[targeted retry](https://github.com/NexuFed/NexuML/actions/runs/50690598164/job/156454237632)
+passed the native GPU smoke, and the aggregate CI check finished green
+on attempt 2. The exact native PhysX CartPole transition test also passed
+in the fresh locked ika environment. Its first pod invocation inherited
+the vendor image's `PYTHONPATH` and imported the image's old public
+library; clearing that inherited search path let the locked interpreter
+run the selected checkout. Both logs and checksums are in the locked
+SmolVLA archive above.
+The revisions differ only in these OpenSpec receipts. The private
 compatibility workflow does not trigger on this branch without a pull
 request, and the tutorial branch has no workflow. Their installed checks
 and known static baselines are recorded above.
+
+`openspec validate refactor-composable-robotics-scenarios --strict` and
+`openspec validate expand-robotics-models-and-embodiments --strict` both
+passed. The refactor is at 34/35 and the expansion remains at 0/14.
+`uv lock --check` passed, and the expansion and episodic change files match
+the upstream split commit.
 
 ### NEX-255 branch compatibility
 
@@ -714,7 +737,13 @@ approved offline normalization changes. Saved factory names and the historical
 sampling preset are compatibility inputs. No combined branch was built;
 neither NEX-255 worktree nor branch was modified.
 
-The [episodic merge hold](../add-episodic-physical-ai-learning-workflows/acceptance.md)
+The parallel integration branches subsequently incorporated the NEX-212
+code. Their current local heads, NexuML `9ca1755e` and NexuLibrary
+`aa5eacbf`, contain `25657a31` and `9929346`, respectively. The earlier
+textual overlaps were reconciled there in `7a6533ca` and `c3285d7`.
+This ancestry check does not verify the combined behavior.
+
+The [episodic merge hold](../2026-12-22-add-episodic-physical-ai-learning-workflows/acceptance.md)
 still applies. A laptop operator must verify private Viser and MLflow access,
 including reconnect and port reuse. A second operator must follow the joint
 reach and camera ACT lift guides unaided and record the selected packages and

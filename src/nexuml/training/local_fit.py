@@ -39,7 +39,7 @@ from nexuml.core.types import (
     ScenarioSpec,
     TrainingSpec,
 )
-from nexuml.data.episode_sampling import EpisodeSchedule
+from nexuml.data.module import SampleViewTransform
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
     SceneTaskSampling,
@@ -417,32 +417,12 @@ class _Consumption(L.Callback):
             self.epoch_windows[epoch] = self.epoch_windows.get(epoch, 0) + batch[0].batch_size[0]
 
 
-def _weighted_episode_receipt(schedule: EpisodeSchedule, consumed: Mapping[int, int]):
-    counts = {
-        task: {
-            "eligible_episodes": schedule.eligible.get(task, (0, 0))[0],
-            "eligible_windows": schedule.eligible.get(task, (0, 0))[1],
-            "requested_draws_per_epoch": schedule.requested.get(task, 0),
-            "scheduled_draws_per_epoch": 0,
-            "completed_draws": 0,
-            "partial_draws": 0,
-            "consumed_windows": 0,
-        }
-        for task in sorted(schedule.eligible.keys() | schedule.requested.keys())
-    }
-    for task, _ in schedule.draws:
-        counts[task]["scheduled_draws_per_epoch"] += 1
-    for remaining in consumed.values():
-        for task, windows in schedule.draws:
-            if not remaining:
-                break
-            visited = min(remaining, len(windows))
-            remaining -= visited
-            counts[task]["consumed_windows"] += visited
-            counts[task]["completed_draws" if visited == len(windows) else "partial_draws"] += 1
-        if remaining:
-            raise ValueError("Weighted fit consumed windows outside its scheduled draws")
-    return counts
+def _dataset_stop_reason(trainer, budget: Mapping[str, int], *, budget_error: str) -> str:
+    if trainer.global_step == budget.get("steps"):
+        return "step_limit"
+    if "epochs" in budget and trainer.current_epoch >= budget["epochs"]:
+        return "epoch_limit"
+    raise ValueError(budget_error)
 
 
 def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
@@ -1138,14 +1118,16 @@ def local_fit(
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
     sample_optimizer: SampleOptimizerHistory | None = None,
+    sample_view_transform: SampleViewTransform | None = None,
     _dataset_continuation: _DatasetContinuation | None = None,
     _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
 
-    ``local_data`` must exactly match the operator-owned recipe binding. Budgets
-    contain exactly one positive integer, ``steps`` or ``epochs``. One frame is
-    one eligible window in this first, non-chunked contract; counts are not steps.
+    ``local_data`` must exactly match the operator-owned recipe binding. Dataset
+    budgets set a positive ``steps`` or ``epochs`` limit. Sample and scheduled
+    episode fits can set both and stop at the first limit. One frame is one
+    eligible window in the non-chunked contract; window counts are not steps.
     Calls are sequential single-process fits on CPU or one explicitly selected
     available ``cuda:N`` device, independent of any simulator. ``trainable_names``
     and ``state_scope`` must match the operator-approved manifest. An actor-scope
@@ -1157,6 +1139,11 @@ def local_fit(
     are relative to the installed fixed split. Sample receipts expose
     ``eligible_samples``, ``consumed_samples`` and ``optimizer_steps``; the
     episodic ``train_windows`` and ``episodes`` fields are zero.
+
+    A trusted ``sample_view_transform`` wraps the authorized training rows after
+    binding. It must return an indexed dataset of the same size, with each index
+    still representing the same row. The transform may edit the input and target
+    tensors returned for that row; source and evaluation views are independent.
 
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved manifest. An optional ``global_version`` must match it.
@@ -1177,6 +1164,10 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if sample_view_transform is not None and (
+        not callable(sample_view_transform) or not samples or interactive
+    ):
+        raise ValueError("A sample view transform requires a callable and an authorized train view")
     if sample_optimizer is not None and (
         not isinstance(sample_optimizer, SampleOptimizerHistory)
         or not samples
@@ -1422,6 +1413,7 @@ def local_fit(
             session.data_module.train_generator = torch.Generator().manual_seed(
                 seed if sampler_seed is None else sampler_seed
             )
+            session.data_module.train_view_transform = sample_view_transform
             windows, episodes, data_hash = 0, 0, sample_view.sha256
         else:
             windows, episodes, data_hash = _episode_receipt(
@@ -1449,15 +1441,15 @@ def local_fit(
             "optimizer_steps": float(session.trainer.global_step),
             ("consumed_samples" if samples else "consumed_windows"): float(consumption.samples),
         }
+        sample_stop_reason = None
         if samples:
             assert sample_view is not None
             metrics["eligible_samples"] = float(len(sample_view.indices))
-            hit_steps = session.trainer.global_step == budget.get("steps")
-            if not hit_steps and (
-                "epochs" not in budget or session.trainer.current_epoch < budget["epochs"]
-            ):
-                raise ValueError("Local fit did not meet the approved sample budget")
-        if samples:
+            sample_stop_reason = _dataset_stop_reason(
+                session.trainer,
+                budget,
+                budget_error="Local fit did not meet the approved sample budget",
+            )
             metrics.update(
                 (f"train/{key}", total / consumption.batches)
                 for key, total in consumption.loss_totals.items()
@@ -1491,28 +1483,23 @@ def local_fit(
             schedule = session.data_module.episode_schedule
             if schedule is None:
                 raise ValueError("Episode sampling did not bind a training schedule")
-            hit_steps = session.trainer.global_step == budget.get("steps")
-            if not hit_steps and (
-                "epochs" not in budget or session.trainer.current_epoch < budget["epochs"]
-            ):
-                raise ValueError("Weighted fit did not meet the approved budget")
             fit_receipt = {
-                "stop_reason": "step_limit" if hit_steps else "epoch_limit",
+                "stop_reason": _dataset_stop_reason(
+                    session.trainer,
+                    budget,
+                    budget_error="Weighted fit did not meet the approved budget",
+                ),
                 "episode_sampling": {
                     "unit": episode_sampling.unit,
                     "schedule_sha256": _hash([lower_model(episode_sampling), schedule.draws]),
-                    "tasks": _weighted_episode_receipt(schedule, consumption.epoch_windows),
+                    "tasks": schedule.summarize_consumption(consumption.epoch_windows),
                 },
             }
         if samples:
             (optimizer,) = session.trainer.optimizers
             (scheduler,) = session.trainer.lr_scheduler_configs
             fit_receipt = {
-                "stop_reason": (
-                    "step_limit"
-                    if session.trainer.global_step == budget.get("steps")
-                    else "epoch_limit"
-                ),
+                "stop_reason": sample_stop_reason,
                 "lr_changes": consumption.lr_changes,
                 "batch_size": session.data_module.loader_spec.batch_size,
                 "shuffle": session.data_module.loader_spec.shuffle_train,
@@ -1588,14 +1575,22 @@ def fit_sample_checkpoint(
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
     additional_objective_id: str | None = None,
+    sample_view_transform: SampleViewTransform | None = None,
+    sample_view_transform_id: str | None = None,
 ) -> tuple[LocalFitResult, NumericalCheckpoint]:
     """Fit the assigned base and return a separate local numerical successor.
+
+    Supply a stable ``sample_view_transform_id`` with a transform. It must
+    identify the ordered transform and its settings across fits; change the ID
+    when the transform's numerical behavior changes. For reproducible
+    continuation, keep the wrapper stateless and draw randomness when reading
+    rows using the learner's seeded RNGs.
 
     Returns:
         Shareable fit result and private sample checkpoint.
 
     Raises:
-        ValueError: If objective identity or the private state is invalid.
+        ValueError: If objective or transform identity or the private state is invalid.
         RuntimeError: If no private checkpoint was produced.
     """
     if not isinstance(sample_scope, SampleScope) or not isinstance(sample_view, SampleView):
@@ -1606,6 +1601,11 @@ def fit_sample_checkpoint(
         and (not isinstance(additional_objective_id, str) or not additional_objective_id.strip())
     ):
         raise ValueError("A checkpointed additional objective requires a compatibility identity")
+    if (sample_view_transform is None) != (sample_view_transform_id is None) or (
+        sample_view_transform_id is not None
+        and (not isinstance(sample_view_transform_id, str) or not sample_view_transform_id.strip())
+    ):
+        raise ValueError("A checkpointed sample view transform requires a compatibility identity")
     continuation = _DatasetContinuation(
         previous,
         _hash(
@@ -1620,6 +1620,11 @@ def fit_sample_checkpoint(
                 **(
                     {"additional_objective_id": additional_objective_id}
                     if additional_objective_id is not None
+                    else {}
+                ),
+                **(
+                    {"sample_view_transform_id": sample_view_transform_id}
+                    if sample_view_transform_id is not None
                     else {}
                 ),
             }
@@ -1638,6 +1643,7 @@ def fit_sample_checkpoint(
         learning_rate=learning_rate,
         sampler_seed=sampler_seed,
         additional_objective=additional_objective,
+        sample_view_transform=sample_view_transform,
         _dataset_continuation=continuation,
     )
     if continuation.successor is None:

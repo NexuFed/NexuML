@@ -49,7 +49,7 @@ In public `library/src/nexuml_library/layers/model/`, extract the shared ACT/Dif
 
 Review private `layers/model/pretrained.py` before extracting a reusable HuggingFaceTransformer loader/definition into the public model package. Preserve timm, audio, pooling, freezing and existing single-tensor consumers. Support named multimodal inputs and local cached assets. Share compatible loading with a real consumer such as Cosmo's encoder. Keep native policy loading when a policy owns its backbone. Hub hosting alone implies no inheritance requirement. Keep optional imports lazy, make downloads explicit and avoid enabling remote code implicitly.
 
-Keep legacy model entry points loadable. Verify stage handling with deterministic fixtures. Native model qualification belongs to [expansion](../expand-robotics-models-and-embodiments/design.md).
+Keep legacy model entry points loadable. Verify stage handling with deterministic fixtures. Native model qualification belongs to [expansion](../../expand-robotics-models-and-embodiments/design.md).
 
 ### 4. Separate the training subset from the evaluation catalog
 
@@ -138,4 +138,4 @@ Demonstrate video-only representation adaptation followed by labeled action trai
 
 - Changing normalizers or temporal indexing can silently alter actions. Compare seeded batches, outputs, resets and continuation before and after each migration. Keep the old route until parity is established.
 - Shared code can erase physical differences. Test negative controls and preserve separate suites. Record deliberate semantic corrections as new benchmark identities.
-- A successful smoke can hide poor learning. Track each in-scope SO-101 model against region, tray, push and both stack orders with separate columns for recipe, clean lifecycle, learned behavior and D9. Use the [D9 protocol](../add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) and existing teacher floors, push screen, uncertainty and failure accounting. Preserve WAM forecast versus control evidence separately. Missing hardware, gated weights and human checks remain open.
+- A successful smoke can hide poor learning. Track each in-scope SO-101 model against region, tray, push and both stack orders with separate columns for recipe, clean lifecycle, learned behavior and D9. Use the [D9 protocol](../2026-12-22-add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) and existing teacher floors, push screen, uncertainty and failure accounting. Preserve WAM forecast versus control evidence separately. Missing hardware, gated weights and human checks remain open.

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Sized
 
 import lightning as L
 import torch
-from torch.utils.data import Subset, WeightedRandomSampler, random_split
+from torch.utils.data import Dataset, IterableDataset, Subset, WeightedRandomSampler, random_split
 
 from nexuml.core.types import EpisodeSamplingSpec, LoaderSpec
 from nexuml.data.dataset import NexuDataset
@@ -14,6 +15,22 @@ from nexuml.data.episode_sampling import EpisodeSchedule, build_episode_schedule
 from nexuml.data.loaders import get_loader_backend
 
 logger = logging.getLogger(__name__)
+
+SampleViewTransform = Callable[[Dataset], Dataset]
+
+
+class _TransformSource(Dataset):
+    """Keep row edits separate from the selected dataset and its cached tensors."""
+
+    def __init__(self, dataset: NexuDataset | Subset):
+        self._dataset = dataset
+
+    def __len__(self) -> int:
+        return len(self._dataset)
+
+    def __getitem__(self, index: int):
+        inputs, targets = self._dataset[index]
+        return inputs.clone(), None if targets is None else targets.clone()
 
 
 class NexuDataModule(L.LightningDataModule):
@@ -47,6 +64,7 @@ class NexuDataModule(L.LightningDataModule):
         self._val_ds: NexuDataset | Subset | None = None
         self._test_ds: NexuDataset | Subset | None = None
         self.train_generator: torch.Generator | None = None
+        self.train_view_transform: SampleViewTransform | None = None
         self.episode_schedule: EpisodeSchedule | None = None
         self._bound_episode_train: NexuDataset | None = None
 
@@ -196,9 +214,23 @@ class NexuDataModule(L.LightningDataModule):
             if dataset is None:
                 dataset = self._episode_train_view()
             return self._loader(dataset, split="train")
-        sampler = self._make_sampler(self._train_ds)
+        dataset: Dataset | None = self._train_ds
+        sampler = self._make_sampler(dataset)
+        if self.train_view_transform is not None:
+            assert self._train_ds is not None
+            source = _TransformSource(self._train_ds)
+            transformed = self.train_view_transform(source)
+            if (
+                isinstance(transformed, IterableDataset)
+                or not isinstance(transformed, Sized)
+                or not callable(getattr(transformed, "__getitem__", None))
+            ):
+                raise ValueError("A sample view transform must return an indexed dataset")
+            if len(transformed) != len(source):
+                raise ValueError("A sample view transform cannot change the approved row count")
+            dataset = transformed
         return self._loader(
-            self._train_ds,
+            dataset,
             split="train",
             shuffle=self.loader_spec.shuffle_train and sampler is None,
             sampler=sampler,

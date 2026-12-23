@@ -534,6 +534,6 @@ forecasts.
 
 `qualification-follow-up/wam-readout-first` and
 `qualification-follow-up/wam-readout-expanded` under the
-[handoff evidence directory](../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md)
+[handoff evidence directory](../../../../../NexuLibrary/reports/robotics/implementation-handoff-checks.md)
 contain the frozen weights, per-frame measurements, launch scripts,
 checkpoint and trace identities, and reports.

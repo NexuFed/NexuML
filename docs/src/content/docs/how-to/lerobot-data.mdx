@@ -225,20 +225,10 @@ Keep the recorded split when selecting an episode from a NexuML export.
 
 The companion reader decodes Lance RGB through TorchCodec. A locked Python
 install still needs shared FFmpeg libraries and, for the CUDA TorchCodec
-wheel, the matching CUDA NPP runtime. Standard LeRobot reads use PyAV;
-use that export on stock workers without those system libraries.
-
-For Lance RGB on Linux workers without system FFmpeg, stage
-`scripts/physical_ai_video.sh` with the job. Run the reader through it
-after syncing the Physical AI environment:
-
-```bash
-bash scripts/physical_ai_video.sh "$UV_PROJECT_ENVIRONMENT" -I -m nexuml train --scenario-file "$SCENARIO"
-```
-
-This uses the locked Python 3.12 PyAV wheel's shared libraries and CUDA
-NPP for this process and its children. Temporary FFmpeg names are removed
-when the command exits. Each independent worker needs its own invocation.
+wheel, the matching CUDA NPP runtime. Run the normal training command on a
+worker where these libraries are available to the loader. On stock workers
+without them, export as standard LeRobot (`--backend lerobot`), which uses
+PyAV for video reads.
 
 To imitate only expert or corrected interval labels, keep a per-frame
 boolean metadata column and pass its name as `imitation_eligible_key`.

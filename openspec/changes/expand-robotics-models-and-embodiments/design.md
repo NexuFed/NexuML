@@ -2,7 +2,7 @@
 
 ## Context
 
-Continue from the [original evidence](../refactor-composable-robotics-scenarios/implementation.md) at the split. Preserve prior measurements, failed probes, Franka lift controls and AlohaMini preflight. Recheck current code before adding anything. Reuse the published contracts if the predecessor has been archived.
+Continue from the [original evidence](../archive/2026-12-22-refactor-composable-robotics-scenarios/implementation.md) at the split. Preserve prior measurements, failed probes, Franka lift controls and AlohaMini preflight. Recheck current code before adding anything. Reuse the published contracts if the predecessor has been archived.
 
 ## Goals / Non-Goals
 
@@ -39,4 +39,4 @@ Verify velocity locomotion, motion tracking and manipulation independently. Pres
 
 ## Risks / Trade-offs
 
-Gated assets, unavailable compute and unverified upstream revisions can block individual cases. Continue independent cases and leave missing evidence open. Preserve the [D9 protocol](../add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) where applicable. Keep physical variants, teacher controls, uncertainty, failures, operator checks and merge decisions separate from execution receipts.
+Gated assets, unavailable compute and unverified upstream revisions can block individual cases. Continue independent cases and leave missing evidence open. Preserve the [D9 protocol](../archive/2026-12-22-add-episodic-physical-ai-learning-workflows/design.md#d9-what-counts-as-a-working-scenario) where applicable. Keep physical variants, teacher controls, uncertainty, failures, operator checks and merge decisions separate from execution receipts.
