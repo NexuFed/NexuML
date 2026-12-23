@@ -502,6 +502,7 @@ def test_factory_backed_training_and_checkpoint_export_reload_as_policy(tmp_path
 
     scenario = _scenario(steps=1)
     scenario.offline_policy = FactorySpec.from_factory(_assemble_export_policy)
+    scenario.checkpoint_policy = FactorySpec(factory="test:unavailable_legacy_factory")
     package = tmp_path / "policy"
     scenario.exports = [ExportSpec(kind="train_package", output=str(package))]
     result = run(scenario, operation="train", log_dir=tmp_path / "logs", enable_loggers=False)
