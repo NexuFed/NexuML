@@ -108,6 +108,18 @@ def test_sample_public_types_keep_their_serialized_import_paths(request_args):
     assert checkpoint.profile == "sample-state-v3"
 
 
+@pytest.mark.parametrize("ids", [[1, 0], [False, 1]])
+def test_optimizer_state_rejects_invalid_parameter_ids(ids):
+    from nexuml.training.sample_continuation import _validate_optimizer_state
+
+    parameters = [torch.nn.Parameter(torch.ones(2)) for _ in range(2)]
+    optimizer = torch.optim.Adam(parameters)
+    saved = optimizer.state_dict()
+    saved["param_groups"][0]["params"] = ids
+    with pytest.raises(ValueError, match="parameter IDs"):
+        _validate_optimizer_state(optimizer, saved, allow_empty=True)
+
+
 class ShiftTargets(Dataset):
     def __init__(self, source):
         self.source = source

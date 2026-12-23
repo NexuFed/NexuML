@@ -147,6 +147,10 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
 
     args = _request(tmp_path, budget={"epochs": 1})
     recipe = args["trusted_recipe"]
+    recipe.training.seed = 123
+    monkeypatch.setattr(
+        "lightning.seed_everything", lambda *args, **kwargs: pytest.fail("global seeding")
+    )
     recipe.pipeline.stages = {
         "projection": [
             LayerSpec(

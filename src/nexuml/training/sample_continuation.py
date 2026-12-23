@@ -182,7 +182,15 @@ def _validate_optimizer_state(optimizer, saved, *, allow_empty=False):
     slots = saved["state"]
     parameter_ids = set()
     requires_slots = []
-    for group, snapshot in zip(optimizer.param_groups, saved["param_groups"], strict=True):
+    fresh_groups = optimizer.state_dict()["param_groups"]
+    for group, snapshot, fresh in zip(
+        optimizer.param_groups, saved["param_groups"], fresh_groups, strict=True
+    ):
+        if (
+            any(type(key) is not int for key in snapshot["params"])
+            or snapshot["params"] != fresh["params"]
+        ):
+            raise ValueError("Invalid private optimizer parameter IDs")
         adam = isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW))
         momentum = isinstance(optimizer, torch.optim.SGD) and group["momentum"] != 0
         requires_slots.append(adam or momentum)

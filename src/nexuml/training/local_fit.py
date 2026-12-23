@@ -1379,6 +1379,7 @@ def local_fit(
             enable_progress_bar=False,
             _sample_view=sample_view,
             _sample_scope=sample_scope,
+            _bounded_fit=_dataset_continuation is not None,
             _episode_fit=episode_sampling is not None,
         )
         if samples:

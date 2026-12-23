@@ -752,7 +752,7 @@ def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
 
     directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
     saved = load_scenario_from_trainer_checkpoint(checkpoint)
-    if saved.checkpoint_policy is not None:
+    if saved.offline_policy is None and saved.checkpoint_policy is not None:
         return export_adapted_policy(
             saved.checkpoint_policy, checkpoint, Path(directory), checkpoint=checkpoint
         )
@@ -1758,7 +1758,7 @@ def _export_local(
             if scenario.checkpoint_policy
             else load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
         )
-        if factory := saved.checkpoint_policy:
+        if saved.offline_policy is None and (factory := saved.checkpoint_policy):
             from nexuml.execution.artifacts import export_adapted_policy
 
             export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)

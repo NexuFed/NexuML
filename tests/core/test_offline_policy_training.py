@@ -538,6 +538,77 @@ def test_factory_backed_training_and_checkpoint_export_reload_as_policy(tmp_path
     assert private_sidecar.read_bytes() == b"private recording lease"
 
 
+def test_checkpoint_with_both_factories_uses_offline_factory_without_data(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+
+    import lightning as L
+
+    from nexuml.cli.main import _checkpoint_policy_package, _export_local
+
+    scenario = _scenario(steps=1)
+    scenario.offline_policy = FactorySpec.from_factory(_assemble_export_policy)
+    scenario.checkpoint_policy = FactorySpec(factory="test:unavailable_legacy_factory")
+    module = NexuLightningModule(create_runtime_artifacts(scenario).pipeline, scenario=scenario)
+    checkpoint = tmp_path / "trainer.ckpt"
+    torch.save(
+        {
+            "pytorch-lightning_version": L.__version__,
+            "state_dict": module.state_dict(),
+            "hyper_parameters": dict(module.hparams),
+        },
+        checkpoint,
+    )
+    monkeypatch.setattr(
+        "nexuml.training.lightning.create_data_module_from_spec",
+        lambda *args, **kwargs: pytest.fail("training source reopened"),
+    )
+    monkeypatch.setattr(
+        "nexuml.execution.artifacts.export_adapted_policy",
+        lambda *args, **kwargs: pytest.fail("legacy factory used"),
+    )
+    _export_local(scenario, output=tmp_path / "export", checkpoint=checkpoint)
+    with ExitStack() as stack:
+        package = _checkpoint_policy_package(checkpoint, stack)
+        assert load_inference_package(package)[1].data.source is None
+
+
+def test_legacy_checkpoint_factory_is_used_without_offline_factory(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+
+    from nexuml.cli.main import _checkpoint_policy_package, _export_local
+
+    scenario = _scenario(steps=1)
+    scenario.checkpoint_policy = FactorySpec(factory="test:legacy_factory")
+    checkpoint = tmp_path / "trainer.ckpt"
+    calls = []
+
+    def export_legacy(factory, source, output, *, checkpoint):
+        calls.append((factory, source, checkpoint))
+        return output
+
+    monkeypatch.setattr("nexuml.execution.artifacts.export_adapted_policy", export_legacy)
+    monkeypatch.setattr(
+        "nexuml.training.lightning.load_scenario_from_trainer_checkpoint", lambda *a, **k: scenario
+    )
+    monkeypatch.setattr(
+        "nexuml.training.lightning.create_runtime_artifacts_from_trainer_checkpoint",
+        lambda *a, **k: pytest.fail("offline factory used"),
+    )
+    _export_local(scenario, output=tmp_path / "export", checkpoint=checkpoint)
+    with ExitStack() as stack:
+        _checkpoint_policy_package(checkpoint, stack)
+    assert calls == [(scenario.checkpoint_policy, checkpoint, checkpoint)] * 2
+
+
+def test_standalone_runtime_still_seeds_globally(monkeypatch):
+    scenario = _scenario(steps=1)
+    scenario.training.seed = 123
+    calls = []
+    monkeypatch.setattr("lightning.seed_everything", lambda *args, **kwargs: calls.append(args))
+    create_runtime_artifacts(scenario)
+    assert calls == [(123,)]
+
+
 def test_factory_backed_policy_rejects_training_snapshots():
     scenario = _scenario()
     scenario.offline_policy = FactorySpec(factory="test:restoration_only")
