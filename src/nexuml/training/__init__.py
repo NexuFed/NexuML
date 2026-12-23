@@ -1,5 +1,6 @@
 """Training runtime exports."""
 
+from nexuml.data.module import SampleViewTransform
 from nexuml.interaction.task_sampling import EnvironmentSamplingSpec
 from nexuml.training.interactive_continuation import InteractiveContinuation
 from nexuml.training.lightning import AdditionalObjective, NexuSession, TrainResult, train
@@ -40,6 +41,7 @@ __all__ = [
     "LocalFitResult",
     "SampleScope",
     "SampleView",
+    "SampleViewTransform",
     "SampleEvaluation",
     "evaluate_view",
     "local_fit",

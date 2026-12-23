@@ -40,6 +40,7 @@ from nexuml.core.types import (
     TrainingSpec,
 )
 from nexuml.data.episode_sampling import EpisodeSchedule
+from nexuml.data.module import SampleViewTransform
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
     SceneTaskSampling,
@@ -1138,6 +1139,7 @@ def local_fit(
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
     sample_optimizer: SampleOptimizerHistory | None = None,
+    sample_view_transform: SampleViewTransform | None = None,
     _dataset_continuation: _DatasetContinuation | None = None,
     _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
@@ -1158,6 +1160,11 @@ def local_fit(
     ``eligible_samples``, ``consumed_samples`` and ``optimizer_steps``; the
     episodic ``train_windows`` and ``episodes`` fields are zero.
 
+    A trusted ``sample_view_transform`` wraps the authorized training rows after
+    binding. It must return an indexed dataset of the same size, with each index
+    still representing the same row. The transform may edit the input and target
+    tensors returned for that row; source and evaluation views are independent.
+
     For interactive fits, omit ``local_data`` and supply ``budget={"frames": n}``
     and the approved manifest. An optional ``global_version`` must match it.
     The caller owns the
@@ -1177,6 +1184,10 @@ def local_fit(
         trusted_recipe.training, ReinforcementLearningSpec
     )
     samples = sample_view is not None or sample_scope is not None
+    if sample_view_transform is not None and (
+        not callable(sample_view_transform) or not samples or interactive
+    ):
+        raise ValueError("A sample view transform requires a callable and an authorized train view")
     if sample_optimizer is not None and (
         not isinstance(sample_optimizer, SampleOptimizerHistory)
         or not samples
@@ -1422,6 +1433,7 @@ def local_fit(
             session.data_module.train_generator = torch.Generator().manual_seed(
                 seed if sampler_seed is None else sampler_seed
             )
+            session.data_module.train_view_transform = sample_view_transform
             windows, episodes, data_hash = 0, 0, sample_view.sha256
         else:
             windows, episodes, data_hash = _episode_receipt(
@@ -1588,14 +1600,20 @@ def fit_sample_checkpoint(
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
     additional_objective_id: str | None = None,
+    sample_view_transform: SampleViewTransform | None = None,
+    sample_view_transform_id: str | None = None,
 ) -> tuple[LocalFitResult, NumericalCheckpoint]:
     """Fit the assigned base and return a separate local numerical successor.
+
+    Supply a stable ``sample_view_transform_id`` with a transform. It must
+    identify the ordered transform and its settings across fits; change the ID
+    when the transform's numerical behavior changes.
 
     Returns:
         Shareable fit result and private sample checkpoint.
 
     Raises:
-        ValueError: If objective identity or the private state is invalid.
+        ValueError: If objective or transform identity or the private state is invalid.
         RuntimeError: If no private checkpoint was produced.
     """
     if not isinstance(sample_scope, SampleScope) or not isinstance(sample_view, SampleView):
@@ -1606,6 +1624,11 @@ def fit_sample_checkpoint(
         and (not isinstance(additional_objective_id, str) or not additional_objective_id.strip())
     ):
         raise ValueError("A checkpointed additional objective requires a compatibility identity")
+    if (sample_view_transform is None) != (sample_view_transform_id is None) or (
+        sample_view_transform_id is not None
+        and (not isinstance(sample_view_transform_id, str) or not sample_view_transform_id.strip())
+    ):
+        raise ValueError("A checkpointed sample view transform requires a compatibility identity")
     continuation = _DatasetContinuation(
         previous,
         _hash(
@@ -1620,6 +1643,11 @@ def fit_sample_checkpoint(
                 **(
                     {"additional_objective_id": additional_objective_id}
                     if additional_objective_id is not None
+                    else {}
+                ),
+                **(
+                    {"sample_view_transform_id": sample_view_transform_id}
+                    if sample_view_transform_id is not None
                     else {}
                 ),
             }
@@ -1638,6 +1666,7 @@ def fit_sample_checkpoint(
         learning_rate=learning_rate,
         sampler_seed=sampler_seed,
         additional_objective=additional_objective,
+        sample_view_transform=sample_view_transform,
         _dataset_continuation=continuation,
     )
     if continuation.successor is None:
