@@ -1758,13 +1758,12 @@ def _export_local(
             if scenario.checkpoint_policy
             else load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
         )
-        if saved.offline_policy is None and (factory := saved.checkpoint_policy):
+        offline_factory = getattr(saved, "offline_policy", None)
+        if offline_factory is None and (factory := saved.checkpoint_policy):
             from nexuml.execution.artifacts import export_adapted_policy
 
             export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)
-        elif getattr(saved, "offline_policy", None) is not None or (
-            saved.run_dir and saved.policy is not None
-        ):
+        elif offline_factory is not None or (saved.run_dir and saved.policy is not None):
             runtime = create_runtime_artifacts_from_trainer_checkpoint(
                 checkpoint, scenario=saved, require_policy=True
             )
@@ -1775,7 +1774,7 @@ def _export_local(
                 checkpoint_path=checkpoint,
                 source_metadata=(
                     None
-                    if getattr(saved, "offline_policy", None) is not None
+                    if offline_factory is not None
                     else {"source": {"checkpoint": str(checkpoint)}}
                 ),
             )
