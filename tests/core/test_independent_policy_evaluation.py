@@ -15,15 +15,18 @@ from tensordict import TensorDict
 from torch import nn
 
 from nexuml.core.compiler import compile
+from nexuml.core.components import DataSourceDefinition
 from nexuml.core.config import ResolvedConfig
-from nexuml.core.discovery import environment
+from nexuml.core.discovery import data_source, environment
 from nexuml.core.export import export_package, load_inference_package, load_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model, restore_model_data
 from nexuml.core.types import (
     DataSpec,
+    FactorySpec,
     InteractionSpec,
     PolicyEvaluationSpec,
+    PolicyHandoffSpec,
     PolicyVideoSpec,
     PolicySpec,
     RLEvaluationSchedule,
@@ -32,6 +35,7 @@ from nexuml.core.types import (
     ScenarioSpec,
     TrainingSpec,
 )
+from nexuml.evaluation.policy import load_offline_policy
 from nexuml.training.reinforcement import (
     NexuRLLightningModule,
     evaluate_policy,
@@ -67,6 +71,22 @@ def offline_scenario():
 
 def forbidden(*args, **kwargs):
     pytest.fail("policy evaluation must not allocate a learner, collector or disabled runtime")
+
+
+@data_source("test.offline-policy-no-data")
+class OfflineForbiddenSource(DataSourceDefinition):
+    def build(self):
+        pytest.fail("offline policy restoration must not open training data")
+
+
+_offline_calls = []
+
+
+def build_test_offline_policy(scenario, pipeline):
+    _offline_calls.append((scenario, pipeline))
+    inference = compile(scenario, restore_policy=True)
+    inference.load_state_dict(pipeline.state_dict(), strict=True)
+    return CompiledPolicy.from_pipeline(inference)
 
 
 def forbid_training(monkeypatch):
@@ -285,15 +305,18 @@ def test_manually_assembled_offline_policy_runs_real_cpu_gym_without_a_learner(m
 @pytest.mark.requires_optional("gymnasium")
 def test_complete_offline_package_round_trip_preserves_original_training(tmp_path, monkeypatch):
     scenario = offline_scenario()
-    contract = scenario.interaction.environment.describe()
-    policy = CompiledPolicy(
-        compile(scenario), scenario.policy.action_adapter.build(contract), contract
-    )
+    original_pipeline = compile(scenario)
+    tensors = original_pipeline.state_dict()
+    forbid_training(monkeypatch)
+    policy = load_offline_policy(scenario, tensors)
+    first = next(iter(tensors))
+    with pytest.raises(ValueError, match="installed pipeline"):
+        load_offline_policy(scenario, {**tensors, first: tensors[first].double()})
     original = lower_model(scenario)
     observation = TensorDict({"observation": torch.zeros(4)}, batch_size=[])
-    expected = policy(observation)["action"]
+    expected = CompiledPolicy.from_pipeline(original_pipeline)(observation)["action"]
+    assert torch.equal(policy(observation)["action"], expected)
     package = export_package(policy, tmp_path / "offline")
-    forbid_training(monkeypatch)
     assert lower_model(ResolvedConfig.load(package / "resolved_config.yaml")) == original
     for load in (load_package, load_inference_package):
         loaded, config, metadata = load(package)
@@ -309,6 +332,89 @@ def test_complete_offline_package_round_trip_preserves_original_training(tmp_pat
         assert lower_model(config) == original
     assert scenario.training is policy.pipeline.resolved_config.training
     assert lower_model(scenario) == original
+
+
+def test_offline_policy_requires_the_owners_custom_assembly_before_compilation(monkeypatch):
+    scenario = offline_scenario()
+    scenario.checkpoint_policy = FactorySpec(factory="test:custom_checkpoint_policy")
+    monkeypatch.setattr("nexuml.core.compiler.compile", forbidden)
+    with pytest.raises(ValueError, match="own checkpoint policy"):
+        load_offline_policy(scenario, {})
+
+
+@pytest.mark.requires_optional("gymnasium")
+def test_trusted_offline_factory_round_trip_and_strict_restoration():
+    scenario = offline_scenario()
+    assert "offline_policy" not in lower_model(scenario)
+    scenario.data.source = OfflineForbiddenSource()
+    scenario.checkpoint_policy = FactorySpec(factory="test:custom_checkpoint_policy")
+    scenario.offline_policy = FactorySpec.from_factory(build_test_offline_policy)
+    scenario.policy_handoff = PolicyHandoffSpec(evaluation_file="evaluate.py", playback_seed=91)
+    restored = ResolvedConfig.from_yaml(
+        ResolvedConfig.from_scenario(scenario).to_yaml()
+    ).to_scenario()
+    assert restored.offline_policy == scenario.offline_policy
+    tensors = {key: value.clone() for key, value in compile(scenario).state_dict().items()}
+    first = next(iter(tensors))
+    _offline_calls.clear()
+    mismatches = [
+        {key: value for key, value in tensors.items() if key != first},
+        {**tensors, "extra": torch.tensor(0)},
+        {**tensors, first: tensors[first].reshape(-1)[:1]},
+        {**tensors, first: tensors[first].double()},
+    ]
+    for invalid in mismatches:
+        with pytest.raises(ValueError, match="installed pipeline"):
+            load_offline_policy(restored, invalid)
+        assert not _offline_calls
+    policy = load_offline_policy(restored, tensors)
+    assert isinstance(policy, CompiledPolicy)
+    assert len(_offline_calls) == 1
+    received, pipeline = _offline_calls[0]
+    assert received is restored and policy.pipeline is not pipeline
+    assert policy.pipeline.resolved_config.policy_handoff == restored.policy_handoff
+    for key, value in tensors.items():
+        torch.testing.assert_close(pipeline.state_dict()[key], value, rtol=0, atol=0)
+        torch.testing.assert_close(policy.pipeline.state_dict()[key], value, rtol=0, atol=0)
+    assert (
+        policy(TensorDict({"observation": torch.zeros(4)}, batch_size=[]))["action"].shape
+        == policy.contract.actions["action"].shape
+    )
+
+
+def test_default_offline_policy_rejects_adapter_or_processor_state(monkeypatch):
+    scenario = offline_scenario()
+    tensors = compile(scenario).state_dict()
+    for role in ("action_adapter", "processor"):
+        policy = SimpleNamespace(action_adapter=nn.Identity(), processor=None)
+        setattr(policy, role, nn.Linear(1, 1))
+        monkeypatch.setattr(CompiledPolicy, "from_pipeline", lambda *_: policy)
+        with pytest.raises(ValueError, match="adapter or processor weights"):
+            load_offline_policy(scenario, tensors)
+
+
+def test_offline_policy_factory_must_return_compiled_policy(monkeypatch):
+    scenario = offline_scenario()
+    scenario.offline_policy = FactorySpec(factory="test:factory")
+    tensors = compile(scenario).state_dict()
+    monkeypatch.setattr(FactorySpec, "build", lambda *_: object())
+    with pytest.raises(ValueError, match="must return a CompiledPolicy"):
+        load_offline_policy(scenario, tensors)
+
+
+def test_offline_policy_factory_must_preserve_interaction_contract(monkeypatch):
+    scenario = offline_scenario()
+    scenario.offline_policy = FactorySpec(factory="test:factory")
+    tensors = compile(scenario).state_dict()
+
+    def incompatible_factory(_, __, pipeline):
+        policy = CompiledPolicy.from_pipeline(pipeline)
+        policy.contract = policy.contract.model_copy(update={"control_period_s": 0.125})
+        return policy
+
+    monkeypatch.setattr(FactorySpec, "build", incompatible_factory)
+    with pytest.raises(ValueError, match="control period"):
+        load_offline_policy(scenario, tensors)
 
 
 @pytest.mark.requires_optional("PIL")

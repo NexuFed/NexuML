@@ -70,11 +70,16 @@ class IsaacLabEnvironment(EnvironmentDefinition):
                 self.task_config is None
                 or self.arena_factory is not None
                 or self.contract.groups
-                or self.bindings.processing != "processed"
-                or field is None
-                or field.dtype != "float32"
-                or len(field.shape) != 1
-                or tasks.offset + len(tasks.choices) > field.shape[0]
+                or (
+                    self.bindings.scene_task_observation is None
+                    and (
+                        self.bindings.processing != "processed"
+                        or field is None
+                        or field.dtype != "float32"
+                        or len(field.shape) != 1
+                        or tasks.offset + len(tasks.choices) > field.shape[0]
+                    )
+                )
             ):
                 raise ValueError(
                     "Scene tasks require an installed manager config and one-hot vector"

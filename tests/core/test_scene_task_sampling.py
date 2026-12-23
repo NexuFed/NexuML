@@ -46,6 +46,32 @@ def test_transition_weights_assign_whole_slots_before_any_reset():
     assert [row["frames"] for row in sampling.receipt(10, 0).values()] == [8, 1, 1]
 
 
+def test_planned_lanes_are_authorized_and_counted_without_resampling():
+    request = EnvironmentSamplingSpec(
+        unit="transition",
+        weights={"short": 9, "long": 1},
+        planned_lanes={"short": 1, "long": 1},
+    )
+    sampling = SceneTaskSampling(CONTRACT, request, 2, 7)
+    slots = sampling.plan.slots
+    assert slots is not None
+    assert sorted(slots) == [0, 1]
+    initial = _observations(*slots)
+    sampling.reset(initial, torch.ones(2, dtype=torch.bool))
+    sampling.step(initial, torch.zeros(2, dtype=torch.bool))
+    assert [row["frames"] for row in sampling.receipt(2, 0).values()] == [1, 1, 0]
+    with pytest.raises(ValueError, match="entire scene width"):
+        SceneTaskSampling(CONTRACT, request, 3, 7)
+    with pytest.raises(ValueError, match="matching tasks"):
+        EnvironmentSamplingSpec(
+            unit="transition",
+            weights={"short": 1, "long": 0},
+            planned_lanes={"short": 1, "long": 1},
+        )
+    with pytest.raises(ValueError, match="matching tasks"):
+        EnvironmentSamplingSpec(unit="reset", weights={"short": 1}, planned_lanes={"short": 1})
+
+
 @pytest.mark.parametrize(
     ("next_choices", "message"),
     [((2, 1), "authorized one-hot"), ((1, 1), "before its episode reset")],

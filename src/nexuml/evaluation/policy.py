@@ -21,12 +21,14 @@ from nexuml.core.components import (
 )
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.config import ResolvedConfig
+from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import (
     InteractionContract,
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
+    TrainingSpec,
 )
 from nexuml.interaction.media import capture_rgb
 
@@ -148,6 +150,53 @@ def resolve_policy_evaluation(
     return definition, spec, seed
 
 
+def load_offline_policy(
+    scenario: ScenarioSpec, tensors: Mapping[str, torch.Tensor]
+) -> CompiledPolicy:
+    """Rebuild a policy from trusted supervised pipeline state without opening its data.
+
+    Returns:
+        The complete inference policy with the supplied numerical weights.
+
+    Raises:
+        ValueError: If the scenario or supplied tensors cannot restore the complete policy.
+    """
+    from nexuml.core.compiler import compile
+
+    if not isinstance(scenario.training, TrainingSpec):
+        raise ValueError("Offline policy restoration requires a supervised scenario")
+    if scenario.checkpoint_policy is not None and scenario.offline_policy is None:
+        raise ValueError("Offline policy restoration requires the scenario's own checkpoint policy")
+    pipeline = compile(scenario, restore_policy=True)
+    if scenario.offline_policy is None:
+        policy = CompiledPolicy.from_pipeline(pipeline)
+        if policy.action_adapter.state_dict() or (
+            policy.processor is not None and policy.processor.state_dict()
+        ):
+            raise ValueError("Offline restoration cannot infer action adapter or processor weights")
+    expected = pipeline.state_dict()
+    if expected.keys() != tensors.keys() or any(
+        tensors[name].shape != value.shape or tensors[name].dtype != value.dtype
+        for name, value in expected.items()
+    ):
+        raise ValueError("Offline policy tensors differ from the installed pipeline")
+    pipeline.load_state_dict(tensors, strict=True)
+    if scenario.offline_policy is not None:
+        policy = _assemble_factory_policy(scenario, pipeline)
+    return policy
+
+
+def _assemble_factory_policy(scenario: ScenarioSpec, pipeline: CompiledPipeline) -> CompiledPolicy:
+    assert scenario.offline_policy is not None and scenario.interaction is not None
+    policy = scenario.offline_policy.build(scenario, pipeline)
+    if not isinstance(policy, CompiledPolicy):
+        raise ValueError("Offline policy factory must return a CompiledPolicy")
+    _validate_evaluation_contract(policy.contract, scenario.interaction.environment.describe())
+    if scenario.policy_handoff is not None:
+        policy.pipeline.resolved_config.policy_handoff = scenario.policy_handoff
+    return policy
+
+
 def evaluate_policy(
     policy: CompiledPolicy,
     scenario: ScenarioSpec,
@@ -158,6 +207,7 @@ def evaluate_policy(
     frame_step: int = 0,
     provenance: dict | None = None,
     spectator_port: int | None = None,
+    scene_task: str | None = None,
 ) -> dict[str, float]:
     """Evaluate the complete deployable mapping using a fresh environment.
 
@@ -186,6 +236,8 @@ def evaluate_policy(
             ).hexdigest()[:16],
         }
     if isinstance(definition, BenchmarkEnvironmentDefinition):
+        if scene_task is not None:
+            raise ValueError("Upstream benchmarks own their evaluation task selection")
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
         options: _BenchmarkOptions = {}
@@ -209,6 +261,7 @@ def evaluate_policy(
         evaluation_context=evaluation_context,
         require_reward=isinstance(scenario.training, ReinforcementLearningSpec),
         spectator_port=spectator_port,
+        scene_task=scene_task,
     )
 
 
@@ -225,6 +278,7 @@ def _evaluate_episodes(
     evaluation_context,
     require_reward,
     spectator_port,
+    scene_task,
 ) -> dict[str, float]:
     """Execute scalar episodes and bounded media independently of training.
 
@@ -253,6 +307,16 @@ def _evaluate_episodes(
     episode_rows = []
     failure_trace = None
     trace_limit = 128
+    scene_sampling = None
+    if scene_task is not None:
+        from nexuml.interaction.task_sampling import EnvironmentSamplingSpec, SceneTaskSampling
+
+        scene = definition.describe_scene_tasks()
+        if scene is None or scene_task not in scene.choices or seed is None:
+            raise ValueError("Named scene evaluation requires an installed task and explicit seed")
+        scene_sampling = SceneTaskSampling(
+            scene, EnvironmentSamplingSpec(unit="transition", weights={scene_task: 1.0}), 1, seed
+        )
     with _evaluation_state(policy, seed):
         try:
             declared = definition.describe()
@@ -265,6 +329,7 @@ def _evaluate_episodes(
                     num_envs=1,
                     render_mode="rgb_array" if spec.video.enabled else None,
                     spectator_port=spectator_port,
+                    scene_sampling=scene_sampling,
                 )
             )
             _validate_evaluation_contract(policy.contract, runtime.contract)
@@ -540,6 +605,11 @@ def _evaluate_episodes(
     metrics.update(
         {key.replace("eval/rl/", "eval/policy/", 1): value for key, value in metrics.items()}
     )
+    if scene_sampling is not None:
+        evaluation_context["scene_task"] = scene_task
+        evaluation_context["scene_task_counts"] = scene_sampling.receipt(
+            sum(lengths), len(lengths) - horizon_limits
+        )
     if episode_report_sink is not None:
         episode_report_sink(
             {

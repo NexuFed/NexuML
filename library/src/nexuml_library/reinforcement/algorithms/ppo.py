@@ -10,7 +10,7 @@ from tensordict.nn import TensorDictModuleBase
 from nexuml.core.components import RLAlgorithmBuildContext, RLAlgorithmDefinition
 from nexuml.core.compiler import compile_context_from_interaction, compile_pipeline
 from nexuml.core.discovery import rl_algorithm
-from nexuml.core.types import LayerSpec, PipelineSpec
+from nexuml.core.types import FactorySpec, LayerSpec, PipelineSpec
 from nexuml_library.reinforcement.policies import PolicyHead
 
 
@@ -30,6 +30,12 @@ class PPO(RLAlgorithmDefinition):
     update_epochs: int = Field(default=10, gt=0)
     minibatch_size: int = Field(default=256, gt=0)
     max_grad_norm: float = Field(default=0.5, gt=0)
+    actor_scheduler: FactorySpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    critic_scheduler: FactorySpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     def validate_distributed_training(self, frames_per_batch: int, world_size: int) -> None:
         if self.minibatch_size % world_size or frames_per_batch % self.minibatch_size:
@@ -165,10 +171,59 @@ class _PPORuntime(nn.Module):
         self.register_buffer("updates", torch.tensor(0, dtype=torch.int64))
 
     def configure_optimizers(self):
-        return [
+        optimizers = [
             torch.optim.Adam(self.rollout_policy.parameters(), lr=self.definition.actor_lr),
             torch.optim.Adam(self.critic.parameters(), lr=self.definition.critic_lr),
         ]
+        schedulers = []
+        for spec, optimizer in zip(
+            (self.definition.actor_scheduler, self.definition.critic_scheduler),
+            optimizers,
+            strict=True,
+        ):
+            if spec is not None:
+                scheduler = spec.build(optimizer)
+                if not isinstance(scheduler, torch.optim.lr_scheduler.LRScheduler) or isinstance(
+                    scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau
+                ):
+                    raise ValueError(
+                        "PPO requires a scheduler that steps without an external metric"
+                    )
+                schedulers.append(scheduler)
+        return (optimizers, schedulers) if schedulers else optimizers
+
+    def continuation_roles(self):
+        return self.critic, ("actor", "critic")
+
+    @staticmethod
+    def validate_continuation_optimizer(optimizer, saved):
+        layout = [group["params"] for group in optimizer.state_dict()["param_groups"]]
+        saved_layout = [group["params"] for group in saved["param_groups"]]
+        if saved_layout != layout or any(
+            type(index) is not int for group in saved_layout for index in group
+        ):
+            raise ValueError("Private Adam parameter IDs differ from the fresh optimizer")
+        parameters = {
+            index: parameter
+            for group, indices in zip(optimizer.param_groups, layout, strict=True)
+            for index, parameter in zip(indices, group["params"], strict=True)
+        }
+        states = saved["state"]
+        expected = {key for key, parameter in parameters.items() if parameter.requires_grad}
+        if not expected or states.keys() != expected:
+            raise ValueError("Missing or unknown private Adam slots")
+        for key, slot in states.items():
+            parameter = parameters[key]
+            if (
+                slot.keys() != {"step", "exp_avg", "exp_avg_sq"}
+                or slot["step"].shape != torch.Size([])
+                or slot["step"].item() < 1
+                or any(
+                    slot[name].shape != parameter.shape or slot[name].dtype != parameter.dtype
+                    for name in ("exp_avg", "exp_avg_sq")
+                )
+            ):
+                raise ValueError("Incompatible private Adam slot")
 
     def update(self, rollout, *, lightning_module, optimizers):
         # GAE adds fields; the actor and critic still copy inputs before running layers.
@@ -209,6 +264,8 @@ class _PPORuntime(nn.Module):
                         gradient_clip_algorithm="norm",
                     )
                     optimizer.step()
+                for config in lightning_module.trainer.lr_scheduler_configs:
+                    config.scheduler.step()
                 self.updates.add_(1)
                 count += 1
                 for key in ("loss_objective", "loss_critic", "loss_entropy", "clip_fraction"):
