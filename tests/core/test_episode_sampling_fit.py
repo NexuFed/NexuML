@@ -1,5 +1,8 @@
 """Bounded episode draws and counts through the ordinary learner."""
 
+import random
+
+import numpy as np
 import pandas as pd
 import pytest
 import torch
@@ -168,9 +171,15 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     private = (next(name for name in trainable if name.endswith(".bias")),)
     args["initial_tensors"] = initial
     args["model_manifest"] = local_fit_manifest(recipe, initial, trainable_names=trainable)
+    python_rng = random.getstate()
+    numpy_rng = np.random.get_state()
+    torch_rng = torch.random.get_rng_state()
     first, checkpoint = fit_episode_checkpoint(
         **args, trainable_names=trainable, private_trainable_names=private, previous=None
     )
+    assert random.getstate() == python_rng
+    np.testing.assert_equal(np.random.get_state(), numpy_rng)
+    assert torch.equal(torch.random.get_rng_state(), torch_rng)
     assert torch.equal(first.updated_tensors[private[0]], initial[private[0]])
     assert "local_parameters" in checkpoint.state
 
@@ -226,6 +235,9 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
             previous=None,
         )
     for field, corrupt in (("local_parameters", ["dict", []]), ("parameter_order", ["tuple", []])):
+        python_rng = random.getstate()
+        numpy_rng = np.random.get_state()
+        torch_rng = torch.random.get_rng_state()
         with pytest.raises(ValueError, match="Invalid private episode numerical state"):
             fit_episode_checkpoint(
                 **rebound,
@@ -233,6 +245,9 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
                 private_trainable_names=private,
                 previous=replace(checkpoint, state={**checkpoint.state, field: corrupt}),
             )
+        assert random.getstate() == python_rng
+        np.testing.assert_equal(np.random.get_state(), numpy_rng)
+        assert torch.equal(torch.random.get_rng_state(), torch_rng)
 
 
 def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_path, monkeypatch):

@@ -1705,17 +1705,18 @@ def fit_episode_checkpoint(
         profile=_EPISODE_FORMAT,
         local_parameters=private_trainable_names,
     )
-    result = local_fit(
-        trusted_recipe=trusted_recipe,
-        initial_tensors=initial_tensors,
-        model_manifest=model_manifest,
-        local_data=local_data,
-        budget=budget,
-        seed=seed,
-        trainable_names=trainable_names,
-        device=device,
-        _dataset_continuation=continuation,
-    )
+    with _fit_rng(device, seed):
+        result = local_fit(
+            trusted_recipe=trusted_recipe,
+            initial_tensors=initial_tensors,
+            model_manifest=model_manifest,
+            local_data=local_data,
+            budget=budget,
+            seed=seed,
+            trainable_names=trainable_names,
+            device=device,
+            _dataset_continuation=continuation,
+        )
     if continuation.successor is None:
         raise RuntimeError("Private episode fit did not produce a boundary checkpoint")
     return result, continuation.successor
