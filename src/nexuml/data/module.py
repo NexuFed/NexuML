@@ -8,8 +8,9 @@ import lightning as L
 import torch
 from torch.utils.data import Subset, WeightedRandomSampler, random_split
 
-from nexuml.core.types import LoaderSpec
+from nexuml.core.types import EpisodeSamplingSpec, LoaderSpec
 from nexuml.data.dataset import NexuDataset
+from nexuml.data.episode_sampling import EpisodeSchedule, build_episode_schedule
 from nexuml.data.loaders import get_loader_backend
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,26 @@ class NexuDataModule(L.LightningDataModule):
         self._train_ds: NexuDataset | Subset | None = None
         self._val_ds: NexuDataset | Subset | None = None
         self._test_ds: NexuDataset | Subset | None = None
+        self.train_generator: torch.Generator | None = None
+        self.episode_schedule: EpisodeSchedule | None = None
+        self._bound_episode_train: NexuDataset | None = None
+
+    def restrict_to_samples(self, split: str, indices: tuple[int, ...]) -> None:
+        """Restrict the source before hydration or loader construction.
+
+        Raises:
+            ValueError: If split metadata or a requested position is unavailable.
+        """
+        meta = self.dataset.meta
+        if meta is None or "split" not in meta:
+            raise ValueError("A sample view requires explicit split metadata")
+        positions = (meta["split"].to_numpy() == split).nonzero()[0]
+        if not indices or min(indices) < 0 or max(indices) >= len(positions):
+            raise ValueError("Sample view index is out of range for its split")
+        self.dataset = self.dataset.take(positions[list(indices)].tolist())
+        self._train_ds = self._val_ds = self._test_ds = None
+        self.episode_schedule = None
+        self._bound_episode_train = None
 
     def setup(self, stage: str | None = None) -> None:
         if self._train_ds is not None:
@@ -135,7 +156,46 @@ class NexuDataModule(L.LightningDataModule):
             sampler=sampler,
         )
 
+    def _episode_train_view(self):
+        sampling = self.loader_spec.episode_sampling
+        if sampling is not None:
+            from nexuml.data.loaders.definitions import TorchLoader
+
+            if (
+                self.loader_spec.weighted_sampling
+                or type(self.loader_spec.backend) is not TorchLoader
+            ):
+                raise ValueError(
+                    "Episode sampling requires the torch loader without label weighting"
+                )
+            sampling = EpisodeSamplingSpec.model_validate(sampling.model_dump())
+            if not isinstance(self._train_ds, NexuDataset):
+                raise ValueError("Episode sampling requires the preserved training split")
+            if getattr(self._train_ds, "provenance", {}).get("task_windows") is not None:
+                raise ValueError("Episode sampling cannot resample an already selected task cohort")
+            self.episode_schedule = build_episode_schedule(self._train_ds.meta, sampling)
+            order = [window for _, windows in self.episode_schedule.draws for window in windows]
+            if not order:
+                raise ValueError("Episode sampling produced no training windows")
+            return self._train_ds.take(order)
+        raise ValueError("Episode sampling requires an installed sampling specification")
+
+    def bind_episode_training(self) -> NexuDataset:
+        """Bind one scheduled training view before bounded-fit hydration.
+
+        Returns:
+            The ordered view shared by hydration and the training loader.
+        """
+        self.setup("fit")
+        self._bound_episode_train = self._episode_train_view()
+        return self._bound_episode_train
+
     def train_dataloader(self):
+        if self.loader_spec.episode_sampling is not None:
+            dataset = self._bound_episode_train
+            if dataset is None:
+                dataset = self._episode_train_view()
+            return self._loader(dataset, split="train")
         sampler = self._make_sampler(self._train_ds)
         return self._loader(
             self._train_ds,

@@ -13,10 +13,18 @@ from tensordict import TensorDict
 from torch import nn
 
 from nexuml import nn_module, scheduler
-from nexuml.core.export import export_package, load_package_for_training
+from nexuml.core.config import ResolvedConfig
+from nexuml.core.export import (
+    CHECKPOINT_SIDECAR,
+    export_package,
+    load_inference_package,
+    load_package_for_training,
+)
+from nexuml.core.policy import CompiledPolicy
 from nexuml.core.types import (
     DataSpec,
     ExportSpec,
+    FactorySpec,
     InteractionContract,
     InteractionSpec,
     LayerSpec,
@@ -462,6 +470,80 @@ def test_undeclared_shapes_hydrate_from_actual_offline_inputs():
     assert runtime.policy.pipeline is runtime.pipeline
     assert runtime.lightning_module.scenario is not None
     assert runtime.lightning_module.scenario.data.input_shapes == {"observation": [3]}
+
+
+def test_factory_backed_policy_is_deferred_during_supervised_fit(tmp_path):
+    scenario = _scenario(steps=1)
+    environment = scenario.interaction.environment
+    environment.contract.observations["instruction_id"] = TensorFieldContract(
+        shape=(), dtype="int64", num_values=2
+    )
+    with pytest.raises(ValueError, match="Dataset input.*instruction_id"):
+        create_runtime_artifacts(scenario)
+    scenario.policy = PolicySpec(action_adapter=DirectActionAdapter(source_key="inference_only"))
+    scenario.offline_policy = FactorySpec(factory="test:restoration_only")
+    session = _session(scenario, tmp_path)
+    result = session.run()
+    assert result.policy is None
+    assert session.trainer.global_step == 1
+
+
+def _assemble_export_policy(scenario, pipeline):
+    policy = CompiledPolicy.from_pipeline(pipeline)
+    pipeline.resolved_config = ResolvedConfig(
+        name=scenario.name, interaction=scenario.interaction, policy=scenario.policy
+    )
+    return policy.eval()
+
+
+def test_factory_backed_training_and_checkpoint_export_reload_as_policy(tmp_path, monkeypatch):
+    from nexuml.cli.main import _export_local
+    from nexuml.execution import run
+
+    scenario = _scenario(steps=1)
+    scenario.offline_policy = FactorySpec.from_factory(_assemble_export_policy)
+    package = tmp_path / "policy"
+    scenario.exports = [ExportSpec(kind="train_package", output=str(package))]
+    result = run(scenario, operation="train", log_dir=tmp_path / "logs", enable_loggers=False)
+    assert result.policy is None and result.trainer.global_step == 1
+    assert result.pipeline.resolved_config.data.source is not None
+
+    observation = TensorDict({"observation": torch.tensor([1.0, 0.0, -1.0])}, batch_size=[])
+    expected = result.pipeline(observation.unsqueeze(0))[0]["command"][0]
+    checkpoint = tmp_path / "trainer.ckpt"
+    result.trainer.save_checkpoint(checkpoint)
+
+    def forbid_data(*args, **kwargs):
+        pytest.fail("Policy export must not reopen the training dataset")
+
+    monkeypatch.setattr("nexuml.training.lightning.create_data_module_from_spec", forbid_data)
+    restored = tmp_path / "restored"
+    _export_local(scenario, output=restored, checkpoint=checkpoint)
+    checkpoint_metadata = json.loads((restored / "metadata.json").read_bytes())["checkpoint"]
+    assert set(checkpoint_metadata) == {"epoch", "global_step", "sha256"}
+    assert checkpoint_metadata["global_step"] == 1
+    for output in (package, restored):
+        policy, config, metadata = load_inference_package(output)
+        assert metadata["artifact_kind"] == "policy"
+        assert config.data.source is None
+        torch.testing.assert_close(policy(observation)["action"], expected, rtol=0, atol=0)
+
+    previous_export = tmp_path / "previous-export"
+    previous_export.mkdir()
+    private_sidecar = previous_export / CHECKPOINT_SIDECAR
+    private_sidecar.write_bytes(b"private recording lease")
+    with pytest.raises(ValueError, match="destination contains training state"):
+        _export_local(scenario, output=previous_export, checkpoint=checkpoint)
+    assert list(previous_export.iterdir()) == [private_sidecar]
+    assert private_sidecar.read_bytes() == b"private recording lease"
+
+
+def test_factory_backed_policy_rejects_training_snapshots():
+    scenario = _scenario()
+    scenario.offline_policy = FactorySpec(factory="test:restoration_only")
+    scenario.training.snapshot_every_n_steps = 1
+    with pytest.raises(ValueError, match="snapshots require a policy compiled"):
+        scenario.validate_offline_snapshots()
 
 
 @pytest.mark.parametrize("state_kind", ["parameter", "buffer", "nonpersistent_buffer"])

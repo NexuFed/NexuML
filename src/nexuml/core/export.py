@@ -668,6 +668,10 @@ def export_package(
     if isinstance(config.training, ReinforcementLearningSpec) and policy is None:
         raise ValueError("RL export requires the complete CompiledPolicy; use result.policy")
     path = Path(path)
+    if policy is not None and any(
+        (path / name).exists() for name in (CHECKPOINT_SIDECAR, "training_state.pt")
+    ):
+        raise ValueError("Policy export destination contains training state; use a new directory")
     path.mkdir(parents=True, exist_ok=True)
 
     metadata = {**(metadata or {}), **(source_metadata or {})}
@@ -713,11 +717,22 @@ def export_package(
         }
 
     checkpoint_raw: dict[str, Any] | None = None
+    checkpoint_scenario = None
     if checkpoint_path is not None:
         checkpoint_path = Path(checkpoint_path)
         checkpoint_raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         if isinstance(checkpoint_raw, dict):
-            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path, raw=checkpoint_raw)
+            checkpoint_scenario = checkpoint_raw.get("hyper_parameters", {}).get("scenario") or {}
+            if policy is not None and checkpoint_scenario.get("offline_policy"):
+                # The saved training recipe can contain a private dataset lease.
+                metadata["checkpoint"] = {
+                    "epoch": checkpoint_raw.get("epoch"),
+                    "global_step": checkpoint_raw.get("global_step"),
+                }
+            else:
+                metadata["checkpoint"] = _load_checkpoint_metadata(
+                    checkpoint_path, raw=checkpoint_raw
+                )
             if policy is None:
                 training_state = _training_state_from_checkpoint(checkpoint_raw)
         # Preserve the original checkpoint as a sidecar.
@@ -729,9 +744,8 @@ def export_package(
     if policy is not None:
         from nexuml.tracking.logger import mlflow_run_id
 
-        if isinstance(checkpoint_raw, dict):
-            owner_config = checkpoint_raw.get("hyper_parameters", {}).get("scenario") or {}
-            handoff = owner_config.get("policy_handoff")
+        if checkpoint_scenario is not None:
+            handoff = checkpoint_scenario.get("policy_handoff")
         else:
             owner_config = getattr(lightning_module, "scenario", None) or config
             declared = getattr(owner_config, "policy_handoff", None)

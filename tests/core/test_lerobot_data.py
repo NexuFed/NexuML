@@ -32,7 +32,7 @@ from nexuml.core.types import (
 )
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.super_dataset import SuperDataset
-from nexuml_library.data.lerobot import LeRobotDataSource
+from nexuml_library.data.lerobot import LeRobotDataSource, LeRobotEpisodeView
 
 
 def _source(path, **overrides):
@@ -239,6 +239,7 @@ def test_native_chunk_fit_resume_and_export(
         ScenarioSpec,
         TrainingSpec,
     )
+    from nexuml.training import local_fit_manifest
     from nexuml.training.lightning import (
         NexuSession,
         create_runtime_artifacts_from_trainer_checkpoint,
@@ -312,6 +313,12 @@ def test_native_chunk_fit_resume_and_export(
         enable_progress_bar=False,
     )
     session = NexuSession.from_scenario(scenario, **settings)
+    initial_state = session.pipeline.state_dict()
+    renamed = scenario.model_copy(deep=True)
+    renamed.pipeline.stages["model"][0].keys_out[1] = "local_loss"
+    assert isinstance(renamed.training, TrainingSpec)
+    renamed.training.loss_keys = {"local_loss": 1}
+    assert local_fit_manifest(scenario, initial_state) == local_fit_manifest(renamed, initial_state)
 
     class StopAfterFirstEpoch(Callback):
         def on_train_epoch_end(self, trainer, pl_module):
@@ -492,6 +499,56 @@ def forbid_network(monkeypatch):
 @pytest.mark.requires_optional("lerobot")
 @pytest.mark.usefixtures("forbid_network")
 class TestLocalLeRobot:
+    def test_scoped_episodes_preserve_window_boundaries(self, tmp_path, monkeypatch):
+        from nexuml_library.data import lerobot
+
+        dataset = _write_dataset(tmp_path / "scoped")
+        source = _source(
+            dataset,
+            split_episodes={"train": (1, 2), "val": (0,)},
+            delta_timestamps={"action": (0, 0.1)},
+        )
+        view = LeRobotEpisodeView(
+            source_revision=source.metadata_revision(), split="train", episodes=(1, 2)
+        )
+        with pytest.raises(ValidationError, match="authorized source split"):
+            _source(dataset, episode_view=view)
+        stale = source.model_copy(
+            update={"episode_view": view.model_copy(update={"source_revision": "e" * 64})}
+        )
+        with pytest.raises(ValueError, match="authorized view revision"):
+            stale.build()
+        with pytest.raises(ValueError, match="authorized view revision"):
+            stale.episode_tasks("train")
+        reader = lerobot._open_frame_reader
+        opened = []
+
+        def observe(metadata, root, episodes, timestamps):
+            opened.append(tuple(episodes))
+            return reader(metadata, root, episodes, timestamps)
+
+        monkeypatch.setattr(lerobot, "_open_frame_reader", observe)
+        selected = source.model_copy(update={"episode_view": view})
+        assert selected.episode_tasks("train") == {1: "test-task-1", 2: "test-task-2"}
+        assert selected.episode_tasks("val") == {}
+        assert opened == []
+        selected = restore_component(kind="data_source", value=lower_component(selected))
+        assert isinstance(selected, LeRobotDataSource)
+        local = selected.build()
+        assert opened == [(1, 2)]
+        assert local.provenance["episode_view"] == view.model_dump()
+        assert local.meta is not None
+        assert local.meta.groupby("episode_index").size().to_dict() == {1: 3, 2: 3}
+        assert local.meta["split"].unique().tolist() == ["train"]
+        _, end = local[2]
+        assert end is not None
+        assert end["action_is_pad"].tolist() == [False, True]
+        assert end["action"][:, 0].tolist() == [11.0, 11.0]
+        _, start = local[3]
+        assert start is not None
+        assert start["action_is_pad"].tolist() == [False, False]
+        assert start["action"][:, 0].tolist() == [12.0, 12.0]
+
     def test_state_parity_splits_and_nested_views(self, local_dataset):
         dataset = _source(local_dataset).build()
         assert len(dataset) == 9

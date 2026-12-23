@@ -158,6 +158,7 @@ class LeRobotPolicyRuntime(PipelineLayer):
 class ChunkPolicyRuntime(LeRobotPolicyRuntime):
     """Train and sample policies using native tensor-only processors."""
 
+    training_output_positions = (1,)
     time_axis = False
 
     def __init__(self, *, policy, normalizer, unnormalizer, normalization, chunk_shape, **kwargs):

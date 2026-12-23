@@ -1398,7 +1398,7 @@ def _evaluate_local(
                     frame_step=frame_step,
                     provenance=provenance,
                     spectator_port=spectator_port,
-                    **({"artifact_sink": artifact_sink} if artifact_sink is not None else {}),
+                    artifact_sink=artifact_sink,
                 )
                 if not metrics or metrics.get("eval/rl/episodes") == 0:
                     raise ValueError("Policy evaluation returned no completed episodes")
@@ -1762,7 +1762,9 @@ def _export_local(
             from nexuml.execution.artifacts import export_adapted_policy
 
             export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)
-        elif saved.run_dir and saved.policy is not None:
+        elif getattr(saved, "offline_policy", None) is not None or (
+            saved.run_dir and saved.policy is not None
+        ):
             runtime = create_runtime_artifacts_from_trainer_checkpoint(
                 checkpoint, scenario=saved, require_policy=True
             )
@@ -1771,7 +1773,11 @@ def _export_local(
                 runtime.policy,
                 output,
                 checkpoint_path=checkpoint,
-                source_metadata={"source": {"checkpoint": str(checkpoint)}},
+                source_metadata=(
+                    None
+                    if getattr(saved, "offline_policy", None) is not None
+                    else {"source": {"checkpoint": str(checkpoint)}}
+                ),
             )
         else:
             saved = None
@@ -1812,8 +1818,15 @@ def _export_local(
             if checkpoint is not None:
                 source_metadata["source"] = {"checkpoint": str(checkpoint)}
 
+            policy = session.runtime.policy
+            if policy is None and getattr(scenario, "offline_policy", None) is not None:
+                from nexuml.evaluation.policy import load_offline_policy
+
+                fitted_scenario = session.lightning_module.scenario
+                assert fitted_scenario is not None
+                policy = load_offline_policy(fitted_scenario, session.pipeline.state_dict())
             export_package(
-                session.runtime.policy if session.runtime.policy is not None else session.pipeline,
+                policy if policy is not None else session.pipeline,
                 output,
                 lightning_module=session.lightning_module,
                 trainer=session.trainer,

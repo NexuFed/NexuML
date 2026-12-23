@@ -1,6 +1,6 @@
 """Private conversion of NexuML tensor interaction semantics to TorchRL."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 
 import torch
 from tensordict import TensorDict
@@ -15,7 +15,7 @@ from nexuml.core.policy import CompiledPolicy
 
 
 class _TorchRLEnvironmentAdapter(EnvBase):
-    def __init__(self, runtime, device="cpu", seed=None):
+    def __init__(self, runtime, device="cpu", seed=None, *, rng_scope=nullcontext):
         device = torch.device(device)
         self.runtime = runtime
         self._owned_resources: ExitStack | None = None
@@ -27,6 +27,7 @@ class _TorchRLEnvironmentAdapter(EnvBase):
             else torch.Size(())
         )
         self._seed = seed
+        self._rng_scope = rng_scope
         super().__init__(device=device, batch_size=batch, run_type_checks=True)
         if self._grouped:
             self._grouped_specs(contract, batch, device)
@@ -175,7 +176,8 @@ class _TorchRLEnvironmentAdapter(EnvBase):
 
     def _reset(self, tensordict=None, **kwargs):
         mask = None if tensordict is None else tensordict.get("_reset", None)
-        observations = self.runtime.reset(seed=self._seed, mask=mask)
+        with self._rng_scope() if self._seed is not None else nullcontext():
+            observations = self.runtime.reset(seed=self._seed, mask=mask)
         self._seed = None
         if self._grouped:
             self._validate_grouped_observation(observations)

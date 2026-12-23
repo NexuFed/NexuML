@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable
 from importlib import import_module
@@ -11,12 +12,12 @@ from typing import Annotated, Any, Literal, Self
 import numpy as np
 import pandas as pd
 import torch
-from pydantic import Field, FiniteFloat, field_validator, model_validator
+from pydantic import ConfigDict, Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
-from nexuml.core.types import TemporalDatasetSpec
+from nexuml.core.types import SpecModel, TemporalDatasetSpec
 from nexuml.data.dataset import NexuDataset
 
 
@@ -26,6 +27,26 @@ _SPLIT_ERROR = (
     "not DataSpec.source or frame-level fit/all splits."
 )
 _FRAME_COLUMNS = {"episode_index", "frame_index", "timestamp", "index", "task_index"}
+EpisodeIndex = Annotated[int, Field(strict=True, ge=0)]
+EpisodeSplit = Literal["train", "val", "test"]
+
+
+class LeRobotEpisodeView(SpecModel):
+    """Whole episodes from one versioned local source split."""
+
+    model_config = ConfigDict(frozen=True)
+
+    version: Literal[1] = 1
+    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    split: EpisodeSplit
+    episodes: tuple[EpisodeIndex, ...] = Field(min_length=1)
+
+    @field_validator("episodes")
+    @classmethod
+    def _unique_episodes(cls, episodes: tuple[int, ...]) -> tuple[int, ...]:
+        if len(set(episodes)) != len(episodes):
+            raise ValueError("An episode view must select distinct whole episodes")
+        return episodes
 
 
 @data_source("LeRobotDataset")
@@ -41,9 +62,10 @@ class LeRobotDataSource(DataSourceDefinition):
 
     root: str = Field(min_length=1)
     repo_id: str = Field(min_length=1)
-    split_episodes: dict[
-        Literal["train", "val", "test"], tuple[Annotated[int, Field(strict=True, ge=0)], ...]
-    ]
+    split_episodes: dict[EpisodeSplit, tuple[EpisodeIndex, ...]]
+    episode_view: LeRobotEpisodeView | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     input_keys: tuple[str, ...] = ("observation.state",)
     action_key: str | None = "action"
     imitation_eligible_key: str | None = Field(default=None, pattern=r"\S")
@@ -65,6 +87,7 @@ class LeRobotDataSource(DataSourceDefinition):
             raise ValueError("split_episodes must select at least one episode")
         if len(episodes) != len(set(episodes)):
             raise ValueError("episode IDs must be unique within and across splits")
+        self._selected_episodes()
         if not self.input_keys or any(not key.strip() for key in self.input_keys):
             raise ValueError("input_keys must contain nonempty keys")
         if len(set(self.input_keys)) != len(self.input_keys):
@@ -87,6 +110,79 @@ class LeRobotDataSource(DataSourceDefinition):
                 "LeRobot imitation eligibility requires an action window containing zero"
             )
         return self
+
+    def metadata_revision(self) -> str:
+        """Return the identity of the local episode metadata and split assignment.
+
+        Raises:
+            FileNotFoundError: If required local metadata is missing.
+        """
+        root = Path(self.root).expanduser().resolve()
+        episode_files = sorted(
+            path for path in (root / "meta/episodes").glob("*/*.parquet") if path.is_file()
+        )
+        if not episode_files:
+            raise FileNotFoundError("Cannot identify a LeRobot source without episode metadata")
+        identities = [self.repo_id, json.dumps(self.split_episodes, sort_keys=True)]
+        for path in [root / "meta/info.json", root / "meta/tasks.parquet", *episode_files]:
+            _require_file(path)
+            with path.open("rb") as stream:
+                identities.extend(
+                    (
+                        path.relative_to(root).as_posix(),
+                        hashlib.file_digest(stream, "sha256").hexdigest(),
+                    )
+                )
+        return hashlib.sha256(json.dumps(identities, separators=(",", ":")).encode()).hexdigest()
+
+    def _selected_episodes(self) -> dict[EpisodeSplit, tuple[int, ...]]:
+        view = self.episode_view
+        if view is None:
+            return self.split_episodes
+        if not set(view.episodes).issubset(self.split_episodes.get(view.split, ())):
+            raise ValueError("Episode view must stay within the authorized source split")
+        return {view.split: view.episodes}
+
+    def episode_tasks(self, split: EpisodeSplit) -> dict[int, str]:
+        """Return recorded tasks for authorized episodes without reading frames.
+
+        Raises:
+            ValueError: If selected metadata lacks an unambiguous task or is stale.
+        """
+        episodes = sorted(self._selected_episodes().get(split, ()))
+        if not episodes:
+            return {}
+        root = Path(self.root).expanduser().resolve()
+        keys = self.input_keys if self.action_key is None else (*self.input_keys, self.action_key)
+        _local_info(root, keys)
+        if self.episode_view is not None and (
+            self.metadata_revision() != self.episode_view.source_revision
+        ):
+            raise ValueError("LeRobot episode metadata differs from the authorized view revision")
+        from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
+
+        metadata = LeRobotDatasetMetadata(repo_id=self.repo_id, root=root, token=False)
+        if metadata.episodes is None or metadata.tasks is None:
+            raise ValueError("LeRobot metadata must contain recorded episodes and tasks")
+        available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
+        if missing := sorted(set(episodes) - set(available)):
+            raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
+        tasks = {}
+        for episode in episodes:
+            if episode >= len(metadata.episodes):
+                raise ValueError(f"LeRobot episode metadata is incomplete for episode {episode}")
+            record = metadata.episodes[episode]
+            if record["episode_index"] != episode:
+                raise ValueError(f"LeRobot episode metadata is misindexed for episode {episode}")
+            labels = record.get("tasks")
+            if (
+                not isinstance(labels, list)
+                or len(labels) != 1
+                or labels[0] not in metadata.tasks.index
+            ):
+                raise ValueError("Episode inventory requires one recorded task per episode")
+            tasks[episode] = labels[0]
+        return tasks
 
     def build(self) -> _LeRobotDatasetRuntime:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
@@ -157,6 +253,11 @@ class _LeRobotDatasetRuntime(NexuDataset):
     def __init__(self, definition: LeRobotDataSource):
         root = Path(definition.root).expanduser().resolve()
         self._root = root
+        selected = definition._selected_episodes()
+        if definition.episode_view is not None and (
+            definition.metadata_revision() != definition.episode_view.source_revision
+        ):
+            raise ValueError("LeRobot episode metadata differs from the authorized view revision")
         keys = definition.input_keys
         if definition.action_key is not None:
             keys = (*keys, definition.action_key)
@@ -174,9 +275,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         if episode_records is None or tasks is None:
             raise ValueError("LeRobot metadata must contain recorded episodes and tasks")
         self._episode_splits = {
-            episode: split
-            for split, episodes in definition.split_episodes.items()
-            for episode in episodes
+            episode: split for split, episodes in selected.items() for episode in episodes
         }
         episodes = sorted(self._episode_splits)
         available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
@@ -242,10 +341,12 @@ class _LeRobotDatasetRuntime(NexuDataset):
             "repo_id": definition.repo_id,
             "root": str(root),
             "codebase_version": self.info["codebase_version"],
-            "split_episodes": definition.model_dump()["split_episodes"],
+            "split_episodes": selected,
             "input_keys": definition.input_keys,
             "action_key": definition.action_key,
         }
+        if definition.episode_view is not None:
+            self.provenance["episode_view"] = definition.episode_view.model_dump()
         self.input_keys = definition.input_keys
         self.action_key = definition.action_key
         self.window_keys = tuple(definition.delta_timestamps)
