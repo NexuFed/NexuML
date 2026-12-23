@@ -84,10 +84,10 @@ def export_requests(
         if request.kind == "train_package":
             scenario = getattr(source.lightning_module, "scenario", None)
             factory = getattr(scenario, "checkpoint_policy", None)
-            offline_factory = getattr(scenario, "offline_policy", None)
-            if factory is None or offline_factory is not None:
+            has_offline_factory = getattr(scenario, "offline_policy", None) is not None
+            if factory is None or has_offline_factory:
                 policy = getattr(source, "policy", None)
-                if policy is None and offline_factory is not None:
+                if policy is None and scenario is not None and has_offline_factory:
                     from nexuml.evaluation.policy import load_offline_policy
 
                     policy = load_offline_policy(scenario, source.pipeline.state_dict())
