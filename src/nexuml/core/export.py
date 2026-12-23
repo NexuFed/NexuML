@@ -98,6 +98,7 @@ _RUNTIME_EXTERN_PATTERNS = [
     "lerobot.**",
     "diffusers.**",
     "nvidia.**",
+    "isaaclab.**",
     "onnxscript.**",
     "optuna.**",
     "mlflow.**",
