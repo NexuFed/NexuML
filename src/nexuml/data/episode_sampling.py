@@ -1,6 +1,7 @@
 """Select training windows without changing the eligible episode view."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from random import Random
@@ -15,6 +16,41 @@ class EpisodeSchedule:
     draws: list[tuple[str, list[int]]]
     requested: dict[str, int]
     eligible: dict[str, tuple[int, int]]
+
+    def summarize_consumption(self, epoch_windows: Mapping[int, int]) -> dict[str, dict[str, int]]:
+        """Count each task's completed and partial draws across consumed epoch prefixes.
+
+        Returns:
+            Per-task counts of eligible, requested, scheduled and consumed units.
+
+        Raises:
+            ValueError: If an epoch consumed more windows than the schedule contains.
+        """
+        counts = {
+            task: {
+                "eligible_episodes": self.eligible.get(task, (0, 0))[0],
+                "eligible_windows": self.eligible.get(task, (0, 0))[1],
+                "requested_draws_per_epoch": self.requested.get(task, 0),
+                "scheduled_draws_per_epoch": 0,
+                "completed_draws": 0,
+                "partial_draws": 0,
+                "consumed_windows": 0,
+            }
+            for task in sorted(self.eligible.keys() | self.requested.keys())
+        }
+        for task, _ in self.draws:
+            counts[task]["scheduled_draws_per_epoch"] += 1
+        for remaining in epoch_windows.values():
+            for task, windows in self.draws:
+                if not remaining:
+                    break
+                visited = min(remaining, len(windows))
+                remaining -= visited
+                counts[task]["consumed_windows"] += visited
+                counts[task]["completed_draws" if visited == len(windows) else "partial_draws"] += 1
+            if remaining:
+                raise ValueError("Weighted fit consumed windows outside its scheduled draws")
+        return counts
 
 
 def build_episode_schedule(meta, spec: EpisodeSamplingSpec) -> EpisodeSchedule:

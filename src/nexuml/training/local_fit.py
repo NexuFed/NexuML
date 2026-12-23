@@ -39,7 +39,6 @@ from nexuml.core.types import (
     ScenarioSpec,
     TrainingSpec,
 )
-from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.data.module import SampleViewTransform
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
@@ -418,32 +417,12 @@ class _Consumption(L.Callback):
             self.epoch_windows[epoch] = self.epoch_windows.get(epoch, 0) + batch[0].batch_size[0]
 
 
-def _weighted_episode_receipt(schedule: EpisodeSchedule, consumed: Mapping[int, int]):
-    counts = {
-        task: {
-            "eligible_episodes": schedule.eligible.get(task, (0, 0))[0],
-            "eligible_windows": schedule.eligible.get(task, (0, 0))[1],
-            "requested_draws_per_epoch": schedule.requested.get(task, 0),
-            "scheduled_draws_per_epoch": 0,
-            "completed_draws": 0,
-            "partial_draws": 0,
-            "consumed_windows": 0,
-        }
-        for task in sorted(schedule.eligible.keys() | schedule.requested.keys())
-    }
-    for task, _ in schedule.draws:
-        counts[task]["scheduled_draws_per_epoch"] += 1
-    for remaining in consumed.values():
-        for task, windows in schedule.draws:
-            if not remaining:
-                break
-            visited = min(remaining, len(windows))
-            remaining -= visited
-            counts[task]["consumed_windows"] += visited
-            counts[task]["completed_draws" if visited == len(windows) else "partial_draws"] += 1
-        if remaining:
-            raise ValueError("Weighted fit consumed windows outside its scheduled draws")
-    return counts
+def _dataset_stop_reason(trainer, budget: Mapping[str, int], *, budget_error: str) -> str:
+    if trainer.global_step == budget.get("steps"):
+        return "step_limit"
+    if "epochs" in budget and trainer.current_epoch >= budget["epochs"]:
+        return "epoch_limit"
+    raise ValueError(budget_error)
 
 
 def _check_interactive_recipe(recipe: ScenarioSpec) -> None:
@@ -1145,9 +1124,10 @@ def local_fit(
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
 
-    ``local_data`` must exactly match the operator-owned recipe binding. Budgets
-    contain exactly one positive integer, ``steps`` or ``epochs``. One frame is
-    one eligible window in this first, non-chunked contract; counts are not steps.
+    ``local_data`` must exactly match the operator-owned recipe binding. Dataset
+    budgets set a positive ``steps`` or ``epochs`` limit. Sample and scheduled
+    episode fits can set both and stop at the first limit. One frame is one
+    eligible window in the non-chunked contract; window counts are not steps.
     Calls are sequential single-process fits on CPU or one explicitly selected
     available ``cuda:N`` device, independent of any simulator. ``trainable_names``
     and ``state_scope`` must match the operator-approved manifest. An actor-scope
@@ -1461,15 +1441,15 @@ def local_fit(
             "optimizer_steps": float(session.trainer.global_step),
             ("consumed_samples" if samples else "consumed_windows"): float(consumption.samples),
         }
+        sample_stop_reason = None
         if samples:
             assert sample_view is not None
             metrics["eligible_samples"] = float(len(sample_view.indices))
-            hit_steps = session.trainer.global_step == budget.get("steps")
-            if not hit_steps and (
-                "epochs" not in budget or session.trainer.current_epoch < budget["epochs"]
-            ):
-                raise ValueError("Local fit did not meet the approved sample budget")
-        if samples:
+            sample_stop_reason = _dataset_stop_reason(
+                session.trainer,
+                budget,
+                budget_error="Local fit did not meet the approved sample budget",
+            )
             metrics.update(
                 (f"train/{key}", total / consumption.batches)
                 for key, total in consumption.loss_totals.items()
@@ -1503,28 +1483,23 @@ def local_fit(
             schedule = session.data_module.episode_schedule
             if schedule is None:
                 raise ValueError("Episode sampling did not bind a training schedule")
-            hit_steps = session.trainer.global_step == budget.get("steps")
-            if not hit_steps and (
-                "epochs" not in budget or session.trainer.current_epoch < budget["epochs"]
-            ):
-                raise ValueError("Weighted fit did not meet the approved budget")
             fit_receipt = {
-                "stop_reason": "step_limit" if hit_steps else "epoch_limit",
+                "stop_reason": _dataset_stop_reason(
+                    session.trainer,
+                    budget,
+                    budget_error="Weighted fit did not meet the approved budget",
+                ),
                 "episode_sampling": {
                     "unit": episode_sampling.unit,
                     "schedule_sha256": _hash([lower_model(episode_sampling), schedule.draws]),
-                    "tasks": _weighted_episode_receipt(schedule, consumption.epoch_windows),
+                    "tasks": schedule.summarize_consumption(consumption.epoch_windows),
                 },
             }
         if samples:
             (optimizer,) = session.trainer.optimizers
             (scheduler,) = session.trainer.lr_scheduler_configs
             fit_receipt = {
-                "stop_reason": (
-                    "step_limit"
-                    if session.trainer.global_step == budget.get("steps")
-                    else "epoch_limit"
-                ),
+                "stop_reason": sample_stop_reason,
                 "lr_changes": consumption.lr_changes,
                 "batch_size": session.data_module.loader_spec.batch_size,
                 "shuffle": session.data_module.loader_spec.shuffle_train,
@@ -1607,7 +1582,9 @@ def fit_sample_checkpoint(
 
     Supply a stable ``sample_view_transform_id`` with a transform. It must
     identify the ordered transform and its settings across fits; change the ID
-    when the transform's numerical behavior changes.
+    when the transform's numerical behavior changes. For reproducible
+    continuation, keep the wrapper stateless and draw randomness when reading
+    rows using the learner's seeded RNGs.
 
     Returns:
         Shareable fit result and private sample checkpoint.
