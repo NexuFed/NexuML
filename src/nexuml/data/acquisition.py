@@ -2,12 +2,12 @@
 
 import argparse
 import json
+import os
 import shutil
 import tarfile
 import zipfile
 from hashlib import file_digest
 from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
@@ -68,7 +68,7 @@ def acquire(
     extract_prefix: str | None = None,
     max_expanded_bytes: int = 0,
 ) -> dict:
-    """Keep the original payload, selected regular files and a provenance receipt."""
+    """Keep the original payload and selected files; publish the receipt last."""
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.query or parsed.fragment or parsed.username:
         raise ValueError("supply a public HTTPS source URL without credentials or query parameters")
@@ -91,7 +91,10 @@ def acquire(
     }
 
     def readback() -> dict:
-        receipt = json.loads((destination / "source.json").read_text())
+        marker = destination / "source.json"
+        if not marker.is_file():
+            raise ValueError(f"source version has no completion receipt: {destination}")
+        receipt = json.loads(marker.read_text())
         payload = destination / filename
         if (
             any(receipt.get(key) != value for key, value in identity.items())
@@ -114,9 +117,9 @@ def acquire(
     try:
         if destination.exists():
             return readback()
-        with TemporaryDirectory(prefix=f".{destination.name}-", dir=destination.parent) as temp:
-            stage = Path(temp)
-            payload = stage / filename
+        destination.mkdir()
+        try:
+            payload = destination / filename
             with urlopen(url, timeout=60) as response, payload.open("xb") as output:
                 if urlsplit(response.url).scheme != "https":
                     raise ValueError("source redirected away from HTTPS")
@@ -127,19 +130,28 @@ def acquire(
                     if count > max_bytes:
                         raise ValueError(f"download exceeds the configured limit: {url}")
                     output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
             if not count or (length is not None and count != int(length)):
                 raise OSError(f"incomplete download: {url}")
             digest = _sha256(payload)
             if sha256 is not None and digest != sha256:
                 raise ValueError(f"SHA-256 mismatch for {url}: {digest}")
             extracted = (
-                _extract(payload, stage / "extracted", extract_prefix, max_expanded_bytes)
+                _extract(payload, destination / "extracted", extract_prefix, max_expanded_bytes)
                 if extract_prefix
                 else 0
             )
             receipt = {**identity, "bytes": count, "sha256": digest, "extracted_files": extracted}
-            (stage / "source.json").write_text(json.dumps(receipt, indent=2) + "\n")
-            stage.rename(destination)
+            temporary = destination / ".source.json"
+            with temporary.open("x") as marker:
+                marker.write(json.dumps(receipt, indent=2) + "\n")
+                marker.flush()
+                os.fsync(marker.fileno())
+            temporary.rename(destination / "source.json")
+        except Exception:
+            shutil.rmtree(destination)
+            raise
         return receipt
     finally:
         lock.rmdir()

@@ -23,11 +23,14 @@ class NumpyMmapBackend(ExportBackend):
     memory-mapped reads. Requires all samples to have uniform feature shapes.
     """
 
-    def __init__(self, **_kwargs) -> None:
+    def __init__(self, *, key_dtypes: dict[str, str] | None = None, **_kwargs) -> None:
         self._export_dir: Path | None = None
         self._mmaps: dict[str, np.memmap] = {}
         self._feature_shapes: dict[str, tuple[int, ...]] = {}
         self._dtype: np.dtype[Any] = np.dtype(np.float32)
+        self._key_dtypes = {key: np.dtype(dtype) for key, dtype in (key_dtypes or {}).items()}
+        if any(dtype.hasobject for dtype in self._key_dtypes.values()):
+            raise TypeError("NumPy export dtypes cannot contain Python objects")
         self._num_samples: int = 0
         self._saved: int = 0
 
@@ -41,6 +44,8 @@ class NumpyMmapBackend(ExportBackend):
         self._export_dir = export_dir
         self._num_samples = num_samples
         self._feature_shapes = dict(feature_shapes)
+        if unknown := self._key_dtypes.keys() - feature_shapes.keys():
+            raise ValueError(f"NumPy export dtype overrides name unknown keys: {sorted(unknown)}")
         data_dir = export_dir / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
         self._dtype = np.dtype(np.float32 if dtype is None else dtype)
@@ -51,7 +56,7 @@ class NumpyMmapBackend(ExportBackend):
             mmap_path = data_dir / f"{key}.npy"
             self._mmaps[key] = np.lib.format.open_memmap(
                 str(mmap_path),
-                dtype=self._dtype,
+                dtype=self._key_dtypes.get(key, self._dtype),
                 mode="w+",
                 shape=full_shape,
             )
@@ -138,6 +143,11 @@ class NumpyMmapBackend(ExportBackend):
         return {
             "format": "numpy_mmap",
             "dtype": self._dtype.name,
+            **(
+                {"key_dtypes": {key: dtype.name for key, dtype in self._key_dtypes.items()}}
+                if self._key_dtypes
+                else {}
+            ),
             "samples_saved": self._saved,
             "key_specs": {
                 key: {
