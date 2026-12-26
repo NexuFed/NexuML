@@ -102,6 +102,31 @@ def test_snapshot_append_pins_membership_and_integrity(tmp_path, contract):
     assert resolve_collection(root, first) == old
 
 
+@pytest.mark.parametrize("child,parent", [(8000, 4400), (4400, 8000)])
+def test_generated_start_and_ancestor_cannot_reuse_test_seed(tmp_path, contract, child, parent):
+    root = tmp_path / "data"
+    _write_part(root, [("ordinary", "train", "yellow"), ("held", "test", "yellow")])
+    path = root / "metadata.parquet"
+    rows = pd.read_parquet(path)
+    rows["seed"] = [child, child, 8000, 8000]
+    rows["parent_seed"] = [parent, parent, None, None]
+    rows.to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="crosses splits"):
+        initialize_collection(root, contract, 5)
+
+    rows["seed"] = [10, 10, 8000, 8000]
+    rows.drop(columns="parent_seed").to_parquet(path, index=False)
+    version = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        previous, manifest, part = append_plan(root, contract, 2)
+        _write_part(part, [("generated", "train", "purple")])
+        path = part / "metadata.parquet"
+        pd.read_parquet(path).assign(seed=child, parent_seed=parent).to_parquet(path, index=False)
+        with pytest.raises(ValueError, match="Duplicate parent family"):
+            publish_append(root, previous, manifest, part, 2)
+    assert resolve_collection(root).version == version
+
+
 @pytest.mark.parametrize(
     "rows,robot,match",
     [

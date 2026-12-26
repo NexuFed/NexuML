@@ -186,6 +186,38 @@ def _sync_part(root: Path, *, initial: bool = False) -> None:
     _sync_directory(root.parent)
 
 
+def split_families(rows: pd.DataFrame, group: str) -> set[str]:
+    """Validate declared groups and any reset seeds shared by generated descendants.
+
+    Returns:
+        Namespaced identities for overlap checks across parts.
+
+    Raises:
+        ValueError: If a family crosses splits or has invalid seed metadata.
+    """
+    families = set()
+    for split, frames in rows.groupby("split"):
+        identities = {f"group:{value}" for value in frames[group].unique()}
+        for key in ("seed", "parent_seed"):
+            if key not in frames:
+                continue
+            seeds = frames[key]
+            if key == "parent_seed":
+                seeds = seeds.dropna()
+            if not seeds.empty and (
+                not pd.api.types.is_numeric_dtype(seeds)
+                or seeds.isna().any()
+                or (seeds < 0).any()
+                or (seeds % 1 != 0).any()
+            ):
+                raise ValueError(f"Invalid {key} for split {split}")
+            identities.update(f"seed:{int(seed)}" for seed in seeds.unique())
+        if overlap := families & identities:
+            raise ValueError(f"Parent {sorted(overlap)} crosses splits")
+        families.update(identities)
+    return families
+
+
 def _part(root: Path) -> tuple[dict, dict, set[str]]:
     config = yaml.safe_load(_safe_path(root, "config.yaml").read_text())
     if config.get("backend") not in COLLECTION_BACKENDS:
@@ -202,6 +234,7 @@ def _part(root: Path) -> tuple[dict, dict, set[str]]:
         raise ValueError("Collection part is missing split, task or parent identity")
     if rows[keys].isna().any().any():
         raise ValueError("Collection part contains missing split, task or parent identity")
+    keys.extend(key for key in ("seed", "parent_seed") if key in rows and key not in keys)
     splits = extra.get("split_episodes")
     if not isinstance(splits, dict) or not splits:
         raise ValueError("Collection part is missing episode membership")
@@ -251,8 +284,7 @@ def _part(root: Path) -> tuple[dict, dict, set[str]]:
         raise ValueError("Collection part has invalid frame membership")
 
     # Export sidecars retain source IDs; join by the finalized episode's frame range.
-    groups: dict[str, str] = {}
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     cursor = 0
     for episode, start, stop, tasks in native[fields].itertuples(index=False, name=None):
         if start != cursor or not start < stop <= len(rows):
@@ -261,19 +293,18 @@ def _part(root: Path) -> tuple[dict, dict, set[str]]:
         identity = rows.iloc[start:stop][keys].drop_duplicates()
         if len(identity) != 1:
             raise ValueError(f"Episode {episode} has inconsistent split, task or parent identity")
-        family, split, task = identity.iloc[0]
+        row = identity.iloc[0]
+        family, split, task = row.iloc[:3]
         if split != declared[episode] or tasks is None or list(tasks) != [task]:
             raise ValueError(f"Episode {episode} split or task differs from native metadata")
-        family = str(family)
-        if family in groups and groups[family] != split:
-            raise ValueError(f"Parent {family!r} crosses splits")
-        groups[family] = split
-        if (family, task) in seen:
-            raise ValueError(f"Duplicate parent/task selection: {(family, task)}")
-        seen.add((family, task))
+        # Distinct generated starts can legitimately share one training parent.
+        selection = (str(family), str(row.get("seed", "")), task)
+        if selection in seen:
+            raise ValueError(f"Duplicate parent/task selection: {selection}")
+        seen.add(selection)
     if cursor != len(rows):
         raise ValueError("Collection part has frames outside native episodes")
-    return splits, temporal, set(groups)
+    return splits, temporal, split_families(rows, group)
 
 
 def _atomic(path: Path, data: bytes) -> None:
