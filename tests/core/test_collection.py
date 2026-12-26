@@ -154,8 +154,10 @@ def test_rejected_part_leaves_parent_readable(tmp_path, contract, rows, robot, m
 def test_guard_rejects_legacy_changed_contract_and_overlap(tmp_path, contract):
     root = tmp_path / "data"
     _write_part(root, [("p0", "train", "yellow")])
-    with writer_guard(root), pytest.raises(ValueError, match="legacy"):
+    before = set(root.rglob("*"))
+    with pytest.raises(ValueError, match="legacy"), writer_guard(root):
         append_plan(root, contract, 1)
+    assert set(root.rglob("*")) == before
     first = initialize_collection(root, contract, 5)
     with writer_guard(root):
         changed = json.loads(json.dumps(contract))

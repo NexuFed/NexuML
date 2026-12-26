@@ -394,7 +394,7 @@ def stage_collection(output: Path, contract: dict, episodes: int):
     with TemporaryDirectory(prefix=f".{output.name}.", dir=output.parent) as temporary:
         stage = Path(temporary)
         # Probe the same filesystem before the recipe creates any raw recordings.
-        with TemporaryDirectory(dir=stage) as probe, writer_guard(Path(probe)):
+        with TemporaryDirectory(dir=stage) as probe, writer_guard(Path(probe), initialize=True):
             before, after = Path(probe) / "before", Path(probe) / "after"
             before.mkdir()
             after.mkdir()
@@ -413,7 +413,7 @@ def stage_collection(output: Path, contract: dict, episodes: int):
 
 
 @contextmanager
-def writer_guard(root: Path):
+def writer_guard(root: Path, *, initialize: bool = False):
     """Serialize writers using a persistent POSIX advisory lock.
 
     Yields:
@@ -425,7 +425,11 @@ def writer_guard(root: Path):
 
     directory = _safe_path(root, ".collection")
     _verify_filesystem(directory)
-    directory.mkdir(exist_ok=True)
+    if initialize:
+        directory.mkdir(exist_ok=True)
+    else:
+        # Reject legacy roots before creating a lock. append_plan rechecks under lock.
+        _manifest(root)
     lock_path = _safe_path(directory, "lock")
     with os.fdopen(
         os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+b"
@@ -467,7 +471,7 @@ def initialize_collection(root: Path, contract: dict, episodes: int) -> str:
         FileExistsError: If the collection is already initialized.
     """
     count = _validate_budget(contract, 0, episodes, fresh=True)
-    with writer_guard(root):
+    with writer_guard(root, initialize=True):
         if _safe_path(root, ".collection", "current").exists():
             raise FileExistsError("Collection already initialized")
         _sync_part(root, initial=True)
