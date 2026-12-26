@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import io
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,6 +73,7 @@ class NexuLightningModule(L.LightningModule):
         self.fit_device: str | None = None
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
+        self._eval_loss_totals: dict[str, tuple[float, float]] = {}
         self._resume_rng: dict[str, Any] | None = None
         self._evaluation_algorithms = self._instantiate_evaluation_algorithms(
             scenario.evaluation.algorithms if scenario is not None else []
@@ -160,14 +162,7 @@ class NexuLightningModule(L.LightningModule):
         x_out, y_out = self.pipeline(x, y)
         loss, loss_dict = self._compute_loss(x_out)
 
-        for name, val in loss_dict.items():
-            self.log(
-                f"val/{name}",
-                val,
-                prog_bar=self._should_show_in_progress_bar("val", name),
-                sync_dist=True,
-                batch_size=x.batch_size[0] if x.ndim else 1,
-            )
+        self._log_eval_losses("val", loss_dict, x_out, y_out, x.batch_size[0] if x.ndim else 1)
         self._log_running_pipeline_metrics("val", x_out)
 
         return loss
@@ -180,18 +175,69 @@ class NexuLightningModule(L.LightningModule):
         self._run_eval_batch(x_out, y_out)
         loss, loss_dict = self._compute_loss(x_out)
 
-        # Use the sample axis; Lightning cannot infer it from nested non-tensor metadata.
-        for name, val in loss_dict.items():
-            self.log(
-                f"test/{name}",
-                val,
-                prog_bar=self._should_show_in_progress_bar("test", name),
-                sync_dist=True,
-                batch_size=x.batch_size[0] if x.ndim else 1,
-            )
+        self._log_eval_losses("test", loss_dict, x_out, y_out, x.batch_size[0] if x.ndim else 1)
         self._log_running_pipeline_metrics("test", x_out)
 
         return loss
+
+    def _log_eval_losses(self, stage, losses, x_out, y_out, batch_size):
+        # A layer opts in for the whole epoch, even if its first batch has no labels.
+        has_hook = False
+        counts = {}
+        for _, _, layer in self.pipeline.iter_layers():
+            hook = getattr(layer, "evaluation_loss_counts", None)
+            if not callable(hook):
+                continue
+            has_hook = True
+            for key, raw in hook(x_out, y_out).items():
+                if key not in self.pipeline.loss_keys:
+                    continue
+                if key in counts:
+                    raise ValueError(f"Duplicate evaluation loss count for {key}")
+                count = float(raw)
+                if not math.isfinite(count) or count < 0:
+                    raise ValueError(f"Expected finite nonnegative evaluation loss count for {key}")
+                counts[key] = count
+
+        if has_hook:
+            for key in self.pipeline.loss_keys:
+                count = counts.get(key, batch_size) if key in losses else 0
+                total, support = self._eval_loss_totals.get(key, (0.0, 0.0))
+                if count:
+                    total += losses[key] * count
+                self._eval_loss_totals[key] = total, support + count
+            return
+
+        for name, val in losses.items():
+            self.log(
+                f"{stage}/{name}",
+                val,
+                prog_bar=self._should_show_in_progress_bar(stage, name),
+                sync_dist=True,
+                batch_size=batch_size,
+            )
+
+    def _finalize_eval_losses(self, stage):
+        if not self._eval_loss_totals:
+            return
+        # Reduce numerators and denominators before combining differently masked heads.
+        totals = list(self._eval_loss_totals.values())
+        if self.trainer.world_size > 1:
+            pairs = torch.tensor(totals, dtype=torch.float64, device=self.device)
+            totals = self.trainer.strategy.reduce(pairs, reduce_op="sum").tolist()
+        means = {
+            key: total / count if count else 0.0
+            for key, (total, count) in zip(self._eval_loss_totals, totals, strict=True)
+        }
+        means["loss"] = sum(self.pipeline.loss_keys[k] * v for k, v in means.items())
+        for name, value in means.items():
+            self.log(
+                f"{stage}/{name}",
+                value,
+                prog_bar=self._should_show_in_progress_bar(stage, name),
+                on_step=False,
+                on_epoch=True,
+            )
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
@@ -276,7 +322,11 @@ class NexuLightningModule(L.LightningModule):
         self.pipeline.call_layer_hook("on_validation_start")
         self._stage_metric_results["val"] = {}
 
+    def on_validation_epoch_start(self):
+        self._eval_loss_totals.clear()
+
     def on_validation_epoch_end(self):
+        self._finalize_eval_losses("val")
         self.pipeline.call_layer_hook("on_validation_epoch_end")
         self._finalize_stage_metrics("val")
 
@@ -301,7 +351,11 @@ class NexuLightningModule(L.LightningModule):
     def on_predict_end(self):
         self.pipeline.call_layer_hook("on_predict_end")
 
+    def on_test_epoch_start(self):
+        self._eval_loss_totals.clear()
+
     def on_test_epoch_end(self) -> None:
+        self._finalize_eval_losses("test")
         self._finalize_stage_metrics("test")
         self.pipeline.call_layer_hook("on_test_epoch_end")
         self._finalize_eval_phase()
