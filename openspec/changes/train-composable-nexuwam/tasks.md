@@ -24,8 +24,8 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 ## 4. Private NexuWAM layers and training
 
 - [x] 4.1 Connect a real pretrained multimodal encoder and projection. Verify weight identity, text and camera sensitivity, masks and frozen gradients. Repeat with the smaller second backbone and reject incompatible warm starts.
-- [ ] 4.2 Implement causal history and action-conditioned latent prediction. Test temporal alignment, detached targets, changed candidate actions, absent labels and leakage by perturbing future inputs under fixed noise.
-- [ ] 4.3 Compose the shared flow transformer, embodiment encoders, residual expert and decoder. Verify finite gradients, tiny-batch overfit, physical round trips, action chunks, stride and independent resets. Keep command tracking language-independent.
+- [x] 4.2 Implement causal history and action-conditioned latent prediction. Test temporal alignment, detached targets, changed candidate actions, absent labels and leakage by perturbing future inputs under fixed noise.
+- [x] 4.3 Compose the shared flow transformer, embodiment encoders, residual expert and decoder. Verify finite gradients, tiny-batch overfit, physical round trips, action chunks, stride and independent resets. Keep command tracking language-independent.
 - [ ] 4.4 Wire dynamics, action-only, joint and corrective fits using existing phases. Verify loss totals against a manual uneven-batch reference, zero-label behavior, shared gradients, selective freezing, warm starts and deterministic mid-epoch resume.
 - [ ] 4.5 Audit transferable groups and buffers. Prove exact same-contract reload and foundation-only transfer across different shapes. Test atomic rejection of reordered joints, missing keys and incompatible features. Inspect artifacts for private state and data paths.
 
@@ -39,7 +39,7 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 
 - [ ] 6.1 From clean installs execute collect, append, offline train, interrupted resume through a new update, export, paced Viser play and independent native evaluation. Reload both pretrained variants without recordings or network. Compare seeded chunks and controller commands.
 - [ ] 6.2 From one initialization train disjoint yellow-only and purple-only local views and a pooled control. Use distinct training families, a common evaluation catalog and compatible physical normalization. Match the pooled control to the union of local exposures. Verify both exported group selections and score both goals per actor, including the untrained goal, from the common initialization and after fitting. No aggregation.
-- [ ] 6.3 Run one bounded fit with the existing Franka absolute-IK lift data and separate expert. Verify actual shared transfer and untouched robot-specific state. Record limitations separately from SO-101.
+- [x] 6.3 Run one bounded fit with the existing Franka absolute-IK lift data and separate expert. Verify actual shared transfer and untouched robot-specific state. Record limitations separately from SO-101.
 - [ ] 6.4 Run public wheel isolation without Isaac or private imports, installed private regressions, legacy CLI and non-robot data checks, lint, types and strict change validation. Review the diff for duplicated abstractions, hardcoded experiment choices and generated files.
 
 ## 7. Parallel development experiments
