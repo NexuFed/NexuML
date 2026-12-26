@@ -1,0 +1,39 @@
+## ADDED Requirements
+
+### Requirement: Interchangeable pretrained multimodal features
+The private reference policy SHALL compose a pretrained observation and language representation with temporal processing and an action expert through ordinary named pipeline layers. A compatible change of pretrained backbone SHALL require only scenario selection of the model, processor and appropriate projection.
+
+#### Scenario: Exercise two real pretrained models
+- **WHEN** each model is independently selected for the same recording, objective and robot
+- **THEN** each uses verified pretrained weights, receives both camera streams and actual instruction tokens, fits and reloads a standalone actor through the same lifecycle
+- **AND** controlled image and text changes reach the conditioning features and action outputs under matched noise, without a task-ID shortcut or training targets
+
+#### Scenario: A backbone or checkpoint is incompatible
+- **WHEN** requested features, preprocessing, dimensions, timing or checkpoint semantics do not match
+- **THEN** the system rejects the combination before training or state mutation with the offending contract and never silently substitutes random weights or drops the instruction
+
+### Requirement: Causal world and action learning
+A local scenario SHALL support separate and joint learning of action chunks and action-conditioned future latents from a shared causal representation. Each active loss SHALL train its intended components and report the valid counts and weights used.
+
+#### Scenario: Verify causal separation
+- **WHEN** future targets, teacher actions or privileged metadata change while the permitted history, instruction and inference noise remain fixed
+- **THEN** deployed actions remain identical, and the forecast depends on the specified candidate actions without reading their observed outcomes
+- **AND** padded or unavailable targets contribute no gradient and a batch with no eligible objective cannot advance optimization
+
+#### Scenario: Train and deploy the joint policy
+- **WHEN** matched action-only and joint fits start from common weights
+- **THEN** the joint world loss updates the representation consumed by control and the action-only run has no world gradient
+- **AND** each actor can replan and reset from live observations without a future encoder, recorded trajectory, simulator state or teacher
+
+### Requirement: Independent foundation and embodiment transfer
+A local policy SHALL expose disjoint, inspectable shared and embodiment-specific parameter selections with explicit compatibility and separate local state. Their meaning SHALL persist across training phases, checkpoint reload and selective export.
+
+#### Scenario: Transfer across two physical interfaces
+- **WHEN** a second embodiment receives only compatible foundation weights
+- **THEN** shared tensors match exactly and the receiving state encoder, action projections, expert, calibration and normalization retain their own values
+- **AND** a local update on either embodiment changes its selected expert and shared trainable weights without modifying the other expert
+
+#### Scenario: Reject accidental cross-robot loading
+- **WHEN** a selection includes an incompatible expert, reordered joints, conflicting tied weights, missing tensors or a semantically different encoder of matching width
+- **THEN** loading fails before any partial mutation
+- **AND** same-contract weight transfer succeeds without exporting recordings, optimizer state, sampler state, site calibration or credentials
