@@ -322,6 +322,45 @@ def test_completion_commands_use_only_real_checkpoints_and_quote_worker_paths(
     )
 
 
+def test_named_run_receipt_evaluates_full_catalog(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    import nexuml.core.export as export
+    from nexuml.core.types import PolicyHandoffSpec
+
+    package = tmp_path / "policy with spaces"
+    handoff = PolicyHandoffSpec(
+        evaluation_file="evaluation.py",
+        evaluation_scenario="installed",
+        tasks=("left", "right"),
+        parameters={"task": "left"},
+    )
+    scenario = ScenarioSpec(name="finished", run_dir=str(tmp_path), policy_handoff=handoff)
+    main._print_training_receipt(
+        SimpleNamespace(
+            lightning_module=SimpleNamespace(scenario=scenario),
+            artifacts=[{"kind": "train_package", "path": str(package / "metadata.json")}],
+        )
+    )
+    command = next(line for line in capsys.readouterr().out.splitlines() if "tasks=all" in line)
+    arguments = shlex.split(command.split("nexuml ", 1)[1])
+    assert arguments == ["evaluate", str(package), "--param", "tasks=all"]
+    monkeypatch.setattr(
+        export, "load_inference_package", lambda _: (None, None, {"policy_handoff": handoff})
+    )
+    calls = []
+
+    def run(args, *, check):
+        calls.append(args)
+        return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
+
+    monkeypatch.setattr("subprocess.run", run)
+    result = runner.invoke(main.app, arguments)
+    assert result.exit_code == 1
+    assert [call[-2:] for call in calls] == [["--param", "task=left"], ["--param", "task=right"]]
+    assert "left (exit 1)" in result.output
+
+
 def test_resolved_worker_config_logs_plain_checkpoint_options():
     import yaml
 

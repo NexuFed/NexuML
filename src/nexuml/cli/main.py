@@ -683,6 +683,11 @@ def _print_training_receipt(result: Any) -> None:
                 console.print(
                     f"  Worker-local evaluation: {shlex.join(score)}", markup=False, soft_wrap=True
                 )
+                if len(handoff.tasks) > 1:
+                    score.extend(["--param", "tasks=all"])
+                    console.print(
+                        f"  Evaluate all tasks: {shlex.join(score)}", markup=False, soft_wrap=True
+                    )
                 continue
             selection = ["--scenario-file", handoff.evaluation_file]
             for name, value in handoff.parameters.items():
