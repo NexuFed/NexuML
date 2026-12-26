@@ -56,11 +56,12 @@ def _write_part(root, rows, *, robot="arm"):
         )
     )
     pd.DataFrame(
-        episodes, columns=["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]
+        episodes,
+        columns=pd.Index(["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]),
     ).to_parquet(root / "meta/episodes/chunk-000/file-000.parquet", index=False)
-    pd.DataFrame(frames, columns=["export_index", "episode", "parent", "split", "task"]).to_parquet(
-        root / "metadata.parquet", index=False
-    )
+    pd.DataFrame(
+        frames, columns=pd.Index(["export_index", "episode", "parent", "split", "task"])
+    ).to_parquet(root / "metadata.parquet", index=False)
     (root / "frames").write_bytes(b"frames")
 
 

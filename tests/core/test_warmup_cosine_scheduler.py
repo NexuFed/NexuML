@@ -134,6 +134,7 @@ def test_step_interval_round_trips_in_resolved_scenario():
     data = lower_model(scenario)
     assert data["training"]["scheduler"]["interval"] == "step"
     restored = ResolvedConfig.from_yaml(ResolvedConfig.from_scenario(scenario).to_yaml())
+    assert isinstance(restored.training, TrainingSpec)
     assert restored.training.scheduler.interval == "step"
 
 

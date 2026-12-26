@@ -213,13 +213,13 @@ def test_hub_cached_revision_is_pinned_and_restorable(tmp_path, monkeypatch, for
     monkeypatch.setattr(
         huggingface_hub, "hf_hub_download", lambda **kwargs: str(root / kwargs["filename"])
     )
-    view = {"split_episodes": {"train": (0,)}}
-    source = LeRobotDataSource.from_hub("local/tiny", **view)
+    source = LeRobotDataSource.from_hub("local/tiny", split_episodes={"train": (0,)})
     assert source == LeRobotDataSource.from_hub(
-        "https://huggingface.co/datasets/local/tiny", **view
+        "https://huggingface.co/datasets/local/tiny", split_episodes={"train": (0,)}
     )
     assert source.hub_revision == revision
     restored = restore_component(kind="data_source", value=lower_component(source))
+    assert isinstance(restored, LeRobotDataSource)
     assert restored.build().provenance["hub_revision"] == revision
 
 
@@ -562,6 +562,57 @@ def forbid_network(monkeypatch):
 @pytest.mark.requires_optional("lerobot")
 @pytest.mark.usefixtures("forbid_network")
 class TestLocalLeRobot:
+    def test_masked_transition_keeps_capture_time_and_splits_delta_windows(
+        self, tmp_path, local_dataset
+    ):
+        from nexuml.data.export import export_data_module
+
+        temporal = TemporalDatasetSpec(
+            episode_key="episode_index",
+            transition_valid_key="continuous",
+            rate_hz=10,
+            features={
+                "observation.state": TensorFieldContract(shape=(2,), dtype="float32"),
+                "action": TensorFieldContract(shape=(2,), dtype="float32"),
+                "task": "text",
+            },
+        )
+        splits = {"train": (0,)}
+        source = _source(local_dataset, split_episodes=splits)
+        spec = DatasetSpec(source=source, split_type="keep", temporal=temporal)
+        output = tmp_path / "exported"
+
+        def publish(flags):
+            module = NexuDataCreator().build(DataSpec(datasets=[spec]))
+            rows = module.dataset.meta
+            assert rows is not None
+            rows["timestamp"] = [0.0, 0.3, 0.4]
+            rows["eligible"] = [False, True, False]
+            rows["continuous"] = flags
+            export_data_module(module, output, backend="lerobot")
+
+        for flags, error in (
+            ([0, 1, 0], "boolean transition"),
+            ([True, True, False], "not sampled"),
+        ):
+            with pytest.raises(ValueError, match=error):
+                publish(flags)
+            assert not output.exists()
+        publish([False, True, False])
+        view = _source(
+            output,
+            split_episodes=splits,
+            delta_timestamps={"action": (0.0, 0.1, 0.2), "observation.state": (-0.1, 0.0)},
+        )
+        frames = view.build()
+        assert frames.meta["recorded_timestamp"].tolist() == [0.0, 0.3, 0.4]
+        assert frames.meta["timestamp"].tolist() == pytest.approx([0.0, 0.1, 0.2])
+        assert frames[0][1]["action_is_pad"].tolist() == [False, True, True]
+        assert frames[1][0]["observation.state_is_pad"].tolist() == [True, False]
+        assert frames[2][0]["observation.state_is_pad"].tolist() == [False, False]
+        curated = view.model_copy(update={"imitation_eligible_key": "eligible"}).build()
+        assert curated.meta["source_index"].tolist() == [1]
+
     def test_state_parity_splits_and_nested_views(self, local_dataset):
         dataset = _source(local_dataset).build()
         assert len(dataset) == 9

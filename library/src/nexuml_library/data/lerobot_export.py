@@ -70,6 +70,13 @@ class LeRobotBackend(ExportBackend):
         if rate is None or rate != int(rate):
             raise ValueError("LeRobot export requires a positive integer frame rate")
         self.frame_rate = int(rate)
+        mask = self.temporal.transition_valid_key
+        if mask is not None and (
+            mask not in self.rows
+            or not pd.api.types.is_bool_dtype(self.rows[mask])
+            or self.rows[mask].isna().any()
+        ):
+            raise ValueError(f"Expected complete boolean transition flags in {mask!r}")
         self.feature_map = {key: key.removeprefix(self.label_prefix) for key in feature_shapes}
         if len(set(self.feature_map.values())) != len(self.feature_map):
             raise ValueError("LeRobot export has overlapping input and label feature names")
@@ -158,7 +165,18 @@ class LeRobotBackend(ExportBackend):
         if not math.isclose(
             timestamp - self.episode_time, self.frame_index / self.frame_rate, abs_tol=1e-4
         ):
-            raise ValueError(f"LeRobot episode {identity} is not sampled at {self.frame_rate} Hz")
+            mask = self.temporal.transition_valid_key
+            previous = self.rows.iloc[index - 1]
+            if (
+                mask is None
+                or previous[mask]
+                or timestamp - previous[self.temporal.timestamp_key] <= 1 / self.frame_rate
+            ):
+                raise ValueError(
+                    f"LeRobot episode {identity} is not sampled at {self.frame_rate} Hz"
+                )
+            # Native video ticks stay dense. Preserve the physical clock in the sidecar.
+            self.episode_time = timestamp - self.frame_index / self.frame_rate
         frame = {}
         for key in self.text_keys:
             value = row[key]

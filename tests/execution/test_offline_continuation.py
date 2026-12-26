@@ -41,6 +41,7 @@ def test_same_budget_does_not_bypass_resume_selection_validation(field):
     if field == "data":
         requested.data.loader.batch_size = 99
     elif field == "training":
+        assert isinstance(requested.training, TrainingSpec)
         requested.training.lr *= 2
     else:
         requested = requested.model_copy(update={field: object()})
@@ -125,7 +126,7 @@ def _write_recording(root, episodes):
             recording.save_episode()
     finally:
         recording.finalize()
-    pd.DataFrame(rows, columns=["export_index", "parent", "split", "task"]).to_parquet(
+    pd.DataFrame(rows, columns=pd.Index(["export_index", "parent", "split", "task"])).to_parquet(
         root / "metadata.parquet"
     )
     info_path = root / "meta/info.json"
@@ -145,7 +146,7 @@ def _write_recording(root, episodes):
     )
 
 
-def _recorded_scenario(snapshot):
+def _recorded_scenario(snapshot, *, epochs=2):
     return ScenarioSpec(
         name="recorded-continuation",
         data=DataSpec(
@@ -185,7 +186,7 @@ def _recorded_scenario(snapshot):
             },
         ),
         training=TrainingSpec(
-            max_epochs=2,
+            max_epochs=epochs,
             batch_size=2,
             accumulate_grad_batches=2,
             loss_keys={"imitation_loss": 1.0},
@@ -216,7 +217,19 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
     initial = initialize_collection(root, contract, 2)
     pinned = resolve_collection(root, initial)
     checkpoint = tmp_path / "partial.ckpt"
-    options = {"enable_loggers": False, "enable_progress_bar": False}
+
+    def session(name, snapshot, *, epochs=2):
+        return NexuSession(
+            _recorded_scenario(snapshot, epochs=epochs),
+            log_dir=tmp_path / name,
+            enable_loggers=False,
+            enable_progress_bar=False,
+        )
+
+    def restore(name):
+        return NexuSession.from_trainer_checkpoint(
+            checkpoint, log_dir=tmp_path / name, enable_loggers=False, enable_progress_bar=False
+        )
 
     def samples(batches):
         return sorted(
@@ -226,9 +239,10 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
         )
 
     class Trace(Callback):
-        def __init__(self, *, interrupt=False):
+        def __init__(self, session, *, interrupt=False):
             self.batches = []
             self.interrupt = interrupt
+            session.trainer.callbacks.append(self)
 
         def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
             x, y = batch
@@ -245,9 +259,8 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
                 trainer.save_checkpoint(checkpoint)
                 raise RuntimeError("interrupted after an accumulated update")
 
-    control = NexuSession(_recorded_scenario(pinned), log_dir=tmp_path / "control", **options)
-    expected = Trace()
-    control.trainer.callbacks.append(expected)
+    control = session("control", snapshot=pinned)
+    expected = Trace(control)
     control.fit()
     assert control.trainer.global_step == 4
     assert [batch[:2] for batch in expected.batches] == [
@@ -258,9 +271,8 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
     assert all(np.isfinite(batch[-1]) for batch in expected.batches)
     assert any(batch[-1] > 0 for batch in expected.batches)
 
-    interrupted = NexuSession(_recorded_scenario(pinned), log_dir=tmp_path / "first", **options)
-    prefix = Trace(interrupt=True)
-    interrupted.trainer.callbacks.append(prefix)
+    interrupted = session("first", snapshot=pinned)
+    prefix = Trace(interrupted, interrupt=True)
     with pytest.raises(RuntimeError, match="interrupted after an accumulated update"):
         interrupted.fit()
     assert len(prefix.batches) == 2
@@ -271,11 +283,8 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
         published = publish_append(root, parent, manifest, part, 1)
     assert published != initial
 
-    resumed = NexuSession.from_trainer_checkpoint(
-        checkpoint, log_dir=tmp_path / "resume", **options
-    )
-    suffix = Trace()
-    resumed.trainer.callbacks.append(suffix)
+    resumed = restore("resume")
+    suffix = Trace(resumed)
     resumed.fit()
     assert prefix.batches + suffix.batches == expected.batches
     assert resumed.trainer.global_step == control.trainer.global_step
@@ -291,11 +300,8 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
 
     latest = resolve_collection(root)
     assert latest.version == published
-    fresh_scenario = _recorded_scenario(latest)
-    fresh_scenario.training.max_epochs = 1
-    fresh = NexuSession(fresh_scenario, log_dir=tmp_path / "fresh", **options)
-    enlarged = Trace()
-    fresh.trainer.callbacks.append(enlarged)
+    fresh = session("fresh", latest, epochs=1)
+    enlarged = Trace(fresh)
     fresh.fit()
     assert samples(enlarged.batches) == initial_samples + [
         ([10, frame], [12, frame - 1]) for frame in range(3)
@@ -303,6 +309,4 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
 
     next((root / "data").glob("*/*.parquet")).write_bytes(b"damaged")
     with pytest.raises(ValueError, match="Collection part integrity failure"):
-        NexuSession.from_trainer_checkpoint(
-            checkpoint, log_dir=tmp_path / "damaged", **options
-        ).fit()
+        restore("damaged").fit()

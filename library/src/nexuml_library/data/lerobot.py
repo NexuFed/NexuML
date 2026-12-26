@@ -120,19 +120,23 @@ class LeRobotDataSource(DataSourceDefinition):
                 "Expected owner/repo or a canonical https://huggingface.co/datasets/ URL"
             )
         validate_repo_id(repo_id)
-        options = {"repo_id": repo_id, "repo_type": "dataset"}
         view = cls(root="unresolved", **view, repo_id=repo_id).model_dump()
         try:
             info_path = hf_hub_download(
-                **options, filename="meta/info.json", revision=revision, local_files_only=True
+                repo_id=repo_id,
+                repo_type="dataset",
+                filename="meta/info.json",
+                revision=revision,
+                local_files_only=True,
             )
         except LocalEntryNotFoundError as error:
             if not fetch_missing:
                 raise FileNotFoundError(_missing_hub_dataset(repo_id, revision, error)) from error
-            info_path = hf_hub_download(**options, filename="meta/info.json", revision=revision)
+            info_path = hf_hub_download(
+                repo_id=repo_id, repo_type="dataset", filename="meta/info.json", revision=revision
+            )
         root = Path(info_path).absolute().parent.parent
         source = cls.model_validate({**view, "root": str(root), "hub_revision": root.name})
-        pinned = {**options, "revision": source.hub_revision}
         try:
             metadata, _ = _read_metadata(source, root)
         except FileNotFoundError as error:
@@ -140,7 +144,9 @@ class LeRobotDataSource(DataSourceDefinition):
                 raise FileNotFoundError(
                     _missing_hub_dataset(repo_id, source.hub_revision, error)
                 ) from error
-            snapshot_download(**pinned, allow_patterns="meta/**")
+            snapshot_download(
+                repo_id=repo_id, repo_type="dataset", revision=root.name, allow_patterns="meta/**"
+            )
             metadata, _ = _read_metadata(source, root)
         episodes = sorted({episode for rows in source.split_episodes.values() for episode in rows})
         _check_episode_selection(metadata, episodes)
@@ -151,7 +157,12 @@ class LeRobotDataSource(DataSourceDefinition):
                 raise FileNotFoundError(
                     _missing_hub_dataset(repo_id, source.hub_revision, ", ".join(map(str, missing)))
                 )
-            snapshot_download(**pinned, allow_patterns=[file.as_posix() for file in missing])
+            snapshot_download(
+                repo_id=repo_id,
+                repo_type="dataset",
+                revision=root.name,
+                allow_patterns=[file.as_posix() for file in missing],
+            )
             for file in files:
                 _require_file(root / file)
         return source
@@ -427,6 +438,24 @@ class _LeRobotDatasetRuntime(NexuDataset):
         if definition.delta_timestamps:
             self.provenance["delta_timestamps"] = definition.delta_timestamps
         self.temporal = _attach_export_metadata(root, meta)
+        self.transition_masks: dict[str, torch.Tensor] = {}
+        if self.temporal is not None and (flag := self.temporal.transition_valid_key):
+            if (
+                flag not in meta
+                or not pd.api.types.is_bool_dtype(meta[flag])
+                or meta[flag].isna().any()
+            ):
+                raise ValueError(f"Expected complete boolean transition flags in {flag!r}")
+            # Native delta offsets index dense video ticks, including across capture gaps.
+            invalid = ~meta[flag].to_numpy(dtype=bool)
+            invalid[:-1] &= np.diff(meta["episode_index"].to_numpy()) == 0
+            if invalid[:-1].any():
+                segment = np.r_[0, invalid[:-1].cumsum()]
+                for key, times in definition.delta_timestamps.items():
+                    steps = np.rint(np.asarray(times) * self.info["fps"]).astype(np.int64)
+                    target = np.arange(len(meta))[:, None] + steps
+                    crosses = segment[:, None] != segment[target.clip(0, len(meta) - 1)]
+                    self.transition_masks[key] = torch.from_numpy(crosses)
         self.singleton_vector_keys = {
             key
             for key in keys
@@ -466,6 +495,10 @@ class _LeRobotDatasetRuntime(NexuDataset):
             targets = np.arange(len(rows))[:, None] + offsets_frames
             valid = (targets >= 0) & (targets < len(rows))
             valid &= eligible[targets.clip(0, len(rows) - 1)]
+            if self.action_key in self.transition_masks:
+                valid &= ~self.transition_masks[self.action_key][
+                    rows["source_index"].tolist()
+                ].numpy()
             anchors = valid.any(axis=1)
             retained.extend(rows.index[anchors].tolist())
             for index, mask in zip(rows["source_index"][anchors], ~valid[anchors], strict=True):
@@ -555,6 +588,8 @@ class _LeRobotDatasetRuntime(NexuDataset):
             assert target is not None
             mask_key = f"{key}_is_pad"
             mask = item[mask_key]
+            if key in self.transition_masks:
+                mask = mask | self.transition_masks[key][source_index]
             if key == self.action_key and self.imitation_eligible_key is not None:
                 mask = mask | self.imitation_masks[source_index]
             target[mask_key] = mask.clone()
@@ -598,7 +633,7 @@ def _attach_export_metadata(root: Path, meta: pd.DataFrame) -> TemporalDatasetSp
     temporal = dataset.temporal
     identity = {
         key: mapping.get(column, column)
-        for key in ("stream_key", "split_group_key", "timestamp_key")
+        for key in ("stream_key", "split_group_key", "timestamp_key", "transition_valid_key")
         if (column := getattr(temporal, key)) is not None
     }
     return temporal.model_copy(
