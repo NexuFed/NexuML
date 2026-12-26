@@ -167,6 +167,28 @@ def test_guard_rejects_legacy_changed_contract_and_overlap(tmp_path, contract):
     assert resolve_collection(root).version == first
 
 
+def test_append_allows_only_declared_producer_changes(tmp_path):
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text("""
+from typing import Annotated
+from nexuml.data.collection import CollectionProducer
+
+def scenario(*, capture_dir: str, episodes: int, tasks: tuple[str, ...] = ("a",),
+             train_seed: Annotated[int, CollectionProducer] = 10, test_seed: int = 20,
+             test_episodes: int = 2, append_from: int = 0, scale: int = 1,
+             producer: Annotated[str | None, CollectionProducer] = None):
+    raise AssertionError("inspection must not run the recipe")
+""")
+    _, source, _, factory = _read_scenario_file(recipe)
+
+    def contract(*parameters):
+        return recipe_contract(factory, source, list(parameters), 4, tmp_path / "capture")
+
+    assert contract() == contract("producer=first") == contract("producer=second")
+    assert contract() != contract("scale=2")
+    assert contract() != contract("train_seed=11")
+
+
 def test_recipe_parameters_and_attempt_budget(tmp_path):
     recipe = tmp_path / "recipe.py"
     recipe.write_text("""

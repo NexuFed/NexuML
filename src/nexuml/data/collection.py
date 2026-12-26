@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
+from typing import get_type_hints
 
 import pandas as pd
 import yaml
@@ -20,6 +21,10 @@ import yaml
 from nexuml.core.scenario_loader import _bind_parameters
 
 COLLECTION_BACKENDS = frozenset({"lerobot", "lerobot_lance"})
+
+
+class CollectionProducer:
+    """Mark a recipe input with Annotated when each part records its own producer identity."""
 
 
 @dataclass(frozen=True)
@@ -88,9 +93,12 @@ def recipe_contract(
         or any(type(value) is not int or value < 0 for value in seeds)
     ):
         raise ValueError("Append recipe has invalid tasks or seed stream")
-    # Preserve all recipe inputs, not merely those known to the collection layer.
+    hints = get_type_hints(factory, include_extras=True)
     inputs = {
-        k: v for k, v in values.items() if k not in {"capture_dir", "episodes", "append_from"}
+        k: v
+        for k, v in values.items()
+        if k not in {"capture_dir", "episodes", "append_from"}
+        and (k in required or CollectionProducer not in getattr(hints.get(k), "__metadata__", ()))
     }
     try:
         inputs = json.loads(json.dumps(inputs))
