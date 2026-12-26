@@ -578,6 +578,9 @@ class SchedulerSpec(FactorySpec):
     factory: str = "torch.optim.lr_scheduler:ConstantLR"
     kwargs: dict[str, object] = Field(default_factory=lambda: dict(_DEFAULT_SCHEDULER_KWARGS))
     warmup: str | int | None = None
+    interval: Literal["epoch", "step"] = Field(
+        default="epoch", exclude_if=lambda value: value == "epoch"
+    )
 
     def resolve_warmup(self, max_epochs: int) -> int:
         """Resolve the warmup spec to an integer number of epochs.
@@ -646,6 +649,9 @@ class TrainingSpec(SpecModel):
     seed: int | None = None
     deterministic: bool = False
     batch_size: BatchSizeSpec = 64
+    accumulate_grad_batches: int = Field(
+        default=1, gt=0, strict=True, exclude_if=lambda value: value == 1
+    )
     lr: float = 1e-3
     accelerator: str = "auto"
     devices: str | int = "auto"

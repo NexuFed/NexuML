@@ -196,7 +196,7 @@ class NexuLightningModule(L.LightningModule):
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
         scheduler = self.pipeline.create_scheduler(optimizer)
-        return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
+        return [optimizer], [{"scheduler": scheduler, "interval": self.pipeline.scheduler_interval}]
 
     def on_fit_start(self):
         if self.scenario is not None:
@@ -989,6 +989,7 @@ class NexuSession:
         self._trainer = L.Trainer(
             max_epochs=max_epochs,
             max_steps=-1 if reinforcement else (tr.max_steps or -1),
+            accumulate_grad_batches=1 if reinforcement else tr.accumulate_grad_batches,
             deterministic=None if reinforcement else tr.deterministic,
             accelerator=resolved_accelerator,
             devices=resolved_devices,

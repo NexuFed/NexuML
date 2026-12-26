@@ -6,7 +6,7 @@ import importlib
 import inspect
 import math
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, cast
+from typing import TYPE_CHECKING, Any, Concatenate, Literal, ParamSpec, cast
 
 if TYPE_CHECKING:
     from lightning.pytorch.callbacks import Callback
@@ -149,9 +149,10 @@ def optimizer(
 
 
 def scheduler(
-    factory: Callable[Concatenate[Optimizer, P], LRScheduler],
-    *args: P.args,
-    **kwargs: P.kwargs,
+    factory: Callable[..., LRScheduler],
+    *args: object,
+    interval: Literal["epoch", "step"] = "epoch",
+    **kwargs: object,
 ) -> SchedulerSpec:
     """Configure a scheduler factory; its optimizer is supplied at runtime.
 
@@ -160,7 +161,10 @@ def scheduler(
     """
     from nexuml.core.types import SchedulerSpec
 
-    return SchedulerSpec.from_factory(factory, *args, **kwargs)
+    return SchedulerSpec(
+        **cast(Any, factory_values(factory, args, kwargs, label="SchedulerSpec")),
+        interval=interval,
+    )
 
 
 def strategy(factory: Callable[P, Strategy], *args: P.args, **kwargs: P.kwargs) -> StrategySpec:

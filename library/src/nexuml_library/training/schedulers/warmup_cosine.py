@@ -16,6 +16,8 @@ class WarmupCosineLR(torch.optim.lr_scheduler.LRScheduler):
             ``min_lr`` to ``base_lr``. Use ``0`` to disable warmup.
         max_epochs: Total scheduler horizon. At ``epoch == max_epochs`` the LR is
             ``min_lr``.
+        warmup_steps: Warmup optimizer updates, instead of ``warmup_epochs``.
+        max_steps: Total optimizer-update horizon, instead of ``max_epochs``.
         min_lr: Absolute minimum learning rate, not a multiplier.
         last_epoch: Last scheduler epoch, forwarded to PyTorch's scheduler base.
     """
@@ -23,19 +25,38 @@ class WarmupCosineLR(torch.optim.lr_scheduler.LRScheduler):
     def __init__(
         self,
         optimizer: torch.optim.Optimizer,
-        warmup_epochs: int,
-        max_epochs: int,
-        min_lr: float,
+        warmup_epochs: int | None = None,
+        max_epochs: int | None = None,
+        min_lr: float | None = None,
         last_epoch: int = -1,
+        *,
+        warmup_steps: int | None = None,
+        max_steps: int | None = None,
     ) -> None:
+        if min_lr is None:
+            raise ValueError("min_lr is required")
+        epochs = warmup_epochs is not None or max_epochs is not None
+        steps = warmup_steps is not None or max_steps is not None
+        if epochs == steps:
+            raise ValueError("Provide either epoch or step horizons, not both")
+        if steps:
+            if warmup_steps is None or max_steps is None:
+                raise ValueError("Both warmup_steps and max_steps are required")
+            warmup_epochs, max_epochs = warmup_steps, max_steps
+        elif warmup_epochs is None or max_epochs is None:
+            raise ValueError("Both warmup_epochs and max_epochs are required")
+        unit = "steps" if steps else "epochs"
+        self._nexuml_scheduler_interval = "step" if steps else "epoch"
+        if type(warmup_epochs) is not int or type(max_epochs) is not int:
+            raise ValueError(f"warmup_{unit} and max_{unit} must be integers")
         if max_epochs <= 0:
-            raise ValueError("max_epochs must be greater than 0")
+            raise ValueError(f"max_{unit} must be greater than 0")
         if warmup_epochs < 0:
-            raise ValueError("warmup_epochs must be greater than or equal to 0")
+            raise ValueError(f"warmup_{unit} must be greater than or equal to 0")
         if warmup_epochs >= max_epochs:
-            raise ValueError("warmup_epochs must be less than max_epochs")
-        if min_lr < 0:
-            raise ValueError("min_lr must be greater than or equal to 0")
+            raise ValueError(f"warmup_{unit} must be less than max_{unit}")
+        if not math.isfinite(min_lr) or min_lr < 0:
+            raise ValueError("min_lr must be finite and greater than or equal to 0")
 
         base_lrs = [group["lr"] for group in optimizer.param_groups]
         too_low = [base_lr for base_lr in base_lrs if min_lr > base_lr]
