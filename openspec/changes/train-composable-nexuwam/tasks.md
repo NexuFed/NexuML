@@ -61,7 +61,7 @@ Use [D9](../archive/2026-12-22-add-episodic-physical-ai-learning-workflows/desig
 
 Use the frozen development protocol from §7.1 and the same recordings. Schedule after the primary jobs launch, alongside other remaining work when resources permit. Nothing in §§1–8 depends on this experiment. Keep unsupported steps open and report their blockers.
 
-- [ ] 9.1 Verify the native LaWAM checkpoint, processor assets and installed support. Load the complete policy through the private scenario. Audit tensor coverage and SO-101 mappings, test physical round trips, reject inherited Franka defaults and measure peak memory on a real batch.
+- [x] 9.1 Verify the native LaWAM checkpoint, processor assets and installed support. Load the complete policy through the private scenario. Audit tensor coverage and SO-101 mappings, test physical round trips, reject inherited Franka defaults and measure peak memory on a real batch.
 - [ ] 9.2 Match an upstream training update on the same batch and noise. Run bounded fine-tuning, verify changes in pretrained world decoder and flow-head tensors and unchanged frozen weights, resume through a new update and compare standalone actions after reload.
 - [ ] 9.3 Compare the unadapted and adapted exports on the same live paired layouts as SmolVLA and NexuWAM. Report per-goal counts, prompt controls, failure stages, exposure, compute, latency and available predictive evidence. Keep the experiment private and separate from reserved qualification.
 
