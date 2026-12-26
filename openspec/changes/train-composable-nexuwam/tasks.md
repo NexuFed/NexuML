@@ -70,5 +70,5 @@ Use the frozen development protocol from §7.1 and the same recordings. Schedule
 Prepare independently. Run on spare resources after §7.2 launches. Preserve
 [expansion §§1.5–1.6](../expand-robotics-models-and-embodiments/tasks.md) for full qualification.
 
-- [ ] 10.1 Audit both Edge sources and installed support. Verify checkpoint coverage, action initialization, native processors, physical and temporal compatibility, masks and real-batch memory.
+- [x] 10.1 Audit both Edge sources and installed support. Verify checkpoint coverage, action initialization, native processors, physical and temporal compatibility, masks and real-batch memory.
 - [ ] 10.2 Fine-tune with native video and action objectives, verify gradients and intended weight changes, reload and compare decoded actions and live paired development outcomes against the unadapted control. Report exposure, compute, latency and supported predictions separately.
