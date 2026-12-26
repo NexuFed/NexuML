@@ -135,6 +135,7 @@ def test_generated_start_and_ancestor_cannot_reuse_test_seed(tmp_path, contract,
         ([("p0", "train", "purple")], "arm", "Duplicate parent family"),
         ([("held", "train", "purple")], "arm", "Duplicate parent family"),
         ([("p1", "train", "yellow")] * 2, "arm", "Duplicate parent/task"),
+        ([("p1", "train", "green")], "arm", "undeclared task"),
         ([("p1", "test", "yellow")], "arm", "only training"),
         ([("p1", "train", "yellow")], "other", "incompatible"),
     ],
@@ -149,6 +150,14 @@ def test_rejected_part_leaves_parent_readable(tmp_path, contract, rows, robot, m
         with pytest.raises(ValueError, match=match):
             publish_append(root, parent, manifest, part, 1)
     assert resolve_collection(root).version == first
+
+
+def test_initial_collection_rejects_undeclared_task(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "green")])
+    with pytest.raises(ValueError, match="undeclared task"):
+        initialize_collection(root, contract, 5)
+    assert not (root / ".collection/current").exists()
 
 
 def test_guard_rejects_legacy_changed_contract_and_overlap(tmp_path, contract):
@@ -194,7 +203,12 @@ def scenario(*, capture_dir: str, episodes: int, tasks: tuple[str, ...] = ("a",)
 def test_recipe_parameters_and_attempt_budget(tmp_path):
     recipe = tmp_path / "recipe.py"
     recipe.write_text("""
-def scenario(*, capture_dir: str, episodes: int, tasks: tuple[str, ...] = ("a",),
+from typing import Annotated
+from nexuml.data.collection import CollectionTaskLabels
+
+labels = CollectionTaskLabels({"a": "pick", "b": "place", "c": "push"})
+
+def scenario(*, capture_dir: str, episodes: int, tasks: Annotated[tuple[str, ...], labels] = ("a",),
              train_seed: int = 10, test_seed: int = 20, test_episodes: int = 2,
              append_from: int = 0):
     raise AssertionError("inspection must not run the recipe")
@@ -203,6 +217,18 @@ def scenario(*, capture_dir: str, episodes: int, tasks: tuple[str, ...] = ("a",)
     contract = recipe_contract(factory, source, ['tasks=["a","b"]'], 4, tmp_path / "capture")
     assert contract is not None
     assert contract["inputs"]["tasks"] == ["a", "b"]
+    assert contract["task_labels"] == ["pick", "place"]
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "pick")])
+    first = initialize_collection(root, contract, 4)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("p1", "train", "push")])
+        with pytest.raises(ValueError, match="undeclared task"):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == first
+    with pytest.raises(ValueError, match="distinct recorded labels"):
+        recipe_contract(factory, source, ['tasks=["unknown"]'], 4, tmp_path / "capture")
     with pytest.raises(ValueError, match="controlled"):
         recipe_contract(factory, source, ["append_from=2"], 4, tmp_path / "capture")
 
@@ -372,7 +398,7 @@ def collect_cli(monkeypatch):
 
     def write(_module, output, *, backend):
         calls.append(output)
-        _write_part(output, [(f"p{len(calls)}", "train", "task")])
+        _write_part(output, [(f"p{len(calls)}", "train", "a")])
         return output
 
     monkeypatch.setattr(export, "get_export_backend", lambda _: writer)
@@ -464,7 +490,7 @@ def test_fresh_collection_failure_preserves_raw(tmp_path, collect_cli, monkeypat
 
     def write(_module, stage, *, backend):
         assert stage != root and not root.exists()
-        _write_part(stage, [("p0", "train", "task")])
+        _write_part(stage, [("p0", "train", "a")])
         if failure == "conversion":
             raise RuntimeError("converter failed")
         if failure == "interrupt":

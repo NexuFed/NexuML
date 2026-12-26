@@ -28,6 +28,13 @@ class CollectionProducer:
 
 
 @dataclass(frozen=True)
+class CollectionTaskLabels:
+    """Map recipe task names to the instruction text stored in each episode."""
+
+    labels: dict[str, str]
+
+
+@dataclass(frozen=True)
 class CollectionPart:
     """One independently readable part, with episode IDs local to that part."""
 
@@ -104,7 +111,16 @@ def recipe_contract(
         inputs = json.loads(json.dumps(inputs))
     except (TypeError, ValueError) as error:
         raise ValueError("Append recipe inputs must be JSON serializable") from error
-    return {"recipe_sha256": hashlib.sha256(source.encode()).hexdigest(), "inputs": inputs}
+    contract = {"recipe_sha256": hashlib.sha256(source.encode()).hexdigest(), "inputs": inputs}
+    for hint in getattr(hints.get("tasks"), "__metadata__", ()):
+        if isinstance(hint, CollectionTaskLabels):
+            labels = [hint.labels.get(task) for task in tasks]
+            if any(not isinstance(s, str) or not s.strip() for s in labels) or len(
+                set(labels)
+            ) != len(tasks):
+                raise ValueError("Selected tasks require distinct recorded labels")
+            contract["task_labels"] = labels
+    return contract
 
 
 def _validate_budget(contract: dict, attempts: int, episodes: int, *, fresh: bool) -> int:
@@ -226,7 +242,7 @@ def split_families(rows: pd.DataFrame, group: str) -> set[str]:
     return families
 
 
-def _part(root: Path) -> tuple[dict, dict, set[str]]:
+def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
     config = yaml.safe_load(_safe_path(root, "config.yaml").read_text())
     if config.get("backend") not in COLLECTION_BACKENDS:
         raise ValueError("Collection requires finalized LeRobot parts")
@@ -293,6 +309,7 @@ def _part(root: Path) -> tuple[dict, dict, set[str]]:
 
     # Export sidecars retain source IDs; join by the finalized episode's frame range.
     seen: set[tuple[str, str, str]] = set()
+    allowed = contract.get("task_labels", contract["inputs"]["tasks"])
     cursor = 0
     for episode, start, stop, tasks in native[fields].itertuples(index=False, name=None):
         if start != cursor or not start < stop <= len(rows):
@@ -305,6 +322,8 @@ def _part(root: Path) -> tuple[dict, dict, set[str]]:
         family, split, task = row.iloc[:3]
         if split != declared[episode] or tasks is None or list(tasks) != [task]:
             raise ValueError(f"Episode {episode} split or task differs from native metadata")
+        if task not in allowed:
+            raise ValueError(f"Episode {episode} has undeclared task {task!r}")
         # Distinct generated starts can legitimately share one training parent.
         selection = (str(family), str(row.get("seed", "")), task)
         if selection in seen:
@@ -475,7 +494,7 @@ def initialize_collection(root: Path, contract: dict, episodes: int) -> str:
         if _safe_path(root, ".collection", "current").exists():
             raise FileExistsError("Collection already initialized")
         _sync_part(root, initial=True)
-        splits, _, _ = _part(root)
+        splits, _, _ = _part(root, contract)
         part = {"path": ".", "digest": _digest(root, initial=True), "split_episodes": splits}
         return _publish(root, contract, count, [part])
 
@@ -570,12 +589,14 @@ def publish_append(root: Path, parent: str, manifest: dict, part: Path, episodes
     if any(entry["path"] == name for entry in current["parts"]):
         raise ValueError("Cannot append an existing collection part")
     _sync_part(_part_root(root, name, initial=False))
-    splits, temporal, families = _part(part)
+    splits, temporal, families = _part(part, current["contract"])
     if set(splits) != {"train"}:
         raise ValueError("Appended collection parts must contain only training episodes")
     added = {"path": name, "digest": _digest(part, initial=False), "split_episodes": splits}
     for entry, part_root in _verified_roots(root, current):
-        previous_splits, previous_temporal, previous_families = _part(part_root)
+        previous_splits, previous_temporal, previous_families = _part(
+            part_root, current["contract"]
+        )
         if previous_splits != entry["split_episodes"]:
             raise ValueError(
                 f"Collection part membership differs from parent manifest: {part_root}"

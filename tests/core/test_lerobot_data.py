@@ -1155,7 +1155,12 @@ class TestLocalLeRobot:
 
         contract = {
             "recipe_sha256": "test",
-            "inputs": {"tasks": ["test"], "train_seed": 1, "test_seed": 100, "test_episodes": 1},
+            "inputs": {
+                "tasks": ["test-task-0", "test-task-1", "test-task-2"],
+                "train_seed": 1,
+                "test_seed": 100,
+                "test_episodes": 1,
+            },
         }
         version = initialize_collection(output, contract, 3)
         snapshot = resolve_collection(output, version)
