@@ -31,9 +31,9 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 
 ## 5. Independent evaluation and operator path
 
-- [ ] 5.1 Exercise native two-prompt scoring with scripted positives, wrong-side and fixed-prompt controls. Test paired start identity, reset handling, failure stages and separate counts for attempted and applied disturbances.
-- [ ] 5.2 Build matched forecast evaluation on verified replay branches. Detect a copy-last model, shuffled actions, an action-blind predictor and mismatched restores. Prove a known correct fixture wins and that readouts never feed control.
-- [ ] 5.3 Prepare one thin private scenario and short command sequence per design §7. Verify scenario resolution, useful missing-asset errors, no hidden preparation and identical data selection for the action-only and joint variants.
+- [x] 5.1 Exercise native two-prompt scoring with scripted positives, wrong-side and fixed-prompt controls. Test paired start identity, reset handling, failure stages and separate counts for attempted and applied disturbances.
+- [x] 5.2 Build matched forecast evaluation on verified replay branches. Detect a copy-last model, shuffled actions, an action-blind predictor and mismatched restores. Prove a known correct fixture wins and that readouts never feed control.
+- [x] 5.3 Prepare one thin private scenario and short command sequence per design §7. Verify scenario resolution, useful missing-asset errors, no hidden preparation and identical data selection for the action-only and joint variants.
 
 ## 6. Installed integration and early local handoff
 
