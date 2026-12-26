@@ -50,7 +50,11 @@ def _collate_tensordict(batch):
 
 
 class _ResumableDataLoader(DataLoader):
-    """Recreate a seeded epoch and replay only the batches the trainer consumed."""
+    """Replay a seeded map-style, single-rank epoch with nonpersistent workers.
+
+    Exact continuation additionally requires checkpointing at an optimizer boundary
+    and deterministic dataset transforms driven by Python, NumPy or PyTorch RNGs.
+    """
 
     def __init__(self, *args, epoch, **kwargs):
         generator = torch.Generator()
