@@ -34,10 +34,7 @@ class CompiledPolicy(nn.Module):
         processor: nn.Module | None = None,
     ):
         super().__init__()
-        if processor is None and any(
-            field.sensor is not None and field.sensor.owner == "package"
-            for field in contract.observations.values()
-        ):
+        if processor is None and contract.package_processes_sensors:
             raise ValueError(
                 "Package-owned sensor processing requires an explicit policy processor"
             )

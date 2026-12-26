@@ -330,7 +330,10 @@ def _evaluate_episodes(
                         action = policy(observation, deterministic=spec.deterministic)
                     else:
                         action, state = policy.step(
-                            observation, state, deterministic=spec.deterministic, processed=True
+                            observation,
+                            state,
+                            deterministic=spec.deterministic,
+                            processed=policy.contract.package_processes_sensors,
                         )
                     transition = runtime.step(action)
                     reward = transition.reward

@@ -48,6 +48,22 @@ def test_rewardless_offline_task_reports_outcomes_without_inventing_returns(outc
     assert FakeEnvironment.instances[-1].closed
 
 
+def test_evaluation_advances_history_on_processed_observations(outcome_task):
+    scenario, policy = outcome_task
+    states = []
+
+    def step(observation, state, *, deterministic, processed):
+        assert not processed
+        states.append(state)
+        return policy(observation, deterministic=deterministic), state + 1
+
+    policy.action_chunk = object()
+    policy.initialize_state = lambda batch, device: 0
+    policy.step = step
+    evaluate_policy(policy, scenario)
+    assert states == [0, 1, 2, 0, 1, 2]
+
+
 def test_task_specific_errors_and_violation_events_are_not_rewards(outcome_task, monkeypatch):
     scenario, policy = outcome_task
     factory = FakeEnvironment.factory

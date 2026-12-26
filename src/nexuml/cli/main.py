@@ -1236,6 +1236,10 @@ def _evaluate_local(
                     raise ValueError(
                         "--run-dir requires an explicit or installed evaluation scenario."
                     )
+            elif is_policy and metadata.get("policy_handoff") is not None:
+                from nexuml.core.types import PolicyHandoffSpec
+
+                handoff = PolicyHandoffSpec.model_validate(metadata["policy_handoff"])
             if spectator_port is not None and not is_policy:
                 raise ValueError("--watch requires policy evaluation")
             scenario = config.to_scenario()
@@ -1321,8 +1325,8 @@ def _evaluate_local(
                 provenance["evaluation_scenario_file"] = str(scenario_file.resolve())
             if supplied is not None and supplied.scenario_parameters:
                 provenance["evaluation_scenario_parameters"] = supplied.scenario_parameters
-                if handoff is not None and handoff.training_tasks:
-                    task = supplied.scenario_parameters.get("task")
+                task = supplied.scenario_parameters.get("task")
+                if handoff is not None and handoff.training_tasks and task in handoff.tasks:
                     selected = task in handoff.training_tasks
                     provenance["task_selected_for_training"] = selected
                     console.print(f"  Task selected for training: {selected}", markup=False)

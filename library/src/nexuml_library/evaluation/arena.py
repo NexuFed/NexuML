@@ -63,7 +63,9 @@ class ArenaPolicy:
             )
         ):
             raise ValueError("Arena observation/action bindings do not match the policy semantics")
-        if bindings.processing != ("raw" if policy.processor is not None else "processed"):
+        # A policy can maintain history of already processed observations.
+        raw = policy.contract.package_processes_sensors
+        if bindings.processing != ("raw" if raw else "processed"):
             raise ValueError("Arena observation processing ownership does not match the policy")
         if contract.control_period_s is None:
             raise ValueError("Arena requires a declared control period")

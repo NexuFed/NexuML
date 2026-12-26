@@ -117,6 +117,26 @@ def test_exported_offline_policy_runs_real_cpu_cli_and_keeps_training_provenance
     assert (package / "resolved_config.yaml").read_bytes() == source_yaml
 
 
+@pytest.mark.parametrize("task,selected", [("first", True), ("second", False), ("other", None)])
+def test_explicit_evaluation_records_catalog_membership(
+    offline_source, native_logging, task, selected, tmp_path
+):
+    from nexuml.cli.main import _evaluate_local
+
+    offline_source.metadata["policy_handoff"] = {
+        "evaluation_file": "evaluation.py",
+        "evaluation_scenario": "uninstalled",
+        "tasks": ["first", "second"],
+        "training_tasks": ["first"],
+    }
+    supplied = offline_scenario()
+    supplied.scenario_parameters = {"task": task}
+    _evaluate_local(tmp_path, supplied=supplied, scenario_file=tmp_path / "evaluation.py")
+    artifacts = {name: text for _, text, name in native_logging.artifacts}
+    provenance = json.loads(artifacts["source_package.json"])
+    assert provenance.get("task_selected_for_training") is selected
+
+
 def test_offline_checkpoint_replay_does_not_open_training_data(
     tmp_path, monkeypatch, native_logging
 ):

@@ -218,7 +218,7 @@ def test_arena_bridge_resets_only_the_streams_requested_by_arena(sample):
     adapter = ArenaPolicy(
         cast(CompiledPolicy, Stateful()),
         contract.model_copy(update={"num_envs": 2}),
-        bindings.model_copy(update={"processing": "raw"}),
+        bindings,
         deterministic=False,
     )
     obs = {"policy": torch.zeros(2, 15)}
@@ -269,6 +269,8 @@ def test_arena_bridge_feeds_raw_sensor_history_and_resets_pending_actions(sample
         pipeline_spec, context=compile_context_from_interaction(contract), resolved_config=config
     )
     policy = CompiledPolicy.from_pipeline(pipeline, contract).eval()
+    with pytest.raises(ValueError, match="processing ownership"):
+        ArenaPolicy(policy, contract, bindings, deterministic=True)
     bridge = ArenaPolicy(
         policy,
         contract.model_copy(update={"num_envs": 2}),

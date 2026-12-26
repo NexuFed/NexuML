@@ -12,18 +12,18 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 - [x] 2.1 Extend the existing collection path with explicit append. Test fresh, repeated, interrupted, overlapping and concurrent publication, old-root reads and unchanged plain collection. Document the option in CLI help.
 - [x] 2.2 Resolve immutable parts through the existing reader. Test LeRobot and Lance parity, ID collisions, integrity failures and train-only statistics. Append between checkpoint and resume and match uninterrupted sampling and losses across an epoch.
 - [x] 2.3 Reuse or complete Hub ID and URL resolution. Exercise one real approved dataset, a cache-only reload, missing assets and incompatible action semantics without Isaac.
-- [ ] 2.4 Build aligned imitation, correction and dynamics views. Test per-offset masks at interventions, padding, time gaps, termination, truncation and branch boundaries. Reject deliberate split leaks and verify realized source weights.
+- [x] 2.4 Build aligned imitation, correction and dynamics views. Test per-offset masks at interventions, padding, time gaps, termination, truncation and branch boundaries. Reject deliberate split leaks and verify realized source weights.
 
 ## 3. Simulation and teachers
 
 - [x] 3.1 Reuse or recover the private paired-tray condition and ordinary IK collection. Verify synchronized live cameras, executed targets, stable release, wrong-tray and held-object negatives, counterbalanced sides and replay from finalized recordings.
-- [ ] 3.2 Connect native AutoData to verified task-space seeds. Replay a legacy Mimic input, reject invalid annotations, verify a small generated batch in Isaac and report failures, path diversity and lineage.
-- [ ] 3.3 Add one repeatable DAgger iteration through existing rollout and correction paths. Verify expert labels on visited states, real takeovers, returns to policy and separate failure retention on multiple training layouts.
+- [x] 3.2 Connect native AutoData to verified task-space seeds. Replay a legacy Mimic input, reject invalid annotations, verify a small generated batch in Isaac and report failures, path diversity and lineage.
+- [x] 3.3 Add one repeatable DAgger iteration through existing rollout and correction paths. Verify expert labels on visited states, real takeovers, returns to policy and separate failure retention on multiple training layouts.
 - [ ] 3.4 Compose privileged BC warm start and bounded PPO refinement with existing learners. Test actor initialization, controller parity, role isolation and rejection of an unqualified teacher before scaling.
 
 ## 4. Private NexuWAM layers and training
 
-- [ ] 4.1 Connect a real pretrained multimodal encoder and projection. Verify weight identity, text and camera sensitivity, masks and frozen gradients. Repeat with the smaller second backbone and reject incompatible warm starts.
+- [x] 4.1 Connect a real pretrained multimodal encoder and projection. Verify weight identity, text and camera sensitivity, masks and frozen gradients. Repeat with the smaller second backbone and reject incompatible warm starts.
 - [ ] 4.2 Implement causal history and action-conditioned latent prediction. Test temporal alignment, detached targets, changed candidate actions, absent labels and leakage by perturbing future inputs under fixed noise.
 - [ ] 4.3 Compose the shared flow transformer, embodiment encoders, residual expert and decoder. Verify finite gradients, tiny-batch overfit, physical round trips, action chunks, stride and independent resets. Keep command tracking language-independent.
 - [ ] 4.4 Wire dynamics, action-only, joint and corrective fits using existing phases. Verify loss totals against a manual uneven-batch reference, zero-label behavior, shared gradients, selective freezing, warm starts and deterministic mid-epoch resume.

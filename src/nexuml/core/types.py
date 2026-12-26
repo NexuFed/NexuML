@@ -430,6 +430,14 @@ class InteractionContract(SpecModel):
     )
     team_reward: bool = Field(default=False, exclude_if=lambda value: not value)
 
+    @property
+    def package_processes_sensors(self) -> bool:
+        """Whether the policy accepts raw readings for any observation."""
+        return any(
+            field.sensor is not None and field.sensor.owner == "package"
+            for field in self.observations.values()
+        )
+
     @model_validator(mode="after")
     def validate_keys(self) -> Self:
         if self.groups:
