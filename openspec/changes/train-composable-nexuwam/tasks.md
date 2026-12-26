@@ -56,3 +56,11 @@ Use [D9](../archive/2026-12-22-add-episodic-physical-ai-learning-workflows/desig
 - [ ] 8.1 Confirm placement per tray for training seeds 17, 42 and 73 on 50 distinct starts per independent suite. Require ≥35/50 on both nominal panels and ≥30/50 per perturbation, and positive paired language evidence against fixed prompts. Use teacher floors 45/50 and 40/50. Report failure records, Wilson intervals and paired bootstrap by parent.
 - [ ] 8.2 Verify useful forecasts under D9 at 350 and 400 ms on distinct matched futures. Require lower RGB error per camera and object displacement error than persistence and both action controls with positive lower 95% paired bounds. Report actual offsets and readout validity.
 - [ ] 8.3 Have a second operator reproduce the qualified example from a clean install. Retain the minimal working configuration and verified commands only. Record exact package, data and checkpoint digests, compute, scores and remaining limitations privately. Check references before cleaning disposable campaign outputs.
+
+## 9. Late independent pretrained WAM comparison
+
+Use the frozen development protocol from §7.1 and the same recordings. Schedule after the primary jobs launch, alongside other remaining work when resources permit. Nothing in §§1–8 depends on this experiment. Keep unsupported steps open and report their blockers.
+
+- [ ] 9.1 Verify the native LaWAM checkpoint, processor assets and installed support. Load the complete policy through the private scenario. Audit tensor coverage and SO-101 mappings, test physical round trips, reject inherited Franka defaults and measure peak memory on a real batch.
+- [ ] 9.2 Match an upstream training update on the same batch and noise. Run bounded fine-tuning, verify changes in pretrained world decoder and flow-head tensors and unchanged frozen weights, resume through a new update and compare standalone actions after reload.
+- [ ] 9.3 Compare the unadapted and adapted exports on the same live paired layouts as SmolVLA and NexuWAM. Report per-goal counts, prompt controls, failure stages, exposure, compute, latency and available predictive evidence. Keep the experiment private and separate from reserved qualification.

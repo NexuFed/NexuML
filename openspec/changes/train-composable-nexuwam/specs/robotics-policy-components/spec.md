@@ -37,3 +37,16 @@ A local policy SHALL expose disjoint, inspectable shared and embodiment-specific
 - **WHEN** a selection includes an incompatible expert, reordered joints, conflicting tied weights, missing tensors or a semantically different encoder of matching width
 - **THEN** loading fails before any partial mutation
 - **AND** same-contract weight transfer succeeds without exporting recordings, optimizer state, sampler state, site calibration or credentials
+
+### Requirement: Fine-tune a pretrained world-action policy
+A separate private scenario SHALL support native adaptation of a checkpoint containing both learned world dynamics and an action policy. It SHALL preserve the upstream training objective and report exactly which pretrained, newly initialized and frozen components participate.
+
+#### Scenario: Verify real adaptation
+- **WHEN** a pretrained world-action policy is fine-tuned on the paired simulation recordings
+- **THEN** the run verifies loading the pretrained dynamics and action parameters, demonstrates finite gradients and changed weights in both groups, and confirms frozen parameters remain unchanged
+- **AND** a fresh action head, a frozen feature extractor, a dry run or a backbone-only checkpoint cannot satisfy this comparison
+
+#### Scenario: Score the adapted policy
+- **WHEN** the fit resumes, exports and runs independently on matching development starts
+- **THEN** the reloaded actor preserves the trained weights, native processors, task text and physical command semantics, and reports performance against its pre-fit control
+- **AND** missing forecast interfaces are recorded explicitly and cannot establish action-conditioned forecast quality
