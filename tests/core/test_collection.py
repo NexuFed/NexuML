@@ -1,0 +1,458 @@
+"""CPU tests for immutable collection publication."""
+
+import hashlib
+import json
+import multiprocessing
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+import nexuml.data.collection as collection
+from nexuml.core.scenario_loader import _read_scenario_file
+from nexuml.data.collection import (
+    append_plan,
+    initialize_collection,
+    publish_append,
+    recipe_contract,
+    resolve_collection,
+    writer_guard,
+)
+
+
+def _write_part(root, rows, *, robot="arm"):
+    root.mkdir(parents=True, exist_ok=True)
+    splits = {}
+    frames = []
+    episodes = []
+    for episode, (parent, split, task) in enumerate(rows):
+        splits.setdefault(split, []).append(episode)
+        start = len(frames)
+        frames.extend((i, "demo_0", parent, split, task) for i in range(start, start + 2))
+        episodes.append((episode, start, len(frames), [task]))
+    (root / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "backend": "lerobot",
+                "extra": {
+                    "split_episodes": splits,
+                    "temporal": {"split_group_key": "parent", "embodiment_id": robot},
+                },
+            }
+        )
+    )
+    (root / "meta/episodes/chunk-000").mkdir(parents=True)
+    (root / "meta/info.json").write_text(
+        json.dumps(
+            {
+                "codebase_version": "v3.0",
+                "total_episodes": len(episodes),
+                "total_frames": len(frames),
+                "splits": {split: f"{ids[0]}:{ids[-1] + 1}" for split, ids in splits.items()},
+            }
+        )
+    )
+    pd.DataFrame(
+        episodes, columns=["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]
+    ).to_parquet(root / "meta/episodes/chunk-000/file-000.parquet", index=False)
+    pd.DataFrame(frames, columns=["export_index", "episode", "parent", "split", "task"]).to_parquet(
+        root / "metadata.parquet", index=False
+    )
+    (root / "frames").write_bytes(b"frames")
+
+
+@pytest.fixture
+def contract():
+    return {
+        "recipe_sha256": "recipe",
+        "inputs": {
+            "tasks": ["yellow", "purple"],
+            "train_seed": 10,
+            "test_seed": 30,
+            "test_episodes": 2,
+        },
+    }
+
+
+def _append(root, contract, group):
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 2)
+        _write_part(part, [(group, "train", "yellow"), (group, "train", "purple")])
+        return publish_append(root, parent, manifest, part, 2)
+
+
+def test_snapshot_append_pins_membership_and_integrity(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow"), ("held", "test", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    second = _append(root, contract, "p1")
+    old = resolve_collection(root, first)
+    current = resolve_collection(root)
+    assert current.version == second and len(current.parts) == 2
+    assert old.version == first and len(old.parts) == 1
+    assert current.parts[0].root == root
+    assert current.parts[0].split_episodes == {"test": (1,), "train": (0,)}
+    assert current.parts[1].split_episodes == {"train": (0, 1)}
+    (current.parts[1].root / "frames").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="integrity"):
+        resolve_collection(root)
+    assert resolve_collection(root, first) == old
+
+
+@pytest.mark.parametrize(
+    "rows,robot,match",
+    [
+        ([("p0", "train", "yellow")], "arm", "Duplicate"),
+        ([("p0", "train", "purple")], "arm", "Duplicate parent family"),
+        ([("held", "train", "purple")], "arm", "Duplicate parent family"),
+        ([("p1", "train", "yellow")] * 2, "arm", "Duplicate parent/task"),
+        ([("p1", "test", "yellow")], "arm", "only training"),
+        ([("p1", "train", "yellow")], "other", "incompatible"),
+    ],
+)
+def test_rejected_part_leaves_parent_readable(tmp_path, contract, rows, robot, match):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow"), ("held", "test", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, rows, robot=robot)
+        with pytest.raises(ValueError, match=match):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == first
+
+
+def test_guard_rejects_legacy_changed_contract_and_overlap(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    with writer_guard(root), pytest.raises(ValueError, match="legacy"):
+        append_plan(root, contract, 1)
+    first = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        changed = json.loads(json.dumps(contract))
+        changed["inputs"]["tasks"] = ["purple"]
+        with pytest.raises(ValueError, match="differ"):
+            append_plan(root, changed, 1)
+        with pytest.raises(ValueError, match="held-out"):
+            append_plan(root, contract, 18)
+    assert resolve_collection(root).version == first
+
+
+def test_recipe_parameters_and_attempt_budget(tmp_path):
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text("""
+def scenario(*, capture_dir: str, episodes: int, tasks: tuple[str, ...] = ("a",),
+             train_seed: int = 10, test_seed: int = 20, test_episodes: int = 2,
+             append_from: int = 0):
+    raise AssertionError("inspection must not run the recipe")
+""")
+    _, source, _, factory = _read_scenario_file(recipe)
+    contract = recipe_contract(factory, source, ['tasks=["a","b"]'], 4, tmp_path / "capture")
+    assert contract is not None
+    assert contract["inputs"]["tasks"] == ["a", "b"]
+    with pytest.raises(ValueError, match="controlled"):
+        recipe_contract(factory, source, ["append_from=2"], 4, tmp_path / "capture")
+
+
+@pytest.mark.parametrize(
+    "column,value,match",
+    [
+        ("parent", "other", "inconsistent"),
+        ("task", "purple", "inconsistent"),
+        ("split", "test", "inconsistent"),
+        ("export_index", 3, "frame membership"),
+    ],
+)
+def test_part_checks_every_frame(tmp_path, contract, column, value, match):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    path = root / "metadata.parquet"
+    rows = pd.read_parquet(path)
+    rows.loc[0, column] = value
+    rows.to_parquet(path, index=False)
+    with pytest.raises(ValueError, match=match):
+        initialize_collection(root, contract, 5)
+    assert not (root / ".collection/current").exists()
+
+
+@pytest.mark.parametrize("mismatch", ["IDs", "declared", "task", "split"])
+def test_part_checks_native_and_declared_membership(tmp_path, contract, mismatch):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow"), ("held", "test", "yellow")])
+    if mismatch == "IDs":
+        path = root / "meta/episodes/chunk-000/file-000.parquet"
+        rows = pd.read_parquet(path)
+        rows["episode_index"] = [0, 0]
+        rows.to_parquet(path, index=False)
+    elif mismatch == "declared":
+        path = root / "config.yaml"
+        config = yaml.safe_load(path.read_text())
+        config["extra"]["split_episodes"] = {"train": [0, 1]}
+        path.write_text(yaml.safe_dump(config))
+    else:
+        path = root / "metadata.parquet"
+        rows = pd.read_parquet(path)
+        rows.loc[:1, mismatch] = "test" if mismatch == "split" else "purple"
+        rows.to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="differs"):
+        initialize_collection(root, contract, 5)
+
+
+def test_append_rechecks_parent_after_sync_without_rewriting(tmp_path, contract, monkeypatch):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    second = _append(root, contract, "p1")
+    old_part = resolve_collection(root).parts[-1].root
+    original_sync = collection._sync_part
+    synced = []
+
+    def mutate_during_sync(path, **kwargs):
+        synced.append(path)
+        original_sync(path, **kwargs)
+        (old_part / "frames").write_bytes(b"rewritten")
+
+    monkeypatch.setattr(collection, "_sync_part", mutate_during_sync)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("p2", "train", "yellow")])
+        with pytest.raises(ValueError, match="integrity"):
+            publish_append(root, parent, manifest, part, 1)
+    assert synced == [part]
+    assert (root / ".collection/current").read_text().strip() == second
+    assert (root / ".collection/versions" / f"{second}.json").exists()
+    assert resolve_collection(root, first).version == first
+
+
+def test_append_disallows_rewritten_parent_manifest(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("p1", "train", "yellow")])
+        manifest["attempts"] += 1
+        with pytest.raises(RuntimeError, match="parent changed"):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == first
+
+
+def test_interrupt_before_current_update_keeps_old_snapshot(tmp_path, contract, monkeypatch):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    original_write = collection._atomic
+
+    def interrupt(path, data):
+        if path.name == "current":
+            raise KeyboardInterrupt
+        original_write(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(collection, "_atomic", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            _append(root, contract, "p1")
+    assert resolve_collection(root).version == first
+    recovered = _append(root, contract, "p1")
+    assert recovered != first
+    assert len(resolve_collection(root).parts) == 2
+
+
+@pytest.mark.parametrize("location", [".collection/current", ".collection/versions", "config.yaml"])
+def test_collection_refuses_symlink_to_external_path(tmp_path, contract, location):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    initialize_collection(root, contract, 5)
+    link = root / location
+    target = tmp_path / "external"
+    link.rename(target)
+    link.symlink_to(target, target_is_directory=target.is_dir())
+    with pytest.raises(ValueError, match="symlink"):
+        resolve_collection(root)
+
+
+def test_append_disallows_part_outside_tree(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    external = tmp_path / "external"
+    _write_part(external, [("p1", "train", "yellow")])
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        part.symlink_to(external, target_is_directory=True)
+        with pytest.raises(ValueError, match="symlink"):
+            publish_append(root, parent, manifest, part, 1)
+        with pytest.raises(ValueError, match="Invalid collection part path"):
+            publish_append(root, parent, manifest, root / ".." / "external", 1)
+    assert resolve_collection(root).version == first
+
+
+def _recipe(tmp_path, module_setup=""):
+    recipe = tmp_path / "recipe.py"
+    recipe.write_text(
+        f"""
+from pathlib import Path
+from nexuml.core.types import ScenarioSpec
+{module_setup}
+
+def scenario(*, capture_dir: Path, episodes: int, tasks: tuple[str, ...] = ("a",),
+             train_seed: int = 10, test_seed: int = 100, test_episodes: int = 2,
+             append_from: int = 0):
+    capture_dir.mkdir(parents=True)
+    (capture_dir / "attempts").write_text(f"{{append_from}}:{{episodes}}")
+    return ScenarioSpec(name="capture")
+"""
+    )
+    return recipe
+
+
+@pytest.fixture
+def collect_cli(monkeypatch):
+    import nexuml.cli.main as cli
+    import nexuml.data.creator as creator
+    import nexuml.data.export as export
+
+    calls = []
+    writer = SimpleNamespace(
+        requires_raw_episodes=True, stage_local_output=True, check_requirements=lambda: None
+    )
+
+    def write(_module, output, *, backend):
+        calls.append(output)
+        _write_part(output, [(f"p{len(calls)}", "train", "task")])
+        return output
+
+    monkeypatch.setattr(export, "get_export_backend", lambda _: writer)
+    monkeypatch.setattr(export, "export_data_module", write)
+    monkeypatch.setattr(creator.NexuDataCreator, "build", lambda *_: None)
+    return cli, calls
+
+
+def _collect(cli, recipe, root, episodes=5, backend="lerobot", append=False):
+    args = [
+        "collect",
+        "--scenario-file",
+        str(recipe),
+        "--output",
+        str(root),
+        "--episodes",
+        str(episodes),
+        "--backend",
+        backend,
+    ]
+    return CliRunner().invoke(cli.app, [*args, "--append"] if append else args)
+
+
+def test_collect_cli_passes_only_cumulative_attempts(tmp_path, collect_cli):
+    cli, calls = collect_cli
+    recipe = _recipe(tmp_path)
+    root = tmp_path / "data"
+    for append, episodes in [(False, 5), (True, 4), (True, 2)]:
+        result = _collect(cli, recipe, root, episodes, append=append)
+        assert result.exit_code == 0, result.output
+    snapshot = resolve_collection(root)
+    assert len(snapshot.parts) == 3
+    assert calls[0].parent == root.parent and calls[0] != root and not calls[0].exists()
+    raw = root.with_suffix(".recordings")
+    assert (raw / "attempts").read_text() == "0:5"
+    assert (raw / snapshot.parts[1].root.name / "attempts").read_text() == "3:4"
+    assert (raw / snapshot.parts[2].root.name / "attempts").read_text() == "7:2"
+
+
+def test_collect_uses_same_import_and_source_bytes(tmp_path, collect_cli):
+    cli, _ = collect_cli
+    recipe = _recipe(tmp_path, "Path(__file__).write_text(\"raise RuntimeError('edited')\")")
+    expected = hashlib.sha256(recipe.read_bytes()).hexdigest()
+    root = tmp_path / "data"
+    result = _collect(cli, recipe, root)
+    assert result.exit_code == 0, result.output
+    version = resolve_collection(root).version
+    manifest = json.loads((root / ".collection/versions" / f"{version}.json").read_text())
+    assert manifest["contract"]["recipe_sha256"] == expected
+    _recipe(tmp_path, "# valid but different source")
+    result = _collect(cli, recipe, root, append=True)
+    assert result.exit_code == 1 and "differ from parent" in " ".join(result.output.split())
+    assert resolve_collection(root).version == version
+
+
+@pytest.mark.parametrize("failure", ["budget", "filesystem", "backend", "rename"])
+def test_fresh_collection_preflight_runs_before_capture(
+    tmp_path, collect_cli, monkeypatch, failure
+):
+    cli, calls = collect_cli
+    recipe = _recipe(tmp_path)
+    root = tmp_path / "data"
+
+    def unsupported(*_):
+        raise ValueError(f"unverified {failure}")
+
+    if failure == "filesystem":
+        monkeypatch.setattr(collection, "_verify_filesystem", unsupported)
+    if failure == "rename":
+        monkeypatch.setattr(collection, "_rename_noreplace", unsupported)
+    result = _collect(
+        cli,
+        recipe,
+        root,
+        episodes=2 if failure == "budget" else 5,
+        backend="other" if failure == "backend" else "lerobot",
+    )
+    assert result.exit_code == 1, result.output
+    assert not calls and not root.exists() and not root.with_suffix(".recordings").exists()
+
+
+@pytest.mark.parametrize("failure", ["conversion", "interrupt", "conflict"])
+def test_fresh_collection_failure_preserves_raw(tmp_path, collect_cli, monkeypatch, failure):
+    import nexuml.data.export as export
+
+    cli, _ = collect_cli
+    recipe = _recipe(tmp_path)
+    root = tmp_path / "data"
+
+    def write(_module, stage, *, backend):
+        assert stage != root and not root.exists()
+        _write_part(stage, [("p0", "train", "task")])
+        if failure == "conversion":
+            raise RuntimeError("converter failed")
+        if failure == "interrupt":
+            raise KeyboardInterrupt
+        root.mkdir()  # Even an empty directory created by another writer cannot be replaced.
+        return stage
+
+    monkeypatch.setattr(export, "export_data_module", write)
+    result = _collect(cli, recipe, root)
+    assert result.exit_code == (130 if failure == "interrupt" else 1), result.output
+    assert "Raw recordings retained" in result.output
+    assert (root.with_suffix(".recordings") / "attempts").read_text() == "0:5"
+    assert not list(tmp_path.glob(".data.*"))
+    assert root.exists() == (failure == "conflict") and not list(root.glob("*"))
+
+
+def _concurrent_append(root, contract, group, queue):
+    try:
+        queue.put(("ok", _append(Path(root), contract, group)))
+    except Exception as error:
+        queue.put(("error", str(error)))
+
+
+def test_concurrent_append_keeps_both_writers(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow")])
+    initialize_collection(root, contract, 5)
+    ctx = multiprocessing.get_context("spawn")
+    queue = ctx.Queue()
+    processes = [
+        ctx.Process(target=_concurrent_append, args=(str(root), contract, f"p{i}", queue))
+        for i in (1, 2)
+    ]
+    for process in processes:
+        process.start()
+    results = [queue.get(timeout=30) for _ in processes]
+    for process in processes:
+        process.join(timeout=30)
+        assert process.exitcode == 0
+    assert all(status == "ok" for status, _ in results), results
+    assert len(resolve_collection(root).parts) == 3

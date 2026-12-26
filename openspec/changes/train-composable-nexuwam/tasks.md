@@ -9,14 +9,14 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 
 ## 2. Dataset publication and training views
 
-- [ ] 2.1 Extend the existing collection path with explicit append. Test fresh, repeated, interrupted, overlapping and concurrent publication, old-root reads and unchanged plain collection. Document the option in CLI help.
-- [ ] 2.2 Resolve immutable parts through the existing reader. Test LeRobot and Lance parity, ID collisions, integrity failures and train-only statistics. Append between checkpoint and resume and match uninterrupted sampling and losses across an epoch.
-- [ ] 2.3 Reuse or complete Hub ID and URL resolution. Exercise one real approved dataset, a cache-only reload, missing assets and incompatible action semantics without Isaac.
+- [x] 2.1 Extend the existing collection path with explicit append. Test fresh, repeated, interrupted, overlapping and concurrent publication, old-root reads and unchanged plain collection. Document the option in CLI help.
+- [x] 2.2 Resolve immutable parts through the existing reader. Test LeRobot and Lance parity, ID collisions, integrity failures and train-only statistics. Append between checkpoint and resume and match uninterrupted sampling and losses across an epoch.
+- [x] 2.3 Reuse or complete Hub ID and URL resolution. Exercise one real approved dataset, a cache-only reload, missing assets and incompatible action semantics without Isaac.
 - [ ] 2.4 Build aligned imitation, correction and dynamics views. Test per-offset masks at interventions, padding, time gaps, termination, truncation and branch boundaries. Reject deliberate split leaks and verify realized source weights.
 
 ## 3. Simulation and teachers
 
-- [ ] 3.1 Reuse or recover the private paired-tray condition and ordinary IK collection. Verify synchronized live cameras, executed targets, stable release, wrong-tray and held-object negatives, counterbalanced sides and replay from finalized recordings.
+- [x] 3.1 Reuse or recover the private paired-tray condition and ordinary IK collection. Verify synchronized live cameras, executed targets, stable release, wrong-tray and held-object negatives, counterbalanced sides and replay from finalized recordings.
 - [ ] 3.2 Connect native AutoData to verified task-space seeds. Replay a legacy Mimic input, reject invalid annotations, verify a small generated batch in Isaac and report failures, path diversity and lineage.
 - [ ] 3.3 Add one repeatable DAgger iteration through existing rollout and correction paths. Verify expert labels on visited states, real takeovers, returns to policy and separate failure retention on multiple training layouts.
 - [ ] 3.4 Compose privileged BC warm start and bounded PPO refinement with existing learners. Test actor initialization, controller parity, role isolation and rejection of an unqualified teacher before scaling.
@@ -44,7 +44,7 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 
 ## 7. Parallel development experiments
 
-- [ ] 7.1 Lock a development protocol, compute and storage caps, training and sampler seeds, matched panels, maximum updates, evaluation cadence and stop rules before fitting. Reuse an audited 200-episode paired cohort or regenerate equivalent coverage. Keep reserved starts and blue-to-purple untouched.
+- [x] 7.1 Lock a development protocol, compute and storage caps, training and sampler seeds, matched panels, maximum updates, evaluation cadence and stop rules before fitting. Reuse an audited 200-episode paired cohort or regenerate equivalent coverage. Keep reserved starts and blue-to-purple untouched.
 - [ ] 7.2 Launch native SmolVLA, action-only and joint runs independently on the same frozen cohort. Match valid imitation exposure and report total compute, learning curves, control period, stride, per-goal counts and paired differences. Run a second seed on the selected recipe.
 - [ ] 7.3 In parallel compare IK and generated diversity, ordinary versus policy-visited additions, and BC versus BC→PPO on matched starts. Record usable episodes, recovery and failures. Admit only qualified additional sources. Keep the primary cohort frozen and test additions as new snapshots.
 - [ ] 7.4 Evaluate predictions independently on held-out development branches and score live placements with canonical, swapped, fixed and paraphrased prompts. Measure regrasp, release and recovery separately. Select one immutable candidate only after reproducible improvement over prompt-blind control and at least 50% canonical success per goal on 40 paired development layouts for each of two training seeds. If missed, retain the best reproducible control and identify the first failing stage. Keep qualification open.

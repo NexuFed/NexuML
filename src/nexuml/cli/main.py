@@ -1497,6 +1497,9 @@ def collect_cmd(
     episodes: int = typer.Option(..., "--episodes", min=1, help="Attempt budget for the recipe."),
     backend: str = typer.Option("lerobot_lance", "--backend"),
     param: list[str] | None = typer.Option(None, "--param", help="Scenario input as NAME=VALUE."),
+    append: bool = typer.Option(
+        False, "--append", help="Append fresh training attempts to an opted-in local collection."
+    ),
 ):
     """Run the recipe with a new capture directory and publish a finalized dataset.
 
@@ -1505,13 +1508,32 @@ def collect_cmd(
         FileExistsError: If an output or its raw recordings already exist.
         typer.Exit: If recording or conversion fails.
     """
-    from nexuml.core.scenario_loader import load_scenario_file
+    from nexuml.core.scenario_loader import _load_scenario, _read_scenario_file
+    from nexuml.data.collection import (
+        COLLECTION_BACKENDS,
+        append_plan,
+        initialize_collection,
+        publish_append,
+        recipe_contract,
+        stage_collection,
+        writer_guard,
+    )
     from nexuml.data.creator import NexuDataCreator
     from nexuml.data.export import export_data_module, get_export_backend
 
     _configure_runtime_warnings()
-    output = output.expanduser().resolve()
+    output = output.expanduser().absolute()
+    output = output.parent.resolve() / output.name
     recordings = output.with_name(f"{output.name}.recordings")
+    parameters = list(param or ())
+
+    def capture(target: Path, *, offset: int | None = None) -> Path:
+        controls = [f"episodes={episodes}", f"capture_dir={recordings}"]
+        if offset is not None:
+            controls.append(f"append_from={offset}")
+        scenario = _load_scenario(*prepared, parameters=[*parameters, *controls]).scenario
+        return export_data_module(NexuDataCreator().build(scenario.data), target, backend=backend)
+
     try:
         try:
             writer = get_export_backend(backend)
@@ -1519,27 +1541,56 @@ def collect_cmd(
             raise ValueError(error.args[0]) from error
         if not writer.requires_raw_episodes or not writer.stage_local_output:
             raise ValueError(f"{backend!r} does not stage a raw-episode export")
-        if output.exists():
+        if output.is_symlink() or (not append and output.exists()):
             raise FileExistsError(f"Dataset already exists: {output}")
-        if recordings.exists():
+        if recordings.is_symlink() or (not append and recordings.exists()):
             raise FileExistsError(
                 f"Raw recordings already exist at {recordings}; choose a new --output "
                 "or convert the existing recordings with export-dataset."
             )
         writer.check_requirements()
-        scenario = load_scenario_file(
-            scenario_file,
-            parameters=[*(param or ()), f"episodes={episodes}", f"capture_dir={recordings}"],
-        ).scenario
-        result = export_data_module(NexuDataCreator().build(scenario.data), output, backend=backend)
-    except (OSError, ValueError, RuntimeError, TypeError, ImportError) as error:
-        console.print(f"Collection failed: {error}", markup=False)
+        prepared = _read_scenario_file(scenario_file)
+        _, source, _, factory = prepared
+        contract = recipe_contract(factory, source, parameters, episodes, recordings)
+        if contract is not None and backend not in COLLECTION_BACKENDS:
+            raise ValueError(f"{backend!r} does not support collection snapshots")
+        if append:
+            if contract is None:
+                raise ValueError("Recipe does not explicitly support append_from")
+            if not output.is_dir():
+                raise ValueError("Append requires an existing collection root")
+            with writer_guard(output):
+                parent, manifest, part = append_plan(output, contract, episodes)
+                recordings = recordings / part.name
+                if recordings.exists() or recordings.is_symlink():
+                    raise FileExistsError(f"Raw recordings already exist at {recordings}")
+                result = capture(part, offset=manifest["attempts"])
+                version = publish_append(output, parent, manifest, part, episodes)
+        elif contract is not None:
+            with stage_collection(output, contract, episodes) as stage:
+                capture(stage)
+                version = initialize_collection(stage, contract, episodes)
+            result = output
+        else:
+            result, version = capture(output), None
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        ImportError,
+        SyntaxError,
+        KeyboardInterrupt,
+    ) as error:
+        console.print(f"Collection failed: {str(error) or type(error).__name__}", markup=False)
         if recordings.exists():
             console.print(f"Raw recordings retained: {recordings}", markup=False)
-        raise typer.Exit(1) from error
+        raise typer.Exit(130 if isinstance(error, KeyboardInterrupt) else 1) from error
     assert isinstance(result, Path)
     console.print(f"Raw recordings: {recordings}", markup=False)
     _print_episode_dataset(result)
+    if version is not None:
+        console.print(f"Collection: {output} (version {version})", markup=False)
 
 
 def _print_episode_dataset(result: Path) -> None:

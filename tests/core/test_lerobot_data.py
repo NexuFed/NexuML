@@ -205,6 +205,76 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
+def test_hub_cached_revision_is_pinned_and_restorable(tmp_path, monkeypatch, forbid_network):
+    import huggingface_hub
+
+    revision = "a" * 40
+    root = _write_dataset(tmp_path / "snapshots" / revision)
+    monkeypatch.setattr(
+        huggingface_hub, "hf_hub_download", lambda **kwargs: str(root / kwargs["filename"])
+    )
+    view = {"split_episodes": {"train": (0,)}}
+    source = LeRobotDataSource.from_hub("local/tiny", **view)
+    assert source == LeRobotDataSource.from_hub(
+        "https://huggingface.co/datasets/local/tiny", **view
+    )
+    assert source.hub_revision == revision
+    restored = restore_component(kind="data_source", value=lower_component(source))
+    assert restored.build().provenance["hub_revision"] == revision
+
+
+def test_hub_missing_file_requires_permission(tmp_path, monkeypatch, forbid_network):
+    import huggingface_hub
+
+    revision = "b" * 40
+    root = _write_dataset(tmp_path / "snapshots" / revision)
+    parquet = next((root / "data").glob("*/*.parquet"))
+    content = parquet.read_bytes()
+    parquet.unlink()
+    monkeypatch.setattr(
+        huggingface_hub, "hf_hub_download", lambda **kwargs: str(root / kwargs["filename"])
+    )
+
+    def fetch(**kwargs):
+        assert kwargs["revision"] == revision
+        assert kwargs["allow_patterns"] == [parquet.relative_to(root).as_posix()]
+        parquet.write_bytes(content)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fetch)
+    with pytest.raises(FileNotFoundError, match="--fetch-missing"):
+        LeRobotDataSource.from_hub("local/tiny", split_episodes={"train": (0,)})
+    source = LeRobotDataSource.from_hub(
+        "local/tiny", split_episodes={"train": (0,)}, fetch_missing=True
+    )
+    assert len(source.build()) == 3
+
+
+def test_collection_stats_use_only_train_and_validate_part_digest(
+    local_dataset, forbid_network, monkeypatch
+):
+    from nexuml.data.collection import _digest
+    from nexuml_library.data.lerobot import collection_train_stats
+
+    digest = _digest(local_dataset, initial=True)
+    sources = [
+        _source(local_dataset, split_episodes={"train": (0,), "test": (2,)}, content_sha256=digest),
+        _source(local_dataset, split_episodes={"train": (1,)}, content_sha256=digest),
+    ]
+    with monkeypatch.context() as patch:
+        patch.setattr(LeRobotDataSource, "build", lambda self: pytest.fail("opened frames"))
+        stats = collection_train_stats(sources)
+    np.testing.assert_allclose(stats["observation.state"]["mean"], [0.5, 1.0])
+    with pytest.raises(ValueError, match="Overlapping"):
+        collection_train_stats([*sources, sources[0]])
+    with pytest.raises(ValueError, match="pinned"):
+        collection_train_stats([sources[0].model_copy(update={"content_sha256": None})])
+    (local_dataset / "extra").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="integrity"):
+        collection_train_stats(sources)
+    with pytest.raises(ValueError, match="integrity"):
+        sources[0].build()
+
+
 def test_observation_only_video_preserves_temporal_masks(tmp_path, forbid_network):
     root = _write_dataset(tmp_path / "video-only", video=True, actions=False)
     key = "observation.images.wrist"
@@ -1030,6 +1100,15 @@ class TestLocalLeRobot:
                 patch.setattr(queue.Queue, "put", put_frame)
                 export_data_module(module, output, backend=backend, splits=["train", "val"])
             assert stalled
+        from nexuml.data.collection import initialize_collection, resolve_collection
+
+        contract = {
+            "recipe_sha256": "test",
+            "inputs": {"tasks": ["test"], "train_seed": 1, "test_seed": 100, "test_episodes": 1},
+        }
+        version = initialize_collection(output, contract, 3)
+        snapshot = resolve_collection(output, version)
+        assert snapshot.parts[0].split_episodes == {"train": (0, 1), "val": (2,)}
         native = _source(
             output, input_keys=source.input_keys, split_episodes={"train": (0, 1), "val": (2,)}
         ).build()

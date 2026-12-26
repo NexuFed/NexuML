@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from importlib import import_module
 from pathlib import Path
@@ -41,6 +42,12 @@ class LeRobotDataSource(DataSourceDefinition):
 
     root: str = Field(min_length=1)
     repo_id: str = Field(min_length=1)
+    hub_revision: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{40}$", exclude_if=lambda value: value is None
+    )
+    content_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     split_episodes: dict[
         Literal["train", "val", "test"], tuple[Annotated[int, Field(strict=True, ge=0)], ...]
     ]
@@ -88,21 +95,162 @@ class LeRobotDataSource(DataSourceDefinition):
             )
         return self
 
+    @classmethod
+    def from_hub(
+        cls, dataset: str, *, revision: str | None = None, fetch_missing: bool = False, **view
+    ) -> Self:
+        """Resolve an explicitly selected Hub view to an immutable local revision.
+
+        Returns:
+            A source pinned to its cached commit.
+
+        Raises:
+            ValueError: If the input or selected view is invalid.
+            FileNotFoundError: If data is missing and fetching is not authorized.
+        """
+        from huggingface_hub import hf_hub_download, snapshot_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        from huggingface_hub.utils import validate_repo_id
+
+        repo_id = dataset.removeprefix("https://huggingface.co/datasets/")
+        if dataset != repo_id:
+            repo_id = repo_id.removesuffix("/")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo_id):
+            raise ValueError(
+                "Expected owner/repo or a canonical https://huggingface.co/datasets/ URL"
+            )
+        validate_repo_id(repo_id)
+        options = {"repo_id": repo_id, "repo_type": "dataset"}
+        view = cls(root="unresolved", **view, repo_id=repo_id).model_dump()
+        try:
+            info_path = hf_hub_download(
+                **options, filename="meta/info.json", revision=revision, local_files_only=True
+            )
+        except LocalEntryNotFoundError as error:
+            if not fetch_missing:
+                raise FileNotFoundError(_missing_hub_dataset(repo_id, revision, error)) from error
+            info_path = hf_hub_download(**options, filename="meta/info.json", revision=revision)
+        root = Path(info_path).absolute().parent.parent
+        source = cls.model_validate({**view, "root": str(root), "hub_revision": root.name})
+        pinned = {**options, "revision": source.hub_revision}
+        try:
+            metadata, _ = _read_metadata(source, root)
+        except FileNotFoundError as error:
+            if not fetch_missing:
+                raise FileNotFoundError(
+                    _missing_hub_dataset(repo_id, source.hub_revision, error)
+                ) from error
+            snapshot_download(**pinned, allow_patterns="meta/**")
+            metadata, _ = _read_metadata(source, root)
+        episodes = sorted({episode for rows in source.split_episodes.values() for episode in rows})
+        _check_episode_selection(metadata, episodes)
+        files = _frame_files(metadata, episodes)
+        missing = [file for file in files if not _has_content(root / file)]
+        if missing:
+            if not fetch_missing:
+                raise FileNotFoundError(
+                    _missing_hub_dataset(repo_id, source.hub_revision, ", ".join(map(str, missing)))
+                )
+            snapshot_download(**pinned, allow_patterns=[file.as_posix() for file in missing])
+            for file in files:
+                _require_file(root / file)
+        return source
+
     def build(self) -> _LeRobotDatasetRuntime:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
 
         Returns:
             A dataset with explicit episode splits and source metadata.
         """
+        self._verify_part()
         return _LeRobotDatasetRuntime(self)
+
+    def _verify_part(self) -> None:
+        if self.content_sha256 is not None:
+            from nexuml.data.collection import _digest
+
+            root = Path(self.root).expanduser()
+            initial = root.parent.parts[-2:] != (".collection", "parts")
+            if _digest(root, initial=initial) != self.content_sha256:
+                raise ValueError(f"Collection part integrity failure: {self.root}")
 
     def normalization(self, dataset: _LeRobotDatasetRuntime) -> dict[str, dict[str, np.ndarray]]:
         """Return statistics for fitting this source's training view."""
         return dataset.train_stats()
 
 
+def _missing_hub_dataset(repo_id: str, revision: str | None, detail: object) -> str:
+    return (
+        f"Incomplete LeRobot Hub input {repo_id}@{revision or 'main'}: {detail}. "
+        "Prepare with --fetch-missing or provide a complete local dataset."
+    )
+
+
+def _has_content(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
+def collection_train_stats(
+    sources: Iterable[LeRobotDataSource],
+) -> dict[str, dict[str, np.ndarray]]:
+    """Aggregate only selected training episodes across pinned collection parts.
+
+    Returns:
+        Per-feature training statistics, or an empty mapping.
+
+    Raises:
+        ValueError: If a part is unpinned, changed, or selected more than once.
+    """
+    from lerobot.datasets.compute_stats import aggregate_stats
+
+    stats = []
+    seen: set[tuple[str, int]] = set()
+    for source in sources:
+        if source.content_sha256 is None:
+            raise ValueError("Collection statistics require pinned parts")
+        root = Path(source.root).expanduser().resolve()
+        selected = source.split_episodes.get("train", ())
+        identities = {(source.content_sha256, episode) for episode in selected}
+        if seen & identities:
+            raise ValueError("Overlapping training episodes in collection parts")
+        seen.update(identities)
+        if not selected:
+            continue
+        if source.imitation_eligible_key is not None:
+            stats.append(source.build().train_stats())
+        else:
+            source._verify_part()
+            stats.append(_episode_stats(root, selected))
+    return aggregate_stats(stats) if stats else {}
+
+
+def _episode_stats(root: Path, selected: Iterable[int]) -> dict[str, dict[str, np.ndarray]]:
+    from lerobot.datasets.compute_stats import aggregate_stats
+    from lerobot.datasets.io_utils import load_nested_dataset
+
+    selected = sorted(selected)
+    records = load_nested_dataset(root / "meta/episodes", episodes=selected)
+    if sorted(records["episode_index"]) != selected:
+        raise ValueError(
+            "LeRobot normalization metadata does not match the selected training episodes"
+        )
+    episodes = []
+    for record in records:
+        stats: dict[str, dict[str, np.ndarray]] = {}
+        for name, value in record.items():
+            if name.startswith("stats/") and value is not None:
+                feature, statistic = name.removeprefix("stats/").rsplit("/", 1)
+                stats.setdefault(feature, {})[statistic] = np.asarray(value)
+        if not stats:
+            raise ValueError(
+                f"LeRobot training episode {record['episode_index']} has no normalization stats"
+            )
+        episodes.append(stats)
+    return aggregate_stats(episodes)
+
+
 def _require_file(path: Path) -> None:
-    if not path.is_file():
+    if not _has_content(path):
         raise FileNotFoundError(
             f"Missing local LeRobot file: {path}. Restore a complete finalized v3.0 "
             "dataset at root; this data source never downloads files."
@@ -153,6 +301,31 @@ def _local_info(root: Path, keys: tuple[str, ...]) -> dict[str, Any]:
     return info
 
 
+def _read_metadata(definition: LeRobotDataSource, root: Path):
+    from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
+
+    keys = definition.input_keys
+    if definition.action_key is not None:
+        keys = (*keys, definition.action_key)
+    info = _local_info(root, keys)
+    if definition.hub_revision is not None and info.get("storage_format") == "lance":
+        raise ValueError("LeRobot Hub inputs require the standard v3 parquet/video layout")
+    metadata = LeRobotDatasetMetadata(repo_id=definition.repo_id, root=root, token=False)
+    if metadata.episodes is None or metadata.tasks is None:
+        raise ValueError("LeRobot metadata must contain recorded episodes and tasks")
+    if definition.hub_revision is not None and len(metadata.episodes) != info["total_episodes"]:
+        raise FileNotFoundError(
+            f"Incomplete LeRobot episode metadata under {root / 'meta/episodes'}"
+        )
+    return metadata, info
+
+
+def _check_episode_selection(metadata, episodes: list[int]) -> None:
+    available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
+    if missing := sorted(set(episodes) - set(available)):
+        raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
+
+
 class _LeRobotDatasetRuntime(NexuDataset):
     def __init__(self, definition: LeRobotDataSource):
         root = Path(definition.root).expanduser().resolve()
@@ -160,15 +333,13 @@ class _LeRobotDatasetRuntime(NexuDataset):
         keys = definition.input_keys
         if definition.action_key is not None:
             keys = (*keys, definition.action_key)
-        self.info = _local_info(root, keys)
         delta_timestamps = {
             key: list(offsets) for key, offsets in definition.delta_timestamps.items()
         } or None
 
         from datasets import Value
-        from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
 
-        metadata = LeRobotDatasetMetadata(repo_id=definition.repo_id, root=root, token=False)
+        metadata, self.info = _read_metadata(definition, root)
         episode_records = metadata.episodes
         tasks = metadata.tasks
         if episode_records is None or tasks is None:
@@ -179,9 +350,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             for episode in episodes
         }
         episodes = sorted(self._episode_splits)
-        available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
-        if missing := sorted(set(episodes) - set(available)):
-            raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
+        _check_episode_selection(metadata, episodes)
         self.episode_metadata = {}
         for episode in episodes:
             if episode >= len(episode_records):
@@ -246,6 +415,10 @@ class _LeRobotDatasetRuntime(NexuDataset):
             "input_keys": definition.input_keys,
             "action_key": definition.action_key,
         }
+        if definition.hub_revision is not None:
+            self.provenance["hub_revision"] = definition.hub_revision
+        if definition.content_sha256 is not None:
+            self.provenance["content_sha256"] = definition.content_sha256
         self.input_keys = definition.input_keys
         self.action_key = definition.action_key
         self.window_keys = tuple(definition.delta_timestamps)
@@ -321,8 +494,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
         Raises:
             ValueError: If a selected training episode does not contain statistics.
         """
-        from lerobot.datasets.compute_stats import aggregate_stats, get_feature_stats
-        from lerobot.datasets.io_utils import load_nested_dataset
+        from lerobot.datasets.compute_stats import get_feature_stats
 
         selected = [episode for episode, split in self._episode_splits.items() if split == "train"]
         if episodes is not None:
@@ -334,24 +506,7 @@ class _LeRobotDatasetRuntime(NexuDataset):
             selected = sorted(requested)
         if not selected:
             return {}
-        records = load_nested_dataset(self._root / "meta/episodes", episodes=selected)
-        if sorted(records["episode_index"]) != sorted(selected):
-            raise ValueError(
-                "LeRobot normalization metadata does not match the selected training episodes"
-            )
-        episodes = []
-        for record in records:
-            stats: dict[str, dict[str, np.ndarray]] = {}
-            for name, value in record.items():
-                if name.startswith("stats/") and value is not None:
-                    feature, statistic = name.removeprefix("stats/").rsplit("/", 1)
-                    stats.setdefault(feature, {})[statistic] = np.asarray(value)
-            if not stats:
-                raise ValueError(
-                    f"LeRobot training episode {record['episode_index']} has no normalization stats"
-                )
-            episodes.append(stats)
-        result = aggregate_stats(episodes)
+        result = _episode_stats(self._root, selected)
         if self.eligible_frame_indices is not None:
             if not self.eligible_frame_indices.size:
                 raise ValueError("No imitation-eligible action labels in the training split")
@@ -462,6 +617,17 @@ def _attach_export_metadata(root: Path, meta: pd.DataFrame) -> TemporalDatasetSp
     )
 
 
+def _frame_files(metadata, episodes: list[int]) -> list[Path]:
+    return sorted(
+        {metadata.get_data_file_path(episode) for episode in episodes}
+        | {
+            metadata.get_video_file_path(episode, key)
+            for episode in episodes
+            for key in metadata.video_keys
+        }
+    )
+
+
 def _open_frame_reader(
     metadata,
     root: Path,
@@ -470,10 +636,8 @@ def _open_frame_reader(
 ):
     from lerobot.datasets.dataset_reader import DatasetReader
 
-    for episode in episodes:
-        _require_file(root / metadata.get_data_file_path(episode))
-        for key in metadata.video_keys:
-            _require_file(root / metadata.get_video_file_path(episode, key))
+    for file in _frame_files(metadata, episodes):
+        _require_file(root / file)
     reader = DatasetReader(
         meta=metadata,
         root=root,
@@ -537,4 +701,4 @@ def _open_lance(
     return dataset_type(root=root, episodes=episodes, delta_timestamps=delta_timestamps), meta
 
 
-__all__ = ["LeRobotDataSource"]
+__all__ = ["LeRobotDataSource", "collection_train_stats"]

@@ -215,24 +215,38 @@ def load_scenario_file(
 
     Returns:
         Loaded scenario file with metadata, search space, and tuning spec.
-
-    Raises:
-        FileNotFoundError: If *path* does not exist.
-        ValueError: If the file is not a ``.py`` file or lacks a callable ``scenario()``.
-        TypeError: If ``scenario()`` does not return a ``ScenarioSpec``.
     """
+    return _load_scenario(
+        *_read_scenario_file(path), parameters=parameters, fetch_missing=fetch_missing
+    )
+
+
+def _read_scenario_file(
+    path: str | Path,
+) -> tuple[Path, str, ModuleType, Callable[..., ScenarioSpec]]:
     module_path = Path(path).expanduser().resolve()
     if not module_path.exists():
         raise FileNotFoundError(f"Python file not found: {module_path}")
     if module_path.suffix != ".py":
         raise ValueError(f"Expected a .py file: {module_path}")
 
-    source = module_path.read_text(encoding="utf-8")
+    source = module_path.read_bytes().decode("utf-8")
     module = _load_python_module(module_path, source)
     scenario_fn = getattr(module, "scenario", None)
     if not callable(scenario_fn):
         raise ValueError(f"Scenario file must define callable scenario(): {module_path}")
+    return module_path, source, module, scenario_fn
 
+
+def _load_scenario(
+    module_path: Path,
+    source: str,
+    module: ModuleType,
+    scenario_fn: Callable[..., ScenarioSpec],
+    *,
+    parameters: Sequence[str],
+    fetch_missing: bool = False,
+) -> LoadedScenarioFile:
     if any(argument.partition("=")[0] == "fetch_missing" for argument in parameters):
         raise ValueError("Use --fetch-missing to request an approved resource download")
     if fetch_missing and "fetch_missing" not in inspect.signature(scenario_fn).parameters:
