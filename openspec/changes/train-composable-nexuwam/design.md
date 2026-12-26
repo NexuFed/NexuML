@@ -86,9 +86,9 @@ nexuml collect --scenario-file "$R/dataset.py" --output "$D" --episodes 8 --para
 nexuml collect --scenario-file "$R/dataset.py" --output "$D" --episodes 8 --param 'tasks=["red-to-yellow","red-to-purple"]' --append
 nexuml train --scenario-file "$R/nexuwam.py" --run-dir "$RUN" --param "data_path=$D" --fetch-missing
 nexuml train --resume "$RUN"
-nexuml export --checkpoint "$RUN/.experiment/checkpoints/last.ckpt" --output "$WORK/policy"
+nexuml export --checkpoint "$RUN/.experiments/checkpoints/last.ckpt" --output "$WORK/policy"
 nexuml play "$WORK/policy" --viewer viser --real-time --param task=red-to-yellow
-nexuml evaluate "$WORK/policy" --run-dir "$RUN" --param suite=development
+nexuml evaluate "$WORK/policy" --run-dir "$RUN" --device cuda:0 --param suite=development --param tasks=all
 ```
 
 Use the maintained task spellings if different. Set `WORK` to an empty campaign directory. Retain the current horizon 50 and stride 33 at 20 Hz as a comparison point, with both chosen by the scenario. Verify actual queue timing before any stride comparison. Eight attempts per task are a smoke example only. Test resume after interrupting a checkpointed run. Verify the final commands from a clean install, including a separate full-fit budget and one evaluation invocation covering both goals. No shell helper, hand conversion or required MLflow server.

@@ -19,15 +19,15 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 - [x] 3.1 Reuse or recover the private paired-tray condition and ordinary IK collection. Verify synchronized live cameras, executed targets, stable release, wrong-tray and held-object negatives, counterbalanced sides and replay from finalized recordings.
 - [x] 3.2 Connect native AutoData to verified task-space seeds. Replay a legacy Mimic input, reject invalid annotations, verify a small generated batch in Isaac and report failures, path diversity and lineage.
 - [x] 3.3 Add one repeatable DAgger iteration through existing rollout and correction paths. Verify expert labels on visited states, real takeovers, returns to policy and separate failure retention on multiple training layouts.
-- [ ] 3.4 Compose privileged BC warm start and bounded PPO refinement with existing learners. Test actor initialization, controller parity, role isolation and rejection of an unqualified teacher before scaling.
+- [x] 3.4 Compose privileged BC warm start and bounded PPO refinement with existing learners. Test actor initialization, controller parity, role isolation and rejection of an unqualified teacher before scaling.
 
 ## 4. Private NexuWAM layers and training
 
 - [x] 4.1 Connect a real pretrained multimodal encoder and projection. Verify weight identity, text and camera sensitivity, masks and frozen gradients. Repeat with the smaller second backbone and reject incompatible warm starts.
 - [x] 4.2 Implement causal history and action-conditioned latent prediction. Test temporal alignment, detached targets, changed candidate actions, absent labels and leakage by perturbing future inputs under fixed noise.
 - [x] 4.3 Compose the shared flow transformer, embodiment encoders, residual expert and decoder. Verify finite gradients, tiny-batch overfit, physical round trips, action chunks, stride and independent resets. Keep command tracking language-independent.
-- [ ] 4.4 Wire dynamics, action-only, joint and corrective fits using existing phases. Verify loss totals against a manual uneven-batch reference, zero-label behavior, shared gradients, selective freezing, warm starts and deterministic mid-epoch resume.
-- [ ] 4.5 Audit transferable groups and buffers. Prove exact same-contract reload and foundation-only transfer across different shapes. Test atomic rejection of reordered joints, missing keys and incompatible features. Inspect artifacts for private state and data paths.
+- [x] 4.4 Wire dynamics, action-only, joint and corrective fits using existing phases. Verify loss totals against a manual uneven-batch reference, zero-label behavior, shared gradients, selective freezing, warm starts and deterministic mid-epoch resume.
+- [x] 4.5 Audit transferable groups and buffers. Prove exact same-contract reload and foundation-only transfer across different shapes. Test atomic rejection of reordered joints, missing keys and incompatible features. Inspect artifacts for private state and data paths.
 
 ## 5. Independent evaluation and operator path
 
