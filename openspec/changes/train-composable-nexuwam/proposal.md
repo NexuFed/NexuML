@@ -11,6 +11,7 @@ The SO-101 policy can respond to tray instructions but still misses grasps and r
 - Train and reload shared and embodiment-specific weights separately. Exercise a second physical interface locally and check two disjoint local fits without exchanging any data or implementing federation.
 - Deliver one repeatable, language-conditioned SO-101 two-tray example. Compare native SmolVLA, action-only and joint training on matched data. Separate software readiness, useful forecasts and autonomous task success.
 - Fine-tune a complete pretrained LaWAM policy on the same recordings as a late independent comparison. Verify updates to existing world and action weights. Keep the primary example and local handoff independent of this experiment.
+- Run a bounded native Cosmos3-Edge comparison on compatible paired recordings after the primary runs launch. Full Edge qualification stays in the expansion change.
 - Build collection and model code concurrently against small fixtures. Schedule expensive comparisons after implementation, with independent starts for each experiment as soon as its inputs are ready.
 
 ## Capabilities

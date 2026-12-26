@@ -50,3 +50,8 @@ A separate private scenario SHALL support native adaptation of a checkpoint cont
 - **WHEN** the fit resumes, exports and runs independently on matching development starts
 - **THEN** the reloaded actor preserves the trained weights, native processors, task text and physical command semantics, and reports performance against its pre-fit control
 - **AND** missing forecast interfaces are recorded explicitly and cannot establish action-conditioned forecast quality
+
+#### Scenario: Bounded Cosmos3-Edge comparison
+- **WHEN** a compatible Edge checkpoint is adapted on the same recording cohort after the primary jobs launch
+- **THEN** the comparison identifies the initialization of video and action modules, verifies the native objectives and intended parameter changes, and compares decoded physical commands and live scores before and after adaptation
+- **AND** missing assets, unsupported timing or mappings, and insufficient memory leave the affected evidence open without blocking the primary example or satisfying broader Edge qualification

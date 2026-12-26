@@ -4,8 +4,8 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 
 ## 1. Agree on the handoff
 
-- [ ] 1.1 Record the actual NexuML and NexuLibrary bases and locate existing paired-tray, AutoData, Hub, checkpoint and correction work. Check installed scenario discovery. Preserve user edits and isolate experiments from production worktrees.
-- [ ] 1.2 Freeze the small fixture in design §2. Verify named shapes, masks, tick alignment, split families and two distinct physical interfaces with CPU tests. Assign separate ownership of shared files.
+- [x] 1.1 Record the actual NexuML and NexuLibrary bases and locate existing paired-tray, AutoData, Hub, checkpoint and correction work. Check installed scenario discovery. Preserve user edits and isolate experiments from production worktrees.
+- [x] 1.2 Freeze the small fixture in design §2. Verify named shapes, masks, tick alignment, split families and two distinct physical interfaces with CPU tests. Assign separate ownership of shared files.
 
 ## 2. Dataset publication and training views
 
@@ -64,3 +64,11 @@ Use the frozen development protocol from §7.1 and the same recordings. Schedule
 - [ ] 9.1 Verify the native LaWAM checkpoint, processor assets and installed support. Load the complete policy through the private scenario. Audit tensor coverage and SO-101 mappings, test physical round trips, reject inherited Franka defaults and measure peak memory on a real batch.
 - [ ] 9.2 Match an upstream training update on the same batch and noise. Run bounded fine-tuning, verify changes in pretrained world decoder and flow-head tensors and unchanged frozen weights, resume through a new update and compare standalone actions after reload.
 - [ ] 9.3 Compare the unadapted and adapted exports on the same live paired layouts as SmolVLA and NexuWAM. Report per-goal counts, prompt controls, failure stages, exposure, compute, latency and available predictive evidence. Keep the experiment private and separate from reserved qualification.
+
+## 10. Bounded Cosmos3-Edge comparison
+
+Prepare independently. Run on spare resources after §7.2 launches. Preserve
+[expansion §§1.5–1.6](../expand-robotics-models-and-embodiments/tasks.md) for full qualification.
+
+- [ ] 10.1 Audit both Edge sources and installed support. Verify checkpoint coverage, action initialization, native processors, physical and temporal compatibility, masks and real-batch memory.
+- [ ] 10.2 Fine-tune with native video and action objectives, verify gradients and intended weight changes, reload and compare decoded actions and live paired development outcomes against the unadapted control. Report exposure, compute, latency and supported predictions separately.

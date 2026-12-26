@@ -103,6 +103,23 @@ Use a bounded native fit that updates existing latent world decoder and flow-hea
 
 Schedule last on spare capacity after the main comparisons have launched. No dependency on their scores. A dependency, asset, mapping or memory blocker leaves this experiment open with a specific reason. It cannot delay the main example or local handoff. Full Cosmos3-Edge integration remains in the expansion plan.
 
+### 9. Bound the Cosmos3-Edge comparison
+
+After the primary runs launch, use spare capacity for one private native
+Edge adaptation on the same cohort. Compare `nvidia/Cosmos3-Edge` and
+`lerobot/Cosmos3-Edge` with the maintained NVIDIA and LeRobot interfaces.
+Identify which video and action weights were trained, added or replaced
+from checkpoint keys and upstream provenance. Verify camera roles, timing,
+physical dimensions, processor, masks and native video and action losses
+before fitting. Preserve upstream sampling and decoding. Report any
+parameter-efficient adaptation and its actual trainable coverage.
+
+Compare pre-fit and reloaded adapted control on the paired development
+starts. Record unavailable outputs and concrete blockers. A new action
+module cannot establish adaptation of pretrained action weights. Reuse
+the binding and receipts in [expansion](../expand-robotics-models-and-embodiments/tasks.md)
+without claiming its full lifecycle or qualification here.
+
 ## Risks / Trade-offs
 
 - A small dataset can reward memorized motion. Pair identical layouts with different instructions, vary geometry and split by ancestry before expansion.
