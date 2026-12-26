@@ -29,6 +29,19 @@ def _writer_function() -> TensorShardsBackend:
     return TensorShardsBackend()
 
 
+def _step_lr(opt: torch.optim.Optimizer, *, interval: int) -> torch.optim.lr_scheduler.StepLR:
+    return torch.optim.lr_scheduler.StepLR(opt, step_size=interval)
+
+
+def test_scheduler_forwards_factory_interval() -> None:
+    spec = scheduler(_step_lr, interval=3)
+    opt = torch.optim.SGD([torch.nn.Parameter(torch.ones(1))], lr=0.1)
+    assert spec.interval == "epoch"
+    built = spec.build(opt)
+    assert isinstance(built, torch.optim.lr_scheduler.StepLR)
+    assert built.step_size == 3
+
+
 def test_training_factory_helpers_build_runtime_objects() -> None:
     parameter = torch.nn.Parameter(torch.ones(1))
     optimizer_spec = optimizer(torch.optim.Adam, betas=(0.8, 0.9))

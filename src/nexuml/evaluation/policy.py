@@ -298,6 +298,11 @@ def _evaluate_episodes(
                 )
                 frames.append(frame)
 
+            # Evaluation runtimes already supply processed package sensor histories.
+            needs_state = getattr(policy, "action_chunk", None) is not None or (
+                getattr(policy, "processor", None) is not None
+                and not policy.contract.package_processes_sensors
+            )
             for episode in range(spec.episodes):
                 episode_seed = None if seed is None else seed + episode
                 observation = runtime.reset(seed=episode_seed)
@@ -308,9 +313,7 @@ def _evaluate_episodes(
                     capture()
                 total, steps = 0.0, 0
                 state = (
-                    policy.initialize_state(expected_batch, device=device)
-                    if getattr(policy, "action_chunk", None) is not None
-                    else None
+                    policy.initialize_state(expected_batch, device=device) if needs_state else None
                 )
                 agent_totals = {
                     group: torch.zeros(len(declared.agents), dtype=torch.float64)

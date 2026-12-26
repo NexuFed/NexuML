@@ -15,9 +15,11 @@ from tensordict import TensorDict
 from torch import nn
 
 from nexuml.cli.overrides import apply_overrides
+from nexuml.core.compiler import compile
 from nexuml.core.components import EnvironmentDefinition
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.discovery import environment
+from nexuml.core.policy import CompiledPolicy
 from nexuml.core.types import (
     InteractionContract,
     LoggingSpec,
@@ -129,6 +131,31 @@ def fake(monkeypatch):
     scenario.interaction.environment = FakeEnvironment()
     scenario.policy_evaluation = RLEvaluationSpec(episodes=2, seed=7, max_steps_per_episode=5)
     return scenario, FakePolicy()
+
+
+def test_evaluation_steps_nonchunked_history_and_resets_each_episode(fake):
+    scenario, _ = fake
+    scenario.policy_evaluation.max_steps_per_episode = 2
+    policy = CompiledPolicy.from_pipeline(compile(scenario))
+
+    class PreviousObservation(nn.Module):
+        def initialize_state(self, batch_size, *, device):
+            return TensorDict(
+                {"observation": torch.full((*batch_size, 4), -1.0, device=device)}, batch_size
+            )
+
+        def reset_state(self, state, mask):
+            return state.clone().masked_fill_(mask, -1.0)
+
+        def step(self, observation, state):
+            return state, observation.clone()
+
+    policy.processor = PreviousObservation()
+    assert policy.stateful and policy.action_chunk is None
+    seen = []
+    policy.register_forward_pre_hook(lambda _, args: seen.append(args[0]["observation"].tolist()))
+    evaluate_policy(policy, scenario)
+    assert seen == [[-1.0] * 4, [0.0] * 4] * 2
 
 
 @pytest.mark.parametrize("different_runtime_asset", [False, True])

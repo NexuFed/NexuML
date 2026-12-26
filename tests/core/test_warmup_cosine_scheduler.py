@@ -47,7 +47,8 @@ class _Trace(L.Callback):
 
 
 def _fit(tmp_path, epochs, checkpoint=None):
-    spec = scheduler(WarmupCosineLR, warmup_steps=3, max_steps=6, min_lr=0.1, interval="step")
+    spec = scheduler(WarmupCosineLR, warmup_steps=3, max_steps=6, min_lr=0.1)
+    spec.interval = "step"
     module = _Module(_pipeline(spec))
     trace = _Trace()
     trainer = L.Trainer(
@@ -129,7 +130,8 @@ def test_epoch_interval_advances_once_per_epoch(tmp_path):
 
 
 def test_step_interval_round_trips_in_resolved_scenario():
-    spec = scheduler(WarmupCosineLR, warmup_steps=3, max_steps=6, min_lr=0.1, interval="step")
+    spec = scheduler(WarmupCosineLR, warmup_steps=3, max_steps=6, min_lr=0.1)
+    spec.interval = "step"
     scenario = ScenarioSpec(name="schedule", training=TrainingSpec(scheduler=spec))
     data = lower_model(scenario)
     assert data["training"]["scheduler"]["interval"] == "step"
@@ -165,13 +167,16 @@ def test_invalid_horizons(kwargs):
     ],
 )
 def test_interval_unit_mismatch(kwargs, interval):
-    pipe = _pipeline(scheduler(WarmupCosineLR, min_lr=0.1, interval=interval, **kwargs))
+    spec = scheduler(WarmupCosineLR, min_lr=0.1, **kwargs)
+    spec.interval = interval
+    pipe = _pipeline(spec)
     with pytest.raises(ValueError, match="interval"):
         pipe.create_scheduler(pipe.create_optimizer())
 
 
 def test_generic_scheduler_interval_metadata():
-    spec = scheduler(torch.optim.lr_scheduler.StepLR, step_size=2, interval="step")
+    spec = scheduler(torch.optim.lr_scheduler.StepLR, step_size=2)
+    spec.interval = "step"
     assert spec.kwargs == {"step_size": 2}
     pipe = _pipeline(spec)
     assert pipe.scheduler_interval == "step"
