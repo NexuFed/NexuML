@@ -420,6 +420,21 @@ def test_private_resume_rejects_scheduler_drift(request_args, field, value):
         )
 
 
+def test_private_store_bounds_large_parameter_inventory(request_args, tmp_path):
+    _, checkpoint = fit_sample_checkpoint(**request_args, previous=None)
+    store = NumericalCheckpointStore(tmp_path / "private")
+    names = [f"encoder.layers.{index}.attention.projection.weight" for index in range(1600)]
+    state = {**checkpoint.state, "parameter_order": ["tuple", [["tuple", names]]]}
+    version = store.stage(replace(checkpoint, state=state), expected_previous=None)
+    store.promote(version, expected_previous=None)
+    assert store.load(version).state == state
+
+    oversized = {**state, "parameter_order": ["tuple", [["tuple", names * 16]]]}
+    with pytest.raises(ValueError, match="metadata exceeds"):
+        store.stage(replace(checkpoint, state=oversized), expected_previous=version)
+    assert store.load(version).state == state
+
+
 def test_private_checkpoint_rejects_unsupported_scheduler_before_training(request_args):
     scenario = request_args["trusted_recipe"]
     scenario.training.scheduler = SchedulerSpec(

@@ -16,6 +16,9 @@ from safetensors.torch import load_file, save_file
 
 from nexuml.training.sample_continuation import NumericalCheckpoint
 
+# Parameter names and optimizer slot references grow with the number of layers.
+_MAX_METADATA_BYTES = 1024 * 1024
+
 
 def _version(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
@@ -80,8 +83,8 @@ class NumericalCheckpointStore:
         if any(path.is_symlink() for path in (location, blob, manifest)):
             raise ValueError("Invalid private checkpoint file")
         with manifest.open("rb") as stream:
-            raw = stream.read(64 * 1024 + 1)
-        if len(raw) > 64 * 1024:
+            raw = stream.read(_MAX_METADATA_BYTES + 1)
+        if len(raw) > _MAX_METADATA_BYTES:
             raise ValueError("Private checkpoint metadata exceeds the supported profile")
         if hashlib.sha256(raw).hexdigest() != version:
             raise ValueError("Private checkpoint metadata changed")
@@ -122,7 +125,7 @@ class NumericalCheckpointStore:
                 raw = json.dumps(
                     data, sort_keys=True, separators=(",", ":"), allow_nan=False
                 ).encode()
-                if len(raw) > 64 * 1024:
+                if len(raw) > _MAX_METADATA_BYTES:
                     raise ValueError("Private checkpoint metadata exceeds the supported profile")
                 with (record / "checkpoint.json").open("xb") as stream:
                     stream.write(raw)
