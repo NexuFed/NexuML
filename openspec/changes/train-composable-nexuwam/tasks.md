@@ -38,7 +38,7 @@ Start §§2–5 together after §1. Share only the agreed keys, fixture and phys
 ## 6. Installed integration and early local handoff
 
 - [x] 6.1 From clean installs execute collect, append, offline train, interrupted resume through a new update, export, paced Viser play and independent native evaluation. Reload both pretrained variants without recordings or network. Compare seeded chunks and controller commands.
-- [ ] 6.2 From one initialization train disjoint yellow-only and purple-only local views and a pooled control. Use distinct training families, a common evaluation catalog and compatible physical normalization. Match the pooled control to the union of local exposures. Verify both exported group selections and score both goals per actor, including the untrained goal, from the common initialization and after fitting. No aggregation.
+- [x] 6.2 From one initialization train disjoint yellow-only and purple-only local views and a pooled control. Use distinct training families, a common evaluation catalog and compatible physical normalization. Match the pooled control to the union of local exposures. Verify both exported group selections and score both goals per actor, including the untrained goal, from the common initialization and after fitting. No aggregation.
 - [x] 6.3 Run one bounded fit with the existing Franka absolute-IK lift data and separate expert. Verify actual shared transfer and untouched robot-specific state. Record limitations separately from SO-101.
 - [ ] 6.4 Run public wheel isolation without Isaac or private imports, installed private regressions, legacy CLI and non-robot data checks, lint, types and strict change validation. Review the diff for duplicated abstractions, hardcoded experiment choices and generated files.
 
