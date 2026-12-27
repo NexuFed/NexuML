@@ -87,7 +87,7 @@ The original checks record their historical scope; §9 is a two-update lifecycle
 ## 12. Stronger pretrained baselines and diverse data
 
 - [x] 12.1 Support full eligible coverage, deterministic reshuffling and optional task/source-balanced resampling using existing dataset and trainer interfaces. Verify S1 compatibility, masks and exact mid-epoch resume with an append to the current dataset.
-- [ ] 12.2 Qualify a small native IK D1 pilot and collect about 200 useful paired successes over about 100 distinct layouts. Record source, split, physical suitability and actual diversity. Use ordinary collection and append; preserve D0 unchanged.
+- [x] 12.2 Qualify a small native IK D1 pilot and collect about 200 useful paired successes over about 100 distinct layouts. Record source, split, physical suitability and actual diversity. Use ordinary collection and append; preserve D0 unchanged.
 - [ ] 12.3 Compare S1/S2/S3 on D0 with the same native pretrained initialization, matched update budget, measured valid exposure and paired outcomes. Compare the selected recipe on D1, repeat promising evidence across seeds, and decide whether to scale D2/D3 or selectively adapt the backbone.
 - [ ] 12.4 Run meaningful native LaWAM adaptation on a primary cohort with finite pretrained world/action updates, bounded learning milestones, compatible SO-101 processing, a zero-update control and independent reloaded native scoring. Record objective losses, forecast availability, resource use and the evidence-based continuation decision.
 
