@@ -240,6 +240,8 @@ def test_unrecorded_test_attempt_remains_reserved(tmp_path, contract, key, seed)
     ],
 )
 def test_incomplete_payload_cannot_advance_current(tmp_path, contract, missing):
+    if missing == "video":
+        pytest.importorskip("av")
     root = tmp_path / "data"
     _write_part(root, [("ordinary", "train", "yellow")])
     first = initialize_collection(root, contract, 5)

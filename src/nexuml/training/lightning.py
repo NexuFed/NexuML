@@ -1777,7 +1777,7 @@ def load_scenario_from_trainer_checkpoint(
 def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -> ScenarioSpec:
     if requested is None or not isinstance(saved.training, TrainingSpec):
         return saved
-    for name in ("pipeline", "interaction", "policy"):
+    for name in ("pipeline", "policy"):
         if getattr(requested, name) != getattr(saved, name):
             raise ValueError(f"Offline resume requires unchanged checkpoint {name}")
     # Compile hints are filled from the actual dataset before checkpointing.
@@ -1793,12 +1793,14 @@ def _offline_continuation(saved: ScenarioSpec, requested: ScenarioSpec | None) -
         exclude=budget
     ) != saved.training.model_dump(exclude=budget):
         raise ValueError("Offline resume only supports changing the training budget")
-    # An unextended resume uses the checkpoint's own job scope and exports.
+    # An unextended resume uses the checkpoint's interaction, job scope and exports.
     if not requested.run_dir and (
         requested.training.max_steps,
         requested.training.max_epochs,
     ) == (saved.training.max_steps, saved.training.max_epochs):
         return saved
+    if requested.interaction != saved.interaction:
+        raise ValueError("Offline resume requires unchanged checkpoint interaction")
     updates = {"training": requested.training, "exports": requested.exports}
     if requested.run_dir:
         updates.update(
