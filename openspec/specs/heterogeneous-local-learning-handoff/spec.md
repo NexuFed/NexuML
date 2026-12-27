@@ -6,9 +6,9 @@ Define portable actor handoff and bounded local updates across simulation provid
 
 ## Requirements
 
-### Requirement: Local learning consumes one common versioned actor
+### Requirement: Local learning consumes one common numerical model contract
 
-Dataset-only pipeline fits and complete-actor fits SHALL use one numeric shared-model contract: state scope, ordered architecture and model semantics, named tensor roles/shapes/dtypes, approved trainable subset and exact initial-state digest. A supplied global version SHALL be checked separately and remains required for interactive handoff. Local recipe, data authorization and implementation provenance SHALL remain separate from compatibility. Matching shapes alone SHALL NOT authorize a fit.
+Pipeline and complete-actor fits SHALL verify state scope, ordered model semantics, tensor names, roles, shapes and dtypes, approved trainable scope and exact initial-state digest. The same checks SHALL apply to interactive starts. Global versions and parent approval SHALL remain outside the numerical session. Local recipe, data authorization and implementation provenance SHALL remain separate from numerical compatibility.
 
 #### Scenario: Different providers receive one global actor
 - **WHEN** compatible clients receive the same approved actor and initial tensors but distinct trusted local recipes
@@ -46,6 +46,22 @@ The SDK SHALL return validated full numeric shared state, shared manifest and tr
 #### Scenario: A client performs a second externally initialized fit
 - **WHEN** the successor numeric state is supplied as the approved base
 - **THEN** the new fit starts there, checks frozen state, measures new work and cannot reuse stale on-policy experience. No aggregation or global scheduling runs inside NexuML.
+
+### Requirement: The ordinary session owns bounded learning operations
+
+The ordinary learning session SHALL describe trusted scenarios without fitting or collecting interaction and run bounded work over one typed assignment. It SHALL evaluate and export complete numerical snapshots independently of training. Declared state groups SHALL be independent of trainability and disclosure authorization. Assignment, budget, numerical start, detached objective reference, overrides, and private history SHALL remain independent.
+
+#### Scenario: An existing scenario factory is selected with parameters
+- **WHEN** a caller supplies an approved file or installed name and typed parameters
+- **THEN** the same scenario parameter binding SHALL apply defaults and reject invalid inputs before describing numerical state or opening a learner.
+
+#### Scenario: An environment fit is planned before interaction
+- **WHEN** a caller submits a transition budget and an optional authorized task mix
+- **THEN** the session SHALL plan feasible whole rollout work or reject it without collecting. Retries with the same configuration, assignment and seed SHALL yield the same plan; changed geometry SHALL invalidate a previously approved plan.
+
+#### Scenario: A learner is evaluated independently
+- **WHEN** a caller evaluates or exports a selected numerical snapshot
+- **THEN** strict restoration SHALL verify the complete state and compatible dependencies. Evaluation SHALL compute metrics at their declared scope without changing training history or the next fit; an inference artifact SHALL NOT be treated as resumable learner state.
 
 ### Requirement: Cross-provider handoff is demonstrated before production federation
 
