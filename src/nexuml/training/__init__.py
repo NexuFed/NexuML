@@ -1,14 +1,28 @@
 """Training runtime exports."""
 
 from nexuml.data.module import SampleViewTransform
+from nexuml.core.types import EpisodeSamplingSpec, EpisodeView, PolicyEvaluationSpec
 from nexuml.interaction.task_sampling import EnvironmentSamplingSpec
 from nexuml.training.interactive_continuation import InteractiveContinuation
 from nexuml.training.lightning import AdditionalObjective, NexuSession, TrainResult, train
 from nexuml.training.local_fit import (
+    EpisodeAssignment,
+    EnvironmentAssignment,
+    FitBudget,
+    FitHistory,
+    FitOverrides,
+    FitPlan,
+    LocalAssignment,
     LocalFitResult,
+    NumericalStart,
+    ProximalObjective,
+    SampleAssignment,
     SampleEvaluation,
+    SampleMetadata,
     SampleScope,
     SampleView,
+    ScenarioDescription,
+    SnapshotEvaluation,
     local_fit,
     local_fit_manifest,
     evaluate_view,
@@ -25,6 +39,22 @@ from nexuml.training.sample_continuation import (
 from nexuml.training.sample_checkpoint_store import NumericalCheckpointStore
 
 __all__ = [
+    "EpisodeAssignment",
+    "EpisodeSamplingSpec",
+    "EpisodeView",
+    "EnvironmentAssignment",
+    "FitBudget",
+    "FitHistory",
+    "FitOverrides",
+    "FitPlan",
+    "LocalAssignment",
+    "NumericalStart",
+    "PolicyEvaluationSpec",
+    "ProximalObjective",
+    "SampleAssignment",
+    "SampleMetadata",
+    "ScenarioDescription",
+    "SnapshotEvaluation",
     "EnvironmentSamplingSpec",
     "AdditionalObjective",
     "InteractiveContinuation",

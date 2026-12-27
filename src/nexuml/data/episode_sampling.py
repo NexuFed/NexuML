@@ -17,8 +17,10 @@ class EpisodeSchedule:
     requested: dict[str, int]
     eligible: dict[str, tuple[int, int]]
 
-    def summarize_consumption(self, epoch_windows: Mapping[int, int]) -> dict[str, dict[str, int]]:
-        """Count each task's completed and partial draws across consumed epoch prefixes.
+    def summarize_consumption(
+        self, epoch_windows: Mapping[int, int], *, start_window: int = 0
+    ) -> dict[str, dict[str, int]]:
+        """Count completed and partial draws from the first epoch's restored cursor.
 
         Returns:
             Per-task counts of eligible, requested, scheduled and consumed units.
@@ -40,16 +42,30 @@ class EpisodeSchedule:
         }
         for task, _ in self.draws:
             counts[task]["scheduled_draws_per_epoch"] += 1
-        for remaining in epoch_windows.values():
-            for task, windows in self.draws:
-                if not remaining:
-                    break
-                visited = min(remaining, len(windows))
-                remaining -= visited
-                counts[task]["consumed_windows"] += visited
-                counts[task]["completed_draws" if visited == len(windows) else "partial_draws"] += 1
-            if remaining:
+        width = sum(len(windows) for _, windows in self.draws)
+        if (
+            type(start_window) is not int
+            or start_window < 0
+            or (start_window and start_window >= width)
+        ):
+            raise ValueError("Episode cursor is outside the scheduled epoch")
+        for index, (_, consumed) in enumerate(sorted(epoch_windows.items())):
+            start = start_window if index == 0 else 0
+            if type(consumed) is not int or consumed < 0 or start + consumed > width:
                 raise ValueError("Weighted fit consumed windows outside its scheduled draws")
+            stop = start + consumed
+            position = 0
+            for task, windows in self.draws:
+                if position >= stop:
+                    break
+                end = position + len(windows)
+                visited = min(end, stop) - max(position, start)
+                if visited > 0:
+                    counts[task]["consumed_windows"] += visited
+                    counts[task][
+                        "completed_draws" if visited == len(windows) else "partial_draws"
+                    ] += 1
+                position = end
         return counts
 
 

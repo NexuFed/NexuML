@@ -2,19 +2,48 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import json
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from importlib.machinery import PathFinder, SourceFileLoader
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from threading import RLock
 from types import ModuleType
-from typing import Any, Callable, Sequence, get_type_hints
+from typing import Any, Callable, Mapping, Sequence, get_type_hints
 
 from pydantic import TypeAdapter, ValidationError
 
 from nexuml.core.types import ScenarioSpec, TuningSpec
+
+_IMPORT_LOCK = RLock()
+
+
+class _ProjectSourceLoader(SourceFileLoader):
+    def get_code(self, fullname):
+        source = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(source), source)
+
+
+class _ProjectSourceFinder:
+    def __init__(self, root: Path, local_names: set[str]):
+        self.root = root
+        self.local_names = local_names
+
+    def find_spec(self, fullname, path=None, target=None):
+        name = fullname.partition(".")[0]
+        if name not in self.local_names and not name.startswith("nexuml_scenario_file_"):
+            return None
+        spec = PathFinder.find_spec(fullname, path, target)
+        if spec is not None and isinstance(spec.loader, SourceFileLoader):
+            if Path(spec.loader.path).resolve().is_relative_to(self.root):
+                spec.loader = _ProjectSourceLoader(fullname, spec.loader.path)
+                return spec
+        return None
 
 
 @dataclass(frozen=True)
@@ -24,6 +53,7 @@ class LoadedScenarioFile:
     path: Path
     scenario: ScenarioSpec
     source: str
+    implementation_sha256: str | None = None
     hypothesis: str | None = None
     parent: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -46,32 +76,175 @@ def _module_name_for_path(path: Path, source: str) -> str:
     return f"nexuml_scenario_file_{path.stem}_{digest}"
 
 
-def _load_python_module(path: Path, source: str) -> ModuleType:
+@contextmanager
+def _project_imports(root: Path, parent: Path):
+    """Keep local module names bound to this project during factory execution.
+
+    Yields:
+        A function returning the project's imported module names.
+    """
+    roots = tuple(dict.fromkeys((parent, root)))
+    local_names = {
+        entry.stem if entry.suffix == ".py" else entry.name
+        for directory in roots
+        for entry in directory.iterdir()
+        if entry.is_dir() or entry.suffix == ".py"
+    } - sys.stdlib_module_names
+
+    def local_modules():
+        return {name for name in tuple(sys.modules) if name.partition(".")[0] in local_names}
+
+    with _IMPORT_LOCK:
+        displaced = {name: sys.modules.pop(name) for name in local_modules()}
+        original_path = sys.path[:]
+        sys.path[:0] = [str(directory) for directory in roots]
+        finder = _ProjectSourceFinder(root, local_names)
+        sys.meta_path.insert(sys.meta_path.index(PathFinder), finder)
+        try:
+            yield local_modules
+        finally:
+            for name in local_modules():
+                sys.modules.pop(name, None)
+            sys.modules.update(displaced)
+            sys.meta_path.remove(finder)
+            sys.path[:] = original_path
+
+
+def _load_python_module(path: Path, source: str, root: Path | None = None) -> ModuleType:
+    root = root or project_root_for(path)
+    if not path.is_relative_to(root):
+        root = path.parent
     module_name = _module_name_for_path(path, source)
     spec = spec_from_file_location(module_name, path)
     if spec is None:
         raise ValueError(f"Cannot load Python module from {path}")
     module = module_from_spec(spec)
+    package_name = f"{module_name}_project"
+    for name in tuple(sys.modules):
+        if name.startswith(package_name + "."):
+            del sys.modules[name]
+    package_dir = root
+    # Give a directly loaded file relative imports within its trusted project.
+    for part in ("", *path.parent.relative_to(root).parts):
+        if part:
+            package_name += f".{part}"
+            package_dir /= part
+        package = ModuleType(package_name)
+        package.__path__ = [str(package_dir)]
+        sys.modules[package_name] = package
+    module.__package__ = package_name
     sys.modules.pop(module_name, None)
     sys.modules[module_name] = module
-    added_sys_paths: list[str] = []
-    for import_root in (project_root_for(path), path.parent):
-        import_root_str = str(import_root)
-        if import_root_str not in sys.path:
-            sys.path.insert(0, import_root_str)
-            added_sys_paths.append(import_root_str)
     try:
         exec(compile(source, str(path), "exec"), module.__dict__)
     except Exception:
         sys.modules.pop(module_name, None)
         raise
-    finally:
-        for import_root_str in added_sys_paths:
-            try:
-                sys.path.remove(import_root_str)
-            except ValueError:
-                pass
     return module
+
+
+def _handoff_sources(entry: Path, root: Path) -> set[Path]:
+    """Find local Python dependencies of an evaluation handoff without importing it.
+
+    Returns:
+        Trusted Python sources reachable through local imports.
+    """
+    pending = [entry]
+    sources: set[Path] = set()
+    for path in pending:
+        path = path.resolve()
+        if path in sources or not path.is_relative_to(root) or not path.is_file():
+            continue
+        sources.add(path)
+        if path.suffix != ".py":
+            continue
+        for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
+            if isinstance(node, ast.Import):
+                names = [entry.name for entry in node.names]
+                bases = (path.parent, root)
+            elif isinstance(node, ast.ImportFrom):
+                imported = node.module or ""
+                names = [imported, *(f"{imported}.{alias.name}".strip(".") for alias in node.names)]
+                bases = (
+                    (path.parents[node.level - 1],)
+                    if 0 < node.level <= len(path.parents)
+                    else (path.parent, root)
+                )
+            else:
+                continue
+            for base in bases:
+                for name in names:
+                    if name:
+                        target = base.joinpath(*name.split("."))
+                        pending.extend((target.with_suffix(".py"), target / "__init__.py"))
+    return sources
+
+
+def _implementation_identity(
+    module: ModuleType,
+    source: str,
+    owner_root: Path,
+    evaluation_file: str | None,
+    local_names: set[str] | None = None,
+) -> str:
+    """Hash the trusted entry point and locally imported implementations without absolute paths.
+
+    Returns:
+        A relocation-independent implementation fingerprint.
+    """
+    digest = hashlib.sha256(source.encode())
+    prefix = module.__name__ + "_project."
+    modules = [module]
+    modules.extend(
+        value
+        for name, value in tuple(sys.modules.items())
+        if value is not None and (name.startswith(prefix) or name in (local_names or ()))
+    )
+    paths: set[Path] = set()
+    seen: set[str] = set()
+    for dependency in modules:
+        if dependency.__name__ in seen:
+            continue
+        seen.add(dependency.__name__)
+        filename = getattr(dependency, "__file__", None)
+        if filename is not None:
+            path = Path(filename).resolve()
+            if path.is_relative_to(owner_root) and path.suffix == ".py" and path.is_file():
+                paths.add(path)
+        for value in vars(dependency).values():
+            imported = (
+                value
+                if isinstance(value, ModuleType)
+                else sys.modules.get(getattr(value, "__module__", ""))
+            )
+            filename = getattr(imported, "__file__", None)
+            if filename is not None:
+                path = Path(filename).resolve()
+                if path.is_relative_to(owner_root) and path.suffix == ".py" and path.is_file():
+                    paths.add(path)
+                    if imported.__name__ not in seen:
+                        modules.append(imported)
+    if evaluation_file is not None:
+        paths.update(_handoff_sources(Path(evaluation_file), owner_root))
+    for path in sorted(paths):
+        digest.update(path.relative_to(owner_root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def scenario_factory_identity(factory: Callable[..., ScenarioSpec]) -> str | None:
+    """Fingerprint a named factory and its local implementation dependencies.
+
+    Returns:
+        The implementation digest, or None without a Python source module.
+    """
+    module = inspect.getmodule(factory)
+    if module is None or not getattr(module, "__file__", None):
+        return None
+    package = sys.modules.get(module.__name__.partition(".")[0], module)
+    path = Path(module.__file__).resolve()
+    root = Path(getattr(package, "__file__", None) or path).resolve().parent
+    return _implementation_identity(module, path.read_text(encoding="utf-8"), root, None)
 
 
 def _export(module: ModuleType, constant: str, function: str) -> Any:
@@ -170,16 +343,25 @@ def _tuning_spec(value: Any, path: Path) -> TuningSpec | None:
 
 
 def _bind_parameters(
-    factory: Callable[..., ScenarioSpec], parameters: Sequence[str]
+    factory: Callable[..., ScenarioSpec], parameters: Mapping[str, Any] | Sequence[str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     signature = inspect.signature(factory)
     hints = get_type_hints(factory, include_extras=True)
     arguments: dict[str, Any] = {}
     recorded: dict[str, Any] = {}
-    for argument in parameters:
-        name, separator, raw = argument.partition("=")
-        if not separator or not name:
-            raise ValueError("Expected --param NAME=VALUE")
+    typed = isinstance(parameters, Mapping)
+    if isinstance(parameters, Mapping):
+        inputs = list(parameters.items())
+    else:
+        inputs = []
+        for argument in parameters:
+            name, separator, raw = argument.partition("=")
+            if not separator or not name:
+                raise ValueError("Expected --param NAME=VALUE")
+            inputs.append((name, raw))
+    for name, raw in inputs:
+        if name == "fetch_missing":
+            raise ValueError("Use --fetch-missing to request an approved resource download")
         parameter = signature.parameters.get(name)
         if parameter is None or parameter.kind not in (
             inspect.Parameter.KEYWORD_ONLY,
@@ -192,24 +374,56 @@ def _bind_parameters(
             raise ValueError(f"Scenario parameter {name!r} needs a type annotation")
         adapter = TypeAdapter(hints[name])
         try:
-            # Keep paths and numeric-looking string IDs literal. Structured or
-            # strictly typed values can use JSON when a string does not validate.
-            value = adapter.validate_python(raw)
-        except ValidationError:
-            try:
-                value = adapter.validate_python(json.loads(raw))
-            except ValueError:
-                raise ValueError(
-                    f"Invalid value for scenario parameter {name!r} (expected {hints[name]})"
-                ) from None
+            if typed:
+                value = adapter.validate_json(json.dumps(raw, allow_nan=False), strict=True)
+            else:
+                try:
+                    # Preserve numeric-looking strings, but accept structured CLI values.
+                    value = adapter.validate_python(raw)
+                except ValidationError:
+                    value = adapter.validate_python(json.loads(raw))
+        except (ValueError, TypeError):
+            raise ValueError(
+                f"Invalid value for scenario parameter {name!r} (expected {hints[name]})"
+            ) from None
         arguments[name] = value
         recorded[name] = adapter.dump_python(value, mode="json")
-    signature.bind(**arguments)
     return arguments, recorded
 
 
+def bind_scenario(
+    factory: Callable[..., ScenarioSpec],
+    *,
+    parameters: Mapping[str, Any] | Sequence[str] = (),
+    fetch_missing: bool = False,
+) -> ScenarioSpec:
+    """Build a trusted scenario with typed parameters or existing CLI arguments.
+
+    Returns:
+        The scenario with effective supplied parameters recorded.
+
+    Raises:
+        TypeError: If the factory does not return a scenario.
+    """
+    arguments, recorded = _bind_parameters(factory, parameters) if parameters else ({}, {})
+    signature = inspect.signature(factory)
+    if fetch_missing and "fetch_missing" in signature.parameters:
+        arguments["fetch_missing"] = True
+    signature.bind(**arguments)
+    scenario = factory(**arguments)
+    if not isinstance(scenario, ScenarioSpec):
+        raise TypeError(f"scenario() must return ScenarioSpec, got {type(scenario).__name__}")
+    if recorded:
+        scenario.scenario_parameters = recorded
+    return scenario
+
+
 def load_scenario_file(
-    path: str | Path, *, parameters: Sequence[str] = (), fetch_missing: bool = False
+    path: str | Path,
+    *,
+    parameters: Mapping[str, Any] | Sequence[str] = (),
+    fetch_missing: bool = False,
+    project_root: str | Path | None = None,
 ) -> LoadedScenarioFile:
     """Load a trusted Python file exposing ``scenario() -> ScenarioSpec``.
 
@@ -219,46 +433,52 @@ def load_scenario_file(
     Raises:
         FileNotFoundError: If *path* does not exist.
         ValueError: If the file is not a ``.py`` file or lacks a callable ``scenario()``.
-        TypeError: If ``scenario()`` does not return a ``ScenarioSpec``.
     """
-    module_path = Path(path).expanduser().resolve()
+    module_path = Path(path).expanduser()
+    if project_root is None:
+        module_path = module_path.resolve()
+        root = project_root_for(module_path)
+        if not module_path.is_relative_to(root):
+            root = module_path.parent
+    else:
+        root = Path(project_root).expanduser().resolve(strict=True)
+        module_path = (root / module_path).resolve()
+        if not module_path.is_relative_to(root):
+            raise ValueError("Scenario file is outside the trusted project")
     if not module_path.exists():
         raise FileNotFoundError(f"Python file not found: {module_path}")
     if module_path.suffix != ".py":
         raise ValueError(f"Expected a .py file: {module_path}")
 
     source = module_path.read_text(encoding="utf-8")
-    module = _load_python_module(module_path, source)
-    scenario_fn = getattr(module, "scenario", None)
-    if not callable(scenario_fn):
-        raise ValueError(f"Scenario file must define callable scenario(): {module_path}")
+    with _project_imports(root, module_path.parent) as local_modules:
+        module = _load_python_module(module_path, source, root)
+        scenario_fn = getattr(module, "scenario", None)
+        if not callable(scenario_fn):
+            raise ValueError(f"Scenario file must define callable scenario(): {module_path}")
 
-    if any(argument.partition("=")[0] == "fetch_missing" for argument in parameters):
-        raise ValueError("Use --fetch-missing to request an approved resource download")
-    if fetch_missing and "fetch_missing" not in inspect.signature(scenario_fn).parameters:
-        raise ValueError("This scenario does not declare resources for --fetch-missing")
-    arguments, recorded = _bind_parameters(scenario_fn, parameters) if parameters else ({}, {})
-    if fetch_missing:
-        arguments["fetch_missing"] = True
-    scenario = scenario_fn(**arguments)
-    if not isinstance(scenario, ScenarioSpec):
-        raise TypeError(
-            f"scenario() in {module_path} must return ScenarioSpec, got {type(scenario).__name__}"
+        scenario = bind_scenario(scenario_fn, parameters=parameters, fetch_missing=fetch_missing)
+        if scenario.policy_handoff is not None:
+            handoff = scenario.policy_handoff
+            handoff.evaluation_file = str((module_path.parent / handoff.evaluation_file).resolve())
+
+        return LoadedScenarioFile(
+            path=module_path,
+            scenario=scenario,
+            source=source,
+            implementation_sha256=_implementation_identity(
+                module,
+                source,
+                root,
+                scenario.policy_handoff.evaluation_file if scenario.policy_handoff else None,
+                local_modules(),
+            ),
+            hypothesis=getattr(module, "HYPOTHESIS", None),
+            parent=getattr(module, "PARENT", None),
+            tags=_tags(getattr(module, "TAGS", [])),
+            search_space=_search_space(
+                _export(module, "SEARCH_SPACE", "search_space"), module_path
+            ),
+            tuning_spec=_tuning_spec(_export(module, "TUNING_SPEC", "tuning_spec"), module_path),
+            build_factory=_build_factory(getattr(module, "build", None), module_path),
         )
-    if recorded:
-        scenario.scenario_parameters = recorded
-    if scenario.policy_handoff is not None:
-        handoff = scenario.policy_handoff
-        handoff.evaluation_file = str((module_path.parent / handoff.evaluation_file).resolve())
-
-    return LoadedScenarioFile(
-        path=module_path,
-        scenario=scenario,
-        source=source,
-        hypothesis=getattr(module, "HYPOTHESIS", None),
-        parent=getattr(module, "PARENT", None),
-        tags=_tags(getattr(module, "TAGS", [])),
-        search_space=_search_space(_export(module, "SEARCH_SPACE", "search_space"), module_path),
-        tuning_spec=_tuning_spec(_export(module, "TUNING_SPEC", "tuning_spec"), module_path),
-        build_factory=_build_factory(getattr(module, "build", None), module_path),
-    )

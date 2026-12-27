@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from nexuml.core import types as specs
     from nexuml.core.policy import CompiledPolicy
     from nexuml.core.types import (
+        EpisodeView,
         InteractionContract,
         PolicyEvaluationSpec,
         ReinforcementLearningSpec,
@@ -164,6 +165,14 @@ class DataSourceDefinition(ComponentDefinition):
     kind = "data_source"
     # None is unknown; () declares that the source produces no labels.
     fixed_label_keys: ClassVar[tuple[str, ...] | None] = None
+
+    def bind_episode_view(self, view: "EpisodeView") -> "DataSourceDefinition":
+        """Bind whole authorized episodes before opening the source or constructing windows.
+
+        Raises:
+            ValueError: If the source cannot provide the requested episode view.
+        """
+        raise ValueError(f"{self.component_name} does not support whole-episode assignments")
 
     def numeric_policy_semantics(self) -> dict[str, Any] | None:
         """Describe installed preprocessing and policy semantics, excluding private views.

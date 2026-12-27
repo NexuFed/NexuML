@@ -13,7 +13,14 @@ from tensordict import TensorDict
 if TYPE_CHECKING:
     from tensordict.base import CompatibleType
     from tensordict.utils import NestedKey
-from torch.utils.data import DataLoader, IterableDataset, WeightedRandomSampler
+from torch.utils.data import (
+    BatchSampler,
+    DataLoader,
+    IterableDataset,
+    RandomSampler,
+    SequentialSampler,
+    WeightedRandomSampler,
+)
 
 from nexuml.core.types import TrainingSpec
 
@@ -95,6 +102,28 @@ class _ResumableDataLoader(DataLoader):
             yield batch
 
 
+class _CursorBatches(BatchSampler):
+    """Replay the sampler's indices from the epoch start without reading skipped rows."""
+
+    def __init__(self, sampler, batch_size, generator):
+        super().__init__(sampler, batch_size, drop_last=False)
+        self.generator = generator
+        self.geometry = (len(sampler), batch_size, type(sampler).__name__)
+        self.batches = super().__len__()
+        self.position = 0
+        self.remaining = self.batches
+        self.epoch_rng = None
+
+    def __len__(self):
+        return self.remaining
+
+    def __iter__(self):
+        self.remaining = self.batches - self.position
+        # Save before DataLoader draws its base seed from this same generator.
+        self.epoch_rng = self.generator.get_state()
+        return islice(super().__iter__(), self.position, None)
+
+
 class TorchLoaderBackend:
     """Native PyTorch dataloader backend."""
 
@@ -111,8 +140,29 @@ class TorchLoaderBackend:
         scenario = getattr(getattr(trainer, "lightning_module", None), "scenario", None)
         training = getattr(scenario, "training", None)
         generator = getattr(module, "train_generator", None) if split == "train" else None
+        continuation = getattr(module, "_dataset_continuation", None) if split == "train" else None
+        if continuation is not None:
+            if (
+                generator is None
+                or module.loader_spec.num_workers
+                or sampler is not None
+                or isinstance(dataset, IterableDataset)
+            ):
+                raise ValueError(
+                    "Private continuation requires a seeded, indexed single-process loader"
+                )
+            indices = (
+                RandomSampler(dataset, generator=generator)
+                if shuffle
+                else SequentialSampler(dataset)
+            )
+            batches = _CursorBatches(indices, module.loader_spec.batch_size, generator)
+            continuation.bind_batch_sampler(batches)
+            return DataLoader(
+                dataset, batch_sampler=batches, generator=generator, collate_fn=_collate_tensordict
+            )
+
         persistent = module.loader_spec.persistent_workers and module.loader_spec.num_workers > 0
-        # Bounded fits restore the explicit generator through their private checkpoint.
         resumable = (
             split == "train"
             and generator is None

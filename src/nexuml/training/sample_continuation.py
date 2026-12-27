@@ -5,11 +5,14 @@ import copy
 from dataclasses import dataclass
 import math
 import random
+import re
 from typing import Any
 
 import numpy as np
 import lightning as L
 import torch
+
+from nexuml.core.base_layer import PipelineLayer
 
 _FORMAT = "sample-state-v3"
 _EPISODE_FORMAT = "episode-state-v1"
@@ -231,6 +234,14 @@ class _DatasetContinuation(L.Callback):
         self.local_parameters = local_parameters
         self.implementation = None
         self.local_buffers = ()
+        self.initial_window = 0
+        self._assignment_id = None
+        self._binding_id = None
+        self._exact_steps = False
+        self._assignment_start = previous.steps if type(previous) is SampleCheckpoint else 0
+        self._saved_cursor = None
+        self._batches = None
+        self._completed_epochs = 0
         if previous is not None and (
             type(previous) is not SampleCheckpoint
             or previous.profile != profile
@@ -248,12 +259,74 @@ class _DatasetContinuation(L.Callback):
         self.implementation = fingerprint
         self.local_buffers = local_buffers
 
+    def bind_assignment(self, assignment_id, *, binding_id, exact_steps):
+        self._assignment_id = assignment_id
+        self._binding_id = binding_id
+        self._exact_steps = exact_steps
+
+    @property
+    def resumed_assignment(self) -> bool:
+        """Whether the bound training sampler restored its previous cursor."""
+        return self._batches is not None and self._saved_cursor is not None
+
+    def bind_batch_sampler(self, batches):
+        if not batches.batches:
+            raise ValueError("Private continuation requires at least one training batch")
+        if self._saved_cursor is not None:
+            geometry, position, rng = self._saved_cursor
+            if geometry != batches.geometry:
+                raise ValueError("Private training cursor does not match the bound loader")
+            batches.generator.set_state(rng)
+            batches.position = position
+            self.initial_window = position * batches.batch_size
+        capacity = self._epoch_limit * batches.batches - batches.position
+        if self._exact_steps and self._epoch_limit >= 0 and self._step_limit > capacity:
+            raise ValueError("Epoch limit cannot cover the required exact optimizer steps")
+        if self._bounded_epoch_hooks and (
+            self.initial_window
+            or (
+                self._step_limit > 0
+                and (self._epoch_limit < 0 or self._step_limit < capacity)
+                and self._step_limit % batches.batches
+            )
+        ):
+            raise ValueError("Private continuation with epoch-end hooks requires whole epochs")
+        self._batches = batches
+
     def on_fit_start(self, trainer, pl_module):
         (config,) = trainer.lr_scheduler_configs
         if type(config.scheduler) not in _EPOCH_POSITION_SCHEDULERS:
             raise ValueError(
                 f"Private {self.label} checkpoints require StepLR, MultiStepLR or ConstantLR"
             )
+        if (
+            self._assignment_id is None
+            or trainer.world_size != 1
+            or trainer.accumulate_grad_batches != 1
+            or trainer.reload_dataloaders_every_n_epochs
+            or type(trainer.limit_train_batches) is not float
+            or trainer.limit_train_batches != 1.0
+            or trainer.overfit_batches
+            or not pl_module.automatic_optimization
+            or config.interval != "epoch"
+            or config.frequency != 1
+            or any(
+                getattr(type(layer), hook, None) not in (None, getattr(PipelineLayer, hook))
+                for _, _, layer in pl_module.pipeline.iter_layers()
+                for hook in ("on_fit_start", "on_fit_end")
+            )
+        ):
+            raise ValueError(
+                "Private continuation requires one ordinary deterministic dataset loop"
+            )
+        self._epoch_limit = trainer.max_epochs
+        self._step_limit = trainer.max_steps
+        self._bounded_epoch_hooks = any(
+            getattr(type(layer), "on_train_epoch_end", PipelineLayer.on_train_epoch_end)
+            is not PipelineLayer.on_train_epoch_end
+            for _, _, layer in pl_module.pipeline.iter_layers()
+        )
+        trainer.datamodule._dataset_continuation = self
         if self.previous is None:
             return
         (optimizer,) = trainer.optimizers
@@ -261,6 +334,33 @@ class _DatasetContinuation(L.Callback):
         tensors = dict(self.previous.tensors)
         try:
             state = {key: _unpack(value, tensors) for key, value in self.previous.state.items()}
+            assignment, binding, geometry, start, position = state["batch_cursor"]
+            rows, batch_size, sampler = geometry
+            if (
+                any(
+                    type(key) is not str or re.fullmatch(r"[0-9a-f]{64}", key) is None
+                    for key in (assignment, binding)
+                )
+                or type(rows) is not int
+                or rows <= 0
+                or type(batch_size) is not int
+                or batch_size <= 0
+                or sampler not in ("SequentialSampler", "RandomSampler")
+                or type(start) is not int
+                or not 0 <= start < self.previous.steps
+                or type(position) is not int
+            ):
+                raise ValueError("Invalid private training cursor")
+            epoch_batches = (rows + batch_size - 1) // batch_size
+            completed, expected = divmod(self.previous.steps - start, epoch_batches)
+            if position != expected or not completed <= self.previous.epochs <= completed + start:
+                raise ValueError("Invalid private training cursor progress")
+            torch.Generator().set_state(state["sampler_rng"])
+            if assignment == self._assignment_id:
+                if binding != self._binding_id:
+                    raise ValueError("Private training cursor source or schedule changed")
+                self._saved_cursor = (geometry, position, state["sampler_rng"])
+                self._assignment_start = start
             if tensors or state["parameter_order"] != _parameter_order(
                 pl_module.pipeline, optimizer
             ):
@@ -277,7 +377,7 @@ class _DatasetContinuation(L.Callback):
             rates = [group["lr"] for group in state["optimizer"]["param_groups"]]
             if (
                 type(epoch) is not int
-                or epoch < installed["last_epoch"]
+                or epoch != installed["last_epoch"] + self.previous.epochs
                 or type(steps) is not int
                 or steps - epoch != installed["_step_count"] - installed["last_epoch"]
                 or progress["_last_lr"] != rates
@@ -314,19 +414,45 @@ class _DatasetContinuation(L.Callback):
             optimizer.load_state_dict(state["optimizer"])
             config.scheduler.load_state_dict({**installed, **progress})
             _restore_rng(state, device)
-            trainer.datamodule.train_generator.set_state(state["sampler_rng"])
         except (AttributeError, KeyError, ValueError, TypeError, RuntimeError) as error:
             raise ValueError(f"Invalid private {self.label} numerical state") from error
+
+    def on_train_start(self, trainer, pl_module):
+        if self._batches is None:
+            raise ValueError("Private continuation requires the bound Torch training loader")
+        if self.initial_window:
+            # The fetcher recognizes the short first epoch; later epochs keep their full limit.
+            trainer.fit_loop.max_batches = self._batches.batches
+
+    def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
+        batches = self._batches
+        assert batches is not None
+        batches.position += 1
+        if batches.position == batches.batches:
+            batches.position = 0
+            self._completed_epochs += 1
 
     def on_train_end(self, trainer, pl_module):
         (optimizer,) = trainer.optimizers
         (config,) = trainer.lr_scheduler_configs
+        batches = self._batches
+        assert batches is not None
+        consumed = self._completed_epochs * batches.batches + batches.position
+        if trainer.global_step != consumed - self.initial_window // batches.batch_size:
+            raise ValueError("Private continuation requires one optimizer step per consumed batch")
         state = {
             "optimizer": optimizer.state_dict(),
             "optimizer_slot_ids": tuple(sorted(optimizer.state_dict()["state"])),
             "parameter_order": _parameter_order(pl_module.pipeline, optimizer),
             "scheduler": config.scheduler.state_dict(),
-            "sampler_rng": trainer.datamodule.train_generator.get_state(),
+            "batch_cursor": (
+                self._assignment_id,
+                self._binding_id,
+                batches.geometry,
+                self._assignment_start,
+                batches.position,
+            ),
+            "sampler_rng": batches.epoch_rng if batches.position else batches.generator.get_state(),
             **_capture_rng(trainer.strategy.root_device),
         }
         if self.local_buffers:
@@ -341,7 +467,7 @@ class _DatasetContinuation(L.Callback):
             profile=self.profile,
             contract_sha256=self.identity,
             implementation_sha256=self.implementation,
-            epochs=(self.previous.epochs if self.previous else 0) + trainer.current_epoch,
+            epochs=(self.previous.epochs if self.previous else 0) + self._completed_epochs,
             steps=(self.previous.steps if self.previous else 0) + trainer.global_step,
             state={key: _pack(value, tensors) for key, value in state.items()},
             tensors=tensors,

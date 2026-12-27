@@ -194,17 +194,26 @@ class NumericalCheckpointStore:
                 self._record("committed", expected)
 
     def check_staged(self, version: str, *, expected_previous: str | None) -> None:
-        """Verify a staged successor before its caller publishes a result.
+        """Verify a staged successor before its caller publishes a result."""
+        with self._locked():
+            self._staged_record(version, expected_previous)
 
-        Raises:
-            ValueError: If the candidate or its selected predecessor differs.
+    def _staged_record(self, version: str, expected_previous: str | None):
+        if self._current() != expected_previous:
+            raise ValueError("Private checkpoint predecessor changed")
+        blob, metadata = self._record("staged", version)
+        if metadata["previous"] != expected_previous:
+            raise ValueError("Private checkpoint candidate has a different predecessor")
+        return blob, metadata
+
+    def read_staged(self, version: str, *, expected_previous: str | None) -> NumericalCheckpoint:
+        """Verify and read a private candidate without promoting or selecting it.
+
+        Returns:
+            The authenticated local numerical candidate.
         """
         with self._locked():
-            if self._current() != expected_previous:
-                raise ValueError("Private checkpoint predecessor changed")
-            _, metadata = self._record("staged", version)
-            if metadata["previous"] != expected_previous:
-                raise ValueError("Private checkpoint candidate has a different predecessor")
+            return self._decode(*self._staged_record(version, expected_previous))
 
     def load(self, expected: str) -> NumericalCheckpoint:
         """Load the selected version only; never silently start a new learner.
@@ -218,8 +227,11 @@ class NumericalCheckpointStore:
         with self._locked():
             if self._current() != _version(expected):
                 raise ValueError("Private checkpoint is not the selected version")
-            blob, metadata = self._record("committed", expected)
-            metadata.pop("previous")
-            if "state" not in metadata:
-                raise ValueError("Incompatible private numerical checkpoint format")
-            return NumericalCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))
+            return self._decode(*self._record("committed", expected))
+
+    @staticmethod
+    def _decode(blob, metadata) -> NumericalCheckpoint:
+        metadata.pop("previous")
+        if "state" not in metadata:
+            raise ValueError("Incompatible private numerical checkpoint format")
+        return NumericalCheckpoint(**metadata, tensors=load_file(str(blob), device="cpu"))

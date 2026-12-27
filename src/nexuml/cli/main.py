@@ -75,16 +75,27 @@ def _load_scenario(
     config_path: Optional[Path],
     scenario_file: Optional[Path] = None,
     parameters: Optional[list[str]] = None,
+    *,
+    fetch_missing: bool = False,
 ):
-    if parameters and scenario_file is None:
-        raise typer.BadParameter("--param requires --scenario-file.")
+    if parameters and not (scenario_file or scenario_name):
+        raise typer.BadParameter("--param requires a named scenario or --scenario-file.")
     sources = [bool(scenario_name), bool(config_path), bool(scenario_file)]
     if sum(sources) > 1:
         console.print("[red]Provide only one of scenario name, --config, or --scenario-file[/red]")
         raise typer.Exit(1)
     if scenario_name:
+        from nexuml.core.scenario_loader import bind_scenario
+
         scenario_fn = _get_scenario_fn(scenario_name)
-        return scenario_fn()
+        try:
+            return bind_scenario(
+                scenario_fn, parameters=parameters or (), fetch_missing=fetch_missing
+            )
+        except (ValueError, TypeError) as exc:
+            if not parameters:
+                raise
+            raise typer.BadParameter(f"Invalid scenario parameters: {exc}") from exc
     if config_path:
         from nexuml.core.config import ResolvedConfig
 
@@ -94,7 +105,9 @@ def _load_scenario(
         from nexuml.core.scenario_loader import load_scenario_file
 
         try:
-            return load_scenario_file(scenario_file, parameters=parameters or ()).scenario
+            return load_scenario_file(
+                scenario_file, parameters=parameters or (), fetch_missing=fetch_missing
+            ).scenario
         except (ValueError, TypeError, OSError) as exc:
             if not parameters:
                 raise
@@ -287,8 +300,8 @@ def train_cmd(
             **({"spectator_port": watch} if watch is not None else {}),
         )
         return
-    if (param or fetch_missing) and scenario_file is None:
-        raise typer.BadParameter("--param and --fetch-missing require --scenario-file.")
+    if (param or fetch_missing) and not (scenario_file or scenario_name):
+        raise typer.BadParameter("--param and --fetch-missing require a scenario name or file.")
     if (
         scenario_file is not None
         and execution_profile is not None
@@ -344,7 +357,9 @@ def train_cmd(
                 console.print(f"[red]Invalid scenario file: {exc}[/red]")
                 raise typer.Exit(1) from exc
         else:
-            scenario = _load_scenario(scenario_name, config_path)
+            scenario = _load_scenario(
+                scenario_name, config_path, parameters=param, fetch_missing=fetch_missing
+            )
     elif trainer_checkpoint is None:
         console.print(
             "[red]Provide a scenario/config/scenario-file, --resume or --trainer-checkpoint[/red]"

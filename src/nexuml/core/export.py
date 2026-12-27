@@ -632,6 +632,30 @@ def _extern_runtime_dependencies(exporter: PackageExporter) -> None:
         exporter.extern(pattern)
 
 
+def _publish_package_directory(staged: Path, destination: Path) -> None:
+    """Atomically publish a complete package without replacing an existing directory.
+
+    Raises:
+        OSError: If the destination exists or the rename fails.
+        NotImplementedError: If the platform cannot publish atomically.
+    """
+    import os
+    import sys
+
+    if os.name == "nt":
+        staged.rename(destination)
+        return
+    if sys.platform != "linux":
+        raise NotImplementedError("Atomic snapshot package publication requires Linux or Windows")
+    import ctypes
+
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    # Linux renameat2 with AT_FDCWD and RENAME_NOREPLACE.
+    if rename(-100, os.fsencode(staged), -100, os.fsencode(destination), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+
 def export_package(
     pipeline: CompiledPipeline | CompiledPolicy,
     path: Path,

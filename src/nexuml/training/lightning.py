@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 import random
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import lightning as L
 import numpy as np
@@ -25,6 +25,7 @@ from nexuml.core.serialization import lower_model, restore_model_data
 from nexuml.core.types import (
     AutoBatchSizeSpec,
     EvalAlgorithmSpec,
+    PolicyEvaluationSpec,
     ReinforcementLearningSpec,
     ScenarioSpec,
     StrategySpec,
@@ -38,6 +39,23 @@ from nexuml.data.module import NexuDataModule
 from nexuml.evaluation.algorithm import EvalAlgorithm
 from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
+
+if TYPE_CHECKING:
+    from nexuml.training.local_fit import (
+        EpisodeAssignment,
+        FitBudget,
+        FitHistory,
+        FitOverrides,
+        FitPlan,
+        LocalAssignment,
+        LocalFitResult,
+        NumericalStart,
+        ProximalObjective,
+        SampleAssignment,
+        SampleMetadata,
+        ScenarioDescription,
+        SnapshotEvaluation,
+    )
 
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
 AdditionalObjective = Callable[[Mapping[str, torch.nn.Parameter]], torch.Tensor]
@@ -831,10 +849,6 @@ class NexuSession:
         run_name: str | None = None,
         num_nodes: int = 1,
         spectator_port: int | None = None,
-        _sample_view=None,
-        _sample_scope=None,
-        _bounded_fit: bool = False,
-        _episode_fit: bool = False,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -851,14 +865,11 @@ class NexuSession:
             raise ValueError("num_nodes must be positive.")
         self.num_nodes = num_nodes
         self.scenario = self._resolve_scenario(scenario)
+        self._source_sha256: str | None = None
         self.log_dir = resolve_logs_root(
             log_dir, root=Path(self.scenario.run_dir) if self.scenario.run_dir else None
         )
         self.spectator_port = spectator_port
-        self._sample_view = _sample_view
-        self._sample_scope = _sample_scope
-        self._bounded_fit = _bounded_fit
-        self._episode_fit = _episode_fit
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
             from nexuml.execution.definitions import RayClusterExecution
@@ -903,6 +914,194 @@ class NexuSession:
             New ``NexuSession`` instance.
         """
         return cls(scenario=scenario, **kwargs)
+
+    @classmethod
+    def from_file(
+        cls,
+        path: str | Path,
+        *,
+        project_root: str | Path | None = None,
+        parameters: Mapping[str, Any] | Sequence[str] | None = None,
+        fetch_missing: bool = False,
+        **session_options,
+    ) -> "NexuSession":
+        """Load an already trusted Python scenario file into an ordinary session.
+
+        Returns:
+            A lazy session bound to the selected file and parameters.
+        """
+        from nexuml.core.scenario_loader import load_scenario_file
+
+        loaded = load_scenario_file(
+            path,
+            project_root=project_root,
+            parameters=parameters or (),
+            fetch_missing=fetch_missing,
+        )
+        session = cls(loaded.scenario, **session_options)
+        session._source_sha256 = loaded.implementation_sha256
+        return session
+
+    @classmethod
+    def from_name(
+        cls,
+        name: str,
+        *,
+        parameters: Mapping[str, Any] | Sequence[str] | None = None,
+        fetch_missing: bool = False,
+        **session_options,
+    ) -> "NexuSession":
+        """Bind an installed scenario using the same parameters as trusted files.
+
+        Returns:
+            A lazy session bound to the installed scenario.
+        """
+        from nexuml.core.scenario_loader import bind_scenario, scenario_factory_identity
+        from nexuml.core.scenario_registry import get_scenario_registry
+
+        factory = get_scenario_registry().get(name)
+        scenario = bind_scenario(factory, parameters=parameters or (), fetch_missing=fetch_missing)
+        session = cls(scenario, **session_options)
+        session._source_sha256 = scenario_factory_identity(factory)
+        return session
+
+    def describe(
+        self,
+        *,
+        tensors: Mapping[str, torch.Tensor] | None = None,
+        trainable_names: tuple[str, ...] | None = None,
+        state_scope: str | None = None,
+        include_source: bool = True,
+    ) -> ScenarioDescription:
+        """Describe numerical capabilities and choose or validate a complete numerical start.
+
+        Returns:
+            Effective defaults, supported operations and the approved local numeric state.
+        """
+        from nexuml.training.local_fit import _describe
+
+        return _describe(
+            self.scenario,
+            self._source_sha256,
+            tensors,
+            trainable_names,
+            state_scope,
+            include_source,
+        )
+
+    def sample_metadata(self, split: str, *, label_column: str | None = None) -> SampleMetadata:
+        """Read an ordered split inventory with only the requested scalar labels.
+
+        Returns:
+            The owner-local split count, scope and optional labels.
+        """
+        from nexuml.training.local_fit import _sample_metadata
+
+        return _sample_metadata(self.scenario, split, label_column)
+
+    def episode_tasks(self, split: str) -> dict[int, str]:
+        """Read the owner-local episode inventory without reading windows.
+
+        Returns:
+            Ordered episode IDs and their recorded tasks.
+
+        Raises:
+            ValueError: If the installed source does not offer a compatible split.
+        """
+        from nexuml.training.local_fit import _episode_source
+
+        episodes = getattr(_episode_source(self.scenario), "episode_tasks", None)
+        if episodes is None or split not in ("train", "val", "test"):
+            raise ValueError("The scenario does not expose a compatible episode split")
+        return episodes(split)
+
+    def plan_fit(
+        self,
+        assignment: LocalAssignment,
+        *,
+        budget: FitBudget,
+        seed: int,
+        device: str = "cpu",
+        overrides: FitOverrides | None = None,
+    ) -> FitPlan:
+        """Validate one assigned operation and compute counts before interaction.
+
+        Returns:
+            The authorized work bounds and process-local execution plan.
+        """
+        from nexuml.training.local_fit import _plan_fit
+
+        return _plan_fit(self.scenario, assignment, budget, seed, device, overrides)
+
+    def fit_once(
+        self,
+        assignment: LocalAssignment,
+        *,
+        start: NumericalStart,
+        budget: FitBudget,
+        seed: int,
+        device: str = "cpu",
+        overrides: FitOverrides | None = None,
+        history: FitHistory | None = None,
+        objective: ProximalObjective | None = None,
+        plan: FitPlan | None = None,
+    ) -> LocalFitResult:
+        """Fit one authorized assignment through the ordinary learner.
+
+        Returns:
+            The clean endpoint, actual work, metrics, and any requested private successor.
+        """
+        from nexuml.training.local_fit import _fit_once
+
+        return _fit_once(
+            self.scenario,
+            assignment,
+            start,
+            budget,
+            seed,
+            device,
+            overrides,
+            history,
+            objective,
+            plan,
+        )
+
+    def evaluate_snapshot(
+        self,
+        snapshot: NumericalStart,
+        request: SampleAssignment | EpisodeAssignment | PolicyEvaluationSpec,
+        *,
+        seed: int,
+        device: str = "cpu",
+        batch_size: int | None = None,
+        scene_task: str | None = None,
+    ) -> SnapshotEvaluation:
+        """Evaluate separately from training on an approved immutable snapshot.
+
+        Returns:
+            Finite scoped metrics and numerical provenance.
+        """
+        from nexuml.training.local_fit import _evaluate_snapshot
+
+        return _evaluate_snapshot(
+            self.scenario, snapshot, request, seed, device, batch_size, scene_task
+        )
+
+    def export_snapshot(
+        self,
+        snapshot: NumericalStart,
+        output: str | Path,
+        *,
+        source_metadata: dict[str, Any] | None = None,
+    ) -> Path:
+        """Strictly restore and export an approved complete inference snapshot.
+
+        Returns:
+            The path of the atomically published local package.
+        """
+        from nexuml.training.local_fit import _export_snapshot
+
+        return _export_snapshot(self.scenario, snapshot, Path(output), source_metadata)
 
     @classmethod
     def from_trainer_checkpoint(
@@ -976,14 +1175,6 @@ class NexuSession:
                 self._runtime = create_runtime_artifacts_from_trainer_checkpoint(
                     self.trainer_checkpoint,
                     scenario=self.scenario,
-                )
-            elif self._sample_view is not None or self._bounded_fit or self._episode_fit:
-                self._runtime = create_runtime_artifacts(
-                    self.scenario,
-                    sample_view=self._sample_view,
-                    sample_scope=self._sample_scope,
-                    bounded_fit=self._bounded_fit,
-                    episode_fit=self._episode_fit,
                 )
             else:
                 self._runtime = create_runtime_artifacts(self.scenario)
@@ -1534,10 +1725,9 @@ def create_runtime_artifacts(
     scenario: ScenarioSpec,
     apply_selective_checkpoint: bool = True,
     *,
-    sample_view=None,
-    sample_scope=None,
-    bounded_fit: bool = False,
-    episode_fit: bool = False,
+    data_module: NexuDataModule | None = None,
+    pipeline: CompiledPipeline | None = None,
+    policy: CompiledPolicy | None = None,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
@@ -1545,14 +1735,13 @@ def create_runtime_artifacts(
         ``RuntimeArtifacts`` containing the compiled pipeline, Lightning module,
         data module, and optional load report.
 
-    Raises:
-        ValueError: If a bounded input does not match the approved input shape.
     """
     if isinstance(scenario.training, ReinforcementLearningSpec):
-        if scenario.training.seed is not None and not bounded_fit:
-            L.seed_everything(scenario.training.seed, workers=True)
-        pipeline = compile(scenario)
-        policy = CompiledPolicy.from_pipeline(pipeline)
+        if policy is None:
+            if scenario.training.seed is not None:
+                L.seed_everything(scenario.training.seed, workers=True)
+            policy = CompiledPolicy.from_pipeline(compile(scenario))
+        pipeline = policy.pipeline
         load_report = None
         if apply_selective_checkpoint and scenario.checkpoint and scenario.checkpoint.source:
             from nexuml.core.export import load_weights
@@ -1563,31 +1752,24 @@ def create_runtime_artifacts(
         module = NexuRLLightningModule(scenario, policy=policy)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
-    if seed is not None and sample_view is None and not bounded_fit:
+    if seed is not None and data_module is None:
         L.seed_everything(seed, workers=True)
-    if sample_view is None:
+    provided_data = data_module is not None
+    if data_module is None:
         data_module = create_data_module_from_spec(scenario)
-        sample_dataset = data_module.bind_episode_training() if episode_fit else None
+    if pipeline is None:
+        sample_dataset = (
+            data_module.bind_episode_training() if scenario.data.loader.episode_sampling else None
+        )
+        if sample_dataset is None and provided_data:
+            data_module.setup("fit")
+            sample_dataset = data_module._train_ds
         hydrated_scenario = _hydrate_scenario_from_dataset(
             scenario, data_module, sample_dataset=sample_dataset
         )
+        pipeline = compile(hydrated_scenario)
     else:
-        from nexuml.data.creator import NexuDataCreator
-
-        assert sample_scope is not None
-        data_module = NexuDataCreator().build(
-            scenario.data, scenario.training.batch_size, fixed_sample_splits=True
-        )
-        sample_scope.verify_metadata(data_module.dataset.meta)
-        data_module.restrict_to_samples(sample_view.split, sample_view.indices)
-        inputs, _ = data_module.dataset[0]
-        if scenario.data.input_contracts:
-            CompiledPolicy._validate_fields(inputs, scenario.data.input_contracts, "Dataset input")
-        for key, shape in scenario.data.input_shapes.items():
-            if key not in inputs or tuple(inputs[key].shape) != tuple(shape):
-                raise ValueError(f"Dataset input {key!r} does not match the approved shape")
         hydrated_scenario = scenario
-    pipeline = compile(hydrated_scenario)
     # Factory-backed policies are assembled from fitted state, not the loss graph.
     policy = None if hydrated_scenario.offline_policy is not None else _offline_policy(pipeline)
 
@@ -1708,7 +1890,7 @@ def _hydrate_scenario_from_dataset(
     scenario: ScenarioSpec,
     data_module: NexuDataModule,
     *,
-    sample_dataset: NexuDataset | None = None,
+    sample_dataset: Any = None,
 ) -> ScenarioSpec:
     """Refresh data-related compile hints from the actual dataset view.
 

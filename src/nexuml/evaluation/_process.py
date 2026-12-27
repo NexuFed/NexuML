@@ -35,6 +35,7 @@ def evaluate_snapshot(
     media_sink=None,
     receipt_sink=None,
     spectator_port: int | None = None,
+    scene_task: str | None = None,
 ) -> dict:
     """Evaluate a verified actor using prepared inputs.
 
@@ -62,6 +63,7 @@ def evaluate_snapshot(
             scenario,
             frame_step=frame if frame is not None else version,
             spectator_port=spectator_port,
+            scene_task=scene_task,
             media_sink=media_sink,
             episode_report_sink=reports.append,
             provenance={
@@ -86,7 +88,13 @@ def evaluate_snapshot(
         return receipt
 
 
-def _worker(root: Path, digest: str, device: str, spectator_port: int | None = None) -> None:
+def _worker(
+    root: Path,
+    digest: str,
+    device: str,
+    spectator_port: int | None = None,
+    scene_task: str | None = None,
+) -> None:
     def cancel(signum, _frame):
         raise SystemExit(128 + signum)
 
@@ -109,6 +117,7 @@ def _worker(root: Path, digest: str, device: str, spectator_port: int | None = N
         media_sink=capture,
         receipt_sink=write_receipt,
         spectator_port=spectator_port,
+        scene_task=scene_task,
     )
 
 
@@ -120,7 +129,9 @@ def prepare_snapshot(root: Path, policy, scenario, owner) -> tuple[Path, str, in
     """
     from nexuml.core.types import TrainingSpec
 
-    if isinstance(scenario.training, TrainingSpec):
+    if owner is None:
+        frame, version = None, 0
+    elif isinstance(scenario.training, TrainingSpec):
         frame, version = None, int(owner.global_step)
     else:
         frame, version = int(owner.frames), int(owner.batches)
@@ -153,7 +164,7 @@ def _terminate(worker: subprocess.Popen) -> None:
 
 
 @contextmanager
-def _snapshot_process(root, digest, device, spectator_port=None):
+def _snapshot_process(root, digest, device, spectator_port=None, scene_task=None):
     with (root / "worker.log").open("w+b") as log:
         worker = subprocess.Popen(
             [
@@ -163,7 +174,8 @@ def _snapshot_process(root, digest, device, spectator_port=None):
                 str(root),
                 digest,
                 device,
-                *([] if spectator_port is None else [str(spectator_port)]),
+                "" if spectator_port is None else str(spectator_port),
+                "" if scene_task is None else scene_task,
             ],
             env={**os.environ, "CUDA_VISIBLE_DEVICES": ""} if device == "cpu" else None,
             stdout=log,
@@ -219,6 +231,7 @@ class ProcessEvaluation:
         timeout_s: float,
         device: str = "cpu",
         spectator_port: int | None = None,
+        scene_task: str | None = None,
     ):
         self.timeout_s = timeout_s
         self.device = device
@@ -230,7 +243,7 @@ class ProcessEvaluation:
                 self.root, policy, scenario, owner
             )
             self.worker, self.log = stack.enter_context(
-                _snapshot_process(self.root, self.sha256, device, spectator_port)
+                _snapshot_process(self.root, self.sha256, device, spectator_port, scene_task)
             )
             self.deadline = monotonic() + timeout_s
             self.resources = stack.pop_all()
@@ -295,5 +308,9 @@ class ProcessEvaluation:
 
 if __name__ == "__main__":
     _worker(
-        Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else None
+        Path(sys.argv[1]),
+        sys.argv[2],
+        sys.argv[3],
+        int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
+        sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else None,
     )

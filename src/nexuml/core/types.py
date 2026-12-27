@@ -952,6 +952,24 @@ class DatasetSpec(SpecModel):
     )
 
 
+class EpisodeView(SpecModel):
+    """Ordered whole episodes from one versioned source split."""
+
+    model_config = ConfigDict(frozen=True)
+
+    version: Literal[1] = 1
+    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    split: Literal["train", "val", "test"]
+    episodes: tuple[Annotated[StrictInt, Field(ge=0)], ...] = Field(min_length=1)
+
+    @field_validator("episodes")
+    @classmethod
+    def _unique_episodes(cls, episodes: tuple[int, ...]) -> tuple[int, ...]:
+        if len(set(episodes)) != len(episodes):
+            raise ValueError("An episode view must select distinct whole episodes")
+        return episodes
+
+
 class EpisodeSamplingSpec(SpecModel):
     """Finite task quotas over authorized episodes or their eligible windows."""
 
@@ -1242,6 +1260,9 @@ class ScenarioSpec(SpecModel):
 
     name: str
     scenario_parameters: dict[str, Any] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    state_groups: dict[str, tuple[str, ...]] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
     run_dir: str | None = Field(default=None, exclude_if=lambda value: value is None)

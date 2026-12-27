@@ -12,12 +12,12 @@ from typing import Annotated, Any, Literal, Self
 import numpy as np
 import pandas as pd
 import torch
-from pydantic import ConfigDict, Field, FiniteFloat, field_validator, model_validator
+from pydantic import Field, FiniteFloat, field_validator, model_validator
 from tensordict import TensorDict
 
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
-from nexuml.core.types import SpecModel, TemporalDatasetSpec
+from nexuml.core.types import EpisodeView, TemporalDatasetSpec
 from nexuml.data.dataset import NexuDataset
 
 
@@ -31,22 +31,7 @@ EpisodeIndex = Annotated[int, Field(strict=True, ge=0)]
 EpisodeSplit = Literal["train", "val", "test"]
 
 
-class LeRobotEpisodeView(SpecModel):
-    """Whole episodes from one versioned local source split."""
-
-    model_config = ConfigDict(frozen=True)
-
-    version: Literal[1] = 1
-    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
-    split: EpisodeSplit
-    episodes: tuple[EpisodeIndex, ...] = Field(min_length=1)
-
-    @field_validator("episodes")
-    @classmethod
-    def _unique_episodes(cls, episodes: tuple[int, ...]) -> tuple[int, ...]:
-        if len(set(episodes)) != len(episodes):
-            raise ValueError("An episode view must select distinct whole episodes")
-        return episodes
+LeRobotEpisodeView = EpisodeView
 
 
 @data_source("LeRobotDataset")
@@ -143,15 +128,18 @@ class LeRobotDataSource(DataSourceDefinition):
             raise ValueError("Episode view must stay within the authorized source split")
         return {view.split: view.episodes}
 
-    def episode_tasks(self, split: EpisodeSplit) -> dict[int, str]:
-        """Return recorded tasks for authorized episodes without reading frames.
+    def bind_episode_view(self, view: EpisodeView) -> LeRobotDataSource:
+        # A scenario may already narrow the owner's selection. Never broaden it.
+        if not set(view.episodes).issubset(self._selected_episodes().get(view.split, ())):
+            raise ValueError("Episode view must stay within the authorized source split")
+        if self.metadata_revision() != view.source_revision:
+            raise ValueError("LeRobot episode metadata differs from the authorized view revision")
+        return self.model_copy(update={"episode_view": view})
 
-        Raises:
-            ValueError: If selected metadata lacks an unambiguous task or is stale.
-        """
-        episodes = sorted(self._selected_episodes().get(split, ()))
+    def _episode_inventory(self, split: EpisodeSplit):
+        episodes = list(self._selected_episodes().get(split, ()))
         if not episodes:
-            return {}
+            return {}, ()
         root = Path(self.root).expanduser().resolve()
         keys = self.input_keys if self.action_key is None else (*self.input_keys, self.action_key)
         _local_info(root, keys)
@@ -167,22 +155,42 @@ class LeRobotDataSource(DataSourceDefinition):
         available = metadata.filter_episodes(lambda episode: True, candidates=episodes)
         if missing := sorted(set(episodes) - set(available)):
             raise ValueError(f"Selected LeRobot episodes are absent from local metadata: {missing}")
-        tasks = {}
+        records = {}
         for episode in episodes:
             if episode >= len(metadata.episodes):
                 raise ValueError(f"LeRobot episode metadata is incomplete for episode {episode}")
             record = metadata.episodes[episode]
             if record["episode_index"] != episode:
                 raise ValueError(f"LeRobot episode metadata is misindexed for episode {episode}")
+            records[episode] = record
+        return records, metadata.tasks.index
+
+    def episode_tasks(self, split: EpisodeSplit) -> dict[int, str]:
+        """Return recorded tasks for authorized episodes without reading frames.
+
+        Raises:
+            ValueError: If selected metadata lacks an unambiguous recorded task.
+        """
+        records, identifiers = self._episode_inventory(split)
+        tasks = {}
+        for episode, record in records.items():
             labels = record.get("tasks")
-            if (
-                not isinstance(labels, list)
-                or len(labels) != 1
-                or labels[0] not in metadata.tasks.index
-            ):
+            if not isinstance(labels, list) or len(labels) != 1 or labels[0] not in identifiers:
                 raise ValueError("Episode inventory requires one recorded task per episode")
             tasks[episode] = labels[0]
         return tasks
+
+    def episode_lengths(self, split: EpisodeSplit) -> dict[int, int]:
+        """Return authorized raw episode lengths as bounds before reading windows.
+
+        Raises:
+            ValueError: If a selected length is missing or invalid.
+        """
+        records, _ = self._episode_inventory(split)
+        result = {episode: record.get("length") for episode, record in records.items()}
+        if any(type(length) is not int or length < 1 for length in result.values()):
+            raise ValueError("LeRobot metadata requires positive whole episode lengths")
+        return result
 
     def build(self) -> _LeRobotDatasetRuntime:
         """Build a local reader, rejecting missing files before upstream Hub fallback.
@@ -335,6 +343,13 @@ class _LeRobotDatasetRuntime(NexuDataset):
             {int(row.task_index): task for task, row in tasks.iterrows()}
         )
         meta["episode_metadata"] = meta["episode_index"].map(self.episode_metadata)
+        if definition.episode_view is not None:
+            episode_order = {
+                episode: index for index, episode in enumerate(definition.episode_view.episodes)
+            }
+            meta = meta.sort_values(
+                "episode_index", key=lambda column: column.map(episode_order), kind="stable"
+            ).reset_index(drop=True)
         if "provenance" in self.info:
             meta["provenance"] = [self.info["provenance"] for _ in range(len(meta))]
         self.provenance = {
