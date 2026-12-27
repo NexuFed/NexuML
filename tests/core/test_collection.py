@@ -259,6 +259,7 @@ def test_incomplete_payload_cannot_advance_current(tmp_path, contract, missing):
         ("stats-mean-width", "episode statistics"),
         ("stats-mean-nonfinite", "episode statistics"),
         ("stats-count-zero", "episode statistics"),
+        ("stats-count-inflated", "episode statistics"),
         ("stats-std-negative", "episode statistics"),
         ("timestamp-interval", "frame intervals"),
         ("joint-order", "joint order"),
@@ -285,6 +286,7 @@ def test_invalid_native_payload_keeps_parent(tmp_path, contract, corruption, mat
                     "stats-mean-width": ("mean", [0.0]),
                     "stats-mean-nonfinite": ("mean", [float("inf"), 0.0]),
                     "stats-count-zero": ("count", [0]),
+                    "stats-count-inflated": ("count", [1000]),
                     "stats-std-negative": ("std", [-1.0, 0.0]),
                 }[corruption]
                 episodes[f"stats/action/{statistic}"] = [value]
@@ -305,6 +307,34 @@ def test_invalid_native_payload_keeps_parent(tmp_path, contract, corruption, mat
         with pytest.raises(ValueError, match=match):
             publish_append(root, parent, manifest, part, 1)
     assert resolve_collection(root) == snapshot
+
+
+def test_incompatible_tensor_statistics_keep_parent(tmp_path, contract):
+    def write_tensor_part(path, parent, length):
+        _write_part(path, [(parent, "train", "yellow")], frames_per_episode=length)
+        info_path = path / "meta/info.json"
+        info = json.loads(info_path.read_text())
+        info["features"]["matrix"] = {"dtype": "float32", "shape": [2, 3]}
+        info_path.write_text(json.dumps(info))
+        frames = path / "data/chunk-000/file-000.parquet"
+        matrix = [np.zeros(3, dtype=np.float32)] * 2
+        pd.read_parquet(frames).assign(matrix=[matrix] * length).to_parquet(frames, index=False)
+        episodes = path / "meta/episodes/chunk-000/file-000.parquet"
+        records = pd.read_parquet(episodes)
+        for name in ("min", "max", "mean", "std"):
+            records[f"stats/matrix/{name}"] = [matrix if length == 1 else matrix[0]]
+        records["stats/matrix/count"] = [[length]]
+        records.to_parquet(episodes, index=False)
+
+    root = tmp_path / "data"
+    write_tensor_part(root, "first", 1)
+    version = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        write_tensor_part(part, "second", 2)
+        with pytest.raises(ValueError, match="incompatible .*statistics"):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == version
 
 
 @pytest.mark.parametrize("child,parent", [(8000, 4400), (4400, 8000)])

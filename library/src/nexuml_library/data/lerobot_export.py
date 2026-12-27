@@ -28,14 +28,17 @@ class LeRobotBackend(ExportBackend):
     @classmethod
     def validate_collection_part(
         cls, root: Path, info: dict, episodes: pd.DataFrame, temporal: dict
-    ) -> None:
+    ) -> dict[str, tuple[tuple[int, ...], int]]:
         """Check native references and physical frame membership before publication.
+
+        Returns:
+            Per-feature normalization shapes and sample counts per frame.
 
         Raises:
             ValueError: If the part is inconsistent or unreadable.
         """
         try:
-            _check_payload(root, info, episodes, temporal, lance=cls is LeRobotLanceBackend)
+            return _check_payload(root, info, episodes, temporal, lance=cls is LeRobotLanceBackend)
         except (OSError, RuntimeError, KeyError, TypeError, ValueError) as error:
             raise ValueError(f"Invalid native LeRobot payload at {root}: {error}") from error
 
@@ -377,15 +380,25 @@ def _finite_stat(value: np.ndarray) -> bool:
     return value.dtype.kind in "biuf" and bool(np.isfinite(value).all())
 
 
-def _check_episode_stats(root, features, episodes):
+def _check_episode_stats(root, features, episodes, stats):
     parquet = _module("pyarrow.parquet")
-    single_frame = (episodes["dataset_to_index"] - episodes["dataset_from_index"] == 1).all()
+    lengths = episodes["dataset_to_index"] - episodes["dataset_from_index"]
+    single_frame = (lengths == 1).all()
     shapes = {}
+    samples_per_frame = {}
     for key, feature in features.items():
         if feature["dtype"] in {"string", "language"}:
             continue
         shape = tuple(feature["shape"])
         if feature["dtype"] == "video":
+            # Native v3 records the aggregate count, but no encoding mode flag.
+            downsample = _module("lerobot.datasets.compute_stats").auto_downsample_height_width
+            pixels = downsample(np.empty((1, *shape[:2]), dtype=np.uint8)).size
+            frames = int(lengths.sum())
+            count = stats[key]["count"]
+            if count not in ([frames], [frames * pixels]) or type(count[0]) is not int:
+                raise ValueError(f"Invalid video statistics count for {key}")
+            samples_per_frame[key] = count[0] // frames
             shapes[key] = (shape[-1], 1, 1)
         else:
             # The writer reduces multi-frame tensors over every axis but the last.
@@ -400,6 +413,7 @@ def _check_episode_stats(root, features, episodes):
                 raise ValueError(f"Missing episode statistics in {path.name}: {sorted(missing)}")
             for record in file.read(columns=["episode_index", *columns]).to_pylist():
                 episode = record.pop("episode_index")
+                length = lengths.at[episode]
                 for name, value in record.items():
                     if value is None and name not in required:
                         continue
@@ -409,12 +423,19 @@ def _check_episode_stats(root, features, episodes):
                         key not in shapes
                         or array.shape != ((1,) if stat == "count" else shapes[key])
                         or not _finite_stat(array)
-                        or (stat == "count" and (array.dtype.kind not in "iu" or array[0] <= 0))
+                        or (
+                            stat == "count"
+                            and (
+                                array.dtype.kind not in "iu"
+                                or array[0] != length * samples_per_frame.get(key, 1)
+                            )
+                        )
                         or (stat == "std" and (array < 0).any())
                     ):
                         raise ValueError(
                             f"Invalid episode statistics for episode {episode}: {name}"
                         )
+    return {key: (shape, samples_per_frame.get(key, 1)) for key, shape in shapes.items()}
 
 
 def _check_payload(root, info, episodes, temporal, *, lance):
@@ -524,7 +545,7 @@ def _check_payload(root, info, episodes, temporal, *, lance):
                 _check_frames(_module("pyarrow.parquet").read_table(file), group, info)
             else:
                 _check_video(file, features[camera]["shape"], count, info["fps"])
-    _check_episode_stats(root, features, episodes)
+    return _check_episode_stats(root, features, episodes, stats)
 
 
 def _module(name: str):

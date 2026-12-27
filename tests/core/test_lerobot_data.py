@@ -1152,7 +1152,7 @@ class TestLocalLeRobot:
                 patch.setattr(queue.Queue, "put", put_frame)
                 export_data_module(module, output, backend=backend, splits=["train", "val"])
             assert stalled
-        from nexuml.data.collection import initialize_collection, resolve_collection
+        from nexuml.data.collection import _part, initialize_collection, resolve_collection
 
         contract = {
             "recipe_sha256": "test",
@@ -1172,6 +1172,21 @@ class TestLocalLeRobot:
         with pytest.raises(ValueError, match="timestamp range"):
             initialize_collection(output, contract, 3)
         metadata.write_bytes(original)
+        episodes = pd.read_parquet(metadata)
+        episodes[f"stats/{key}/count"] = [[int(length)] for length in episodes["length"]]
+        episodes.to_parquet(metadata, index=False)
+        with pytest.raises(ValueError, match="episode statistics"):
+            initialize_collection(output, contract, 3)
+        # Non-streaming LeRobot writers report frame counts in both places.
+        stats_file = output / "meta/stats.json"
+        original_stats = stats_file.read_bytes()
+        stats = json.loads(original_stats)
+        stats[key]["count"] = [int(episodes["length"].sum())]
+        stats_file.write_text(json.dumps(stats))
+        frame_schema = _part(output, contract)[1]
+        stats_file.write_bytes(original_stats)
+        metadata.write_bytes(original)
+        assert _part(output, contract)[1] != frame_schema
         if backend == "lerobot_lance":
             # A different fragment cannot satisfy the manifest's reference.
             fragment = next(output.glob("frames.lance/data/*.lance"))

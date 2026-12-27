@@ -59,8 +59,8 @@ class ExportBackend(ABC):
     @classmethod
     def validate_collection_part(
         cls, root: Path, info: dict, episodes: Any, temporal: dict
-    ) -> None:
-        """Verify native payloads before admitting a part to an immutable collection."""
+    ) -> dict[str, tuple[tuple[int, ...], int]]:
+        """Verify native payloads and return normalization shapes and samples per frame."""
         raise NotImplementedError("This backend does not support incremental collections")
 
     @abstractmethod

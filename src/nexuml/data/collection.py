@@ -348,8 +348,9 @@ def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
             and train[key].dropna().between(start, start + inputs["test_episodes"] - 1).any()
         ):
             raise ValueError(f"Training {key} overlaps held-out seeds")
-    get_export_backend(config["backend"]).validate_collection_part(root, info, native, temporal)
-    return splits, temporal, families
+    backend = get_export_backend(config["backend"])
+    statistics = backend.validate_collection_part(root, info, native, temporal)
+    return splits, {"temporal": temporal, "statistics": statistics}, families
 
 
 def _atomic(path: Path, data: bytes) -> None:
@@ -607,20 +608,20 @@ def publish_append(root: Path, parent: str, manifest: dict, part: Path, episodes
     if any(entry["path"] == name for entry in current["parts"]):
         raise ValueError("Cannot append an existing collection part")
     _sync_part(_part_root(root, name, initial=False))
-    splits, temporal, families = _part(part, current["contract"])
+    splits, schema, families = _part(part, current["contract"])
     if set(splits) != {"train"}:
         raise ValueError("Appended collection parts must contain only training episodes")
     added = {"path": name, "digest": _digest(part, initial=False), "split_episodes": splits}
     for entry, part_root in _verified_roots(root, current):
-        previous_splits, previous_temporal, previous_families = _part(
-            part_root, current["contract"]
-        )
+        previous_splits, previous_schema, previous_families = _part(part_root, current["contract"])
         if previous_splits != entry["split_episodes"]:
             raise ValueError(
                 f"Collection part membership differs from parent manifest: {part_root}"
             )
-        if temporal != previous_temporal:
-            raise ValueError("Collection parts have incompatible physical or temporal contracts")
+        if schema != previous_schema:
+            raise ValueError(
+                "Collection parts have incompatible physical or temporal contracts or statistics"
+            )
         if overlap := families & previous_families:
             raise ValueError(f"Duplicate parent family from an earlier part: {sorted(overlap)}")
     if _manifest(root)[0] != parent:
