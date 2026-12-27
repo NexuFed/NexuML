@@ -206,14 +206,25 @@ def collection_train_stats(
 ) -> dict[str, dict[str, np.ndarray]]:
     """Aggregate only selected training episodes across pinned collection parts.
 
+    Curated action statistics use only eligible labels across the collection.
+
     Returns:
         Per-feature training statistics, or an empty mapping.
 
     Raises:
-        ValueError: If a part is unpinned, changed, or selected more than once.
+        ValueError: If a part is unpinned, changed, or selected more than once,
+            or a curated action mixes eligibility modes or has no eligible training labels.
     """
     from lerobot.datasets.compute_stats import aggregate_stats
 
+    sources = tuple(sources)
+    curated_action_keys = {
+        source.action_key
+        for source in sources
+        if source.imitation_eligible_key is not None
+        and source.action_key is not None
+        and source.split_episodes.get("train")
+    }
     stats = []
     seen: set[tuple[str, int]] = set()
     for source in sources:
@@ -227,12 +238,24 @@ def collection_train_stats(
         seen.update(identities)
         if not selected:
             continue
+        action_key = source.action_key
         if source.imitation_eligible_key is not None:
-            stats.append(source.build().train_stats())
+            part_stats = source.build()._train_stats(omit_empty_action_stats=True)
         else:
             source._verify_part()
-            stats.append(_episode_stats(root, selected))
-    return aggregate_stats(stats) if stats else {}
+            if action_key in curated_action_keys:
+                raise ValueError(
+                    f"Cannot mix curated and uncurated training labels for {action_key!r}"
+                )
+            part_stats = _episode_stats(root, selected)
+        # Native episode stats can include actions not selected by this view.
+        for key in curated_action_keys - {action_key}:
+            part_stats.pop(key, None)
+        stats.append(part_stats)
+    result = aggregate_stats(stats) if stats else {}
+    if curated_action_keys - result.keys():
+        raise ValueError("No imitation-eligible action labels in the training split")
+    return result
 
 
 def _episode_stats(root: Path, selected: Iterable[int]) -> dict[str, dict[str, np.ndarray]]:
@@ -520,13 +543,17 @@ class _LeRobotDatasetRuntime(NexuDataset):
     ) -> dict[str, dict[str, np.ndarray]]:
         """Aggregate the selected training episodes' native normalization statistics.
 
+        A curated view with training episodes requires eligible action labels.
+
         Returns:
             Per-feature statistics from training episodes only, or an empty mapping
             if no training episode is selected.
-
-        Raises:
-            ValueError: If a selected training episode does not contain statistics.
         """
+        return self._train_stats(episodes=episodes)
+
+    def _train_stats(
+        self, *, episodes: Iterable[int] | None = None, omit_empty_action_stats: bool = False
+    ) -> dict[str, dict[str, np.ndarray]]:
         from lerobot.datasets.compute_stats import get_feature_stats
 
         selected = [episode for episode, split in self._episode_splits.items() if split == "train"]
@@ -541,11 +568,14 @@ class _LeRobotDatasetRuntime(NexuDataset):
             return {}
         result = _episode_stats(self._root, selected)
         if self.eligible_frame_indices is not None:
-            if not self.eligible_frame_indices.size:
-                raise ValueError("No imitation-eligible action labels in the training split")
-            actions = []
             offset = self.action_zero_offset
             assert offset is not None and self.action_key is not None
+            if not self.eligible_frame_indices.size:
+                if not omit_empty_action_stats:
+                    raise ValueError("No imitation-eligible action labels in the training split")
+                result.pop(self.action_key, None)
+                return result
+            actions = []
             for index in self.eligible_frame_indices:
                 item = self._read_item(int(index))
                 value = item[self.action_key][offset]

@@ -136,6 +136,7 @@ def _write_dataset(
     image: bool = False,
     auxiliary: bool = False,
     actions: bool = True,
+    eligible_frames: tuple[tuple[int, int], ...] | None = None,
 ) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
@@ -144,6 +145,8 @@ def _write_dataset(
     }
     if actions:
         features["action"] = {"dtype": "float32", "shape": (2,), "names": ["joint", "gripper"]}
+    if eligible_frames is not None:
+        features["eligible"] = {"dtype": "bool", "shape": (1,), "names": None}
     kwargs = {}
     if video:
         pytest.importorskip("av")
@@ -181,6 +184,8 @@ def _write_dataset(
                 }
                 if actions:
                     values["action"] = np.array([episode + 10, frame + 20], dtype=np.float32)
+                if eligible_frames is not None:
+                    values["eligible"] = np.array([(episode, frame) in eligible_frames])
                 if video or image:
                     values["observation.images.wrist"] = np.full(
                         (32, 32, 3), episode * 60 + frame * 10, dtype=np.uint8
@@ -265,6 +270,7 @@ def test_collection_stats_use_only_train_and_validate_part_digest(
         patch.setattr(LeRobotDataSource, "build", lambda self: pytest.fail("opened frames"))
         stats = collection_train_stats(sources)
     np.testing.assert_allclose(stats["observation.state"]["mean"], [0.5, 1.0])
+    np.testing.assert_allclose(stats["action"]["mean"], [10.5, 21.0])
     with pytest.raises(ValueError, match="Overlapping"):
         collection_train_stats([*sources, sources[0]])
     with pytest.raises(ValueError, match="pinned"):
@@ -274,6 +280,78 @@ def test_collection_stats_use_only_train_and_validate_part_digest(
         collection_train_stats(sources)
     with pytest.raises(ValueError, match="integrity"):
         sources[0].build()
+
+
+@pytest.mark.parametrize("backend", ["lerobot", "lerobot_lance"])
+def test_collection_stats_omit_only_actions_from_parts_without_training_labels(
+    tmp_path, forbid_network, backend
+):
+    from nexuml.data.collection import _digest
+    from nexuml_library.data.lerobot import collection_train_stats
+
+    def part(name, eligible_frames):
+        root = _write_dataset(tmp_path / name, eligible_frames=eligible_frames)
+        if backend == "lerobot_lance":
+            convert = pytest.importorskip("lerobot_lancedb.convert").convert
+            converted = tmp_path / f"{name}-lance"
+            convert(out_dir=converted, root=root)
+            root = converted
+        return root
+
+    def pinned(root, train):
+        return _source(
+            root,
+            split_episodes={"train": (train,), "val": (1,)},
+            content_sha256=_digest(root),
+            imitation_eligible_key="eligible",
+            delta_timestamps={"action": (0.0,)},
+        )
+
+    masked = pinned(part("masked", ((1, 0),)), train=0)
+    expert_root = part("expert", ((2, 2),))
+    stats = collection_train_stats([masked, pinned(expert_root, train=2)])
+    np.testing.assert_array_equal(stats["action"]["count"], [1])
+    np.testing.assert_allclose(stats["action"]["mean"], [12, 22])
+    np.testing.assert_array_equal(stats["observation.state"]["count"], [6])
+    np.testing.assert_allclose(stats["observation.state"]["mean"], [1, 1])
+
+    with pytest.raises(ValueError, match="No imitation-eligible action labels"):
+        collection_train_stats([masked, pinned(expert_root, train=0)])
+    with pytest.raises(ValueError, match="No imitation-eligible action labels"):
+        masked.build().train_stats()
+    uncurated = pinned(expert_root, train=2).model_copy(update={"imitation_eligible_key": None})
+    with pytest.raises(ValueError, match="mix curated and uncurated"):
+        collection_train_stats([masked, uncurated])
+
+
+@pytest.mark.parametrize("raw_action_key", [None, "observation.depth"])
+def test_collection_stats_drop_raw_metadata_for_curated_action_keys(
+    tmp_path, forbid_network, raw_action_key
+):
+    from nexuml.data.collection import _digest
+    from nexuml_library.data.lerobot import collection_train_stats
+
+    root = _write_dataset(tmp_path / "recording", auxiliary=True, eligible_frames=((2, 2),))
+    digest = _digest(root)
+    raw = _source(
+        root, split_episodes={"train": (0,)}, content_sha256=digest, action_key=raw_action_key
+    )
+    curated = _source(
+        root,
+        split_episodes={"train": (2,)},
+        content_sha256=digest,
+        imitation_eligible_key="eligible",
+        delta_timestamps={"action": (0.0,)},
+    )
+    stats = collection_train_stats(iter([raw, curated]))
+    np.testing.assert_array_equal(stats["action"]["count"], [1])
+    np.testing.assert_allclose(stats["action"]["mean"], [12, 22])
+    np.testing.assert_allclose(stats["observation.state"]["mean"], [1, 1])
+    np.testing.assert_array_equal(stats["observation.depth"]["count"], [6])
+
+    masked = curated.model_copy(update={"split_episodes": {"train": (1,)}})
+    with pytest.raises(ValueError, match="No imitation-eligible action labels"):
+        collection_train_stats([raw, masked])
 
 
 def test_observation_only_video_preserves_temporal_masks(tmp_path, forbid_network):
