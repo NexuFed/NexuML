@@ -3,6 +3,7 @@
 import hashlib
 import json
 import multiprocessing
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -153,6 +154,54 @@ def test_snapshot_append_pins_membership_and_integrity(tmp_path, contract):
     with pytest.raises(ValueError, match="integrity"):
         resolve_collection(root)
     assert resolve_collection(root, first) == old
+
+
+def test_snapshot_rejects_copied_part_under_another_path(tmp_path, contract):
+    root = tmp_path / "data"
+    _write_part(root, [("p0", "train", "yellow"), ("held", "test", "yellow")])
+    initialize_collection(root, contract, 5)
+    original = _append(root, contract, "p1")
+    snapshot = resolve_collection(root)
+    part = snapshot.parts[1].root
+    copied = shutil.copytree(part, part.with_name("copy"))
+    versions = root / ".collection/versions"
+    manifest = json.loads((versions / f"{original}.json").read_bytes())
+    manifest["parts"].append(manifest["parts"][1] | {"path": copied.relative_to(root).as_posix()})
+    payload = json.dumps(manifest).encode()
+    tampered = hashlib.sha256(payload).hexdigest()
+    (versions / f"{tampered}.json").write_bytes(payload)
+    with pytest.raises(ValueError, match="integrity"):
+        resolve_collection(root, tampered)
+    assert resolve_collection(root, original) == snapshot
+
+
+@pytest.mark.parametrize(
+    "split_episodes",
+    [{"train": [0], "test": [1]}, {"train": [0, 1], "test": [2]}],
+    ids=["omitted", "reassigned"],
+)
+def test_snapshot_rejects_index_with_wrong_native_membership(tmp_path, contract, split_episodes):
+    root = tmp_path / "data"
+    _write_part(
+        root, [("p0", "train", "yellow"), ("held0", "test", "yellow"), ("held1", "test", "yellow")]
+    )
+    original = initialize_collection(root, contract, 5)
+    snapshot = resolve_collection(root)
+    assert snapshot.parts[0].split_episodes == {"train": (0,), "test": (1, 2)}
+
+    directory = root / ".collection"
+    versions = directory / "versions"
+    manifest = json.loads((versions / f"{original}.json").read_bytes())
+    manifest["parts"][0]["split_episodes"] = split_episodes
+    payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    tampered = hashlib.sha256(payload).hexdigest()
+    (versions / f"{tampered}.json").write_bytes(payload)
+    (directory / "current").write_text(f"{tampered}\n")
+
+    for version in (None, tampered):
+        with pytest.raises(ValueError, match="membership differs from native LeRobot metadata"):
+            resolve_collection(root, version)
+    assert resolve_collection(root, original) == snapshot
 
 
 @pytest.mark.parametrize("key,seed", [("seed", 30), ("parent_seed", 31)])
@@ -676,7 +725,8 @@ def test_collect_cli_passes_only_cumulative_attempts(tmp_path, collect_cli):
 def test_collect_uses_same_import_and_source_bytes(tmp_path, collect_cli):
     cli, _ = collect_cli
     recipe = _recipe(tmp_path, "Path(__file__).write_text(\"raise RuntimeError('edited')\")")
-    expected = hashlib.sha256(recipe.read_bytes()).hexdigest()
+    original = recipe.read_bytes()
+    expected = hashlib.sha256(original).hexdigest()
     root = tmp_path / "data"
     result = _collect(cli, recipe, root)
     assert result.exit_code == 0, result.output
@@ -686,7 +736,13 @@ def test_collect_uses_same_import_and_source_bytes(tmp_path, collect_cli):
     _recipe(tmp_path, "# valid but different source")
     result = _collect(cli, recipe, root, append=True)
     assert result.exit_code == 1 and "differ from parent" in " ".join(result.output.split())
+    assert expected in result.output
     assert resolve_collection(root).version == version
+    restored = tmp_path / "original.py"
+    restored.write_bytes(original)
+    result = _collect(cli, restored, root, append=True)
+    assert result.exit_code == 0, result.output
+    assert resolve_collection(root).parts[:1] == resolve_collection(root, version).parts
 
 
 @pytest.mark.parametrize("failure", ["budget", "filesystem", "backend", "rename"])

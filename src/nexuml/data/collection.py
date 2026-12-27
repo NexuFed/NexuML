@@ -243,24 +243,7 @@ def split_families(rows: pd.DataFrame, group: str) -> set[str]:
     return families
 
 
-def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
-    config = yaml.safe_load(_safe_path(root, "config.yaml").read_text())
-    if config.get("backend") not in COLLECTION_BACKENDS:
-        raise ValueError("Collection requires finalized LeRobot parts")
-    extra = config.get("extra", {})
-    temporal = extra.get("temporal", {})
-    group = temporal.get("split_group_key")
-    if not group:
-        raise ValueError("Collection parts require a stable split_group_key")
-    with _open_file(_safe_path(root, "metadata.parquet")) as sidecar:
-        rows = pd.read_parquet(sidecar)
-    keys = [group, "split", "task"]
-    if not {*keys, "export_index"} <= set(rows.columns):
-        raise ValueError("Collection part is missing split, task or parent identity")
-    if rows[keys].isna().any().any():
-        raise ValueError("Collection part contains missing split, task or parent identity")
-    keys.extend(key for key in ("seed", "parent_seed") if key in rows and key not in keys)
-    splits = extra.get("split_episodes")
+def _verify_split_membership(root: Path, splits: object) -> tuple[dict, dict[int, str]]:
     if not isinstance(splits, dict) or not splits:
         raise ValueError("Collection part is missing episode membership")
     declared = {}
@@ -279,8 +262,31 @@ def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
         info.get("codebase_version") != "v3.0"
         or info.get("splits") != {s: f"{ids[0]}:{ids[-1] + 1}" for s, ids in splits.items()}
         or info.get("total_episodes") != len(declared)
-        or info.get("total_frames") != len(rows)
     ):
+        raise ValueError("Declared collection membership differs from native LeRobot metadata")
+    return info, declared
+
+
+def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
+    config = yaml.safe_load(_safe_path(root, "config.yaml").read_text())
+    if config.get("backend") not in COLLECTION_BACKENDS:
+        raise ValueError("Collection requires finalized LeRobot parts")
+    extra = config.get("extra", {})
+    temporal = extra.get("temporal", {})
+    group = temporal.get("split_group_key")
+    if not group:
+        raise ValueError("Collection parts require a stable split_group_key")
+    with _open_file(_safe_path(root, "metadata.parquet")) as sidecar:
+        rows = pd.read_parquet(sidecar)
+    keys = [group, "split", "task"]
+    if not {*keys, "export_index"} <= set(rows.columns):
+        raise ValueError("Collection part is missing split, task or parent identity")
+    if rows[keys].isna().any().any():
+        raise ValueError("Collection part contains missing split, task or parent identity")
+    keys.extend(key for key in ("seed", "parent_seed") if key in rows and key not in keys)
+    splits = extra.get("split_episodes")
+    info, declared = _verify_split_membership(root, splits)
+    if info.get("total_frames") != len(rows):
         raise ValueError("Declared collection membership differs from native LeRobot metadata")
     episode_files = sorted(_safe_path(root, "meta", "episodes").glob("*/*.parquet"))
     if not episode_files:
@@ -543,9 +549,10 @@ def _verified_roots(root: Path, manifest: dict):
     for index, item in enumerate(manifest["parts"]):
         initial = index == 0
         part_root = _part_root(root, item["path"], initial=initial)
-        if part_root in seen or _digest(part_root, initial=initial) != item["digest"]:
+        digest = _digest(part_root, initial=initial)
+        if digest in seen or digest != item["digest"]:
             raise ValueError(f"Collection part integrity failure: {part_root}")
-        seen.add(part_root)
+        seen.add(digest)
         yield item, part_root
 
 
@@ -559,11 +566,13 @@ def resolve_collection(root: str | Path, version: str | None = None) -> Collecti
     version, manifest = _manifest(root, version)
     parts = []
     for item, part_root in _verified_roots(root, manifest):
+        splits = item.get("split_episodes", {})
+        _verify_split_membership(part_root, splits)
         parts.append(
             CollectionPart(
                 part_root,
                 item["digest"],
-                {split: tuple(episodes) for split, episodes in item["split_episodes"].items()},
+                {split: tuple(episodes) for split, episodes in splits.items()},
             )
         )
     return CollectionSnapshot(version, tuple(parts))
@@ -579,6 +588,12 @@ def append_plan(root: Path, contract: dict, episodes: int) -> tuple[str, dict, P
         ValueError: If the recipe or requested seed stream is incompatible.
     """
     version, manifest = _manifest(root)
+    expected = manifest["contract"].get("recipe_sha256")
+    if expected != contract.get("recipe_sha256"):
+        raise ValueError(
+            "Append recipe bytes differ from parent. Use the original --scenario-file "
+            f"and its original inputs. Expected SHA-256:\n{expected}"
+        )
     if manifest["contract"] != contract:
         raise ValueError("Append recipe, tasks, seeds or other parameters differ from parent")
     _validate_budget(contract, manifest["attempts"], episodes, fresh=False)

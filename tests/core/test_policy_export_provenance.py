@@ -67,6 +67,9 @@ def test_explicit_checkpoint_counter_and_identity_take_precedence(policy, tmp_pa
             "global_step": 999,
             "epoch": 3,
             "optimizer_states": [{"sensitive_learner_state": "not exported as actor state"}],
+            "hyper_parameters": {"scenario": {"data": {"path": "private-capture.hdf5"}}},
+            "callbacks": {"private_callback": {}},
+            "loops": {"private_loop": {}},
         },
         checkpoint,
     )
@@ -79,6 +82,7 @@ def test_explicit_checkpoint_counter_and_identity_take_precedence(policy, tmp_pa
     metadata = json.loads((destination / "metadata.json").read_text())
     assert metadata["training_frames"] == 256
     assert metadata["checkpoint"]["source"] == str(checkpoint)
+    assert set(metadata["checkpoint"]) == {"source", "sha256", "epoch", "global_step"}
     with checkpoint.open("rb") as source:
         assert metadata["checkpoint"]["sha256"] == hashlib.file_digest(source, "sha256").hexdigest()
     assert not (destination / "lightning.ckpt").exists()

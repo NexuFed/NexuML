@@ -1172,6 +1172,12 @@ class LoggingSpec(SpecModel):
 class CallbackSpec(FactorySpec):
     """Specification for a training callback."""
 
+    required: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Require construction and preserve the declaration on overrides and resume.",
+    )
+
 
 class TuningSpec(SpecModel):
     """Specification for hyperparameter tuning with Optuna."""
@@ -1187,6 +1193,9 @@ class CheckpointLoadSpec(SpecModel):
     """Selective weight loading policy for resume/fine-tune flows."""
 
     source: str | None = None
+    source_sha256: str | None = Field(
+        default=None, pattern="^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     include: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
     allow_missing: bool = True

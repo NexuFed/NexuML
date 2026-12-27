@@ -18,20 +18,21 @@ def build_callbacks(callback_specs: list[CallbackSpec]) -> list[Callback]:
 
     Returns:
         List of instantiated Lightning callback objects.
+
+    Raises:
+        TypeError: A required factory cannot construct a Callback.
+        ValueError: A required callback declaration is invalid.
     """
     callbacks: list[Callback] = []
     for spec in callback_specs:
         try:
             callback = spec.build(**_resolve_callback_path_params(spec.kwargs))
+            if not isinstance(callback, Callback):
+                raise TypeError(f"Expected Callback, got {type(callback).__name__}")
         except (TypeError, ValueError) as exc:
+            if spec.required:
+                raise
             logger.warning("Could not build callback %r: %s", spec.factory, exc)
-            continue
-        if not isinstance(callback, Callback):
-            logger.warning(
-                "Callback factory %r returned %s instead of Callback",
-                spec.factory,
-                type(callback).__name__,
-            )
             continue
         callbacks.append(callback)
     return callbacks

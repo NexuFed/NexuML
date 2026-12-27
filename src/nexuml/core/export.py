@@ -717,9 +717,18 @@ def export_package(
         checkpoint_path = Path(checkpoint_path)
         checkpoint_raw = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         if isinstance(checkpoint_raw, dict):
-            metadata["checkpoint"] = _load_checkpoint_metadata(checkpoint_path, raw=checkpoint_raw)
             if policy is None:
+                metadata["checkpoint"] = _load_checkpoint_metadata(
+                    checkpoint_path, raw=checkpoint_raw
+                )
                 training_state = _training_state_from_checkpoint(checkpoint_raw)
+            else:
+                # The policy adapter may have deliberately removed training data and callbacks.
+                metadata["checkpoint"] = {
+                    "source": str(checkpoint_path),
+                    "epoch": checkpoint_raw.get("epoch"),
+                    "global_step": checkpoint_raw.get("global_step"),
+                }
         # Preserve the original checkpoint as a sidecar.
         import shutil
 
@@ -748,9 +757,11 @@ def export_package(
             metadata["source_mlflow_run_id"] = run_id
         frames = None
         if isinstance(config.training, ReinforcementLearningSpec):
+            hparams = {}
             if checkpoint_path is not None:
                 if isinstance(checkpoint_raw, dict):
                     frames = checkpoint_raw.get("state_dict", {}).get("frames")
+                    hparams = checkpoint_raw.get("hyper_parameters") or {}
             else:
                 owner = lightning_module
                 if owner is None and trainer is not None:
@@ -759,10 +770,12 @@ def export_package(
                     frames = getattr(owner, "frames", None)
                     hparams = getattr(owner, "hparams", {})
                     if (hparams.get("runtime_metadata") or {}).get("parent_checkpoint"):
-                        metadata["hyper_parameters"] = {
-                            key: hparams[key] for key in ("scenario", "runtime_metadata")
-                        }
                         metadata["global_step"] = owner.global_step
+            if (hparams.get("runtime_metadata") or {}).get("parent_checkpoint"):
+                provenance = metadata["checkpoint"] if checkpoint_path is not None else metadata
+                provenance["hyper_parameters"] = {
+                    key: hparams[key] for key in ("scenario", "runtime_metadata")
+                }
             if isinstance(frames, torch.Tensor):
                 if frames.ndim != 0:
                     raise ValueError("Source physical training frames must be a scalar counter")
@@ -1130,6 +1143,8 @@ def load_weights(
 
     strict_selection = bool(include or exclude) and not allow_missing and not allow_shape_mismatch
     source = Path(source)
+    if checkpoint.source_sha256 is not None and not checkpoint.require_trainer_checkpoint:
+        raise ValueError("A source SHA-256 requires a strict trainer checkpoint")
     if checkpoint.require_trainer_checkpoint and (
         source.suffix != ".ckpt" or not source.is_file() or not strict_selection
     ):
@@ -1139,6 +1154,11 @@ def load_weights(
     state_dict, source_config, metadata = _load_artifact(
         source, record_parent=checkpoint.require_trainer_checkpoint
     )
+    if (
+        checkpoint.source_sha256 is not None
+        and metadata["parent_checkpoint"]["sha256"] != checkpoint.source_sha256
+    ):
+        raise ValueError("Trainer checkpoint SHA-256 differs from the selected parent")
     target_state = pipeline.state_dict(keep_vars=strict_selection)
     filtered_state: dict[str, torch.Tensor] = {}
     report = LoadReport(

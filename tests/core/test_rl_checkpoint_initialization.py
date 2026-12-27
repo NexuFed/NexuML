@@ -6,9 +6,14 @@ from functools import partial
 import pytest
 import torch
 
-from nexuml.core.export import export_package, load_inference_package
+from nexuml.core.export import export_package, load_inference_package, load_weights
 from nexuml.core.serialization import lower_model
-from nexuml.core.types import CheckpointLoadSpec, ExportSpec, ReinforcementLearningSpec
+from nexuml.core.types import (
+    CallbackSpec,
+    CheckpointLoadSpec,
+    ExportSpec,
+    ReinforcementLearningSpec,
+)
 from nexuml.execution.artifacts import export_local_training
 from nexuml.training.lightning import NexuSession, create_runtime_artifacts_from_trainer_checkpoint
 from nexuml_library.reinforcement.algorithms.ppo import PPO
@@ -44,6 +49,7 @@ def test_strict_actor_initialization_survives_rl_continuation_and_export(tmp_pat
         allow_missing=False,
         allow_shape_mismatch=False,
         require_trainer_checkpoint=True,
+        source_sha256=parent_identity["sha256"],
     )
     child = session(
         scenario.model_copy(update={"checkpoint": selector}), log_dir=tmp_path / "child"
@@ -62,6 +68,22 @@ def test_strict_actor_initialization_survives_rl_continuation_and_export(tmp_pat
     assert set(provenance["load_report"]["matched"]) == matched
     inventory = provenance["stage_inventory"]["stages"]["policy"]["tensors"]
     assert {name for name, entry in inventory.items() if entry["state"] == "selected"} == matched
+    before = {k: v.clone() for k, v in parent.pipeline.state_dict().items()}
+    with pytest.raises(ValueError, match="SHA-256"):
+        load_weights(parent.pipeline, child_path, checkpoint=selector)
+    assert all(torch.equal(value, before[k]) for k, value in parent.pipeline.state_dict().items())
+    altered = child.scenario.model_copy(deep=True)
+    altered.training.seed = (scenario.training.seed or 0) + 1
+    from nexuml.training.reinforcement import validate_rl_continuation
+
+    with pytest.raises(ValueError, match="base seed"):
+        validate_rl_continuation(torch.load(child_path, weights_only=False), altered)
+    saved = torch.load(child_path, weights_only=False)
+    guard = CallbackSpec(factory="lightning.pytorch.callbacks:Callback", required=True)
+    saved["hyper_parameters"]["scenario"]["callbacks"] = [lower_model(guard)]
+    with pytest.raises(ValueError, match="required callbacks"):
+        child.lightning_module.on_load_checkpoint(saved)
+    validate_rl_continuation(saved, child.scenario.model_copy(update={"callbacks": [guard]}))
     parent_path.unlink()
     output = tmp_path / "automatic"
     child.scenario.exports = [ExportSpec(output=str(output))]

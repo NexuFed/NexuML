@@ -69,6 +69,10 @@ def validate_rl_continuation(checkpoint, requested, *, contract=None):
     ):
         raise ValueError("RL continuation requires saved and requested learner and task settings")
     training = requested.training
+    if [cb for cb in saved.callbacks if cb.required] != [
+        cb for cb in requested.callbacks if cb.required
+    ]:
+        raise ValueError("RL checkpoint requires unchanged required callbacks")
     if list(saved.pipeline.stages.items()) != list(requested.pipeline.stages.items()):
         raise ValueError("RL checkpoint requires an unchanged actor graph")
     current_contract = contract or requested.interaction.environment.describe()
@@ -102,11 +106,12 @@ def validate_rl_continuation(checkpoint, requested, *, contract=None):
             "sharing, algorithm and count"
         )
     world_size = checkpoint.get("rl_world_size", 1)
-    if world_size > 1 and (
+    initialization = checkpoint["hyper_parameters"].get("runtime_metadata") or {}
+    if (world_size > 1 or initialization.get("parent_checkpoint")) and (
         saved.training.frames_per_batch != training.frames_per_batch
         or saved.training.seed != training.seed
     ):
-        raise ValueError("DDP RL checkpoint requires unchanged frame geometry and base seed")
+        raise ValueError("RL checkpoint requires unchanged frame geometry and base seed")
     return world_size, saved.training.total_frames
 
 

@@ -90,6 +90,17 @@ def test_default_training_accepts_typed_optimizer_factory() -> None:
     assert isinstance(spec.optimizer.build([parameter]), torch.optim.SGD)
 
 
+@pytest.mark.parametrize("target", ["builtins:int", "builtins:dict"])
+def test_required_callback_cannot_be_skipped(target):
+    from nexuml.training.callbacks import build_callbacks
+
+    spec = CallbackSpec(factory=target, kwargs={"invalid": True})
+    assert not build_callbacks([spec])
+    spec.required = True
+    with pytest.raises(TypeError):
+        build_callbacks([spec])
+
+
 def test_writer_rejects_function_factories() -> None:
     with pytest.raises(TypeError, match="requires an ExportBackend class"):
         writer(_writer_function)

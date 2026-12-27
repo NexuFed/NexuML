@@ -96,7 +96,11 @@ def apply_overrides(scenario: Any, overrides: list[str]) -> Any:
         for parent, part in [*parents, (obj, attr)]:
             if isinstance(parent, BaseModel):
                 field = type(parent).model_fields.get(part)
-                if field is not None and field.frozen:
+                if field is None:
+                    raise KeyError(f"Override path not found: {key!r}")
+                if part == "callbacks" and any(cb.required for cb in parent.callbacks):
+                    raise ValueError("Cannot override a required callback")
+                if field.frozen:
                     raise ValueError(
                         f"Field is frozen: {part!r}. Select a complete scenario instead."
                     )
