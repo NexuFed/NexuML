@@ -26,3 +26,8 @@ Training views SHALL distinguish policy proposals, executed commands, expert lab
 - **WHEN** a scenario mixes nominal, generated and correction episodes
 - **THEN** it can select each source independently and report realized per-source and per-instruction exposure, valid targets and distinct parent counts
 - **AND** held-out derivatives, simulator-only state, teacher identity, intervention flags and future outcomes cannot leak into deployed policy inputs
+
+#### Scenario: Increase layout diversity through append
+- **WHEN** additional demonstrations are collected on new counterbalanced layouts under the same controller contract
+- **THEN** the collection retains synchronization, physical eligibility and source family identifiers while the prior dataset version remains readable
+- **AND** only verified successes enter nominal imitation, and valid failed transitions remain distinguishable for dynamics

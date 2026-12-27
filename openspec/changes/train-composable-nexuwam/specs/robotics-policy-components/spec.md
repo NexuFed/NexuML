@@ -55,3 +55,16 @@ A separate private scenario SHALL support native adaptation of a checkpoint cont
 - **WHEN** a compatible Edge checkpoint is adapted on the same recording cohort after the primary jobs launch
 - **THEN** the comparison identifies the initialization of video and action modules, verifies the native objectives and intended parameter changes, and compares decoded physical commands and live scores before and after adaptation
 - **AND** missing assets, unsupported timing or mappings, and insufficient memory leave the affected evidence open without blocking the primary example or satisfying broader Edge qualification
+
+### Requirement: Preserve pretrained action behavior when composing a policy
+A motor-preserving NexuWAM variant SHALL reuse compatible pretrained action generation, processing and physical decoding. Model assembly SHALL be independent of the experiment's dataset, task catalog, sampling, training budget and evaluation settings.
+
+#### Scenario: Compose before adding new supervision
+- **WHEN** the native and composed variants receive matched observations, instructions and inference noise with the same base or trained checkpoint
+- **THEN** native action chunks and decoded commands agree within a declared numerical tolerance, including after any identity-preserving embodiment adapter is added
+- **AND** strict parameter selection checks retain established feature, timing and physical compatibility without relying on the paired task catalog
+
+#### Scenario: Accumulate distinct objective support
+- **WHEN** action and world targets have unequal valid counts, absent supervision or a partial accumulation window
+- **THEN** each weighted objective contributes the gradient of its own mean over eligible elements in the actual optimizer window
+- **AND** the world objective can train shared parameters used by the actor without providing observed future targets at inference

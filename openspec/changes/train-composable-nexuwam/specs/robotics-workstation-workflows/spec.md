@@ -25,3 +25,13 @@ The reference SHALL distinguish clean execution, learned manipulation, useful ac
 - **WHEN** different applied actions from equivalent initial states produce different measured futures
 - **THEN** forecasts are compared against those futures and persistence, action-blind and action-swapped controls on unseen families
 - **AND** forecast failure keeps the world-model claim open even if the actor places successfully, while a forecast gain alone establishes no control gain
+
+#### Scenario: Qualify a native placement reference independently
+- **WHEN** a native pretrained or composed actor passes the declared placement and instruction criteria at the required seeds and repeats the installed workflow
+- **THEN** its full training recipe can be offered as a working manipulation example while other models and forecast claims retain their independent status
+- **AND** the operator can distinguish the demonstrated training budget from smoke settings and watch the same exported actor in Viser before scoring it separately
+
+#### Scenario: Diagnose latent representation before prediction training
+- **WHEN** ground-truth future features are tested against physical displacements on separate diagnostic families
+- **THEN** readout adequacy is reported separately from learned prediction, action sensitivity and control improvement
+- **AND** neither a passing feature readout nor a development forecast replaces the reserved 350 and 400 ms qualification

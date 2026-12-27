@@ -72,3 +72,29 @@ Prepare independently. Run on spare resources after §7.2 launches. Preserve
 
 - [x] 10.1 Audit both Edge sources and installed support. Verify checkpoint coverage, action initialization, native processors, physical and temporal compatibility, masks and real-batch memory.
 - [ ] 10.2 Fine-tune with native video and action objectives, verify gradients and intended weight changes, reload and compare decoded actions and live paired development outcomes against the unadapted control. Report exposure, compute, latency and supported predictions separately.
+
+## 11. Follow-up engineering and diagnosis
+
+The original checks record their historical scope; §9 is a two-update lifecycle comparison, not a learning result. Work in parallel and prioritize storage/data validation, native SmolVLA, native LaWAM, motor-preserving NexuWAM, then forecast and secondary training. Do not consume reserved trials during development.
+
+- [ ] 11.1 Verify branch bases, retained inputs and original claims. Record dedicated worker allocations, active workloads, storage and cache peaks, concurrent write headroom, remaining compute and archival layout. Enforce worker-specific bounds before and during substantial runs; keep the interactive workstation out of campaign staging.
+- [ ] 11.2 Review both complete branch diffs. Simplify model/scenario ownership, transfer contracts, and experiment-specific trainer settings while preserving old callers, atomic compatibility checks and package loading. Verify per-objective valid-element gradients across uneven, absent and partial windows; establish supported precision and justify any public trainer change with a generic regression.
+- [ ] 11.3 Review collection and temporal reader duplication without weakening immutable append, ancestry or legacy reads. Attribute the reported dependency, type and lint failures using comparable checks. Verify isolated public wheel, installed private regression paths and hosted CI on the revised heads.
+- [ ] 11.4 Audit D0 geometry, repeated trajectories, teacher/learner failure stages, true decoded and processed observations, physical alignment, action eligibility and realized anchor exposure. Report any measurements unavailable from the recordings.
+- [ ] 11.5 Verify native SmolVLA initialization, trainability, processor and optimizer/controller parity against the supported upstream route. Measure same-checkpoint visual grounding, grasp/lift and closed-loop correction; compare strides 4/8/16/33, discontinuities and end-to-end tail latency.
+- [ ] 11.6 Verify ground-truth future readout adequacy for global pooling, spatial patch targets and bounded alternative representations using disjoint validation families before training predictors.
+
+## 12. Stronger pretrained baselines and diverse data
+
+- [ ] 12.1 Support full eligible coverage, deterministic reshuffling and optional task/source-balanced resampling using existing dataset and trainer interfaces. Verify S1 compatibility, masks and exact mid-epoch resume with an append to the current dataset.
+- [ ] 12.2 Qualify a small native IK D1 pilot and collect about 200 useful paired successes over about 100 distinct layouts. Record source, split, physical suitability and actual diversity. Use ordinary collection and append; preserve D0 unchanged.
+- [ ] 12.3 Compare S1/S2/S3 on D0 with the same native pretrained initialization, matched update budget, measured valid exposure and paired outcomes. Compare the selected recipe on D1, repeat promising evidence across seeds, and decide whether to scale D2/D3 or selectively adapt the backbone.
+- [ ] 12.4 Run meaningful native LaWAM adaptation on a primary cohort with finite pretrained world/action updates, bounded learning milestones, compatible SO-101 processing, a zero-update control and independent reloaded native scoring. Record objective losses, forecast availability, resource use and the evidence-based continuation decision.
+
+## 13. Motor-preserving NexuWAM and qualified follow-through
+
+- [ ] 13.1 Establish numerical native/composed action parity on both the pretrained and a trained SmolVLA checkpoint; verify identity at initialization for any embodiment adapter. Retain the lightweight historical control.
+- [ ] 13.2 Train and compare action-only, world-only and joint causal variants from compatible initialization after target validation. Verify actual shared gradient and parameter updates, and compare spatial forecasts, action controls and autonomous scores independently. Test future conditioning only where justified.
+- [ ] 13.3 Record decisions on D2/D3 scaling, native AutoData, privileged BC→PPO, corrective mixtures and Edge from their prerequisites and evidence. Run justified secondary experiments under bounded budgets. Keep unsupported results explicit and preserve §10.2.
+- [ ] 13.4 From a competent SO-101 reference, fit disjoint local yellow/purple specialists and a comparable pooled control, score both instructions at both sites and verify shared versus local parameter ownership without aggregation. Report actual competence and transfer scope.
+- [ ] 13.5 Deliver the short clean-install operator path through ordinary CLI, including resume, standalone export, Viser and separate native evaluation. Distinguish the engineering smoke from demonstrated full training. Record retained artifact paths, exact sources, compute, scores, uncertainty and blockers privately; close §§8.1–8.3 only with their own evidence.

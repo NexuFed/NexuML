@@ -25,3 +25,11 @@ A fit SHALL bind its input version, split membership, sampling and normalization
 - **WHEN** an operator supplies a supported Hub dataset ID or canonical URL
 - **THEN** both forms resolve the same approved revision through the existing cache, work offline once prepared and preserve original episode identities
 - **AND** unavailable data, ambiguous physical mappings and unauthorized downloads fail explicitly without guessing missing labels or changing local-path behavior
+
+### Requirement: Reproducible coverage of eligible training windows
+A scenario SHALL be able to select the full eligible window set, reproducibly reshuffle across epochs, or resample with explicit task and optional source balancing. Balancing SHALL use existing provenance rather than requiring manipulation-stage labels.
+
+#### Scenario: Compare window selection strategies
+- **WHEN** fixed-anchor, full-coverage and balanced training views are evaluated on a pinned dataset
+- **THEN** the eligible, selected and consumed unique windows, episode and family counts, window presentations and valid target counts can be distinguished
+- **AND** a mid-epoch resume reproduces the remaining order, masks and optimizer update from the pinned selection even if a newer snapshot is available

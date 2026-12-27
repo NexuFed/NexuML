@@ -13,6 +13,10 @@ The SO-101 policy can respond to tray instructions but still misses grasps and r
 - Fine-tune a complete pretrained LaWAM policy on the same recordings as a late independent comparison. Verify updates to existing world and action weights. Keep the primary example and local handoff independent of this experiment.
 - Run a bounded native Cosmos3-Edge comparison on compatible paired recordings after the primary runs launch. Full Edge qualification stays in the expansion change.
 - Build collection and model code concurrently against small fixtures. Schedule expensive comparisons after implementation, with independent starts for each experiment as soon as its inputs are ready.
+- Audit and simplify the implementation against the original branch bases. Reuse existing pipeline, phase, sampling, training and export mechanisms. Fix introduced CI failures and verify that the public wheel runs without private packages or Isaac.
+- Diagnose the existing demonstrations, sampling coverage and closed-loop control before scaling. Compare deterministic sampling and higher layout diversity with the native pretrained SmolVLA reference. Separate a meaningful native LaWAM learning curve from the previous lifecycle smoke.
+- Keep the initial lightweight NexuWAM as a control. Compare a composed variant that preserves native pretrained action behavior, then test spatial causal forecasting and whether shared world supervision helps manipulation. Qualify any eligible reference independently of the other models.
+- Use dedicated experiment workers and bounded scratch. Retain the useful datasets, checkpoints, controls and reproducible reports in one private campaign directory.
 
 ## Capabilities
 
