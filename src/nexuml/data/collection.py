@@ -19,6 +19,7 @@ import pandas as pd
 import yaml
 
 from nexuml.core.scenario_loader import _bind_parameters
+from nexuml.data.export.backend import get_export_backend
 
 COLLECTION_BACKENDS = frozenset({"lerobot", "lerobot_lance"})
 
@@ -285,12 +286,18 @@ def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
     if not episode_files:
         raise ValueError("Collection part is missing native LeRobot episode metadata")
     fields = ["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]
+    pointers = [
+        "data",
+        *(f"videos/{k}" for k, v in info["features"].items() if v["dtype"] == "video"),
+    ]
+    columns = fields + [f"{key}/{suffix}_index" for key in pointers for suffix in ("chunk", "file")]
+    columns.extend(f"{key}/{end}_timestamp" for key in pointers[1:] for end in ("from", "to"))
     records = []
     for path in episode_files:
         with _open_file(path) as record:
-            records.append(pd.read_parquet(record, columns=fields))
+            records.append(pd.read_parquet(record, columns=columns))
     native = pd.concat(records)
-    native = native.sort_values("episode_index")
+    native = native.sort_values("episode_index", ignore_index=True)
     if (
         not all(pd.api.types.is_integer_dtype(native[key]) for key in fields[:3])
         or native[fields[:3]].isna().any().any()
@@ -331,7 +338,18 @@ def _part(root: Path, contract: dict) -> tuple[dict, dict, set[str]]:
         seen.add(selection)
     if cursor != len(rows):
         raise ValueError("Collection part has frames outside native episodes")
-    return splits, temporal, split_families(rows, group)
+    families = split_families(rows, group)
+    inputs = contract["inputs"]
+    start = inputs["test_seed"]
+    train = rows.loc[rows["split"] == "train"]
+    for key in ("seed", "parent_seed"):
+        if (
+            key in train
+            and train[key].dropna().between(start, start + inputs["test_episodes"] - 1).any()
+        ):
+            raise ValueError(f"Training {key} overlaps held-out seeds")
+    get_export_backend(config["backend"]).validate_collection_part(root, info, native, temporal)
+    return splits, temporal, families
 
 
 def _atomic(path: Path, data: bytes) -> None:

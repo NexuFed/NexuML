@@ -56,6 +56,13 @@ class ExportBackend(ABC):
     def check_requirements(cls) -> None:
         """Check optional writer dependencies before collecting data."""
 
+    @classmethod
+    def validate_collection_part(
+        cls, root: Path, info: dict, episodes: Any, temporal: dict
+    ) -> None:
+        """Verify native payloads before admitting a part to an immutable collection."""
+        raise NotImplementedError("This backend does not support incremental collections")
+
     @abstractmethod
     def initialize(
         self,

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from pydantic import ValidationError
@@ -1162,6 +1163,36 @@ class TestLocalLeRobot:
                 "test_episodes": 1,
             },
         }
+        metadata = next(output.glob("meta/episodes/*/*.parquet"))
+        original = metadata.read_bytes()
+        episodes = pd.read_parquet(metadata)
+        offsets = [f"videos/{key}/{end}_timestamp" for end in ("from", "to")]
+        episodes.loc[1, offsets] = episodes.loc[0, offsets]
+        episodes.to_parquet(metadata, index=False)
+        with pytest.raises(ValueError, match="timestamp range"):
+            initialize_collection(output, contract, 3)
+        metadata.write_bytes(original)
+        if backend == "lerobot_lance":
+            # A different fragment cannot satisfy the manifest's reference.
+            fragment = next(output.glob("frames.lance/data/*.lance"))
+            orphan = fragment.with_name("unreferenced.lance")
+            fragment.rename(orphan)
+            with pytest.raises(ValueError, match="payload"):
+                initialize_collection(output, contract, 3)
+            orphan.rename(fragment)
+            episodes = pd.read_parquet(metadata)
+            episodes[f"videos/{key}/file_index"] = 999
+            episodes.to_parquet(metadata, index=False)
+            with pytest.raises(ValueError, match="video payload"):
+                initialize_collection(output, contract, 3)
+            metadata.write_bytes(original)
+        else:
+            video = next(output.glob("videos/*/*/*.mp4"))
+            original = video.read_bytes()
+            video.write_bytes(original[:32])
+            with pytest.raises(ValueError, match="video payload"):
+                initialize_collection(output, contract, 3)
+            video.write_bytes(original)
         version = initialize_collection(output, contract, 3)
         snapshot = resolve_collection(output, version)
         assert snapshot.parts[0].split_episodes == {"train": (0, 1), "val": (2,)}

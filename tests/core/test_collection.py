@@ -6,6 +6,7 @@ import multiprocessing
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -23,7 +24,7 @@ from nexuml.data.collection import (
 )
 
 
-def _write_part(root, rows, *, robot="arm"):
+def _write_part(root, rows, *, robot="arm", frames_per_episode=2):
     root.mkdir(parents=True, exist_ok=True)
     splits = {}
     frames = []
@@ -31,24 +32,50 @@ def _write_part(root, rows, *, robot="arm"):
     for episode, (parent, split, task) in enumerate(rows):
         splits.setdefault(split, []).append(episode)
         start = len(frames)
-        frames.extend((i, "demo_0", parent, split, task) for i in range(start, start + 2))
-        episodes.append((episode, start, len(frames), [task]))
+        frames.extend(
+            (i, "demo_0", parent, split, task) for i in range(start, start + frames_per_episode)
+        )
+        episodes.append((episode, start, len(frames), [task], 0, 0))
     (root / "config.yaml").write_text(
         yaml.safe_dump(
             {
                 "backend": "lerobot",
                 "extra": {
                     "split_episodes": splits,
-                    "temporal": {"split_group_key": "parent", "embodiment_id": robot},
+                    "temporal": {
+                        "split_group_key": "parent",
+                        "embodiment_id": robot,
+                        "features": {
+                            "action": {
+                                "dtype": "float32",
+                                "shape": [2],
+                                "physical": {"joints": ["joint", "gripper"]},
+                            },
+                        },
+                    },
                 },
             }
         )
     )
     (root / "meta/episodes/chunk-000").mkdir(parents=True)
+    (root / "meta/stats.json").write_text('{"action": {"mean": [0.0]}}')
+    tasks = list(dict.fromkeys(row[2] for row in rows))
+    pd.DataFrame({"task_index": range(len(tasks))}, index=pd.Index(tasks, name="task")).to_parquet(
+        root / "meta/tasks.parquet"
+    )
     (root / "meta/info.json").write_text(
         json.dumps(
             {
                 "codebase_version": "v3.0",
+                "fps": 20,
+                "features": {
+                    "action": {
+                        "dtype": "float32",
+                        "shape": [2],
+                        "names": ["joint", "gripper"],
+                    },
+                },
+                "data_path": "data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet",
                 "total_episodes": len(episodes),
                 "total_frames": len(frames),
                 "splits": {split: f"{ids[0]}:{ids[-1] + 1}" for split, ids in splits.items()},
@@ -57,12 +84,37 @@ def _write_part(root, rows, *, robot="arm"):
     )
     pd.DataFrame(
         episodes,
-        columns=pd.Index(["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]),
+        columns=pd.Index(
+            [
+                "episode_index",
+                "dataset_from_index",
+                "dataset_to_index",
+                "tasks",
+                "data/chunk_index",
+                "data/file_index",
+            ]
+        ),
+    ).assign(
+        **{
+            f"stats/action/{name}": [[0.0, 0.0]] * len(episodes)
+            for name in ("min", "max", "mean", "std")
+        },
+        **{"stats/action/count": [[frames_per_episode]] * len(episodes)},
     ).to_parquet(root / "meta/episodes/chunk-000/file-000.parquet", index=False)
     pd.DataFrame(
         frames, columns=pd.Index(["export_index", "episode", "parent", "split", "task"])
     ).to_parquet(root / "metadata.parquet", index=False)
-    (root / "frames").write_bytes(b"frames")
+    (root / "data/chunk-000").mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "index": range(len(frames)),
+            "episode_index": [i // frames_per_episode for i in range(len(frames))],
+            "task_index": [tasks.index(frame[-1]) for frame in frames],
+            "frame_index": [i % frames_per_episode for i in range(len(frames))],
+            "timestamp": [i % frames_per_episode / 20 for i in range(len(frames))],
+            "action": [np.zeros(2, dtype=np.float32)] * len(frames),
+        }
+    ).to_parquet(root / "data/chunk-000/file-000.parquet")
 
 
 @pytest.fixture
@@ -97,10 +149,162 @@ def test_snapshot_append_pins_membership_and_integrity(tmp_path, contract):
     assert current.parts[0].root == root
     assert current.parts[0].split_episodes == {"test": (1,), "train": (0,)}
     assert current.parts[1].split_episodes == {"train": (0, 1)}
-    (current.parts[1].root / "frames").write_bytes(b"changed")
+    (current.parts[1].root / "data/chunk-000/file-000.parquet").write_bytes(b"changed")
     with pytest.raises(ValueError, match="integrity"):
         resolve_collection(root)
     assert resolve_collection(root, first) == old
+
+
+@pytest.mark.parametrize("key,seed", [("seed", 30), ("parent_seed", 31)])
+def test_unrecorded_test_attempt_remains_reserved(tmp_path, contract, key, seed):
+    root = tmp_path / "data"
+    _write_part(root, [("ordinary", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("generated", "train", "purple")])
+        path = part / "metadata.parquet"
+        rows = pd.read_parquet(path).assign(seed=1000)
+        rows[key] = seed
+        rows.to_parquet(path, index=False)
+        with pytest.raises(ValueError, match="held-out"):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == first
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "parquet",
+        "frame",
+        "feature",
+        "timestamp",
+        "width",
+        "dtype",
+        "offset",
+        "video",
+        "lance",
+        "tasks.parquet",
+        "stats.json",
+        "stats",
+        "task",
+    ],
+)
+def test_incomplete_payload_cannot_advance_current(tmp_path, contract, missing):
+    root = tmp_path / "data"
+    _write_part(root, [("ordinary", "train", "yellow")])
+    first = initialize_collection(root, contract, 5)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("new", "train", "purple")])
+        path = part / "meta/info.json"
+        info = json.loads(path.read_text())
+        if missing == "lance":
+            config = part / "config.yaml"
+            config.write_text(
+                yaml.safe_dump({**yaml.safe_load(config.read_text()), "backend": "lerobot_lance"})
+            )
+            info["storage_format"] = "lance"
+        elif missing in ("timestamp", "width", "dtype"):
+            frames = part / "data/chunk-000/file-000.parquet"
+            data = pd.read_parquet(frames)
+            if missing == "timestamp":
+                data["timestamp"] = 0.0
+            else:
+                data["action"] = [[0.0]] * len(data) if missing == "width" else "wrong"
+            data.to_parquet(frames, index=False)
+        elif missing in ("video", "offset"):
+            info["features"]["camera"] = {"dtype": "video", "shape": [32, 32, 3]}
+            info["video_path"] = (
+                "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4"
+            )
+            episodes = part / "meta/episodes/chunk-000/file-000.parquet"
+            rows = pd.read_parquet(episodes)
+            rows["videos/camera/chunk_index"] = 0
+            rows["videos/camera/file_index"] = 1
+            rows["videos/camera/from_timestamp"] = 1.0 if missing == "offset" else 0.0
+            rows["videos/camera/to_timestamp"] = 0.1
+            rows.to_parquet(episodes, index=False)
+            other = part / "videos/camera/chunk-000/file-000.mp4"
+            other.parent.mkdir(parents=True)
+            other.write_bytes(b"unreferenced")
+        elif missing == "parquet":
+            (part / "data/chunk-000/file-000.parquet").unlink()
+        elif missing == "frame":
+            path_data = part / "data/chunk-000/file-000.parquet"
+            pd.read_parquet(path_data).iloc[:1].to_parquet(path_data, index=False)
+        elif missing == "feature":
+            info["features"]["velocity"] = {"dtype": "float32", "shape": [1]}
+        elif missing == "stats":
+            (part / "meta/stats.json").write_text("{")
+        elif missing == "task":
+            pd.DataFrame({"task_index": [0]}, index=pd.Index(["other"])).to_parquet(
+                part / "meta/tasks.parquet"
+            )
+        else:
+            (part / "meta" / missing).unlink()
+        path.write_text(json.dumps(info))
+        with pytest.raises(
+            ValueError, match="timestamp range" if missing == "offset" else "payload"
+        ):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root).version == first
+
+
+@pytest.mark.parametrize(
+    "corruption,match",
+    [
+        ("stats-missing", "episode statistics"),
+        ("stats-mean-missing", "episode statistics"),
+        ("stats-mean-width", "episode statistics"),
+        ("stats-mean-nonfinite", "episode statistics"),
+        ("stats-count-zero", "episode statistics"),
+        ("stats-std-negative", "episode statistics"),
+        ("timestamp-interval", "frame intervals"),
+        ("joint-order", "joint order"),
+        ("frame-nonfinite", "Nonfinite frame feature"),
+    ],
+)
+def test_invalid_native_payload_keeps_parent(tmp_path, contract, corruption, match):
+    root = tmp_path / "data"
+    _write_part(root, [("ordinary", "train", "yellow")])
+    version = initialize_collection(root, contract, 5)
+    snapshot = resolve_collection(root, version)
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, contract, 1)
+        _write_part(part, [("new", "train", "purple")], frames_per_episode=3)
+        if corruption.startswith("stats-"):
+            path = part / "meta/episodes/chunk-000/file-000.parquet"
+            episodes = pd.read_parquet(path)
+            if corruption == "stats-missing":
+                episodes = episodes.drop(columns=episodes.filter(regex="^stats/").columns.tolist())
+            elif corruption == "stats-mean-missing":
+                episodes = episodes.drop(columns="stats/action/mean")
+            else:
+                statistic, value = {
+                    "stats-mean-width": ("mean", [0.0]),
+                    "stats-mean-nonfinite": ("mean", [float("inf"), 0.0]),
+                    "stats-count-zero": ("count", [0]),
+                    "stats-std-negative": ("std", [-1.0, 0.0]),
+                }[corruption]
+                episodes[f"stats/action/{statistic}"] = [value]
+            episodes.to_parquet(path, index=False)
+        elif corruption == "joint-order":
+            path = part / "meta/info.json"
+            info = json.loads(path.read_text())
+            info["features"]["action"]["names"].reverse()
+            path.write_text(json.dumps(info))
+        else:
+            path = part / "data/chunk-000/file-000.parquet"
+            frames = pd.read_parquet(path)
+            if corruption == "timestamp-interval":
+                frames["timestamp"] = [0.0, 0.05009, 0.09991]
+            else:
+                frames.at[1, "action"] = np.array([0.0, float("inf")], dtype=np.float32)
+            frames.to_parquet(path, index=False)
+        with pytest.raises(ValueError, match=match):
+            publish_append(root, parent, manifest, part, 1)
+    assert resolve_collection(root) == snapshot
 
 
 @pytest.mark.parametrize("child,parent", [(8000, 4400), (4400, 8000)])
@@ -289,7 +493,7 @@ def test_append_rechecks_parent_after_sync_without_rewriting(tmp_path, contract,
     def mutate_during_sync(path, **kwargs):
         synced.append(path)
         original_sync(path, **kwargs)
-        (old_part / "frames").write_bytes(b"rewritten")
+        (old_part / "data/chunk-000/file-000.parquet").write_bytes(b"rewritten")
 
     monkeypatch.setattr(collection, "_sync_part", mutate_during_sync)
     with writer_guard(root):

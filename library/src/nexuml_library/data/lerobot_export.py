@@ -26,6 +26,20 @@ class LeRobotBackend(ExportBackend):
     stage_local_output = True
 
     @classmethod
+    def validate_collection_part(
+        cls, root: Path, info: dict, episodes: pd.DataFrame, temporal: dict
+    ) -> None:
+        """Check native references and physical frame membership before publication.
+
+        Raises:
+            ValueError: If the part is inconsistent or unreadable.
+        """
+        try:
+            _check_payload(root, info, episodes, temporal, lance=cls is LeRobotLanceBackend)
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"Invalid native LeRobot payload at {root}: {error}") from error
+
+    @classmethod
     def check_requirements(cls) -> None:
         _module("lerobot.datasets.lerobot_dataset")
         av = _module("av")
@@ -291,6 +305,226 @@ class LeRobotLanceBackend(LeRobotBackend):
             raise ImportError("LeRobot Lance export requires nexuml-library[robot-data]") from exc
         converter.convert(root=self.root, out_dir=self.output_root)
         return metadata
+
+
+def _check_frames(table, episodes, info, column=str):
+    arrow = _module("pyarrow")
+    compute = _module("pyarrow.compute")
+    for key, feature in info["features"].items():
+        if feature["dtype"] == "video":
+            continue
+        values = table[column(key)]
+        if isinstance(values.type, arrow.ExtensionType):
+            values = arrow.chunked_array([chunk.storage for chunk in values.chunks])
+        shape = feature["shape"]
+        if shape != [1] or arrow.types.is_nested(values.type):
+            for width in shape:
+                if values.null_count or not np.all(
+                    compute.list_value_length(values).to_numpy() == width
+                ):
+                    raise ValueError(f"Unexpected frame feature shape: {key}")
+                values = compute.list_flatten(values)
+        if values.null_count or values.type != arrow.type_for_alias(feature["dtype"]):
+            raise ValueError(f"Unexpected frame feature dtype or missing value: {key}")
+        if arrow.types.is_floating(values.type) and any(
+            not np.isfinite(chunk.to_numpy()).all() for chunk in values.chunks
+        ):
+            raise ValueError(f"Nonfinite frame feature: {key}")
+
+    frames = table.select(
+        ["index", "episode_index", "task_index", "timestamp", "frame_index"]
+    ).to_pandas()
+    lengths = episodes["dataset_to_index"] - episodes["dataset_from_index"]
+    ticks = np.concatenate([np.arange(length) for length in lengths])
+    timestamps = frames["timestamp"].to_numpy()
+    if (
+        not np.array_equal(frames["frame_index"], ticks)
+        or not np.allclose(timestamps, ticks / info["fps"], atol=1e-4, rtol=0)
+        or frames["episode_index"].tolist() != episodes["episode_index"].repeat(lengths).tolist()
+        or frames["task_index"].tolist() != episodes["task_index"].repeat(lengths).tolist()
+        or frames["index"].tolist()
+        != [
+            i
+            for start, stop in zip(episodes["dataset_from_index"], episodes["dataset_to_index"])
+            for i in range(start, stop)
+        ]
+    ):
+        raise ValueError("Frame payload differs from declared episode membership")
+    if not np.allclose(np.diff(timestamps)[ticks[1:] != 0], 1 / info["fps"], atol=1e-4, rtol=0):
+        raise ValueError("Native frame intervals differ from the declared frame rate")
+
+
+def _check_video(source, shape, count, fps):
+    # Check the final frame without decoding an entire recording on every append.
+    try:
+        with _module("av").open(source, format="mp4") as container:
+            stream = container.streams.video[0]
+            if (
+                stream.frames != count
+                or stream.average_rate != fps
+                or [stream.height, stream.width, 3] != shape
+            ):
+                raise ValueError("Unexpected video length, rate or dimensions")
+            last = int((count - 1) / stream.average_rate / stream.time_base)
+            container.seek(last, stream=stream)
+            if not any(frame.pts == last for frame in container.decode(stream)):
+                raise ValueError("Missing final video frame")
+    except (OSError, ValueError, IndexError) as error:
+        raise ValueError(f"Unreadable video payload: {error}") from error
+
+
+def _finite_stat(value: np.ndarray) -> bool:
+    return value.dtype.kind in "biuf" and bool(np.isfinite(value).all())
+
+
+def _check_episode_stats(root, features, episodes):
+    parquet = _module("pyarrow.parquet")
+    single_frame = (episodes["dataset_to_index"] - episodes["dataset_from_index"] == 1).all()
+    shapes = {}
+    for key, feature in features.items():
+        if feature["dtype"] in {"string", "language"}:
+            continue
+        shape = tuple(feature["shape"])
+        if feature["dtype"] == "video":
+            shapes[key] = (shape[-1], 1, 1)
+        else:
+            # The writer reduces multi-frame tensors over every axis but the last.
+            shapes[key] = shape if single_frame else shape[-1:]
+    required = {
+        f"stats/{key}/{stat}" for key in shapes for stat in ("min", "max", "mean", "std", "count")
+    }
+    for path in sorted((root / "meta/episodes").glob("*/*.parquet")):
+        with parquet.ParquetFile(path) as file:
+            columns = [name for name in file.schema_arrow.names if name.startswith("stats/")]
+            if missing := required.difference(columns):
+                raise ValueError(f"Missing episode statistics in {path.name}: {sorted(missing)}")
+            for record in file.read(columns=["episode_index", *columns]).to_pylist():
+                episode = record.pop("episode_index")
+                for name, value in record.items():
+                    if value is None and name not in required:
+                        continue
+                    key, stat = name.removeprefix("stats/").rsplit("/", 1)
+                    array = np.asarray(value)
+                    if (
+                        key not in shapes
+                        or array.shape != ((1,) if stat == "count" else shapes[key])
+                        or not _finite_stat(array)
+                        or (stat == "count" and (array.dtype.kind not in "iu" or array[0] <= 0))
+                        or (stat == "std" and (array < 0).any())
+                    ):
+                        raise ValueError(
+                            f"Invalid episode statistics for episode {episode}: {name}"
+                        )
+
+
+def _check_payload(root, info, episodes, temporal, *, lance):
+    if lance != (info.get("storage_format") == "lance"):
+        raise ValueError("Collection backend differs from native payload format")
+    features = info["features"]
+    if (
+        type(info["fps"]) is not int
+        or info["fps"] <= 0
+        or temporal.get("rate_hz", info["fps"]) != info["fps"]
+    ):
+        raise ValueError("Invalid native frame rate")
+    for key, field in temporal.get("features", {}).items():
+        if key == "task":
+            continue
+        if field == "text":
+            dtype, shape = "string", [1]
+        elif field.get("modality") == "video":
+            dtype, shape = "video", [*field["shape"][1:], 3]
+        else:
+            dtype, shape = field["dtype"], field["shape"] or [1]
+        if features[key]["dtype"] != dtype or features[key]["shape"] != shape:
+            raise ValueError(f"Native feature differs from temporal contract: {key}")
+        if dtype not in {"string", "video"}:
+            joints = (field.get("physical") or {}).get("joints")
+            if joints and features[key].get("names") != joints:
+                raise ValueError(
+                    f"Native feature joint order differs from temporal contract: {key}"
+                )
+    stats = json.loads((root / "meta/stats.json").read_text())
+    if (
+        not features
+        or not isinstance(stats, dict)
+        or not stats
+        or any(
+            key not in features
+            or not isinstance(values, dict)
+            or not values
+            or not all(_finite_stat(np.asarray(value)) for value in values.values())
+            for key, values in stats.items()
+        )
+    ):
+        raise ValueError("Invalid feature statistics")
+    tasks = pd.read_parquet(root / "meta/tasks.parquet")["task_index"]
+    if (
+        not tasks.index.is_unique
+        or not pd.api.types.is_integer_dtype(tasks)
+        or tasks.tolist() != list(range(len(tasks)))
+    ):
+        raise ValueError("Invalid task table")
+    episodes = episodes.assign(task_index=[tasks.at[row[0]] for row in episodes["tasks"]])
+    cameras = [key for key, feature in features.items() if feature["dtype"] == "video"]
+    if lance:
+        _require_lance_tables(root, bool(cameras))
+        reader = _module("lerobot_lancedb.reader")
+        db = _module("lancedb").connect(root)
+        frames = db.open_table("frames")
+        _check_frames(frames.search().to_arrow(), episodes, info, reader.to_lance_column)
+        if cameras:
+            videos = db.open_table("videos")
+            columns = ["video_key", "chunk_index", "file_index", "file_size"]
+            rows = videos.search().select(columns).with_row_id(True).to_arrow().to_pylist()
+            blobs = {(r["video_key"], r["chunk_index"], r["file_index"]): r for r in rows}
+            if len(blobs) != len(rows) or any(r["file_size"] <= 0 for r in rows):
+                raise ValueError("Invalid Lance video payload")
+    for key in ["data", *(f"videos/{k}" for k in cameras)]:
+        columns = [f"{key}/chunk_index", f"{key}/file_index"]
+        if episodes[columns].isna().any().any() or not all(
+            pd.api.types.is_integer_dtype(episodes[column]) and (episodes[column] >= 0).all()
+            for column in columns
+        ):
+            raise ValueError(f"Invalid payload pointers: {key}")
+        if lance and key == "data":
+            continue
+        for _, group in episodes.groupby(columns):
+            chunk, index = group[columns].iloc[0]
+            camera = key.removeprefix("videos/")
+            lengths = group["dataset_to_index"] - group["dataset_from_index"]
+            count = int(lengths.sum())
+            if key != "data":
+                ends = lengths.cumsum()
+                for end, ticks in (("from", ends - lengths), ("to", ends)):
+                    if not np.allclose(
+                        group[f"{key}/{end}_timestamp"], ticks / info["fps"], atol=1e-4, rtol=0
+                    ):
+                        raise ValueError(f"Invalid video timestamp range: {key}")
+            if lance:
+                row = blobs.get((camera, chunk, index))
+                if row is None:
+                    raise ValueError(f"Missing Lance video payload: {key}")
+                handle = videos.fetch_blob_files(reader.VIDEO_BLOB_COLUMN, [row["_rowid"]])[0]
+                if handle is None:
+                    raise ValueError(f"Missing Lance video payload: {key}")
+                with handle:
+                    handle.seek(row["file_size"] - 1)
+                    if not handle.read(1):
+                        raise ValueError(f"Truncated Lance video payload: {key}")
+                    handle.seek(0)
+                    _check_video(handle, features[camera]["shape"], count, info["fps"])
+                continue
+            template = info["data_path" if key == "data" else "video_path"]
+            relative = Path(template.format(chunk_index=chunk, file_index=index, video_key=camera))
+            if ".." in relative.parts or relative.is_absolute() or not relative.is_relative_to(key):
+                raise ValueError(f"Invalid native payload path: {relative}")
+            file = root / relative
+            if key == "data":
+                _check_frames(_module("pyarrow.parquet").read_table(file), group, info)
+            else:
+                _check_video(file, features[camera]["shape"], count, info["fps"])
+    _check_episode_stats(root, features, episodes)
 
 
 def _module(name: str):
