@@ -306,7 +306,11 @@ class CompiledPolicy(nn.Module):
             pending = cast(torch.Tensor, flat["pending"])
             if replan.any():
                 needing_plan = cast(TensorDict, observation.reshape(-1)[replan])
-                output = self.forward_parameters(needing_plan)
+                output = (
+                    self._run_pipeline(needing_plan)
+                    if self.processor is not None
+                    else self.forward_parameters(needing_plan)
+                )
                 proposed = self._chunk_tensor(output, chunk)
                 stride = chunk.replan_stride
                 pending[replan] = proposed[:, :stride]
@@ -490,14 +494,19 @@ class CompiledPolicy(nn.Module):
     def forward_parameters(self, observation: TensorDict) -> TensorDict:
         """Run independent samples or an explicitly batch-aware neural graph.
 
+        Raw chunk requests exclude processor-owned history. Use step() to carry it.
+
         Returns:
             Neural outputs for deployment or probabilistic learner integration.
-
-        Raises:
-            ValueError: If semantic batch axes would be flattened or the graph changes them.
         """
         if self.contract.groups:
             return self._forward_groups(observation, decode=False)
+        if self.processor is not None and self.action_chunk is not None:
+            # Only step() accepts processor-owned history for chunk planning.
+            observation = observation.select(*self.contract.observations, strict=False)
+        return self._run_pipeline(observation)
+
+    def _run_pipeline(self, observation: TensorDict) -> TensorDict:
         self._validate_fields(observation, self.contract.observations, "Observation")
         if self.contract.critic_observations:
             observation = observation.select(*self.contract.observations)

@@ -338,6 +338,28 @@ def test_chunk_context_change_interrupts_only_the_affected_queue(sample):
     assert state["context"][1, 0] == 0
 
 
+def test_chunk_history_only_enters_plans_through_processor_or_explicit_step(sample):
+    class Processor(nn.Module):
+        def initialize_state(self, batch_size, *, device):
+            return TensorDict({}, batch_size=batch_size, device=device)
+
+        def step(self, observation, state):
+            return observation.clone().set("history", torch.ones_like(observation["goal"])), state
+
+    policy = _goal_policy(sample, replan_stride=2)
+    policy.processor = Processor()
+    seen = []
+    policy.pipeline.register_forward_pre_hook(lambda _, args: seen.append(args[0].get("history")))
+    obs = TensorDict({"goal": torch.zeros(1, 10), "history": torch.full((1, 10), 2.0)}, [1])
+    state = policy.initialize_state((1,))
+    policy.forward_parameters(obs)
+    policy(obs)
+    policy.step(obs, state)
+    policy.step(obs, state, processed=True)
+    assert seen[:2] == [None, None]
+    assert seen[2].eq(1).all() and seen[3].eq(2).all()
+
+
 def test_chunk_overlap_excludes_discrete_tail_and_clears_on_reset_or_context_change(sample):
     with pytest.raises(ValueError, match="full stride"):
         _goal_policy(sample, replan_stride=2, blend_prefix=4)
