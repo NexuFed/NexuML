@@ -1520,6 +1520,7 @@ def collect_cmd(
     from nexuml.core.scenario_loader import _load_scenario, _read_scenario_file
     from nexuml.data.collection import (
         COLLECTION_BACKENDS,
+        _manifest,
         append_plan,
         initialize_collection,
         publish_append,
@@ -1600,6 +1601,8 @@ def collect_cmd(
     _print_episode_dataset(result)
     if version is not None:
         console.print(f"Collection: {output} (version {version})", markup=False)
+        _, published = _manifest(output, version)
+        console.print(f"Part SHA-256: {published['parts'][-1]['digest']}", soft_wrap=True)
 
 
 def _print_episode_dataset(result: Path) -> None:

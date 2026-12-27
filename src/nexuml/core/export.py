@@ -755,8 +755,14 @@ def export_package(
                 owner = lightning_module
                 if owner is None and trainer is not None:
                     owner = getattr(trainer, "lightning_module", None)
-                if getattr(owner, "policy", None) is policy:
+                if owner is not None and getattr(owner, "policy", None) is policy:
                     frames = getattr(owner, "frames", None)
+                    hparams = getattr(owner, "hparams", {})
+                    if (hparams.get("runtime_metadata") or {}).get("parent_checkpoint"):
+                        metadata["hyper_parameters"] = {
+                            key: hparams[key] for key in ("scenario", "runtime_metadata")
+                        }
+                        metadata["global_step"] = owner.global_step
             if isinstance(frames, torch.Tensor):
                 if frames.ndim != 0:
                     raise ValueError("Source physical training frames must be a scalar counter")
@@ -989,12 +995,15 @@ def _load_artifact(
             or not isinstance(hyper_parameters.get("scenario"), dict)
         ):
             raise ValueError(f"Phase initialization needs a complete trainer checkpoint: {source}")
+        config = _normalize_config(hyper_parameters["scenario"])
+        assert config is not None
         metadata["parent_checkpoint"] = {
             "source": str(source.resolve()),
             "sha256": digest,
             "global_step": raw["global_step"],
+            "scenario": config.name,
+            "training_mode": getattr(config.training, "mode", "offline"),
         }
-        config = _normalize_config(hyper_parameters["scenario"])
     # Lightning .ckpt files wrap model weights: {"state_dict": {...}, "epoch": N, ...}
     # The pipeline is stored as self.pipeline, so keys carry a "pipeline." prefix.
     # Strip it so the keys match the exported-package convention.
@@ -1132,7 +1141,11 @@ def load_weights(
     )
     target_state = pipeline.state_dict(keep_vars=strict_selection)
     filtered_state: dict[str, torch.Tensor] = {}
-    report = LoadReport(parent_checkpoint=metadata.get("parent_checkpoint"))
+    report = LoadReport(
+        parent_checkpoint=metadata["parent_checkpoint"]
+        if checkpoint.require_trainer_checkpoint
+        else None
+    )
     for key, value in state_dict.items():
         if include and not _matches_any(key, include):
             report.excluded.append(key)

@@ -292,6 +292,8 @@ def test_parent_initialization_and_child_resume_use_separate_optimizer_state(tmp
         "source": str(parent_path),
         "sha256": digest,
         "global_step": 1,
+        "scenario": parent.name,
+        "training_mode": "offline",
     }
     assert resumed.lightning_module.hparams["runtime_metadata"]["stage_inventory"] == inventory
 
@@ -300,6 +302,12 @@ def test_export_safetensors(compiled_pipeline, tmp_path):
     path = tmp_path / "model.safetensors"
     export_safetensors(compiled_pipeline, path)
     assert path.exists()
+    manifest = path.with_suffix(".json")
+    data = json.loads(manifest.read_text())
+    data["parent_checkpoint"] = {"source": "unverified.ckpt"}
+    manifest.write_text(json.dumps(data))
+    report = load_weights(compiled_pipeline, path)
+    assert report.matched and report.parent_checkpoint is None
 
 
 @pytest.mark.requires_optional("onnxscript")

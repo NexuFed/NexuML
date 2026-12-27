@@ -435,12 +435,7 @@ class NexuLightningModule(L.LightningModule):
             if "stage_inventory" in saved:
                 self.hparams["runtime_metadata"]["stage_inventory"] = saved["stage_inventory"]
         if "nexuml_frozen_parameters" in checkpoint:
-            frozen = set(checkpoint["nexuml_frozen_parameters"])
-            parameters = dict(self.pipeline.named_parameters())
-            if unknown := frozen - parameters.keys():
-                raise ValueError(f"Checkpoint has unknown frozen parameters: {sorted(unknown)}")
-            for name, parameter in parameters.items():
-                parameter.requires_grad_(name not in frozen)
+            self.pipeline._restore_frozen_parameters(checkpoint["nexuml_frozen_parameters"])
         state = checkpoint.get("nexuml_eval", {}) or {}
         self._eval_results = dict(state.get("results", {}))
         blob = state.get("algorithms_blob")
@@ -1518,19 +1513,27 @@ def create_runtime_artifacts(
         ``RuntimeArtifacts`` containing the compiled pipeline, Lightning module,
         data module, and optional load report.
     """
+    runtime_metadata: dict[str, Any] = {}
+    load_report = None
     if isinstance(scenario.training, ReinforcementLearningSpec):
         if scenario.training.seed is not None:
             L.seed_everything(scenario.training.seed, workers=True)
         pipeline = compile(scenario)
         policy = CompiledPolicy.from_pipeline(pipeline)
-        load_report = None
-        if apply_selective_checkpoint and scenario.checkpoint and scenario.checkpoint.source:
+        checkpoint = scenario.checkpoint
+        if apply_selective_checkpoint and checkpoint and checkpoint.source:
             from nexuml.core.export import load_weights
 
-            load_report = load_weights(
-                pipeline, scenario.checkpoint.source, checkpoint=scenario.checkpoint
-            ).to_dict()
-        module = NexuRLLightningModule(scenario, policy=policy)
+            report = load_weights(pipeline, checkpoint.source, checkpoint=checkpoint)
+            load_report = report.to_dict()
+            runtime_metadata["load_report"] = load_report
+            if report.parent_checkpoint:
+                runtime_metadata.update(
+                    initial_checkpoint=lower_model(checkpoint),
+                    parent_checkpoint=report.parent_checkpoint,
+                    stage_inventory=report.stage_inventory,
+                )
+        module = NexuRLLightningModule(scenario, policy=policy, runtime_metadata=runtime_metadata)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
     if seed is not None:
@@ -1540,8 +1543,6 @@ def create_runtime_artifacts(
     pipeline = compile(hydrated_scenario)
     policy = _offline_policy(pipeline)
 
-    runtime_metadata: dict[str, Any] = {}
-    load_report = None
     if (
         apply_selective_checkpoint
         and hydrated_scenario.checkpoint

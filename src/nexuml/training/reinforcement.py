@@ -176,6 +176,11 @@ class NexuRLLightningModule(L.LightningModule):
             checkpoint["nexuml_mlflow_run_id"] = run_id
         checkpoint["rl_interaction_contract"] = lower_model(self.policy.contract)
         checkpoint["rl_task_identity"] = _resume_task(self.scenario)
+        checkpoint["nexuml_frozen_parameters"] = [
+            name
+            for name, parameter in self.pipeline.named_parameters()
+            if not parameter.requires_grad
+        ]
         if self.trainer.world_size > 1:
             checkpoint["rl_world_size"] = self.trainer.world_size
 
@@ -183,6 +188,12 @@ class NexuRLLightningModule(L.LightningModule):
         self._resume_world_size, self._resume_frame_budget = validate_rl_continuation(
             checkpoint, self.scenario, contract=self.policy.contract
         )
+        # A full restore supersedes any initialization applied to this module.
+        self.hparams["runtime_metadata"] = (
+            checkpoint["hyper_parameters"].get("runtime_metadata") or {}
+        )
+        if "nexuml_frozen_parameters" in checkpoint:
+            self.pipeline._restore_frozen_parameters(checkpoint["nexuml_frozen_parameters"])
         self._close_snapshot()
         self._evaluation_cache = None
 

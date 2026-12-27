@@ -51,6 +51,14 @@ class CompiledPipeline(nn.Module):
         self.input_sizes = input_sizes or {}
         self.supervised_training = supervised_training
 
+    def _restore_frozen_parameters(self, names: Sequence[str]) -> None:
+        frozen = set(names)
+        parameters = dict(self.named_parameters())
+        if unknown := frozen - parameters.keys():
+            raise ValueError(f"Checkpoint has unknown frozen parameters: {sorted(unknown)}")
+        for name, parameter in parameters.items():
+            parameter.requires_grad_(name not in frozen)
+
     def iter_layers(self) -> Iterator[tuple[str, str, nn.Module]]:
         """Yield pipeline layers in execution order."""
         for stage_name, stage_layers in self.stages.items():

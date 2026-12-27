@@ -663,6 +663,7 @@ def test_collect_cli_passes_only_cumulative_attempts(tmp_path, collect_cli):
     for append, episodes in [(False, 5), (True, 4), (True, 2)]:
         result = _collect(cli, recipe, root, episodes, append=append)
         assert result.exit_code == 0, result.output
+        assert f"Part SHA-256: {resolve_collection(root).parts[-1].digest}" in result.output
     snapshot = resolve_collection(root)
     assert len(snapshot.parts) == 3
     assert calls[0].parent == root.parent and calls[0] != root and not calls[0].exists()
