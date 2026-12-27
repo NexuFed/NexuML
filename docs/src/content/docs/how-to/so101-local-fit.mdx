@@ -62,3 +62,18 @@ To replace a schema 1 or 2 manifest, recover the original ordered recipe,
 approved scope and exact verified base tensors, then call `local_fit_manifest`
 again. The old hash alone does not establish ordered input bindings or authorize
 a new fit.
+
+Pipeline manifests now treat isolated, declared training-report names as local
+aliases. For new work, regenerate affected manifests from the installed recipe
+and verified base. Keep the original manifest and learner installation for
+recovery of an existing attempt.
+
+For private continuation with an approved episode schedule, call
+`fit_episode_checkpoint` with the same fit inputs and `previous=None` on the
+first assignment. Pass the approved `private_trainable_names` separately from
+the optimizer's `trainable_names`. The returned fit result leaves private
+parameters at their input values; store the separate checkpoint through
+`NumericalCheckpointStore`. On resume, pass the stored predecessor, the new
+assigned model and its matching manifest, and the current approved episode
+schedule. The predecessor restores private parameters, optimizer, scheduler
+and learner randomness; it does not restore the preceding episode schedule.

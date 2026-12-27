@@ -589,6 +589,7 @@ class _IsaacLabRuntime:
         self._marl_boundary = None
         self._bindings = definition.bindings
         self._scene_sampling = context.scene_sampling
+        self._scene_tasks = definition.scene_tasks
         if self._scene_sampling is not None and (
             definition.scene_tasks is None
             or definition.scene_tasks.choices != self._scene_sampling.plan.choices
@@ -757,6 +758,28 @@ class _IsaacLabRuntime:
             state[mask] = selected
             self._processing_state = state
 
+    def _scene_observation(self, observations, raw):
+        path = self._bindings.scene_task_observation
+        if path is None:
+            return raw
+        assert self._scene_tasks is not None
+        value = observations
+        try:
+            for part in path:
+                value = value[part]
+        except (KeyError, TypeError, IndexError) as error:
+            raise ValueError(f"Native scene task observation missing at {path!r}") from error
+        if (
+            not isinstance(value, torch.Tensor)
+            or value.ndim != 2
+            or value.shape[0] != self.contract.num_envs
+            or value.shape[1] < self._scene_tasks.offset + len(self._scene_tasks.choices)
+            or value.device != self.device
+            or not torch.isfinite(value).all()
+        ):
+            raise ValueError("Native scene task observation shape/device/value mismatch")
+        return {self._scene_tasks.observation: value}
+
     def _pack(self, value):
         if self.contract.num_envs == 1:
             return value.squeeze(0)
@@ -794,7 +817,7 @@ class _IsaacLabRuntime:
                 )
             raw = self._state(observations)
             if self._scene_sampling is not None:
-                self._scene_sampling.reset(raw, reset)
+                self._scene_sampling.reset(self._scene_observation(observations, raw), reset)
             self._process_reset(raw, reset)
         if self._pending_reset is not None:
             self._pending_reset &= ~requested
@@ -890,7 +913,9 @@ class _IsaacLabRuntime:
         raw = self._state(observations)
         self._pending_reset = terminated | truncated
         if self._scene_sampling is not None:
-            self._scene_sampling.step(raw, self._pending_reset)
+            self._scene_sampling.step(
+                self._scene_observation(observations, raw), self._pending_reset
+            )
         final = raw.clone()
         if self._pending_reset.any():
             if "final_obs" not in info:

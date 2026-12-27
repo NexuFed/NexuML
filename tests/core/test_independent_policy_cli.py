@@ -15,10 +15,15 @@ from nexuml.core.config import ResolvedConfig
 from nexuml.core.export import export_package, load_inference_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model, restore_model_data
-from nexuml.core.types import RLEvaluationSpec, ReinforcementLearningSpec, TrainingSpec
+from nexuml.core.types import FactorySpec, RLEvaluationSpec, ReinforcementLearningSpec, TrainingSpec
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
-from test_independent_policy_evaluation import forbid_training, forbidden, offline_scenario
+from test_independent_policy_evaluation import (
+    build_test_offline_policy,
+    forbid_training,
+    forbidden,
+    offline_scenario,
+)
 from test_policy_evaluation_cli import RecordingLogger, native_logging as native_logging
 
 runner = CliRunner()
@@ -124,6 +129,8 @@ def test_offline_checkpoint_replay_does_not_open_training_data(
     from nexuml.training.lightning import NexuLightningModule
 
     scenario = offline_scenario()
+    scenario.offline_policy = FactorySpec.from_factory(build_test_offline_policy)
+    scenario.checkpoint_policy = FactorySpec(factory="test:unavailable_legacy_factory")
     module = NexuLightningModule(compile(scenario), scenario=scenario)
     checkpoint = tmp_path / "offline.ckpt"
     torch.save(
@@ -137,6 +144,7 @@ def test_offline_checkpoint_replay_does_not_open_training_data(
     forbid_training(monkeypatch)
     monkeypatch.setattr("nexuml.training.lightning.create_data_module_from_spec", forbidden)
     monkeypatch.setattr("nexuml.training.lightning._resolve_auto_batch_size_if_needed", forbidden)
+    monkeypatch.setattr("nexuml.execution.artifacts.export_adapted_policy", forbidden)
     result = runner.invoke(
         app,
         ["evaluate", "--trainer-checkpoint", str(checkpoint), "-O", "policy_evaluation.episodes=1"],
@@ -146,6 +154,8 @@ def test_offline_checkpoint_replay_does_not_open_training_data(
     effective = ResolvedConfig.from_yaml(artifacts["config.yaml"])
     assert type(effective.training) is TrainingSpec
     assert native_logging.loggers[0].metrics[0][0]["eval/rl/episodes"] == 1
+    result = runner.invoke(app, ["play", "--trainer-checkpoint", str(checkpoint), "--steps", "2"])
+    assert result.exit_code == 0, (result.output, result.exception)
 
 
 @pytest.mark.parametrize("name", ["offline-no-evaluation", "rl"])

@@ -1,10 +1,17 @@
 """Mixed supervision must declare one consistent batch schema."""
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 from tensordict import TensorDict
 
-from nexuml.data.loaders.torch_backend import _collate_tensordict
+from nexuml.core.types import TrainingSpec
+from nexuml.data.loaders.torch_backend import (
+    TorchLoaderBackend,
+    _collate_tensordict,
+    _ResumableDataLoader,
+)
 
 
 @pytest.mark.parametrize("labeled_first", [False, True])
@@ -42,3 +49,31 @@ def test_collation_rejects_later_extra_target_keys():
     later = first.clone().set("action_is_pad", torch.tensor([False]))
     with pytest.raises(ValueError, match="explicit validity masks"):
         _collate_tensordict([(features, first), (features, later)])
+
+
+def test_explicit_training_generator_owns_bounded_loader_state():
+    module = SimpleNamespace(
+        trainer=SimpleNamespace(
+            lightning_module=SimpleNamespace(
+                scenario=SimpleNamespace(training=TrainingSpec(deterministic=True, seed=17))
+            ),
+            training=True,
+            world_size=1,
+            limit_train_batches=1.0,
+            reload_dataloaders_every_n_epochs=0,
+            current_epoch=0,
+        ),
+        loader_spec=SimpleNamespace(
+            batch_size=1, num_workers=0, persistent_workers=False, prefetch_factor=None
+        ),
+        train_generator=torch.Generator().manual_seed(17),
+    )
+    backend = TorchLoaderBackend()
+    bounded = backend.create_loader(module, [], split="train")
+    assert bounded.generator is module.train_generator
+    assert not hasattr(bounded, "state_dict")
+
+    module.train_generator = None
+    ordinary = backend.create_loader(module, [], split="train")
+    assert isinstance(ordinary, _ResumableDataLoader)
+    assert ordinary.state_dict()["nexuml_consumed_batches"] == 0

@@ -8,7 +8,15 @@ from math import isclose, prod
 import re
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from nexuml.core.components import (
     ActionAdapterDefinition,
@@ -944,6 +952,24 @@ class DatasetSpec(SpecModel):
     )
 
 
+class EpisodeSamplingSpec(SpecModel):
+    """Finite task quotas over authorized episodes or their eligible windows."""
+
+    unit: Literal["episode", "window"]
+    weights: dict[str, Annotated[FiniteFloat, Field(ge=0)]]
+    draws: Annotated[StrictInt, Field(gt=0)]
+    seed: Annotated[StrictInt, Field(ge=0, lt=2**32)]
+    replacement: Literal["with", "without"]
+    shortfall: Literal["error", "allow"] = "error"
+
+    @field_validator("weights")
+    @classmethod
+    def _positive_task_mass(cls, weights: dict[str, float]) -> dict[str, float]:
+        if any(not task.strip() for task in weights) or not any(weights.values()):
+            raise ValueError("Episode sampling requires named tasks with positive total weight")
+        return weights
+
+
 class LoaderSpec(SpecModel):
     """Specification for the data loader."""
 
@@ -955,6 +981,9 @@ class LoaderSpec(SpecModel):
     persistent_workers: bool = False
     weighted_sampling: bool = False
     shuffle_train: bool = True
+    episode_sampling: EpisodeSamplingSpec | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("batch_size")
     @classmethod
@@ -962,6 +991,17 @@ class LoaderSpec(SpecModel):
         if value is not None and value <= 0:
             raise ValueError("data.loader.batch_size must be positive")
         return value
+
+    @model_validator(mode="after")
+    def _validate_episode_sampling(self) -> Self:
+        if self.episode_sampling is not None:
+            from nexuml.data.loaders.definitions import TorchLoader
+
+            if self.weighted_sampling or type(self.backend) is not TorchLoader:
+                raise ValueError(
+                    "Episode sampling requires the torch loader without label weighting"
+                )
+        return self
 
 
 def _default_loader_backend() -> LoaderBackendDefinition:
@@ -1227,6 +1267,11 @@ class ScenarioSpec(SpecModel):
         description="Build a policy from a fitted Lightning module or a checkpoint path.",
         exclude_if=lambda value: value is None,
     )
+    offline_policy: FactorySpec | None = Field(
+        default=None,
+        description="Build a policy from the scenario and strictly restored compiled pipeline.",
+        exclude_if=lambda value: value is None,
+    )
     policy_handoff: PolicyHandoffSpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -1245,6 +1290,10 @@ class ScenarioSpec(SpecModel):
             ValueError: If snapshot evaluation is unavailable or incompatible.
         """
         if isinstance(self.training, TrainingSpec) and self.training.snapshot_every_n_steps:
+            if self.offline_policy is not None:
+                raise ValueError(
+                    "Offline snapshots require a policy compiled from the training pipeline"
+                )
             spec = self.policy_evaluation
             if not spec or not spec.episodes or not (spec.process or spec.ray):
                 raise ValueError(

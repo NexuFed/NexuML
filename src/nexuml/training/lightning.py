@@ -5,7 +5,7 @@ from __future__ import annotations
 import builtins
 import io
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 import random
@@ -40,6 +40,7 @@ from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 logger = logging.getLogger("lightning.pytorch.nexuml.training")
+AdditionalObjective = Callable[[Mapping[str, torch.nn.Parameter]], torch.Tensor]
 
 # Enable Tensor Cores on Ampere+ GPUs (suppresses the "trade-off precision for performance" tip)
 if torch.cuda.is_available():
@@ -70,6 +71,11 @@ class NexuLightningModule(L.LightningModule):
         self.pipeline = pipeline
         self.scenario = scenario
         self.fit_device: str | None = None
+        self.additional_objective: AdditionalObjective | None = None
+        self.sample_optimizer = None
+        self.sample_optimizer_step_cap = None
+        self.capture_batch_losses = False
+        self.sample_batch_losses = {}
         self._eval_results: dict[str, float] = {}
         self._stage_metric_results: dict[str, dict[str, float]] = {"val": {}, "test": {}}
         self._resume_rng: dict[str, Any] | None = None
@@ -98,7 +104,9 @@ class NexuLightningModule(L.LightningModule):
     ) -> tuple[TensorDict, TensorDict | None]:
         return self.pipeline.forward_until(x, y, x_keys=x_keys, y_keys=y_keys)
 
-    def _compute_loss(self, x: TensorDict) -> tuple[torch.Tensor, dict[str, float]]:
+    def _compute_loss(
+        self, x: TensorDict, *, prefix_components: bool = False
+    ) -> tuple[torch.Tensor, dict[str, float]]:
         """Aggregate weighted losses from pipeline output.
 
         Returns:
@@ -115,7 +123,8 @@ class NexuLightningModule(L.LightningModule):
                     losses.append(weight * val_tensor)
                 else:
                     losses.append(weight * val_tensor.mean())
-                loss_dict[loss_key] = (
+                name = f"loss/{loss_key}" if prefix_components else loss_key
+                loss_dict[name] = (
                     val_tensor.item() if val_tensor.dim() == 0 else val_tensor.mean().item()
                 )
 
@@ -130,8 +139,46 @@ class NexuLightningModule(L.LightningModule):
     def training_step(self, batch, batch_idx):
         x, y = batch
         x_out, y_out = self.pipeline(x, y)
-        loss, loss_dict = self._compute_loss(x_out)
+        loss, loss_dict = self._compute_loss(x_out, prefix_components=self.capture_batch_losses)
+        if self.additional_objective is not None:
+            parameters = {
+                name: parameter
+                for name, parameter in self.pipeline.named_parameters()
+                if parameter.requires_grad
+            }
+            auxiliary = self.additional_objective(parameters)
+            if (
+                not isinstance(auxiliary, torch.Tensor)
+                or auxiliary.ndim != 0
+                or not auxiliary.is_floating_point()
+                or auxiliary.device != loss.device
+                or not auxiliary.requires_grad
+                or not torch.isfinite(auxiliary).item()
+            ):
+                raise ValueError(
+                    "Additional objective must be a finite differentiable floating scalar "
+                    "on the training device"
+                )
+            gradients = [
+                gradient
+                for gradient in torch.autograd.grad(
+                    auxiliary, tuple(parameters.values()), retain_graph=True, allow_unused=True
+                )
+                if gradient is not None
+            ]
+            if not gradients or not all(
+                torch.isfinite(gradient).all().item() for gradient in gradients
+            ):
+                raise ValueError(
+                    "Additional objective must have finite gradients on authorized trainables"
+                )
+            loss = loss + auxiliary
+            loss_dict.update({"loss/auxiliary": auxiliary.item(), "loss/total": loss.item()})
 
+        if self.capture_batch_losses:
+            if self.additional_objective is None:
+                loss_dict["loss/total"] = loss_dict["loss"]
+            self.sample_batch_losses = loss_dict.copy()
         for name, val in loss_dict.items():
             self.log(
                 f"train/{name}",
@@ -195,8 +242,22 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
+        if self.sample_optimizer is not None:
+            self.sample_optimizer.restore(self.pipeline, optimizer)
         scheduler = self.pipeline.create_scheduler(optimizer)
+        if self.sample_optimizer is not None and self.sample_optimizer.keep_scheduler:
+            from nexuml.training.sample_continuation import restore_epoch_scheduler
+
+            restore_epoch_scheduler(
+                scheduler,
+                self.sample_optimizer.scheduler_epoch,
+                optimizer_state=self.sample_optimizer.state_dict,
+            )
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
+
+    def lr_scheduler_step(self, scheduler, metric):
+        if self.global_step != self.sample_optimizer_step_cap:
+            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         if self.scenario is not None:
@@ -770,6 +831,10 @@ class NexuSession:
         run_name: str | None = None,
         num_nodes: int = 1,
         spectator_port: int | None = None,
+        _sample_view=None,
+        _sample_scope=None,
+        _bounded_fit: bool = False,
+        _episode_fit: bool = False,
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
@@ -790,6 +855,10 @@ class NexuSession:
             log_dir, root=Path(self.scenario.run_dir) if self.scenario.run_dir else None
         )
         self.spectator_port = spectator_port
+        self._sample_view = _sample_view
+        self._sample_scope = _sample_scope
+        self._bounded_fit = _bounded_fit
+        self._episode_fit = _episode_fit
         if spectator_port is not None:
             from nexuml.core.components import EnvironmentBuildContext
             from nexuml.execution.definitions import RayClusterExecution
@@ -907,6 +976,14 @@ class NexuSession:
                 self._runtime = create_runtime_artifacts_from_trainer_checkpoint(
                     self.trainer_checkpoint,
                     scenario=self.scenario,
+                )
+            elif self._sample_view is not None or self._bounded_fit or self._episode_fit:
+                self._runtime = create_runtime_artifacts(
+                    self.scenario,
+                    sample_view=self._sample_view,
+                    sample_scope=self._sample_scope,
+                    bounded_fit=self._bounded_fit,
+                    episode_fit=self._episode_fit,
                 )
             else:
                 self._runtime = create_runtime_artifacts(self.scenario)
@@ -1456,15 +1533,23 @@ def _offline_policy(pipeline: CompiledPipeline) -> CompiledPolicy | None:
 def create_runtime_artifacts(
     scenario: ScenarioSpec,
     apply_selective_checkpoint: bool = True,
+    *,
+    sample_view=None,
+    sample_scope=None,
+    bounded_fit: bool = False,
+    episode_fit: bool = False,
 ) -> RuntimeArtifacts:
     """Compile the pipeline and create the matching Lightning/DataModule runtime.
 
     Returns:
         ``RuntimeArtifacts`` containing the compiled pipeline, Lightning module,
         data module, and optional load report.
+
+    Raises:
+        ValueError: If a bounded input does not match the approved input shape.
     """
     if isinstance(scenario.training, ReinforcementLearningSpec):
-        if scenario.training.seed is not None:
+        if scenario.training.seed is not None and not bounded_fit:
             L.seed_everything(scenario.training.seed, workers=True)
         pipeline = compile(scenario)
         policy = CompiledPolicy.from_pipeline(pipeline)
@@ -1478,12 +1563,33 @@ def create_runtime_artifacts(
         module = NexuRLLightningModule(scenario, policy=policy)
         return RuntimeArtifacts(pipeline, module, None, load_report, policy)
     seed = getattr(scenario.training, "seed", None)
-    if seed is not None:
+    if seed is not None and sample_view is None and not bounded_fit:
         L.seed_everything(seed, workers=True)
-    data_module = create_data_module_from_spec(scenario)
-    hydrated_scenario = _hydrate_scenario_from_dataset(scenario, data_module)
+    if sample_view is None:
+        data_module = create_data_module_from_spec(scenario)
+        sample_dataset = data_module.bind_episode_training() if episode_fit else None
+        hydrated_scenario = _hydrate_scenario_from_dataset(
+            scenario, data_module, sample_dataset=sample_dataset
+        )
+    else:
+        from nexuml.data.creator import NexuDataCreator
+
+        assert sample_scope is not None
+        data_module = NexuDataCreator().build(
+            scenario.data, scenario.training.batch_size, fixed_sample_splits=True
+        )
+        sample_scope.verify_metadata(data_module.dataset.meta)
+        data_module.restrict_to_samples(sample_view.split, sample_view.indices)
+        inputs, _ = data_module.dataset[0]
+        if scenario.data.input_contracts:
+            CompiledPolicy._validate_fields(inputs, scenario.data.input_contracts, "Dataset input")
+        for key, shape in scenario.data.input_shapes.items():
+            if key not in inputs or tuple(inputs[key].shape) != tuple(shape):
+                raise ValueError(f"Dataset input {key!r} does not match the approved shape")
+        hydrated_scenario = scenario
     pipeline = compile(hydrated_scenario)
-    policy = _offline_policy(pipeline)
+    # Factory-backed policies are assembled from fitted state, not the loss graph.
+    policy = None if hydrated_scenario.offline_policy is not None else _offline_policy(pipeline)
 
     runtime_metadata: dict[str, Any] = {}
     load_report = None
@@ -1601,6 +1707,8 @@ def _move_batch_to_device(value: Any, device: torch.device) -> Any:
 def _hydrate_scenario_from_dataset(
     scenario: ScenarioSpec,
     data_module: NexuDataModule,
+    *,
+    sample_dataset: NexuDataset | None = None,
 ) -> ScenarioSpec:
     """Refresh data-related compile hints from the actual dataset view.
 
@@ -1609,14 +1717,21 @@ def _hydrate_scenario_from_dataset(
         ``num_classes``.
     """
     dataset = data_module.dataset
-    if len(dataset) == 0:
+    sample = dataset if sample_dataset is None else sample_dataset
+    if len(sample) == 0:
         return scenario
 
     if scenario.data.input_contracts:
-        x_sample, _ = dataset[0]
+        x_sample, _ = sample[0]
         CompiledPolicy._validate_fields(x_sample, scenario.data.input_contracts, "Dataset input")
-    if scenario.interaction is not None and scenario.policy is not None:
-        x_sample, _ = dataset[0]
+    contract = None
+    # Factory-backed learners can use training inputs distinct from deployment observations.
+    if (
+        scenario.interaction is not None
+        and scenario.policy is not None
+        and scenario.offline_policy is None
+    ):
+        x_sample, _ = sample[0]
         contract = scenario.interaction.environment.describe()
         CompiledPolicy._validate_fields(x_sample, contract.observations, "Dataset input")
 
@@ -1627,7 +1742,7 @@ def _hydrate_scenario_from_dataset(
         if key in feature_shapes
     }
     if not input_shapes:
-        x_sample, _y_sample = dataset[0]
+        x_sample, _y_sample = sample[0]
         input_shapes = {
             key: list(value.shape)
             for key, value in x_sample.items()
@@ -1653,7 +1768,7 @@ def _hydrate_scenario_from_dataset(
             "data": scenario.data.model_copy(update=update),
         }
     )
-    if scenario.interaction is not None and scenario.policy is not None:
+    if contract is not None:
         CompiledPolicy._validate_dataset_contract(hydrated_scenario.data, contract)
     return hydrated_scenario
 
@@ -1787,10 +1902,15 @@ def create_runtime_artifacts_from_trainer_checkpoint(
         return RuntimeArtifacts(module.pipeline, module, None, None, module.policy)
     if require_policy:
         pipeline = compile(restored_scenario, restore_policy=True)
-        policy = _offline_policy(pipeline)
         module = NexuLightningModule.load_from_checkpoint(
             checkpoint_path, pipeline=pipeline, scenario=restored_scenario, strict=True
         )
+        if restored_scenario.offline_policy is not None:
+            from nexuml.evaluation.policy import _assemble_factory_policy
+
+            policy = _assemble_factory_policy(restored_scenario, pipeline)
+        else:
+            policy = _offline_policy(pipeline)
         return RuntimeArtifacts(pipeline, module, None, policy=policy)
     restored_scenario = _offline_continuation(restored_scenario, scenario)
     if restored_scenario.interaction is None or restored_scenario.policy is None:

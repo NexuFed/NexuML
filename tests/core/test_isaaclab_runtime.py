@@ -5,6 +5,7 @@ import builtins
 import json
 import sys
 import traceback
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,12 +15,18 @@ from tensordict import TensorDict
 
 from nexuml.core.components import EnvironmentBuildContext
 from nexuml.core.types import FactorySpec, PhysicalTensorContract, SensorProcessingContract
+from nexuml.interaction.task_sampling import (
+    EnvironmentSamplingSpec,
+    SceneTaskContract,
+    SceneTaskSampling,
+)
 from nexuml_library.environments import _isaaclab_runtime, isaaclab_config
 from nexuml_library.environments.isaaclab import (
     IsaacLabEnvironment,
     IsaacBindings,
     isaac_task_config,
 )
+from nexuml_library.environments._isaaclab_tasks import configure_state_reference
 from nexuml_library.scenarios.reinforcement.isaaclab_state_task import reference_environment
 
 
@@ -196,6 +203,7 @@ def make_runtime(monkeypatch):
         device="cpu",
         definition=None,
         direct=False,
+        scene_sampling=None,
     ):
         if native is None:
             native = _FakeNative(num_envs)
@@ -208,6 +216,7 @@ def make_runtime(monkeypatch):
             device=device,
             num_envs=num_envs,
             seed=17,
+            scene_sampling=scene_sampling,
         )
 
         def create_environment(owner, received_definition, received_context):
@@ -262,6 +271,146 @@ def test_observation_term_cannot_be_bound_inside_an_opaque_vector(make_runtime):
         make_runtime(native, definition=definition)
     assert native.close_calls == 1
     assert not native.reset_calls and not native.step_calls
+
+
+def test_private_scene_task_observation_validates_reset_and_step(make_runtime):
+    scene = SceneTaskContract(choices=("lift", "push"), observation="task", offset=0)
+    sampling = SceneTaskSampling(
+        scene, EnvironmentSamplingSpec(unit="reset", weights={"lift": 1, "push": 1}), 3, 17
+    )
+    reference = reference_environment()
+    field = reference.contract.observations["observation"]
+    definition = IsaacLabEnvironment(
+        task=reference.task,
+        task_config=isaac_task_config(configure_state_reference),
+        scene_tasks=scene,
+        contract=reference.contract.model_copy(
+            update={"critic_observations": {"privileged": field}}
+        ),
+        bindings=IsaacBindings(
+            observations={"observation": ("policy",)},
+            critic_observations={"privileged": ("policy",)},
+            scene_task_observation=("evidence", "task"),
+        ),
+    )
+    definition = IsaacLabEnvironment.model_validate_json(definition.model_dump_json())
+    assert definition.bindings.scene_task_observation == ("evidence", "task")
+    native = _FakeNative()
+    evidence = torch.tensor([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]])
+    reset, step = native.reset, native.step
+
+    def native_reset(**kwargs):
+        observations, info = reset(**kwargs)
+        observations["evidence"] = {"task": evidence}
+        return observations, info
+
+    def native_step(action):
+        observations, reward, terminated, truncated, info = step(action)
+        observations["evidence"] = {"task": evidence}
+        return observations, reward, terminated, truncated, info
+
+    native.reset, native.step = native_reset, native_step
+    runtime = make_runtime(native, definition=definition, scene_sampling=sampling)
+    initial = runtime.reset()
+    transition = runtime.step(_actions())
+    assert set(initial.keys()) == {"observation", "privileged"}
+    assert set(transition.observation.keys()) == {"observation", "privileged"}
+    assert "task" not in runtime.contract.observations
+    assert "task" not in runtime.contract.critic_observations
+    assert sum(row["frames"] for row in sampling.receipt(3, 0).values()) == 3
+    evidence[0] = torch.tensor([0.0, 1.0])
+    with pytest.raises(ValueError, match="changed a task"):
+        runtime.step(_actions())
+    evidence.resize_(3, 1)
+    with pytest.raises(ValueError, match="shape/device/value mismatch"):
+        runtime.step(_actions())
+
+
+@pytest.mark.parametrize("value", [None, torch.zeros(3, 1), torch.zeros(3, 2)])
+def test_private_scene_task_observation_rejects_missing_or_invalid(make_runtime, value):
+    scene = SceneTaskContract(choices=("lift", "push"), observation="task", offset=0)
+    sampling = SceneTaskSampling(
+        scene, EnvironmentSamplingSpec(unit="reset", weights={"lift": 1, "push": 1}), 3, 17
+    )
+    reference = reference_environment()
+    definition = reference.model_copy(
+        update={
+            "scene_tasks": scene,
+            "bindings": reference.bindings.model_copy(
+                update={"scene_task_observation": ("evidence", "task")}
+            ),
+        }
+    )
+    native = _FakeNative()
+    reset = native.reset
+
+    def native_reset(**kwargs):
+        observations, info = reset(**kwargs)
+        if value is not None:
+            observations["evidence"] = {"task": value}
+        return observations, info
+
+    native.reset = native_reset
+    runtime = make_runtime(native, definition=definition, scene_sampling=sampling)
+    with pytest.raises(ValueError, match="Native scene"):
+        runtime.reset()
+
+
+def test_scene_task_binding_is_optional_and_single_agent_only():
+    single = IsaacBindings(observations={"observation": ("policy",)})
+    assert "scene_task_observation" not in single.model_dump()
+    bound = IsaacBindings(
+        observations={"observation": ("policy",)}, scene_task_observation=("evidence",)
+    )
+    with pytest.raises(ValueError, match="single-agent"):
+        IsaacBindings(groups={"agent": bound})
+    with pytest.raises(ValueError, match="single-agent"):
+        IsaacBindings(groups={"agent": single}, scene_task_observation=("evidence",))
+
+
+def test_scene_task_declaration_requires_private_binding_or_legacy_actor_vector():
+    reference = reference_environment()
+    scene = SceneTaskContract(choices=("lift", "push"), observation="task", offset=0)
+    environment = partial(
+        IsaacLabEnvironment,
+        task=reference.task,
+        task_config=isaac_task_config(configure_state_reference),
+        scene_tasks=scene,
+        contract=reference.contract,
+    )
+    with pytest.raises(ValueError, match="one-hot vector"):
+        environment(bindings=reference.bindings)
+    with pytest.raises(ValueError, match="one-hot vector"):
+        environment(
+            scene_tasks=scene.model_copy(update={"observation": "observation", "offset": 4}),
+            bindings=reference.bindings,
+        )
+    embedded = environment(
+        scene_tasks=scene.model_copy(update={"observation": "observation"}),
+        bindings=reference.bindings,
+    )
+    assert IsaacLabEnvironment.model_validate_json(embedded.model_dump_json()) == embedded
+    with pytest.raises(ValueError, match="one-hot vector"):
+        environment(
+            scene_tasks=scene.model_copy(update={"observation": "observation"}),
+            bindings=IsaacBindings(observations={"observation": ("policy",)}, processing="raw"),
+        )
+    private_raw = environment(
+        bindings=IsaacBindings(
+            observations={"observation": ("policy",)},
+            processing="raw",
+            scene_task_observation=("evidence",),
+        ),
+    )
+    assert private_raw.bindings.processing == "raw"
+    with pytest.raises(ValueError, match="installed manager config"):
+        environment(
+            task_config=None,
+            bindings=IsaacBindings(
+                observations={"observation": ("policy",)},
+                scene_task_observation=("evidence",),
+            ),
+        )
 
 
 def test_privileged_observation_uses_terminal_state_only_in_training(make_runtime):

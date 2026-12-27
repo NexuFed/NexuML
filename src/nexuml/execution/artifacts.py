@@ -42,7 +42,9 @@ def export_local_training(result: Any, scenario: Any) -> list[dict[str, str]]:
     module = result.lightning_module
     requests = scenario.exports
     reinforcement = isinstance(module, NexuRLLightningModule)
-    if not (reinforcement or scenario.run_dir or scenario.checkpoint_policy):
+    if not (
+        reinforcement or scenario.run_dir or scenario.checkpoint_policy or scenario.offline_policy
+    ):
         return export_requests(result, requests)
 
     trainer = result.trainer
@@ -82,11 +84,15 @@ def export_requests(
         if request.kind == "train_package":
             scenario = getattr(source.lightning_module, "scenario", None)
             factory = getattr(scenario, "checkpoint_policy", None)
-            if factory is None:
+            has_offline_factory = getattr(scenario, "offline_policy", None) is not None
+            if factory is None or has_offline_factory:
+                policy = getattr(source, "policy", None)
+                if policy is None and scenario is not None and has_offline_factory:
+                    from nexuml.evaluation.policy import load_offline_policy
+
+                    policy = load_offline_policy(scenario, source.pipeline.state_dict())
                 path = export_package(
-                    source.policy
-                    if getattr(source, "policy", None) is not None
-                    else source.pipeline,
+                    policy if policy is not None else source.pipeline,
                     output,
                     lightning_module=source.lightning_module,
                     trainer=source.trainer if checkpoint is None else None,

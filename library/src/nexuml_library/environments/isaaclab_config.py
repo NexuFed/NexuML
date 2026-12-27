@@ -132,6 +132,9 @@ class IsaacBindings(SpecModel):
     critic_observations: dict[str, tuple[Annotated[str, Field(min_length=1)], ...]] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
+    scene_task_observation: tuple[Annotated[str, Field(min_length=1)], ...] | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
     action: str = Field(default="action", min_length=1)
     manager_action_term: str | None = Field(
         default=None, min_length=1, exclude_if=lambda value: value is None
@@ -153,6 +156,10 @@ class IsaacBindings(SpecModel):
     @model_validator(mode="after")
     def _validate_groups(self):
         if self.groups:
+            if self.scene_task_observation or any(
+                group.scene_task_observation for group in self.groups.values()
+            ):
+                raise ValueError("Scene task observation requires single-agent bindings")
             if self.observations or any(group.groups for group in self.groups.values()):
                 raise ValueError("Grouped native bindings require one flat binding per group")
             if self.playback_options or any(
