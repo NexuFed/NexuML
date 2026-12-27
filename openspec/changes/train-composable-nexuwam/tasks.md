@@ -77,7 +77,7 @@ Prepare independently. Run on spare resources after §7.2 launches. Preserve
 
 The original checks record their historical scope; §9 is a two-update lifecycle comparison, not a learning result. Work in parallel and prioritize storage/data validation, native SmolVLA, native LaWAM, motor-preserving NexuWAM, then forecast and secondary training. Do not consume reserved trials during development.
 
-- [ ] 11.1 Verify branch bases, retained inputs and original claims. Record dedicated worker allocations, active workloads, storage and cache peaks, concurrent write headroom, remaining compute and archival layout. Enforce worker-specific bounds before and during substantial runs; keep the interactive workstation out of campaign staging.
+- [x] 11.1 Verify branch bases, retained inputs and original claims. Record dedicated worker allocations, active workloads, storage and cache peaks, concurrent write headroom, remaining compute and archival layout. Enforce worker-specific bounds before and during substantial runs; keep the interactive workstation out of campaign staging.
 - [ ] 11.2 Review both complete branch diffs. Simplify model/scenario ownership, transfer contracts, and experiment-specific trainer settings while preserving old callers, atomic compatibility checks and package loading. Verify per-objective valid-element gradients across uneven, absent and partial windows; establish supported precision and justify any public trainer change with a generic regression.
 - [ ] 11.3 Review collection and temporal reader duplication without weakening immutable append, ancestry or legacy reads. Attribute the reported dependency, type and lint failures using comparable checks. Verify isolated public wheel, installed private regression paths and hosted CI on the revised heads.
 - [x] 11.4 Audit D0 geometry, repeated trajectories, teacher/learner failure stages, true decoded and processed observations, physical alignment, action eligibility and realized anchor exposure. Report any measurements unavailable from the recordings.
@@ -93,7 +93,7 @@ The original checks record their historical scope; §9 is a two-update lifecycle
 
 ## 13. Motor-preserving NexuWAM and qualified follow-through
 
-- [ ] 13.1 Establish numerical native/composed action parity on both the pretrained and a trained SmolVLA checkpoint; verify identity at initialization for any embodiment adapter. Retain the lightweight historical control.
+- [x] 13.1 Establish numerical native/composed action parity on both the pretrained and a trained SmolVLA checkpoint; verify identity at initialization for any embodiment adapter. Retain the lightweight historical control.
 - [ ] 13.2 Train and compare action-only, world-only and joint causal variants from compatible initialization after target validation. Verify actual shared gradient and parameter updates, and compare spatial forecasts, action controls and autonomous scores independently. Test future conditioning only where justified.
 - [ ] 13.3 Record decisions on D2/D3 scaling, native AutoData, privileged BC→PPO, corrective mixtures and Edge from their prerequisites and evidence. Run justified secondary experiments under bounded budgets. Keep unsupported results explicit and preserve §10.2.
 - [ ] 13.4 From a competent SO-101 reference, fit disjoint local yellow/purple specialists and a comparable pooled control, score both instructions at both sites and verify shared versus local parameter ownership without aggregation. Report actual competence and transfer scope.
