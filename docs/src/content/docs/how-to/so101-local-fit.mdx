@@ -12,40 +12,43 @@ For a separate public, hardware-free LeRobot block-stacking fit, see
 
 ## Python SDK handoff
 
-The operator supplies the trusted recipe, local data and approved numeric state;
-never let a remote request select executable code or deserialize a remote pickle.
+The operator supplies the trusted scenario, authorizes a whole-episode
+view, and approves the starting state. `NexuSession.from_name` uses the
+same typed parameter binding as `NexuSession.from_file`.
 
 ```python
-from nexuml.training import local_fit, local_fit_manifest
+from nexuml.training import EpisodeAssignment, EpisodeView, FitBudget, NexuSession
 
-recipe = installed_recipe(approved_private_dataset)
-manifest = local_fit_manifest(recipe, approved_initial_tensors, state_scope="pipeline")
-if manifest != approved_manifest:
-    raise ValueError("Local model does not match the approved base")
-result = local_fit(
-    trusted_recipe=recipe,
-    initial_tensors=approved_initial_tensors,
-    model_manifest=approved_manifest,
-    local_data=recipe.data,
-    state_scope="pipeline",
-    budget={"steps": 50},
-    seed=42,
-    optimizer_mode="reset",
-    device="cpu",
+session = NexuSession.from_scenario(approved_scenario)
+description = session.describe()
+assignment = EpisodeAssignment(
+    EpisodeView(
+        source_revision=description.source_revision,
+        split="train",
+        episodes=approved_episode_ids,
+    )
+)
+result = session.fit_once(
+    assignment, start=description.start, budget=FitBudget(steps=50), seed=42,
 )
 ```
 
-The approved manifest must come from an independent approval, not the incoming
-state. The data binding must match the trusted recipe.
-Each fit owns a fresh optimizer; `device="cuda:N"` selects an explicitly approved
-GPU. Pass the same exact `trainable_names` to both functions to restrict updates.
-Returned tensors are detached CPU tensors; `update_kind="full"` is not a delta.
-Use Safetensors for numeric transport and keep datasets, receipts, checkpoints
-and weights outside Git. NexuML does not aggregate or deploy the update.
+The source checks the ordered episode IDs against the declared split before
+constructing windows. For relative sample positions instead of whole episodes,
+use `session.sample_metadata(split)` to get a `SampleScope` and count; pass the
+approved positions as a `SampleAssignment`. Label and episode inventories
+are owner-local and require separate authorization before disclosure.
+
+Omitted fit settings use the installed learner defaults. `FitOverrides`
+supplies explicit supported changes; `device="cuda:N"` selects one approved
+GPU. Fit work, a detached `ProximalObjective`, trainable scope and private
+history are independent. Named `ScenarioSpec.state_groups` resolve exact
+state keys or qualified prefixes ending in `.*`, in compiled state order.
+Group membership does not grant training or disclosure rights.
 
 ## Reuse the model state
 
-Schema 3 uses the same manifest for both scopes. `scope="pipeline"` covers the
+Schema 3 uses the same manifest for both scopes. `state_scope="pipeline"` covers the
 named pipeline tensors only. With `state_scope="actor"`, pass the complete
 `CompiledPolicy.state_dict()` and the same approved actor contract as an
 [interactive fit](/how-to/interactive-local-fit/). Keep a stateless supervised
@@ -58,22 +61,26 @@ immutable adapter and processor state.
 repeats. `result.provenance["updated_tensor_sha256"]` identifies the returned
 state. These counts do not represent simulator frames.
 
-To replace a schema 1 or 2 manifest, recover the original ordered recipe,
-approved scope and exact verified base tensors, then call `local_fit_manifest`
-again. The old hash alone does not establish ordered input bindings or authorize
-a new fit.
+Use `description.start.with_tensors(result.tensors)` to bind the finished
+endpoint. Evaluate an authorized `EpisodeAssignment` whose view selects only
+`val` or `test`; evaluation does not build a training optimizer. Export a
+complete snapshot using `session.export_snapshot(snapshot, path)`. A partial
+tensor exchange or inference package cannot resume training.
 
-Pipeline manifests now treat isolated, declared training-report names as local
-aliases. For new work, regenerate affected manifests from the installed recipe
-and verified base. Keep the original manifest and learner installation for
-recovery of an existing attempt.
+For private continuation, pass `FitHistory()` to capture the first successor,
+and `FitHistory(previous=approved_checkpoint)` to resume. When private
+trainables are approved separately, supply their exact names with
+`FitHistory(private_trainable_names=...)`. Keep the successor with its owner
+using `NumericalCheckpointStore`; fit returns complete CPU tensors with
+private parameter values excluded from the update.
 
-For private continuation with an approved episode schedule, call
-`fit_episode_checkpoint` with the same fit inputs and `previous=None` on the
-first assignment. Pass the approved `private_trainable_names` separately from
-the optimizer's `trainable_names`. The returned fit result leaves private
-parameters at their input values; store the separate checkpoint through
-`NumericalCheckpointStore`. On resume, pass the stored predecessor, the new
-assigned model and its matching manifest, and the current approved episode
-schedule. The predecessor restores private parameters, optimizer, scheduler
-and learner randomness; it does not restore the preceding episode schedule.
+Resuming the same ordered assignment restores its cursor without reading
+training rows just to skip them. A different authorized assignment starts a
+new cursor. Episode binding still verifies the actual eligible windows against
+their source and declared contract before training; that verification reads
+the bound windows independently of cursor restoration.
+
+Migrate consumers of `local_fit_manifest`, `local_fit`, `evaluate_view`, and
+`fit_*_checkpoint` together with the provider. Keep the original manifest,
+checkpoint, and matching installed versions for previously accepted work;
+do not transfer a pending private checkpoint between owners or fit contracts.

@@ -107,7 +107,7 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     assert len(names) >= 3
     trainable = names[:2]
     manifest = local_fit_manifest(recipe, state, trainable_names=trainable)
-    assert manifest["base"]["global_version"] is None
+    assert "global_version" not in manifest["base"]
     reset = local_fit(
         trusted_recipe=recipe,
         initial_tensors=state,
@@ -197,7 +197,6 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
             log_dir=tmp_path,
             enable_loggers=False,
             enable_progress_bar=False,
-            _bounded_fit=True,
         )
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)

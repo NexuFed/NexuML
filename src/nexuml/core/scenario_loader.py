@@ -375,7 +375,10 @@ def _bind_parameters(
         adapter = TypeAdapter(hints[name])
         try:
             if typed:
-                value = adapter.validate_json(json.dumps(raw, allow_nan=False), strict=True)
+                try:
+                    value = adapter.validate_python(raw, strict=True)
+                except ValidationError:
+                    value = adapter.validate_json(json.dumps(raw, allow_nan=False), strict=True)
             else:
                 try:
                     # Preserve numeric-looking strings, but accept structured CLI values.

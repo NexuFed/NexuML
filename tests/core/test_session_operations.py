@@ -1,0 +1,440 @@
+import shutil
+from dataclasses import replace
+
+import pytest
+import torch
+from tensordict import TensorDict
+
+from nexuml.core.compiler import compile
+from nexuml.core.discovery import data_source
+from nexuml.core.export import load_inference_package
+from nexuml.core.policy import CompiledPolicy
+from nexuml.core.scenario_registry import get_scenario_registry
+from nexuml.core.types import DatasetSpec
+from nexuml.data.episode_sampling import EpisodeSchedule
+from nexuml.training import (
+    EnvironmentAssignment,
+    EpisodeAssignment,
+    EpisodeView,
+    EnvironmentSamplingSpec,
+    FitBudget,
+    FitHistory,
+    NexuSession,
+    NumericalCheckpointStore,
+    ProximalObjective,
+    SampleAssignment,
+    SampleView,
+)
+from test_episode_sampling_fit import Episodes, Frames, _request
+from test_local_fit import _interactive_example, recipe
+from test_sample_local_fit import RowDataset, Rows
+from nexuml.interaction.task_sampling import SceneTaskContract
+
+
+@data_source("ordered-unit-episodes")
+class OrderedEpisodes(Episodes):
+    episode_view: EpisodeView | None = None
+
+    def bind_episode_view(self, view):
+        allowed = {"train": {1, 3}, "val": {4}, "test": {5}}
+        if view.source_revision != "1" * 64 or set(view.episodes) - allowed[view.split]:
+            raise ValueError("Unauthorized episode view")
+        return self.model_copy(update={"episode_view": view})
+
+    def build(self):
+        assert self.episode_view is not None, "A scoped owner must bind before building"
+        dataset = super().build()
+        positions = [
+            index
+            for episode in self.episode_view.episodes
+            for index in dataset.meta.index[dataset.meta["episode_index"] == episode]
+        ]
+        return dataset.take(positions)
+
+    def episode_lengths(self, split):
+        assert self.episode_view is not None, "A scoped owner must bind before metadata"
+        assert split == self.episode_view.split
+        return dict.fromkeys(self.episode_view.episodes, 4)
+
+
+def _sample_scenario(root, seed=7):
+    scenario = recipe(root)
+    scenario.data.datasets = [DatasetSpec(source=Rows(), split_type="keep")]
+    scenario.data.loader.shuffle_train = False
+    scenario.training.seed = seed
+    scenario.state_groups = {"model": ("stages.actor.*",)}
+    return scenario
+
+
+def test_file_and_name_share_binding_and_exact_initial_state(tmp_path, monkeypatch):
+    path = tmp_path / "scenario.py"
+    path.write_text(
+        "from pathlib import Path\n"
+        "from test_session_operations import _sample_scenario\n"
+        "def scenario(*, seed: int = 7):\n"
+        "    return _sample_scenario(Path(__file__).parent, seed)\n"
+    )
+
+    def installed(*, seed: int = 7):
+        return _sample_scenario(tmp_path, seed)
+
+    registry = get_scenario_registry()
+    monkeypatch.setattr(registry, "_loaded", True)
+    monkeypatch.setitem(registry._registry, "unit-session", installed)
+    RowDataset.reads.clear()
+    file = NexuSession.from_file(
+        path.name, project_root=tmp_path, parameters={"seed": 12}, fetch_missing=True
+    )
+    named = NexuSession.from_name("unit-session", parameters={"seed": 12}, fetch_missing=True)
+    description = file.describe()
+    assert description.start.manifest == named.describe().start.manifest
+    assert description.start.manifest["base"].keys() == {"tensor_sha256"}
+    assert description.assignment_kind == "sample"
+    assert description.defaults["seed"] == 12
+    assert description.state_groups["model"] == tuple(description.start.tensors)
+    assert not RowDataset.reads
+    relocated = tmp_path / "copy"
+    relocated.mkdir()
+    shutil.copyfile(path, relocated / path.name)
+    assert (
+        NexuSession.from_file(path.name, project_root=relocated).describe().source_sha256
+        == description.source_sha256
+    )
+    with pytest.raises(ValueError, match="outside"):
+        NexuSession.from_file(path, project_root=relocated)
+    with pytest.raises(ValueError, match="Invalid value"):
+        NexuSession.from_name("unit-session", parameters={"seed": True})
+
+
+def test_relocated_scenario_reloads_its_own_helpers_and_fingerprints_handoff(tmp_path):
+    source = (
+        "from pathlib import Path\n"
+        "from test_session_operations import _sample_scenario\n"
+        "from nexuml.core.types import PolicyHandoffSpec\n"
+        "from .relative import BIAS\n"
+        "def scenario():\n"
+        "    from local_helper import SEED\n"
+        "    spec = _sample_scenario(Path(__file__).parent, SEED + BIAS)\n"
+        "    spec.policy_handoff = PolicyHandoffSpec(evaluation_file='evaluation.py')\n"
+        "    return spec\n"
+    )
+    first, second = (tmp_path / name for name in ("first", "second"))
+    for root in (first, second):
+        root.mkdir()
+        (root / "scenario.py").write_text(source)
+        (root / "relative.py").write_text("BIAS = 1\n")
+        (root / "local_helper.py").write_text("SEED = 7\n")
+        (root / "evaluation.py").write_text("from .eval_helper import EVAL\n")
+        (root / "eval_helper.py").write_text("EVAL = 1\n")
+
+    def describe(root):
+        return NexuSession.from_file("scenario.py", project_root=root).describe()
+
+    initial = describe(first)
+    assert describe(second).source_sha256 == initial.source_sha256
+    (second / "local_helper.py").write_text("SEED = 9\n")
+    changed = describe(second)
+    assert changed.defaults["seed"] == 10
+    assert changed.source_sha256 != initial.source_sha256
+    assert describe(first).defaults["seed"] == 8
+    (second / "eval_helper.py").write_text("EVAL = 2\n")
+    assert describe(second).source_sha256 != changed.source_sha256
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda:0", marks=pytest.mark.requires_gpu)])
+def test_sample_fit_reference_history_and_evaluation_are_independent(tmp_path, device):
+    session = NexuSession(_sample_scenario(tmp_path))
+    start = session.describe().start
+    with pytest.raises(ValueError, match="exactly"):
+        start.with_tensors({})
+    detached = {name: (value + 1).requires_grad_() for name, value in start.tensors.items()}
+    name = next(iter(detached))
+    objective = ProximalObjective({name: detached[name]}, 0.3, stacked_reduction=True)
+    scope = session.sample_metadata("train").scope
+    assignment = SampleAssignment(
+        scope, SampleView(scope.source_revision, "train", (7, 2, 4, 1, 3))
+    )
+    budget = FitBudget(steps=1, exact_steps=True)
+    plan = session.plan_fit(assignment, budget=budget, seed=19, device=device)
+    assert plan.counts == {"step_limit": 1, "eligible_samples": 5}
+    with pytest.raises(ValueError, match="Epoch limit"):
+        session.plan_fit(assignment, budget=FitBudget(steps=3, epochs=1, exact_steps=True), seed=19)
+    RowDataset.reads.clear()
+    plain = session.fit_once(
+        assignment, start=start, budget=budget, seed=19, device=device, plan=plan
+    )
+    assert plain.history is None
+    assert set(RowDataset.reads) == {7, 2, 4, 1}
+    changed = session.fit_once(
+        assignment,
+        start=start,
+        budget=budget,
+        seed=19,
+        device=device,
+        objective=objective,
+        history=FitHistory(),
+    )
+    assert changed.history is not None
+    store = NumericalCheckpointStore(tmp_path / "scratch-history")
+    candidate = store.stage(changed.history, expected_previous=None)
+    checkpoint = store.read_staged(candidate, expected_previous=None)
+    torch.testing.assert_close(checkpoint.tensors, changed.history.tensors, rtol=0, atol=0)
+    store.check_selected(None)
+    with pytest.raises(ValueError, match="predecessor changed"):
+        store.read_staged(candidate, expected_previous="0" * 64)
+    assert not torch.equal(plain.tensors[name], changed.tensors[name])
+    assert detached[name].grad is None
+    assert changed.provenance["eligible_samples"] == 5
+    assert changed.provenance["consumed_samples"] == 4
+    snapshot = start.with_tensors(changed.tensors)
+    resumed = dict(
+        start=snapshot,
+        budget=budget,
+        seed=19,
+        device=device,
+        objective=objective,
+        history=FitHistory(previous=checkpoint),
+    )
+    before = session.fit_once(assignment, **resumed)
+    scope = session.sample_metadata("val").scope
+    evaluation = session.evaluate_snapshot(
+        snapshot,
+        SampleAssignment(scope, SampleView(scope.source_revision, "val", (2, 0, 1))),
+        seed=3,
+        device=device,
+    )
+    assert evaluation.samples == 3
+    after = session.fit_once(assignment, **resumed)
+    torch.testing.assert_close(before.tensors, after.tensors, rtol=0, atol=0)
+
+
+def test_snapshot_export_has_strict_inference_and_no_private_source(tmp_path):
+    scenario = _sample_scenario(tmp_path)
+    session = NexuSession(scenario)
+    snapshot = session.describe(include_source=False).start
+    destination = tmp_path / "package"
+    source_metadata = {"fixture_receipt": {"model_role": "accepted"}}
+    assert (
+        session.export_snapshot(snapshot, destination, source_metadata=source_metadata)
+        == destination
+    )
+    pipeline, config, metadata = load_inference_package(destination)
+    assert metadata["fixture_receipt"] == source_metadata["fixture_receipt"]
+    assert not config.data.datasets and config.data.source is None
+    assert not metadata["training_state_available"]
+    original = compile(scenario)
+    original.load_state_dict(snapshot.tensors, strict=True)
+    x = TensorDict({"observation": torch.tensor([[0.3, 1.0]])}, [1])
+    with torch.inference_mode():
+        expected, _ = original.eval()(x.clone(), None)
+        actual, _ = pipeline.eval()(x.clone(), None)
+    torch.testing.assert_close(expected["prediction"], actual["prediction"], rtol=0, atol=0)
+    with pytest.raises(FileExistsError, match="new destination"):
+        session.export_snapshot(snapshot, destination)
+
+
+def test_policy_snapshot_reload_and_fixed_input_without_collection(tmp_path, monkeypatch):
+    scenario, _ = _interactive_example()
+    monkeypatch.setattr(
+        type(scenario.interaction.environment),
+        "build",
+        lambda *args, **kwargs: pytest.fail("Inference export built a simulator"),
+    )
+    session = NexuSession(scenario)
+    start = session.describe(include_source=False).start
+    package = session.export_snapshot(start, tmp_path / "policy")
+    loaded, _, metadata = load_inference_package(package)
+    assert metadata["artifact_kind"] == "policy"
+    assert not metadata["training_state_available"]
+    original = CompiledPolicy.from_pipeline(compile(scenario))
+    original.load_state_dict(start.tensors, strict=True)
+    obs = TensorDict({"observation": torch.zeros((1, 15))}, [1])
+    with torch.inference_mode():
+        expected = original.eval()(obs.clone())
+        actual = loaded.eval()(obs.clone())
+    assert actual.keys() == expected.keys()
+    for name in expected.keys():
+        torch.testing.assert_close(actual[name], expected[name], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_export_never_publishes_an_incomplete_or_colliding_directory(
+    tmp_path, monkeypatch, concurrent
+):
+    from nexuml.core import export
+
+    session = NexuSession(_sample_scenario(tmp_path))
+    destination = tmp_path / "target"
+    publish = export._publish_package_directory
+
+    def race(staged, output):
+        assert not output.exists()
+        if concurrent:
+            output.mkdir()
+            return publish(staged, output)
+        raise InterruptedError("stopped before atomic publication")
+
+    monkeypatch.setattr(export, "_publish_package_directory", race)
+    error = FileExistsError if concurrent else InterruptedError
+    with pytest.raises(error):
+        session.export_snapshot(session.describe().start, destination)
+    assert destination.exists() is concurrent
+    if concurrent:
+        assert not list(destination.iterdir())
+    assert not list(tmp_path.glob(".snapshot-*"))
+
+
+def test_episode_assignment_does_not_read_heldout_or_train_implicitly(tmp_path):
+    scenario = _request(tmp_path)["trusted_recipe"]
+    scenario.data.datasets[0].source = Episodes(root=str(tmp_path), heldout_first=True)
+    session = NexuSession(scenario)
+    start = session.describe().start
+    Frames.reads.clear()
+    result = session.fit_once(
+        EpisodeAssignment(), start=start, budget=FitBudget(steps=2), seed=7, history=FitHistory()
+    )
+    assert result.history is not None
+    assert result.provenance["eligible_episodes"] == 4
+    assert result.provenance["consumed_windows"] == 16
+    assert {split for _, _, split in Frames.reads} == {"train"}
+
+
+def test_empty_episode_assignment_preserves_the_declared_corpus(tmp_path, monkeypatch):
+    scenario = _request(tmp_path)["trusted_recipe"]
+    monkeypatch.setattr(Episodes, "episode_tasks", lambda *_: {1: "push"}, raising=False)
+    monkeypatch.setattr(Episodes, "metadata_revision", lambda *_: "1" * 64, raising=False)
+    monkeypatch.setattr(
+        Episodes, "bind_episode_view", lambda *_: pytest.fail("A full corpus was narrowed")
+    )
+    session = NexuSession(scenario)
+    assert session.describe().source_revision == "1" * 64
+    result = session.fit_once(
+        EpisodeAssignment(), start=session.describe().start, budget=FitBudget(steps=1), seed=7
+    )
+    assert result.provenance["eligible_episodes"] == 4
+    assert result.provenance["consumed_windows"] == 8
+
+
+def test_episode_receipt_counts_the_restored_tail_then_resets_the_offset():
+    schedule = EpisodeSchedule(
+        [("push", [0, 1, 2]), ("region", [3, 4]), ("pick", [5])],
+        {"push": 1, "region": 1, "pick": 1},
+        {"push": (1, 3), "region": (1, 2), "pick": (1, 1)},
+    )
+    counts = schedule.summarize_consumption({0: 3, 1: 3}, start_window=2)
+    assert counts["push"] == {
+        "eligible_episodes": 1,
+        "eligible_windows": 3,
+        "requested_draws_per_epoch": 1,
+        "scheduled_draws_per_epoch": 1,
+        "completed_draws": 1,
+        "partial_draws": 1,
+        "consumed_windows": 4,
+    }
+    assert counts["region"]["completed_draws"] == 1
+    assert counts["region"]["consumed_windows"] == 2
+    assert counts["pick"]["consumed_windows"] == 0
+    for offset in (-1, 6, 7, True):
+        with pytest.raises(ValueError, match="outside"):
+            schedule.summarize_consumption({0: 1}, start_window=offset)
+    with pytest.raises(ValueError, match="outside"):
+        schedule.summarize_consumption({0: 4}, start_window=3)
+
+
+def test_explicit_episode_assignment_binds_before_reads_and_preserves_order(tmp_path):
+    scenario = _request(tmp_path)["trusted_recipe"]
+    scenario.data.datasets[0].source = OrderedEpisodes(root=str(tmp_path))
+    scenario.data.loader.episode_sampling = None
+    scenario.data.loader.batch_size = 8
+    session = NexuSession(scenario)
+    start = session.describe(include_source=False).start
+    Frames.reads.clear()
+    with pytest.raises(ValueError, match="Epoch limit"):
+        session.plan_fit(
+            EpisodeAssignment(EpisodeView(source_revision="1" * 64, split="train", episodes=(1,))),
+            budget=FitBudget(steps=2, epochs=1, exact_steps=True),
+            seed=7,
+        )
+    with pytest.raises(ValueError, match="Unauthorized episode view"):
+        session.fit_once(
+            EpisodeAssignment(EpisodeView(source_revision="1" * 64, split="train", episodes=(0,))),
+            start=start,
+            budget=FitBudget(steps=1),
+            seed=7,
+        )
+    assert not Frames.reads
+    assigned = EpisodeAssignment(
+        EpisodeView(source_revision="1" * 64, split="train", episodes=(3, 1))
+    )
+    result = session.fit_once(assigned, start=start, budget=FitBudget(steps=1), seed=7)
+    assert result.provenance["eligible_episodes"] == 2
+    assert Frames.reads[-8:] == [
+        (episode, frame, "train") for episode in (3, 1) for frame in range(4)
+    ]
+    Frames.reads.clear()
+    report = session.evaluate_snapshot(
+        start.with_tensors(result.tensors),
+        EpisodeAssignment(EpisodeView(source_revision="1" * 64, split="val", episodes=(4,))),
+        seed=11,
+        batch_size=2,
+    )
+    assert report.samples == 4 and report.provenance["split"] == "val"
+    assert set(Frames.reads) == {(4, frame, "val") for frame in range(4)}
+
+
+def test_single_environment_plan_without_task_catalogue_rejects_stale_geometry(monkeypatch):
+    scenario, _ = _interactive_example()
+    environment = type(scenario.interaction.environment)
+    monkeypatch.setattr(environment, "validate_training", lambda *args, **kwargs: None)
+    monkeypatch.setattr(environment, "build", lambda *args, **kwargs: pytest.fail("Plan collected"))
+    scenario.training.accelerator = "cpu"
+    session = NexuSession(scenario)
+    start = session.describe().start
+    assignment = EnvironmentAssignment()
+    budget = FitBudget(transitions=384)
+    plan = session.plan_fit(assignment, budget=budget, seed=7)
+    assert plan.counts == {"transitions": 384, "rollout_batches": 3}
+    with pytest.raises(TypeError):
+        plan.counts["transitions"] = 128
+    edited = replace(plan, counts={"transitions": 128, "rollout_batches": 1})
+    with pytest.raises(ValueError, match="current scenario"):
+        session.fit_once(assignment, start=start, budget=budget, seed=7, plan=edited)
+    with pytest.raises(ValueError, match="whole rollouts"):
+        session.plan_fit(assignment, budget=FitBudget(transitions=200), seed=7)
+    scenario.training.frames_per_batch = 256
+    with pytest.raises(ValueError, match="current scenario"):
+        session.fit_once(assignment, start=start, budget=budget, seed=7, plan=plan)
+
+
+def test_environment_plan_cannot_borrow_valid_bounds_from_another_assignment(monkeypatch):
+    scenario, _ = _interactive_example()
+    provider = type(scenario.interaction.environment)
+    monkeypatch.setattr(provider, "validate_training", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "build", lambda *args, **kwargs: pytest.fail("Plan collected"))
+    monkeypatch.setattr(
+        provider,
+        "describe_scene_tasks",
+        lambda *_: SceneTaskContract(
+            choices=("push", "region"), observation="observation", offset=0
+        ),
+    )
+    scenario.training.accelerator = "cpu"
+    session = NexuSession(scenario)
+    start = session.describe().start
+    push = EnvironmentAssignment(EnvironmentSamplingSpec(unit="transition", weights={"push": 1}))
+    region = EnvironmentAssignment(
+        EnvironmentSamplingSpec(unit="transition", weights={"region": 1})
+    )
+    budget = FitBudget(transitions=128)
+    first = session.plan_fit(push, budget=budget, seed=7)
+    other = session.plan_fit(region, budget=budget, seed=7)
+    assert first.counts["planned_transitions/push"] == 128
+    assert other.counts["planned_transitions/region"] == 128
+    swapped = replace(
+        first,
+        counts=other.counts,
+        _bounds_sha256=other._bounds_sha256,
+        _environment=other._environment,
+    )
+    with pytest.raises(ValueError, match="current scenario"):
+        session.fit_once(push, start=start, budget=budget, seed=7, plan=swapped)

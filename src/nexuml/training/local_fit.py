@@ -492,12 +492,11 @@ def local_fit_manifest(
         _check_recipe(trusted_recipe)
     with _fit_rng("cpu", 0):
         model = _numeric_model(trusted_recipe, scope)
-    return _model_manifest(
-        model,
-        initial_tensors,
-        trainable_names,
+    return _legacy_version(
+        _model_manifest(
+            model, initial_tensors, trainable_names, sample_view=sample_scope is not None
+        ),
         global_version,
-        sample_view=sample_scope is not None,
     )
 
 
@@ -628,9 +627,7 @@ def _describe(
         model = _numeric_model(scenario, scope, restore_policy=scenario.offline_policy is not None)
         state = model.state_dict()
         initial = state if tensors is None else tensors
-        manifest = _model_manifest(
-            model, initial, trainable_names, None, sample_view=kind == "sample"
-        )
+        manifest = _model_manifest(model, initial, trainable_names, sample_view=kind == "sample")
         start = NumericalStart(
             _approved_base(manifest, manifest, initial), manifest, trainable_names, scope
         )
@@ -842,12 +839,18 @@ def _training_output_aliases(pipeline, policy, semantics) -> set[str]:
     return {key for key in reported - inputs if outputs[key] == 1}
 
 
-def _model_manifest(model, initial_tensors, trainable_names, global_version, *, sample_view=False):
+def _legacy_version(manifest, global_version):
     if global_version is not None and (
         not isinstance(global_version, str)
         or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", global_version)
     ):
         raise ValueError("Local fit requires a valid global_version")
+    if global_version is not None:
+        manifest["base"]["global_version"] = global_version
+    return manifest
+
+
+def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=False):
     actor = isinstance(model, CompiledPolicy)
     pipeline = model.pipeline if actor else model
     config = pipeline.resolved_config
@@ -959,10 +962,7 @@ def _model_manifest(model, initial_tensors, trainable_names, global_version, *, 
         "schema_version": _SCHEMA_VERSION,
         "update_kind": "full",
         "scope": "actor" if actor else "pipeline",
-        "base": {
-            "tensor_sha256": _state_hash(initial_tensors),
-            **({"global_version": global_version} if global_version is not None else {}),
-        },
+        "base": {"tensor_sha256": _state_hash(initial_tensors)},
         "manifest": {
             "architecture_sha256": architecture,
             "actor_semantics": semantics,
@@ -1220,7 +1220,9 @@ def _fit_interactive(
             session._runtime = create_runtime_artifacts(scenario, policy=actor)
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
-        expected = _model_manifest(module.policy, initial_tensors, scope, global_version)
+        expected = _legacy_version(
+            _model_manifest(module.policy, initial_tensors, scope), global_version
+        )
         state = _approved_base(model_manifest, expected, initial_tensors)
         module.policy.load_state_dict(state, strict=True)
         rng_scope = (
@@ -1973,6 +1975,10 @@ def _run_local_fit(
         )
     if optimizer_mode != "reset":
         raise ValueError("Only optimizer_mode='reset' is supported")
+    if model_manifest.get("base", {}).get("global_version") != global_version:
+        raise ValueError(
+            "Model manifest or approved base differs from installed physical semantics"
+        )
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("seed must be an unsigned 32-bit integer")
     if interactive:
@@ -2114,14 +2120,17 @@ def _fit_dataset(
     scope = _resolve_state_scope(False, start.state_scope)
     global_version = model_manifest.get("base", {}).get("global_version")
     accelerator, devices = _device_placement(device)
-    expected = local_fit_manifest(
-        trusted_recipe,
-        initial_tensors,
-        trainable_names=trainable_names,
-        global_version=global_version,
-        state_scope=scope,
-        sample_scope=sample_scope if samples else None,
-    )
+    with _fit_rng("cpu", 0):
+        model = _numeric_model(
+            trusted_recipe,
+            scope,
+            restore_policy=not legacy_reporting and trusted_recipe.offline_policy is not None,
+        )
+        expected = _legacy_version(
+            _model_manifest(model, initial_tensors, trainable_names, sample_view=samples),
+            global_version,
+        )
+    del model
     state = _approved_base(model_manifest, expected, initial_tensors)
     training = trusted_recipe.training.model_copy(
         deep=True,
@@ -2201,8 +2210,11 @@ def _fit_dataset(
             )
         if (
             samples
-            and _model_manifest(
-                session.pipeline, initial_tensors, trainable_names, global_version, sample_view=True
+            and _legacy_version(
+                _model_manifest(
+                    session.pipeline, initial_tensors, trainable_names, sample_view=True
+                ),
+                global_version,
             )
             != expected
         ):
@@ -2647,9 +2659,6 @@ def evaluate_view(
 
     Returns:
         Finite evaluation metrics and view identity.
-
-    Raises:
-        ValueError: If authorization, state or numerical checks fail.
     """
     start = NumericalStart(snapshot, model_manifest, trainable_names, "pipeline")
     return _evaluate_dataset(
@@ -2697,12 +2706,11 @@ def _evaluate_dataset(
         )
         if sample:
             _bind_sample_runtime(session, view, assignment.scope)
-            expected = _model_manifest(
-                session.pipeline,
-                snapshot.tensors,
-                snapshot.trainable_names,
+            expected = _legacy_version(
+                _model_manifest(
+                    session.pipeline, snapshot.tensors, snapshot.trainable_names, sample_view=True
+                ),
                 global_version,
-                sample_view=True,
             )
             session.pipeline.load_state_dict(
                 _approved_base(snapshot.manifest, expected, snapshot.tensors), strict=True
@@ -2751,11 +2759,10 @@ def _restore_snapshot(scenario, snapshot, *, for_inference=False):
     model = _numeric_model(
         scenario,
         scope,
-        restore_policy=scenario.offline_policy is not None
-        or (for_inference and kind == "episode" and scenario.policy is not None),
+        restore_policy=for_inference and kind == "episode" and scenario.policy is not None,
     )
     expected = _model_manifest(
-        model, snapshot.tensors, snapshot.trainable_names, None, sample_view=kind == "sample"
+        model, snapshot.tensors, snapshot.trainable_names, sample_view=kind == "sample"
     )
     model.load_state_dict(
         _approved_base(snapshot.manifest, expected, snapshot.tensors), strict=True
