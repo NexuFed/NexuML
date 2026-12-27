@@ -90,6 +90,8 @@ def _check_recipe(recipe) -> None:
     if recipe.data.preprocessing.enabled or not isinstance(recipe.training.batch_size, int):
         raise ValueError("Local fit requires explicit prepared inputs and a fixed batch size")
     loader = recipe.data.loader
+    if loader.sample_weight_column is not None:
+        raise ValueError("Local fit does not support data.loader.sample_weight_column")
     if loader.num_workers or loader.weighted_sampling or loader.backend.component_name != "torch":
         raise ValueError("Local fit requires the deterministic single-process TorchLoader")
 

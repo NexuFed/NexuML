@@ -13,10 +13,12 @@ from torch import nn
 from torch.utils.data import Dataset, WeightedRandomSampler
 
 from nexuml import nn_module
+from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
     DataSpec,
     DatasetSpec,
     LayerSpec,
+    LoaderSpec,
     PipelineSpec,
     ScenarioSpec,
     TrainingSpec,
@@ -28,8 +30,12 @@ from nexuml.data.collection import (
     resolve_collection,
     writer_guard,
 )
+from nexuml.data.dataset import NexuDataset
+from nexuml.data.loaders.definitions import DaliLoader
 from nexuml.data.loaders.torch_backend import _ResumableDataLoader
+from nexuml.data.module import NexuDataModule
 from nexuml.training.lightning import NexuSession, _offline_continuation
+from nexuml.training.local_fit import local_fit_manifest
 from nexuml_library.data.lerobot import LeRobotDataSource
 from nexuml_library.layers.loss.regression_loss import RegressionLoss
 
@@ -96,6 +102,86 @@ def test_weighted_sampler_replays_epoch_without_changing_global_rng(workers, sto
         torch.testing.assert_close(left, right, rtol=0, atol=0)
 
 
+def test_metadata_weights_follow_subset_indices():
+    dataset = NexuDataset(
+        meta=pd.DataFrame({"identity": range(8), "weight": range(1, 9)}),
+        label_names=["identity"],
+    )
+    module = NexuDataModule(dataset, LoaderSpec(batch_size=2, sample_weight_column="weight"))
+    module.setup()
+    loader = module.train_dataloader()
+    identities = [int(y["identity"].item()) for _, y in loader.dataset]
+    assert identities != list(range(len(identities)))
+    assert loader.sampler.num_samples == len(identities)
+    assert loader.sampler.replacement
+    assert loader.sampler.weights.tolist() == [identity + 1 for identity in identities]
+
+
+@pytest.mark.parametrize(
+    "values, error",
+    [
+        (None, "Missing sample_weight_column"),
+        ([1, "bad"], "positive finite numeric weights"),
+        ([[1], [2]], "positive finite numeric weights"),
+        ([True, False], "positive finite numeric weights"),
+        ([1, 0], "positive finite numeric weights"),
+        ([1, -1], "positive finite numeric weights"),
+        ([1, float("nan")], "positive finite numeric weights"),
+        ([1, float("inf")], "positive finite numeric weights"),
+    ],
+)
+def test_metadata_weight_validation(values, error):
+    meta = pd.DataFrame({"split": ["train", "train"]})
+    if values is not None:
+        meta["weight"] = values
+    module = NexuDataModule(
+        NexuDataset(meta=meta, label_names=[]),
+        LoaderSpec(sample_weight_column="weight"),
+        split_by_column=True,
+    )
+    module.setup()
+    with pytest.raises(ValueError, match=error):
+        module.train_dataloader()
+
+
+def test_metadata_weight_validation_rejects_misaligned_subset():
+    class MisalignedDataset(NexuDataset):
+        def __len__(self):
+            return super().__len__() + 1
+
+    dataset = MisalignedDataset(meta=pd.DataFrame({"weight": [1, 2, 3]}), label_names=[])
+    module = NexuDataModule(dataset, LoaderSpec(sample_weight_column="weight"))
+    module.setup()
+    with pytest.raises(ValueError, match="requires aligned train metadata"):
+        module.train_dataloader()
+
+
+@pytest.mark.parametrize(
+    "options, error",
+    [
+        ({"weighted_sampling": True}, "cannot be combined with weighted_sampling"),
+        ({"backend": DaliLoader()}, "requires the torch loader backend"),
+    ],
+)
+def test_metadata_weights_require_unambiguous_torch_sampler(options, error):
+    loader = LoaderSpec(sample_weight_column="weight", **options)
+    module = NexuDataModule(NexuDataset(), loader)
+    with pytest.raises(ValueError, match=error):
+        module.train_dataloader()
+
+
+def test_metadata_weight_column_serialization_and_local_fit_guard():
+    assert "sample_weight_column" not in LoaderSpec().to_dict()
+    assert "sample_weight_column" not in lower_model(LoaderSpec())
+    loader = LoaderSpec(sample_weight_column="weight")
+    assert lower_model(loader)["sample_weight_column"] == "weight"
+    recipe = ScenarioSpec(name="weighted", data=DataSpec(loader=loader))
+    with pytest.raises(
+        ValueError, match=r"Local fit does not support data\.loader\.sample_weight_column"
+    ):
+        local_fit_manifest(recipe, {})
+
+
 def _write_recording(root, episodes):
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     fields = ("observation.state", "action")
@@ -122,13 +208,14 @@ def _write_recording(root, episodes):
                         "task": "place",
                     }
                 )
-                rows.append((len(rows), f"parent-{marker}", split, "place"))
+                weight = 1 + frame + 3 * marker if split == "train" else 0
+                rows.append((len(rows), f"parent-{marker}", split, "place", weight))
             recording.save_episode()
     finally:
         recording.finalize()
-    pd.DataFrame(rows, columns=pd.Index(["export_index", "parent", "split", "task"])).to_parquet(
-        root / "metadata.parquet"
-    )
+    pd.DataFrame(
+        rows, columns=pd.Index(["export_index", "parent", "split", "task", "weight"])
+    ).to_parquet(root / "metadata.parquet")
     info_path = root / "meta/info.json"
     info = json.loads(info_path.read_text())
     info["splits"] = {key: f"{ids[0]}:{ids[-1] + 1}" for key, ids in splits.items()}
@@ -146,10 +233,23 @@ def _write_recording(root, episodes):
     )
 
 
-def _recorded_scenario(snapshot, *, epochs=2):
+def _recorded_scenario(snapshot, *, epochs=2, weight_column=None):
+    chunked = weight_column is not None
+    chunk_view = (
+        [
+            LayerSpec(
+                component=nn_module(nn.Unflatten, dim=-1, unflattened_size=(2, 2)),
+                keys_in=["sampled_command"],
+                keys_out=["sampled_chunk"],
+            )
+        ]
+        if chunked
+        else []
+    )
     return ScenarioSpec(
         name="recorded-continuation",
         data=DataSpec(
+            loader=LoaderSpec(sample_weight_column=weight_column),
             datasets=[
                 DatasetSpec(
                     source=LeRobotDataSource(
@@ -157,6 +257,7 @@ def _recorded_scenario(snapshot, *, epochs=2):
                         repo_id="local/tiny",
                         split_episodes=part.split_episodes,
                         content_sha256=part.digest,
+                        delta_timestamps={"action": (0.0, 0.1)} if chunked else {},
                     ),
                     split_type="keep",
                 )
@@ -167,7 +268,7 @@ def _recorded_scenario(snapshot, *, epochs=2):
             stages={
                 "actor": [
                     LayerSpec(
-                        component=nn_module(nn.Linear, 2, 2),
+                        component=nn_module(nn.Linear, 2, 4 if chunked else 2),
                         keys_in=["observation.state"],
                         keys_out=["command"],
                     ),
@@ -176,9 +277,10 @@ def _recorded_scenario(snapshot, *, epochs=2):
                         keys_in=["command"],
                         keys_out=["sampled_command"],
                     ),
+                    *chunk_view,
                     LayerSpec(
                         component=RegressionLoss(),
-                        keys_in=["sampled_command"],
+                        keys_in=["sampled_chunk" if chunked else "sampled_command"],
                         keys_out=["imitation_loss"],
                         label_key="action",
                     ),
@@ -207,7 +309,8 @@ def restore_determinism():
 
 
 @pytest.mark.usefixtures("restore_determinism")
-def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_path):
+@pytest.mark.parametrize("weight_column", [None, "weight"], ids=["coverage", "weighted"])
+def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_path, weight_column):
     root = tmp_path / "collection"
     _write_recording(root, [("train", 0, 7), ("test", 20, 3)])
     contract = {
@@ -220,7 +323,7 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
 
     def session(name, snapshot, *, epochs=2):
         return NexuSession(
-            _recorded_scenario(snapshot, epochs=epochs),
+            _recorded_scenario(snapshot, epochs=epochs, weight_column=weight_column),
             log_dir=tmp_path / name,
             enable_loggers=False,
             enable_progress_bar=False,
@@ -233,8 +336,8 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
 
     def samples(batches):
         return sorted(
-            (state, action)
-            for _, _, states, actions, _ in batches
+            (state, action[0] if weight_column is not None else action)
+            for _, _, states, actions, _, _ in batches
             for state, action in zip(states, actions, strict=True)
         )
 
@@ -246,12 +349,14 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
 
         def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
             x, y = batch
+            pads = y.get("action_is_pad")
             self.batches.append(
                 (
                     trainer.current_epoch,
                     batch_idx,
                     x["observation.state"].tolist(),
                     y["action"].tolist(),
+                    pads.tolist() if pads is not None else None,
                     outputs["loss"].item(),
                 )
             )
@@ -266,8 +371,18 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
     assert [batch[:2] for batch in expected.batches] == [
         (epoch, batch) for epoch in range(2) for batch in range(4)
     ]
+    assert [batch[2] for batch in expected.batches[:4]] != [
+        batch[2] for batch in expected.batches[4:]
+    ]
     initial_samples = [([0, frame], [2, frame - 1]) for frame in range(7)]
-    assert samples(expected.batches[:4]) == samples(expected.batches[4:]) == initial_samples
+    if weight_column is None:
+        assert samples(expected.batches[:4]) == samples(expected.batches[4:]) == initial_samples
+    else:
+        assert control.data_module.train_dataloader().sampler.weights.tolist() == list(range(1, 8))
+        for batches in (expected.batches[:4], expected.batches[4:]):
+            selected = samples(batches)
+            assert len(selected) == 7
+            assert all(sample in initial_samples for sample in selected)
     assert all(np.isfinite(batch[-1]) for batch in expected.batches)
     assert any(batch[-1] > 0 for batch in expected.batches)
 
@@ -287,6 +402,14 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
     suffix = Trace(resumed)
     resumed.fit()
     assert prefix.batches + suffix.batches == expected.batches
+    if weight_column is not None:
+        masks = [
+            (state, mask)
+            for _, _, states, _, pads, _ in suffix.batches
+            for state, mask in zip(states, pads, strict=True)
+        ]
+        assert ([0, 6], [False, True]) in masks
+        assert all(mask == [False, state[1] == 6] for state, mask in masks)
     assert resumed.trainer.global_step == control.trainer.global_step
     torch.testing.assert_close(
         resumed.lightning_module.state_dict(), control.lightning_module.state_dict(), rtol=0, atol=0
@@ -303,9 +426,20 @@ def test_recorded_collection_resume_pins_batches_and_losses_across_epoch(tmp_pat
     fresh = session("fresh", latest, epochs=1)
     enlarged = Trace(fresh)
     fresh.fit()
-    assert samples(enlarged.batches) == initial_samples + [
-        ([10, frame], [12, frame - 1]) for frame in range(3)
-    ]
+    appended_samples = [([10, frame], [12, frame - 1]) for frame in range(3)]
+    selected = samples(enlarged.batches)
+    if weight_column is None:
+        assert selected == initial_samples + appended_samples
+    else:
+        assert fresh.data_module.train_dataloader().sampler.weights.tolist() == [
+            *range(1, 8),
+            31,
+            32,
+            33,
+        ]
+        assert len(selected) == 10
+        assert all(sample in initial_samples + appended_samples for sample in selected)
+        assert any(sample in appended_samples for sample in selected)
 
     next((root / "data").glob("*/*.parquet")).write_bytes(b"damaged")
     with pytest.raises(ValueError, match="Collection part integrity failure"):

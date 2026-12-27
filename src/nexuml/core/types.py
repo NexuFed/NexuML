@@ -973,6 +973,9 @@ class LoaderSpec(SpecModel):
     prefetch_factor: int | None = None
     persistent_workers: bool = False
     weighted_sampling: bool = False
+    sample_weight_column: _DataColumn | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     shuffle_train: bool = True
 
     @field_validator("batch_size")

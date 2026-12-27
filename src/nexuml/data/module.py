@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from math import isfinite
+from numbers import Real
 
 import lightning as L
 import torch
@@ -94,12 +96,20 @@ class NexuDataModule(L.LightningDataModule):
         )
 
     def _make_sampler(self, dataset_split) -> WeightedRandomSampler | None:
-        """Build a ``WeightedRandomSampler`` from the first label column.
+        """Build a sampler from explicit row weights or the first label column.
 
         Returns:
-            A ``WeightedRandomSampler`` if weighted sampling is enabled and
-            label metadata is available; otherwise ``None``.
+            A ``WeightedRandomSampler`` when configured and available, or ``None``.
+
+        Raises:
+            ValueError: If explicit row weights, their metadata, or the backend are invalid.
         """
+        if (column := self.loader_spec.sample_weight_column) is not None:
+            if self.loader_spec.weighted_sampling:
+                raise ValueError("sample_weight_column cannot be combined with weighted_sampling")
+            if self.loader_spec.backend.component_name != "torch":
+                raise ValueError("sample_weight_column requires the torch loader backend")
+            return self._make_metadata_sampler(dataset_split, column)
         if not self.loader_spec.weighted_sampling:
             return None
         if not getattr(self.dataset, "label_names", None):
@@ -124,6 +134,37 @@ class NexuDataModule(L.LightningDataModule):
         class_weights = 1.0 / (class_counts.float() + 1e-6)
         sample_weights = class_weights[label_ids].tolist()
         return WeightedRandomSampler(sample_weights, len(sample_weights))
+
+    @staticmethod
+    def _make_metadata_sampler(dataset_split, column: str) -> WeightedRandomSampler:
+        meta = getattr(dataset_split, "meta", None)
+        if isinstance(dataset_split, Subset):
+            root = dataset_split.dataset
+            root_meta = getattr(root, "meta", None)
+            if root_meta is not None and len(root_meta) == len(root):
+                try:
+                    meta = root_meta.iloc[list(dataset_split.indices)]
+                except IndexError as exc:
+                    raise ValueError("Train subset indices do not align with metadata") from exc
+
+        if meta is None or not len(meta) or len(meta) != len(dataset_split):
+            raise ValueError(f"sample_weight_column {column!r} requires aligned train metadata")
+        if column not in meta:
+            raise ValueError(f"Missing sample_weight_column {column!r} in train metadata")
+        if list(meta.columns).count(column) != 1:
+            raise ValueError(f"Duplicate sample_weight_column {column!r} in train metadata")
+
+        message = f"sample_weight_column {column!r} requires positive finite numeric weights"
+        values = meta[column].tolist()
+        if any(not isinstance(value, Real) or isinstance(value, bool) for value in values):
+            raise ValueError(message)
+        try:
+            weights = [float(value) for value in values]
+        except OverflowError as exc:
+            raise ValueError(message) from exc
+        if any(not isfinite(weight) or weight <= 0 for weight in weights):
+            raise ValueError(message)
+        return WeightedRandomSampler(weights, len(dataset_split), replacement=True)
 
     def _loader(self, dataset_split, split: str, shuffle: bool = False, sampler=None):
         backend = get_loader_backend(self.loader_spec.backend)
