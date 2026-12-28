@@ -542,32 +542,51 @@ def _episode_source(scenario: ScenarioSpec):
 
 
 def _sample_metadata(
-    scenario: ScenarioSpec, split: str, label_column: str | None
+    scenario: ScenarioSpec,
+    split: str,
+    label_column: str | None,
+    identity_columns: tuple[str, ...] | None,
 ) -> SampleMetadata:
     from nexuml.data.creator import NexuDataCreator
 
     _check_recipe(scenario)
     if split not in ("train", "val", "test") or _assignment_kind(scenario) != "sample":
         raise ValueError("A valid sample split is required")
+    if identity_columns is not None and (
+        not isinstance(identity_columns, tuple)
+        or not identity_columns
+        or any(type(name) is not str or not name.strip() for name in identity_columns)
+        or len(set(identity_columns)) != len(identity_columns)
+    ):
+        raise ValueError(
+            "Sample identity columns must be a tuple of distinct nonempty column names"
+        )
     data = NexuDataCreator().build_dataset(scenario.data, fixed_sample_splits=True)
     meta = data.meta
     if meta is None or "split" not in meta:
         raise ValueError("Sample inventory requires a fixed source split")
     if label_column is not None and label_column not in meta:
         raise ValueError("The requested label column is not available in the sample source")
-    columns = tuple(
-        name
-        for name in dict.fromkeys(("source_dataset", "source_index", *data.label_names))
-        if name in meta
-    )
-    rows = meta.loc[meta["split"] == split]
-    identity = (
-        SampleScope.metadata_sha256(
-            columns, rows.loc[:, list(columns)].itertuples(index=False, name=None)
+    columns = identity_columns
+    if columns is None:
+        columns = tuple(
+            name
+            for name in dict.fromkeys(("source_dataset", "source_index", *data.label_names))
+            if name in meta
         )
-        if columns
-        else None
-    )
+    else:
+        available = list(meta)
+        if any(available.count(name) != 1 for name in columns):
+            raise ValueError(
+                "The installed source is missing or repeats a requested sample identity column"
+            )
+    rows = meta.loc[meta["split"] == split]
+    identity = None
+    if columns:
+        values = tuple(rows.loc[:, list(columns)].itertuples(index=False, name=None))
+        identity = SampleScope.metadata_sha256(columns, values)
+        if identity_columns is not None and len(set(values)) != len(values):
+            raise ValueError("Sample identities must be unique within the selected split")
     sources = [entry.source for entry in scenario.data.datasets]
     if scenario.data.source is not None:
         sources.append(scenario.data.source)

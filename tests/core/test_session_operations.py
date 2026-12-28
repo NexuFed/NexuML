@@ -23,6 +23,7 @@ from nexuml.training import (
     NumericalCheckpointStore,
     ProximalObjective,
     SampleAssignment,
+    SampleScope,
     SampleView,
 )
 from test_episode_sampling_fit import Episodes, Frames, _request
@@ -64,6 +65,89 @@ def _sample_scenario(root, seed=7):
     scenario.training.seed = seed
     scenario.state_groups = {"model": ("stages.actor.*",)}
     return scenario
+
+
+@pytest.mark.parametrize(
+    "columns, expected",
+    [
+        (False, "distinct nonempty column names"),
+        ((), "distinct nonempty column names"),
+        (("row", False), "distinct nonempty column names"),
+        (("row", "row"), "distinct nonempty column names"),
+        (("not_present",), "sample identity column"),
+        (("split",), "unique within the selected split"),
+    ],
+)
+def test_sample_metadata_rejects_invalid_explicit_identities(tmp_path, columns, expected):
+    session = NexuSession(_sample_scenario(tmp_path))
+    RowDataset.reads.clear()
+    with pytest.raises(ValueError, match=expected):
+        session.sample_metadata("train", identity_columns=columns)
+    assert not RowDataset.reads
+
+
+@pytest.mark.parametrize("invalid", [None, ["not a scalar"]])
+def test_sample_metadata_requires_nonnull_scalars_in_selected_split(tmp_path, monkeypatch, invalid):
+    build = Rows.build
+
+    def with_alternate(self):
+        dataset = build(self)
+        dataset.meta["alternate"] = [invalid, *(f"row-{i}" for i in range(1, len(dataset)))]
+        return dataset
+
+    monkeypatch.setattr(Rows, "build", with_alternate)
+    session = NexuSession(_sample_scenario(tmp_path))
+    RowDataset.reads.clear()
+    assert session.sample_metadata("val", identity_columns=("alternate",)).count == 3
+    with pytest.raises(ValueError, match="non-null scalar metadata"):
+        session.sample_metadata("train", identity_columns=("alternate",))
+    assert not RowDataset.reads
+
+
+def test_sample_metadata_pins_explicit_columns_and_row_order(tmp_path, monkeypatch):
+    build = Rows.build
+    order = list(range(13))
+
+    def with_canonical_identity(self):
+        dataset = build(self)
+        dataset.meta["source_dataset"] = "unit"
+        dataset.meta["source_index"] = dataset.meta["row"]
+        dataset.meta = dataset.meta.iloc[order].reset_index(drop=True)
+        return dataset
+
+    monkeypatch.setattr(Rows, "build", with_canonical_identity)
+    session = NexuSession(_sample_scenario(tmp_path))
+    RowDataset.reads.clear()
+    default = session.sample_metadata("train")
+    canonical = ("source_dataset", "source_index")
+    assert default == session.sample_metadata("train", identity_columns=None)
+    assert default.scope.identity_columns == canonical
+    assert default.scope.identity_sha256 == SampleScope.metadata_sha256(
+        canonical, [("unit", index) for index in range(9)]
+    )
+    alternate = session.sample_metadata("train", identity_columns=("row",))
+    assert alternate.count == 9 and alternate.labels is None
+    assert alternate.scope.identity_columns == ("row",)
+    assert alternate.scope.source_revision == default.scope.source_revision
+    assert alternate.scope.identity_sha256 == SampleScope.metadata_sha256(
+        ("row",), [(index,) for index in range(9)]
+    )
+    forward = session.sample_metadata("train", identity_columns=("row", "source_index"))
+    reverse = session.sample_metadata("train", identity_columns=("source_index", "row"))
+    assert forward.scope.identity_sha256 != reverse.scope.identity_sha256
+
+    order[0], order[1] = order[1], order[0]
+    reordered = session.sample_metadata("train", identity_columns=("row",))
+    assert reordered.scope.source_revision == alternate.scope.source_revision
+    assert reordered.scope.identity_sha256 != alternate.scope.identity_sha256
+    assignment = SampleAssignment(
+        alternate.scope, SampleView(alternate.scope.source_revision, "train", (0,))
+    )
+    with pytest.raises(ValueError, match="sample identities or split order differ"):
+        session.fit_once(
+            assignment, start=session.describe().start, budget=FitBudget(steps=1), seed=7
+        )
+    assert not RowDataset.reads
 
 
 def test_file_and_name_share_binding_and_exact_initial_state(tmp_path, monkeypatch):
