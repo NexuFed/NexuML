@@ -4,7 +4,7 @@ from nexuml.data.module import SampleViewTransform
 from nexuml.core.types import EpisodeSamplingSpec, EpisodeView, PolicyEvaluationSpec
 from nexuml.interaction.task_sampling import EnvironmentSamplingSpec
 from nexuml.training.interactive_continuation import InteractiveContinuation
-from nexuml.training.lightning import AdditionalObjective, NexuSession, TrainResult, train
+from nexuml.training.lightning import NexuSession, TrainResult, train
 from nexuml.training.local_fit import (
     EpisodeAssignment,
     EnvironmentAssignment,
@@ -51,7 +51,6 @@ __all__ = [
     "ScenarioDescription",
     "SnapshotEvaluation",
     "EnvironmentSamplingSpec",
-    "AdditionalObjective",
     "InteractiveContinuation",
     "NumericalCheckpoint",
     "NumericalCheckpointStore",
