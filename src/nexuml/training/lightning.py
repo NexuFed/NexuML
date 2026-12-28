@@ -995,18 +995,22 @@ class NexuSession:
         *,
         label_column: str | None = None,
         identity_columns: tuple[str, ...] | None = None,
+        require_identity: bool = False,
     ) -> SampleMetadata:
         """Read an ordered split inventory with only the requested scalar labels.
 
         Explicit identity columns must uniquely identify rows within the split.
-        Omitting them uses the scenario's canonical identity columns.
+        When identity is required and columns are omitted, use the canonical
+        source pair or fall back to ``sample_id``.
 
         Returns:
             The owner-local split count, scope and optional labels.
         """
         from nexuml.training.local_fit import _sample_metadata
 
-        return _sample_metadata(self.scenario, split, label_column, identity_columns)
+        return _sample_metadata(
+            self.scenario, split, label_column, identity_columns, require_identity
+        )
 
     def episode_tasks(self, split: str) -> dict[int, str]:
         """Read the owner-local episode inventory without reading windows.

@@ -1,3 +1,6 @@
+import hashlib
+import importlib
+import json
 import shutil
 from dataclasses import replace
 
@@ -26,10 +29,12 @@ from nexuml.training import (
     SampleScope,
     SampleView,
 )
+from nexuml.training.local_fit import _decode_environment_plan, _encode_environment_plan
+from physical_fixture import physical_ppo
 from test_episode_sampling_fit import Episodes, Frames, _request
 from test_local_fit import _interactive_example, recipe
 from test_sample_local_fit import RowDataset, Rows
-from nexuml.interaction.task_sampling import SceneTaskContract
+from nexuml.interaction.task_sampling import SceneTaskContract, SceneTaskSampling
 
 
 @data_source("ordered-unit-episodes")
@@ -147,6 +152,94 @@ def test_sample_metadata_pins_explicit_columns_and_row_order(tmp_path, monkeypat
         session.fit_once(
             assignment, start=session.describe().start, budget=FitBudget(steps=1), seed=7
         )
+    assert not RowDataset.reads
+
+
+@pytest.mark.parametrize(
+    "kind, expected",
+    [
+        ("canonical", ("source_dataset", "source_index", "marker")),
+        ("canonical_null_marker", ("source_dataset", "source_index")),
+        ("canonical_duplicate_marker", ("source_dataset", "source_index")),
+        ("sample_id", ("sample_id",)),
+        ("duplicate_pair_with_sample_id", ("sample_id",)),
+        ("label_only", None),
+        ("duplicate_pair", None),
+        ("duplicate_sample_id", None),
+    ],
+)
+def test_required_sample_metadata_uses_source_keys_not_labels(
+    tmp_path, monkeypatch, kind, expected
+):
+    build = Rows.build
+
+    def with_metadata(self):
+        dataset = build(self)
+        has_canonical = kind.startswith("canonical")
+        if has_canonical or kind in ("duplicate_pair", "duplicate_pair_with_sample_id"):
+            dataset.meta["source_dataset"] = "unit"
+            dataset.meta["source_index"] = dataset.meta["row"] if has_canonical else 0
+        if "sample_id" in kind:
+            dataset.meta["sample_id"] = (
+                0 if kind == "duplicate_sample_id" else dataset.meta["row"] + 100
+            )
+        if has_canonical or kind in ("label_only", "duplicate_pair"):
+            dataset.meta["marker"] = dataset.meta["row"]
+            dataset.label_names = ["marker"]
+        if kind == "canonical_null_marker":
+            dataset.meta["marker"] = [None if row == 9 else str(row) for row in dataset.meta["row"]]
+        if kind == "canonical_duplicate_marker":
+            dataset.meta = dataset.meta.loc[:, [*dataset.meta, "marker"]]
+        return dataset
+
+    monkeypatch.setattr(Rows, "build", with_metadata)
+    session = NexuSession(_sample_scenario(tmp_path))
+    RowDataset.reads.clear()
+    explicit = session.sample_metadata("val", identity_columns=("row",))
+    assert (
+        session.sample_metadata("val", identity_columns=("row",), require_identity=True) == explicit
+    )
+    assert explicit.scope.identity_sha256 == SampleScope.metadata_sha256(
+        ("row",), [(9,), (10,), (11,)]
+    )
+    if kind == "canonical_null_marker":
+        with pytest.raises(ValueError, match="non-null scalar metadata"):
+            session.sample_metadata("val")
+        with pytest.raises(ValueError, match="non-null scalar metadata"):
+            session.sample_metadata("val", identity_columns=("marker",), require_identity=True)
+        assert session.sample_metadata("train", require_identity=True) == session.sample_metadata(
+            "train"
+        )
+    else:
+        default = session.sample_metadata("val")
+        assert session.sample_metadata("val", require_identity=False) == default
+        if kind == "canonical_duplicate_marker":
+            assert default.scope.identity_sha256 == SampleScope.metadata_sha256(
+                ("source_dataset", "source_index", "marker"),
+                [("unit", i, i, i) for i in range(9, 12)],
+            )
+    if expected is None:
+        with pytest.raises(ValueError, match="(?i)sample identit"):
+            session.sample_metadata("val", require_identity=True)
+    else:
+        required = session.sample_metadata("val", require_identity=True)
+        assert required.scope.identity_columns == expected
+        assert required.scope.source_revision == explicit.scope.source_revision
+        if kind == "canonical":
+            assert required == default
+        elif kind in ("canonical_null_marker", "canonical_duplicate_marker"):
+            assert required.scope.identity_sha256 == SampleScope.metadata_sha256(
+                ("source_dataset", "source_index"), [("unit", i) for i in range(9, 12)]
+            )
+            if kind == "canonical_null_marker":
+                assert session.sample_metadata(
+                    "val", require_identity=True, label_column="marker"
+                ).labels == (None, "10", "11")
+        else:
+            assert required.scope.identity_sha256 == SampleScope.metadata_sha256(
+                ("sample_id",), [(109,), (110,), (111,)]
+            )
+            assert "sample_id" not in default.scope.identity_columns
     assert not RowDataset.reads
 
 
@@ -576,3 +669,140 @@ def test_environment_plan_cannot_borrow_valid_bounds_from_another_assignment(mon
         first._environment[3].reset(observed_region, reset)
     with pytest.raises(ValueError, match="fixed transition allocation"):
         mixed._environment[3].reset(observed_region, reset)
+
+
+@pytest.mark.parametrize("kind", ["single", "sequence", "transition", "reset"])
+def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
+    scenario = physical_ppo()
+    scenario.training.accelerator = "auto"
+    environment = scenario.interaction.environment
+    provider = type(environment)
+    monkeypatch.setattr(provider, "validate_training", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "validate_local_task_sequence", lambda *args: None)
+    monkeypatch.setattr(provider, "build", lambda *args, **kwargs: pytest.fail("Plan collected"))
+    choices = ("push", "region", "unused")
+    if kind == "single":
+        assignment = EnvironmentAssignment()
+    elif kind == "sequence":
+        assignment = EnvironmentAssignment(
+            EnvironmentSamplingSpec(unit="transition", weights={"push": 1, "region": 1}),
+            {name: environment.model_copy(update={"task": name}) for name in choices[:2]},
+        )
+    else:
+        contract = SceneTaskContract(choices=choices, observation="observation", offset=2)
+        scenario.interaction.environment = environment.model_copy(update={"scene_tasks": contract})
+        assignment = EnvironmentAssignment(
+            EnvironmentSamplingSpec(unit=kind, weights={"push": 3, "region": 1})
+        )
+    session = NexuSession(scenario)
+    budget = FitBudget(transitions=256)
+    plan = session.plan_fit(assignment, budget=budget, seed=7)
+    body = _encode_environment_plan(plan)
+    module = importlib.import_module("nexuml.training.local_fit")
+    monkeypatch.setattr(module, "_plan_environment", lambda *args: pytest.fail("Plan recomputed"))
+    monkeypatch.setattr(
+        SceneTaskSampling, "__init__", lambda *args: pytest.fail("Lanes recomputed")
+    )
+    restored = _decode_environment_plan(
+        body,
+        expected_sha256=hashlib.sha256(body).hexdigest(),
+        scenario=scenario,
+        assignment=assignment,
+        budget=budget,
+        seed=7,
+        device="cpu",
+        overrides=None,
+    )
+    expected = {"transitions": 256, "rollout_batches": 2}
+    settings, segments, tasks, scene, provenance = restored._environment
+    assert (settings.seed, settings.total_frames, settings.frames_per_batch) == (7, 256, 128)
+    if kind == "sequence":
+        expected.update({"planned_transitions/push": 128, "planned_transitions/region": 128})
+        assert [(name, item.seed, item.total_frames) for name, item in segments] == [
+            ("push", 7, 128),
+            ("region", 135, 128),
+        ]
+        assert tasks == {"push": 128, "region": 128}
+        assert scene is None and "task_set_sha256" in provenance
+    elif kind == "single":
+        assert not segments and tasks is scene is None and not provenance
+    else:
+        assert not segments and tasks is None
+        assert scene.plan.choices == choices and scene.plan.seed == 7
+        assert (scene._width, scene._observation, scene._offset) == (8, "observation", 2)
+        if kind == "transition":
+            expected.update({"planned_transitions/push": 192, "planned_transitions/region": 64})
+            assert scene.plan.weights == (3, 1, 0)
+            assert scene.plan.slots == (1, 1, 0, 0, 0, 0, 0, 0)
+        else:
+            assert scene.plan.weights == (1, 1 / 3, 0) and scene.plan.slots is None
+        assert scene._counts is scene._active is scene._allowed is scene._expected is None
+        assert provenance["sampling"]["unit"] == kind
+    assert restored.counts == expected
+    assert _encode_environment_plan(restored) == body
+
+
+def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_launch(monkeypatch):
+    scenario = physical_ppo()
+    scenario.training.accelerator = "auto"
+    environment = scenario.interaction.environment
+    provider = type(environment)
+    monkeypatch.setattr(provider, "validate_training", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "build", lambda *args, **kwargs: pytest.fail("Plan collected"))
+    scenario.interaction.environment = environment.model_copy(
+        update={
+            "scene_tasks": SceneTaskContract(
+                choices=("push", "region"), observation="observation", offset=2
+            )
+        }
+    )
+    assignment = EnvironmentAssignment(
+        EnvironmentSamplingSpec(unit="transition", weights={"push": 1, "region": 1})
+    )
+    budget = FitBudget(transitions=256)
+    body = _encode_environment_plan(
+        NexuSession(scenario).plan_fit(assignment, budget=budget, seed=7)
+    )
+    digest = hashlib.sha256(body).hexdigest()
+    inputs = dict(
+        scenario=scenario,
+        assignment=assignment,
+        budget=budget,
+        seed=7,
+        device="cpu",
+        overrides=None,
+    )
+    with pytest.raises(ValueError, match="bytes differ from approval"):
+        _decode_environment_plan(b"not JSON", expected_sha256=digest, **inputs)
+    with pytest.raises(ValueError, match="Invalid environment fit plan payload"):
+        _decode_environment_plan(b"{}", expected_sha256=hashlib.sha256(b"{}").hexdigest(), **inputs)
+    version, bounds, fields = json.loads(body)
+    unsupported = json.dumps([version + 1, bounds, fields]).encode()
+    with pytest.raises(ValueError, match="Unsupported environment fit plan version"):
+        _decode_environment_plan(
+            unsupported, expected_sha256=hashlib.sha256(unsupported).hexdigest(), **inputs
+        )
+    slots = fields[5][0]["slots"]
+    push, region = slots.index(0), slots.index(1)
+    slots[push], slots[region] = slots[region], slots[push]
+    changed = json.dumps([version, bounds, fields]).encode()
+    changes = (
+        {
+            "assignment": replace(
+                assignment, sampling=EnvironmentSamplingSpec(unit="transition", weights={"push": 1})
+            )
+        },
+        {"seed": 8},
+        {"device": "cuda:0"},
+        {"budget": FitBudget(transitions=128)},
+    )
+    module = importlib.import_module("nexuml.training.local_fit")
+    with monkeypatch.context() as simulated_placement:
+        simulated_placement.setattr(module, "_device_placement", lambda _: ("gpu", 1))
+        with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
+            _decode_environment_plan(
+                changed, expected_sha256=hashlib.sha256(changed).hexdigest(), **inputs
+            )
+        for change in changes:
+            with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
+                _decode_environment_plan(body, expected_sha256=digest, **{**inputs, **change})

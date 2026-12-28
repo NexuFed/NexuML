@@ -33,7 +33,7 @@ from nexuml.core.compiler import compile
 from nexuml.core.components import BenchmarkEnvironmentDefinition, EnvironmentDefinition
 from nexuml.core.factory import normalize_json_value
 from nexuml.core.policy import CompiledPolicy
-from nexuml.core.serialization import lower_component, lower_model
+from nexuml.core.serialization import lower_component, lower_model, restore_model_data
 from nexuml.core.types import (
     DataSpec,
     EpisodeSamplingSpec,
@@ -48,6 +48,7 @@ from nexuml.core.types import (
 from nexuml.data.module import SampleViewTransform
 from nexuml.interaction.task_sampling import (
     EnvironmentSamplingSpec,
+    SceneTaskPlan,
     SceneTaskSampling,
     allocate_task_quotas,
 )
@@ -73,6 +74,7 @@ from nexuml.training.sample_continuation import (
 )
 
 _SCHEMA_VERSION = 3
+_SAMPLE_IDENTITY_TYPES = (int, str, bool)
 _StateScope = Literal["pipeline", "actor"]
 _FIT_OPERATIONS = RLock()
 
@@ -189,7 +191,7 @@ class SampleScope:
     def metadata_sha256(columns, rows) -> str:
         values = tuple(rows)
         if not columns or any(
-            type(value) not in (int, str, bool) for row in values for value in row
+            type(value) not in _SAMPLE_IDENTITY_TYPES for row in values for value in row
         ):
             raise ValueError("Sample identities require non-null scalar metadata")
         return _hash([columns, values])
@@ -546,6 +548,7 @@ def _sample_metadata(
     split: str,
     label_column: str | None,
     identity_columns: tuple[str, ...] | None,
+    require_identity: bool,
 ) -> SampleMetadata:
     from nexuml.data.creator import NexuDataCreator
 
@@ -567,25 +570,43 @@ def _sample_metadata(
         raise ValueError("Sample inventory requires a fixed source split")
     if label_column is not None and label_column not in meta:
         raise ValueError("The requested label column is not available in the sample source")
+    rows = meta.loc[meta["split"] == split]
+    canonical = ("source_dataset", "source_index")
+    available = list(meta)
     columns = identity_columns
     if columns is None:
         columns = tuple(
-            name
-            for name in dict.fromkeys(("source_dataset", "source_index", *data.label_names))
-            if name in meta
+            name for name in dict.fromkeys((*canonical, *data.label_names)) if name in meta
         )
-    else:
-        available = list(meta)
+        if require_identity:
+            if any(available.count(name) != 1 for name in canonical):
+                columns = ("sample_id",)
+            else:
+                keys = tuple(rows.loc[:, list(canonical)].itertuples(index=False, name=None))
+                if any(
+                    type(value) not in _SAMPLE_IDENTITY_TYPES for row in keys for value in row
+                ) or len(set(keys)) != len(keys):
+                    columns = ("sample_id",)
+                elif columns != canonical:
+                    optional_labels = columns[len(canonical) :]
+                    if any(available.count(name) != 1 for name in optional_labels) or any(
+                        type(value) not in _SAMPLE_IDENTITY_TYPES
+                        for row in rows.loc[:, list(optional_labels)].itertuples(
+                            index=False, name=None
+                        )
+                        for value in row
+                    ):
+                        columns = canonical
+    if identity_columns is not None or require_identity:
         if any(available.count(name) != 1 for name in columns):
             raise ValueError(
                 "The installed source is missing or repeats a requested sample identity column"
             )
-    rows = meta.loc[meta["split"] == split]
     identity = None
     if columns:
         values = tuple(rows.loc[:, list(columns)].itertuples(index=False, name=None))
         identity = SampleScope.metadata_sha256(columns, values)
-        if identity_columns is not None and len(set(values)) != len(values):
+        if (identity_columns is not None or require_identity) and len(set(values)) != len(values):
             raise ValueError("Sample identities must be unique within the selected split")
     sources = [entry.source for entry in scenario.data.datasets]
     if scenario.data.source is not None:
@@ -1533,26 +1554,142 @@ def _assignment_identity(scenario, assignment, budget, seed, device, overrides):
     )
 
 
-def _fit_plan_bounds(identity, counts, environment=None) -> str:
+def _fit_plan_preimage(identity, counts, environment=None):
     if environment is None:
-        return _hash([identity, dict(counts)])
+        return [identity, dict(counts)]
     settings, segments, tasks, scene, provenance = environment
     scene_plan = None
     if scene is not None:
         if any(value is not None for value in (scene._counts, scene._active, scene._expected)):
             raise ValueError("Work plan contains previously collected scene state")
         scene_plan = [asdict(scene.plan), scene._width, scene._observation, scene._offset]
-    return _hash(
-        [
-            identity,
-            dict(counts),
-            lower_model(settings),
-            [(name, lower_model(training)) for name, training in segments],
-            tasks,
-            scene_plan,
-            provenance,
-        ]
-    )
+    return [
+        identity,
+        dict(counts),
+        lower_model(settings),
+        [(name, lower_model(training)) for name, training in segments],
+        tasks,
+        scene_plan,
+        provenance,
+    ]
+
+
+def _fit_plan_bounds(identity, counts, environment=None) -> str:
+    return _hash(_fit_plan_preimage(identity, counts, environment))
+
+
+def _validate_fit_plan(plan, identity):
+    if not isinstance(plan, FitPlan) or plan._identity != identity:
+        raise ValueError("Work plan does not match the current scenario, assignment or geometry")
+    preimage = _fit_plan_preimage(identity, plan.counts, plan._environment)
+    if plan._bounds_sha256 != _hash(preimage):
+        raise ValueError("Work plan does not match the current scenario, assignment or geometry")
+    return preimage
+
+
+def _environment_plan_bytes(bounds, preimage) -> bytes:
+    # Preserve execution order in lowered mappings as well as arrays.
+    return json.dumps([1, bounds, preimage], separators=(",", ":"), allow_nan=False).encode()
+
+
+def _encode_environment_plan(plan: FitPlan) -> bytes:
+    if not isinstance(plan, FitPlan) or plan._environment is None:
+        raise ValueError("A precomputed environment fit plan is required")
+    return _environment_plan_bytes(plan._bounds_sha256, _validate_fit_plan(plan, plan._identity))
+
+
+def _decode_environment_plan(
+    body: bytes,
+    *,
+    expected_sha256: str,
+    scenario: ScenarioSpec,
+    assignment: EnvironmentAssignment,
+    budget: FitBudget,
+    seed: int,
+    device: str,
+    overrides: FitOverrides | None,
+) -> FitPlan:
+    if type(body) is not bytes or hashlib.sha256(body).hexdigest() != expected_sha256:
+        raise ValueError("Environment fit plan bytes differ from approval")
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise ValueError("Invalid environment fit plan payload") from None
+    if not isinstance(payload, list) or len(payload) != 3:
+        raise ValueError("Invalid environment fit plan payload")
+    version, bounds, preimage = payload
+    if type(version) is not int or version != 1:
+        raise ValueError("Unsupported environment fit plan version")
+    if not isinstance(preimage, list) or len(preimage) != 7:
+        raise ValueError("Invalid environment fit plan payload")
+    identity, counts, effective, segments, tasks, scene, provenance = preimage
+    if (
+        not all(isinstance(value, dict) for value in (counts, effective, provenance))
+        or (tasks is not None and not isinstance(tasks, dict))
+        or any(
+            type(count) is not int or count < 0
+            for rows in (counts, tasks or {})
+            for count in rows.values()
+        )
+        or not isinstance(segments, list)
+        or any(
+            not isinstance(segment, list)
+            or len(segment) != 2
+            or not isinstance(segment[0], str)
+            or not isinstance(segment[1], dict)
+            for segment in segments
+        )
+    ):
+        raise ValueError("Invalid environment fit plan payload")
+    if not isinstance(assignment, EnvironmentAssignment):
+        raise ValueError("An environment assignment is required for an environment fit plan")
+    _validate_operation(scenario, assignment, budget, seed, device, overrides)
+    expected_identity = _assignment_identity(scenario, assignment, budget, seed, device, overrides)
+    if identity != expected_identity or bounds != _hash(preimage):
+        raise ValueError("Work plan does not match the current scenario, assignment or geometry")
+
+    def restore_training(data):
+        return ReinforcementLearningSpec.model_validate(
+            restore_model_data(data, ReinforcementLearningSpec)
+        )
+
+    settings = restore_training(effective)
+    restored_segments = [(name, restore_training(training)) for name, training in segments]
+    sampling = assignment.sampling
+    scene_sampling = None
+    if scene is not None:
+        if not isinstance(scene, list) or len(scene) != 4 or not isinstance(scene[0], dict):
+            raise ValueError("Invalid scene data in environment fit plan")
+        data, width, observation, offset = scene
+        assert scenario.interaction is not None
+        contract = scenario.interaction.environment.describe_scene_tasks()
+        if (
+            contract is None
+            or sampling is None
+            or assignment.tasks is not None
+            or type(width) is not int
+            or (width, observation, offset)
+            != (settings.collector.num_envs_per_collector, contract.observation, contract.offset)
+            or data.keys() != {"choices", "seed", "weights", "slots"}
+            or data["choices"] != list(contract.choices)
+            or data["seed"] != seed
+            or not isinstance(data["weights"], list)
+            or (data["slots"] is not None and not isinstance(data["slots"], list))
+            or (data["slots"] is None) != (sampling.unit == "reset")
+        ):
+            raise ValueError("Scene data differs from the installed scene and sampling assignment")
+        slots = None if data["slots"] is None else tuple(data["slots"])
+        scene_sampling = SceneTaskSampling._from_plan(
+            contract,
+            width,
+            SceneTaskPlan(contract.choices, data["seed"], tuple(data["weights"]), slots),
+        )
+    elif sampling is not None and assignment.tasks is None:
+        raise ValueError("Environment fit plan is missing its scene data")
+    environment = settings, restored_segments, tasks, scene_sampling, provenance
+    if _environment_plan_bytes(bounds, _fit_plan_preimage(identity, counts, environment)) != body:
+        raise ValueError("Environment fit plan is not in its original encoded form")
+    return FitPlan(counts, identity, bounds, environment)
 
 
 def _validate_operation(scenario, assignment, budget, seed, device, overrides):
@@ -1802,13 +1939,13 @@ def _fit_once(
     _validate_operation(scenario, assignment, budget, seed, device, overrides)
     if plan is None:
         plan = _plan_fit(scenario, assignment, budget, seed, device, overrides)
-    elif (
-        not isinstance(plan, FitPlan)
-        or plan._identity
-        != _assignment_identity(scenario, assignment, budget, seed, device, overrides)
-        or plan._bounds_sha256 != _fit_plan_bounds(plan._identity, plan.counts, plan._environment)
-    ):
-        raise ValueError("Work plan does not match the current scenario, assignment or geometry")
+    else:
+        identity = (
+            _assignment_identity(scenario, assignment, budget, seed, device, overrides)
+            if isinstance(plan, FitPlan)
+            else None
+        )
+        _validate_fit_plan(plan, identity)
     if history is not None and (
         not isinstance(history, FitHistory)
         or (history.previous is not None and not isinstance(history.previous, NumericalCheckpoint))

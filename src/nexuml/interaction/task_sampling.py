@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from fractions import Fraction
+import math
 from random import Random
 from typing import Annotated, Literal
 
@@ -113,7 +114,40 @@ class SceneTaskSampling:
             # Scaling avoids overflow when the reset sampler sums the finite masses.
             maximum = max(weights)
             weights = tuple(weight / maximum for weight in weights)
-        self.plan = SceneTaskPlan(contract.choices, seed, weights, slots)
+        self._initialize_recorder(
+            contract, width, SceneTaskPlan(contract.choices, seed, weights, slots)
+        )
+
+    @classmethod
+    def _from_plan(cls, contract: SceneTaskContract, width: int, plan: SceneTaskPlan):
+        if (
+            plan.choices != contract.choices
+            or type(plan.seed) is not int
+            or not 0 <= plan.seed < 2**32
+            or len(plan.weights) != len(plan.choices)
+            or not any(plan.weights)
+            or any(
+                type(weight) is not float or not math.isfinite(weight) or weight < 0
+                for weight in plan.weights
+            )
+        ):
+            raise ValueError("Invalid precomputed scene task plan")
+        if plan.slots is not None and (
+            len(plan.slots) != width
+            or any(
+                type(slot) is not int
+                or not 0 <= slot < len(plan.weights)
+                or plan.weights[slot] == 0
+                for slot in plan.slots
+            )
+        ):
+            raise ValueError("Invalid precomputed scene lane allocation")
+        sampling = cls.__new__(cls)
+        sampling._initialize_recorder(contract, width, plan)
+        return sampling
+
+    def _initialize_recorder(self, contract: SceneTaskContract, width: int, plan: SceneTaskPlan):
+        self.plan = plan
         self._width = width
         self._observation = contract.observation
         self._offset = contract.offset
