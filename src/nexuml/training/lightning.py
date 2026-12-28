@@ -1042,15 +1042,27 @@ class NexuSession:
         seed: int,
         device: str = "cpu",
         overrides: FitOverrides | None = None,
+        use_worker_device: bool = False,
     ) -> FitPlan:
         """Validate one assigned operation and compute counts before interaction.
+
+        For environment work, a trusted caller may set ``use_worker_device`` to use
+        its independently authorized ``device`` despite the recipe accelerator.
 
         Returns:
             The authorized work bounds and process-local execution plan.
         """
         from nexuml.training.local_fit import _plan_fit
 
-        return _plan_fit(self.scenario, assignment, budget, seed, device, overrides)
+        return _plan_fit(
+            self.scenario,
+            assignment,
+            budget,
+            seed,
+            device,
+            overrides,
+            use_worker_device=use_worker_device,
+        )
 
     def fit_once(
         self,
@@ -1064,8 +1076,12 @@ class NexuSession:
         history: FitHistory | None = None,
         objective: ProximalObjective | None = None,
         plan: FitPlan | None = None,
+        use_worker_device: bool = False,
     ) -> LocalFitResult:
         """Fit one authorized assignment through the ordinary learner.
+
+        For environment work, a trusted caller may set ``use_worker_device`` to use
+        its independently authorized ``device``. A supplied plan grants no placement.
 
         Returns:
             The clean endpoint, actual work, metrics, and any requested private successor.
@@ -1083,6 +1099,7 @@ class NexuSession:
             history,
             objective,
             plan,
+            use_worker_device=use_worker_device,
         )
 
     def policy_evaluation_identity(

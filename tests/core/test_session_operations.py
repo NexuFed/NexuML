@@ -931,6 +931,8 @@ def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
     budget = FitBudget(transitions=256)
     plan = session.plan_fit(assignment, budget=budget, seed=7)
     body = _encode_environment_plan(plan)
+    worker_plan = session.plan_fit(assignment, budget=budget, seed=7, use_worker_device=True)
+    assert _encode_environment_plan(worker_plan) == body
     module = importlib.import_module("nexuml.training.local_fit")
     monkeypatch.setattr(module, "_plan_environment", lambda *args: pytest.fail("Plan recomputed"))
     monkeypatch.setattr(
@@ -973,6 +975,82 @@ def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
         assert provenance["sampling"]["unit"] == kind
     assert restored.counts == expected
     assert _encode_environment_plan(restored) == body
+
+
+def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypatch):
+    scenario = physical_ppo()
+    scenario.training.accelerator = "gpu"
+    provider = type(scenario.interaction.environment)
+    monkeypatch.setattr(provider, "validate_training", lambda *args, **kwargs: None)
+    monkeypatch.setattr(provider, "rollout_scope", lambda *_: pytest.fail("Fit entered the scene"))
+    session = NexuSession(scenario)
+    start = session.describe().start
+    assignment = EnvironmentAssignment()
+    settings = {"budget": FitBudget(transitions=256), "seed": 7}
+    fit_settings = {**settings, "start": start}
+
+    with pytest.raises(ValueError, match="explicit placement"):
+        session.plan_fit(assignment, **settings)
+    plan = session.plan_fit(assignment, **settings, use_worker_device=True)
+    assert plan.counts == {"transitions": 256, "rollout_batches": 2}
+    assert scenario.training.accelerator == plan._environment[0].accelerator == "gpu"
+    with pytest.raises(ValueError, match="explicit placement"):
+        session.fit_once(assignment, **fit_settings, plan=plan)
+    body = _encode_environment_plan(plan)
+    with pytest.raises(ValueError, match="explicit placement"):
+        _decode_environment_plan(
+            body,
+            expected_sha256=hashlib.sha256(body).hexdigest(),
+            scenario=scenario,
+            assignment=assignment,
+            **settings,
+            device="cpu",
+            overrides=None,
+        )
+
+    for operation, options in ((session.plan_fit, settings), (session.fit_once, fit_settings)):
+        with pytest.raises(ValueError, match="must be a boolean"):
+            operation(assignment, **options, use_worker_device=1)
+        with pytest.raises(ValueError, match="one explicit 'cuda:N' device"):
+            operation(assignment, **options, device="mps", use_worker_device=True)
+    with monkeypatch.context() as visibility:
+        visibility.setattr(torch.cuda, "is_available", lambda: False)
+        with pytest.raises(ValueError, match="not available"):
+            session.plan_fit(assignment, **settings, device="cuda:0", use_worker_device=True)
+        visibility.setattr(torch.cuda, "is_available", lambda: True)
+        visibility.setattr(torch.cuda, "device_count", lambda: 1)
+        with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
+            session.fit_once(
+                assignment, **fit_settings, device="cuda:0", plan=plan, use_worker_device=True
+            )
+
+    with monkeypatch.context() as placement:
+        placement.setattr(scenario.training, "devices", 2)
+        with pytest.raises(ValueError, match="explicit placement"):
+            session.plan_fit(assignment, **settings, use_worker_device=True)
+    with monkeypatch.context() as precision:
+        precision.setattr(scenario.training, "precision", "16-mixed")
+        with pytest.raises(ValueError, match="single-device, full precision"):
+            session.fit_once(assignment, **fit_settings, plan=plan, use_worker_device=True)
+
+
+@pytest.mark.parametrize("kind", ["sample", "episode"])
+def test_worker_placement_is_unavailable_for_dataset_work(tmp_path, kind):
+    if kind == "sample":
+        scenario = _sample_scenario(tmp_path)
+        assignment = SampleAssignment(
+            SampleScope("unit", "train"), SampleView("unit", "train", (0,))
+        )
+    else:
+        scenario = _request(tmp_path)["trusted_recipe"]
+        assignment = EpisodeAssignment()
+    session = NexuSession(scenario)
+    start = session.describe(include_source=False).start
+    settings = {"budget": FitBudget(steps=1), "seed": 7, "use_worker_device": True}
+    with pytest.raises(ValueError, match="requires an environment assignment"):
+        session.plan_fit(assignment, **settings)
+    with pytest.raises(ValueError, match="requires an environment assignment"):
+        session.fit_once(assignment, start=start, **settings)
 
 
 def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_launch(monkeypatch):

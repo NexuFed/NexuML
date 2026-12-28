@@ -1720,7 +1720,13 @@ def _decode_environment_plan(
     return FitPlan(counts, identity, bounds, environment)
 
 
-def _validate_operation(scenario, assignment, budget, seed, device, overrides):
+def _validate_operation(
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
+):
+    if type(use_worker_device) is not bool:
+        raise ValueError("use_worker_device must be a boolean")
+    if use_worker_device and not isinstance(assignment, EnvironmentAssignment):
+        raise ValueError("Worker device placement requires an environment assignment")
     kind = _assignment_kind(scenario)
     expected = {
         "sample": SampleAssignment,
@@ -1734,11 +1740,9 @@ def _validate_operation(scenario, assignment, budget, seed, device, overrides):
     requested_accelerators = {"auto", accelerator}
     if accelerator == "gpu":
         requested_accelerators.add("cuda")
-    if training.accelerator not in requested_accelerators or training.devices not in (
-        1,
-        "auto",
-        devices,
-    ):
+    if (
+        not use_worker_device and training.accelerator not in requested_accelerators
+    ) or training.devices not in (1, "auto", devices):
         raise ValueError("Selected single learner conflicts with the scenario's explicit placement")
     if training.strategy != "auto" or training.precision != "32-true":
         raise ValueError("Assigned fits require single-device, full precision learning")
@@ -1784,8 +1788,12 @@ def _episode_window_bound(scenario: ScenarioSpec) -> int | None:
     return min(full_split, bound) if sampling.replacement == "without" else bound
 
 
-def _plan_fit(scenario, assignment, budget, seed, device, overrides) -> FitPlan:
-    _validate_operation(scenario, assignment, budget, seed, device, overrides)
+def _plan_fit(
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
+) -> FitPlan:
+    _validate_operation(
+        scenario, assignment, budget, seed, device, overrides, use_worker_device=use_worker_device
+    )
     identity = _assignment_identity(scenario, assignment, budget, seed, device, overrides)
     if isinstance(assignment, EnvironmentAssignment):
         bounds = _plan_environment(
@@ -1960,13 +1968,34 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
 
 
 def _fit_once(
-    scenario, assignment, start, budget, seed, device, overrides, history, objective, plan
+    scenario,
+    assignment,
+    start,
+    budget,
+    seed,
+    device,
+    overrides,
+    history,
+    objective,
+    plan,
+    *,
+    use_worker_device=False,
 ):
     if not isinstance(start, NumericalStart) or "global_version" in start.manifest.get("base", {}):
         raise ValueError("A complete numerical start without a federation version is required")
-    _validate_operation(scenario, assignment, budget, seed, device, overrides)
+    _validate_operation(
+        scenario, assignment, budget, seed, device, overrides, use_worker_device=use_worker_device
+    )
     if plan is None:
-        plan = _plan_fit(scenario, assignment, budget, seed, device, overrides)
+        plan = _plan_fit(
+            scenario,
+            assignment,
+            budget,
+            seed,
+            device,
+            overrides,
+            use_worker_device=use_worker_device,
+        )
     else:
         identity = (
             _assignment_identity(scenario, assignment, budget, seed, device, overrides)

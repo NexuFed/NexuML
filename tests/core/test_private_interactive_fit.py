@@ -56,7 +56,10 @@ def test_private_optimizer_rejects_duplicate_ids_with_pruned_slots():
         _PPORuntime.validate_continuation_optimizer(optimizer, saved)
 
 
-def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(monkeypatch, tmp_path):
+@pytest.mark.parametrize("use_worker_device", [False, True])
+def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(
+    monkeypatch, tmp_path, use_worker_device
+):
     observations, actions, builds, seeded_resets, closes = [], [], [], [], []
 
     class Environment:
@@ -100,7 +103,7 @@ def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(monkeypatch, 
         IsaacLabEnvironment, "build", lambda definition, ctx: Environment(definition, ctx)
     )
     recipe = physical_ppo(total_frames=32, frames_per_batch=16, num_envs=2)
-    recipe.training.accelerator = "cpu"
+    recipe.training.accelerator = "gpu" if use_worker_device else "cpu"
     recipe.training.collector = recipe.training.collector.model_copy(
         update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
     )
@@ -130,6 +133,7 @@ def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(monkeypatch, 
             seed=seed,
             device="cpu",
             history=FitHistory(previous=previous, interactive=selection),
+            use_worker_device=use_worker_device,
         )
 
     uninterrupted = fit(session, start, 32, seed=3)
@@ -197,6 +201,14 @@ def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(monkeypatch, 
     assert resumed.history.state == uninterrupted.history.state
     # The packed payload includes critic, both optimizers and schedulers, and each learner RNG.
     assert _state_hash(resumed.history.tensors) == _state_hash(uninterrupted.history.tensors)
+    resumed_start = start.with_tensors(prefix.tensors)
+    for changed in (
+        replace(restored, profile="unapproved"),
+        replace(restored, implementation_sha256="0" * 64),
+    ):
+        with pytest.raises(ValueError, match="Incompatible private interactive checkpoint"):
+            fit(session, resumed_start, 16, seed=7, previous=changed)
+    assert carried == [True]
 
 
 def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tmp_path):
