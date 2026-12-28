@@ -107,6 +107,61 @@ Use **your exported configuration's** keys and shape (the default synthetic reci
 128 features, not 64). Expect pipeline-defined outputs, such as `latent`/`reconstructed`.
 Compare a fixed sample before/after reload for meaningful parity, not just file existence.
 
+## Fit a sample view, evaluate, and export on CPU
+
+Set `NEXUML_CHECKOUT` to your NexuML checkout and run this in a writable directory
+with NexuML, its base library, and pytest available. It reuses the repository's tiny
+fixed-split regression fixture so it needs no dataset download or federation runtime.
+
+```bash
+PYTHONPATH="$NEXUML_CHECKOUT/tests/core${PYTHONPATH:+:$PYTHONPATH}" python - <<'PY'
+from pathlib import Path
+
+import torch
+from tensordict import TensorDict
+from test_session_operations import _sample_scenario
+
+from nexuml.core.compiler import compile
+from nexuml.core.export import load_inference_package
+from nexuml.training import FitBudget, NexuSession, SampleAssignment, SampleView
+
+session = NexuSession(_sample_scenario(Path.cwd()))
+description = session.describe()
+train = session.sample_metadata("train").scope
+assignment = SampleAssignment(train, SampleView(train.source_revision, "train", (0, 1, 2, 3)))
+fit = session.fit_once(
+    assignment, start=description.start, budget=FitBudget(steps=1, exact_steps=True),
+    seed=19, device="cpu",
+)
+snapshot = description.start.with_tensors(fit.tensors)
+
+val = session.sample_metadata("val")
+held_out = SampleView(val.scope.source_revision, "val", tuple(range(val.count)))
+report = session.evaluate_snapshot(
+    snapshot=snapshot, request=SampleAssignment(val.scope, held_out), seed=3, device="cpu",
+)
+assert report.samples == val.count
+package = session.export_snapshot(snapshot, "sample-fit-package")
+
+reference = compile(session.scenario)
+reference.load_state_dict(snapshot.tensors, strict=True)
+reloaded, _, _ = load_inference_package(package)
+probe = TensorDict({"observation": torch.tensor([[0.3, 1.0]])}, [1])
+with torch.inference_mode():
+    expected, _ = reference.eval()(probe.clone(), None)
+    actual, _ = reloaded.eval()(probe.clone(), None)
+torch.testing.assert_close(actual["prediction"], expected["prediction"], rtol=0, atol=0)
+print(f"{fit.provenance['optimizer_steps']} step, {report.samples} validation samples, exact reload parity")
+PY
+```
+
+Expect one optimizer step, all three validation samples, and exact prediction parity
+after reload. Use a fresh output directory for `sample-fit-package` on each run.
+`test_sample_fit_reference_history_and_evaluation_are_independent` verifies that a
+separate evaluation leaves the next update unchanged, and
+`test_arena_bridge_resets_only_the_streams_requested_by_arena` covers per-stream
+policy reset behavior separately.
+
 ## Run a packaged policy without training dependencies
 
 Export the full `CompiledPolicy`, not just its neural pipeline. In a separate

@@ -450,13 +450,30 @@ def test_environment_plan_cannot_borrow_valid_bounds_from_another_assignment(mon
     start = session.describe().start
     push = EnvironmentAssignment(EnvironmentSamplingSpec(unit="transition", weights={"push": 1}))
     region = EnvironmentAssignment(
-        EnvironmentSamplingSpec(unit="transition", weights={"region": 1})
+        EnvironmentSamplingSpec(unit="transition", weights={"push": 0, "region": 1})
     )
     budget = FitBudget(transitions=128)
     first = session.plan_fit(push, budget=budget, seed=7)
     other = session.plan_fit(region, budget=budget, seed=7)
-    assert first.counts["planned_transitions/push"] == 128
-    assert other.counts["planned_transitions/region"] == 128
+    totals = {"transitions": 128, "rollout_batches": 1}
+    assert first.counts == {**totals, "planned_transitions/push": 128}
+    assert other.counts == {**totals, "planned_transitions/region": 128}
+    rounded = EnvironmentAssignment(
+        EnvironmentSamplingSpec(
+            unit="transition", weights={"push": 1000, "region": 1}, rounding="largest_remainder"
+        )
+    )
+    mixed = session.plan_fit(rounded, budget=budget, seed=7)
+    assert mixed.counts == {
+        **totals,
+        "planned_transitions/push": 128,
+        "planned_transitions/region": 0,
+    }
+    unsupported = EnvironmentAssignment(
+        EnvironmentSamplingSpec(unit="transition", weights={"unsupported": 1})
+    )
+    with pytest.raises(ValueError, match="unauthorized scene task"):
+        session.plan_fit(unsupported, budget=budget, seed=7)
     swapped = replace(
         first,
         counts=other.counts,
@@ -465,3 +482,13 @@ def test_environment_plan_cannot_borrow_valid_bounds_from_another_assignment(mon
     )
     with pytest.raises(ValueError, match="current scenario"):
         session.fit_once(push, start=start, budget=budget, seed=7, plan=swapped)
+
+    lanes = scenario.training.collector.num_envs_per_collector
+    observed_region = TensorDict(
+        {"observation": torch.tensor([[0.0, 1.0]]).repeat(lanes, 1)}, batch_size=[lanes]
+    )
+    reset = torch.ones(lanes, dtype=torch.bool)
+    with pytest.raises(ValueError, match="authorized one-hot task"):
+        first._environment[3].reset(observed_region, reset)
+    with pytest.raises(ValueError, match="fixed transition allocation"):
+        mixed._environment[3].reset(observed_region, reset)

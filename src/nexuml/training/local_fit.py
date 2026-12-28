@@ -1622,7 +1622,10 @@ def _plan_fit(scenario, assignment, budget, seed, device, overrides) -> FitPlan:
             width = len(scene.plan.slots)
             tasks = {
                 task: scene.plan.slots.count(index) * (transitions // width)
-                for index, task in enumerate(scene.plan.choices)
+                for index, (task, weight) in enumerate(
+                    zip(scene.plan.choices, scene.plan.weights, strict=True)
+                )
+                if weight > 0
             }
         counts.update(
             {f"planned_transitions/{task}": value for task, value in (tasks or {}).items()}
