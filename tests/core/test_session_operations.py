@@ -4,6 +4,7 @@ import json
 import shutil
 from dataclasses import replace
 
+import pandas as pd
 import pytest
 import torch
 from tensordict import TensorDict
@@ -232,9 +233,11 @@ def test_required_sample_metadata_uses_source_keys_not_labels(
                 ("source_dataset", "source_index"), [("unit", i) for i in range(9, 12)]
             )
             if kind == "canonical_null_marker":
-                assert session.sample_metadata(
+                labels = session.sample_metadata(
                     "val", require_identity=True, label_column="marker"
-                ).labels == (None, "10", "11")
+                ).labels
+                assert labels is not None
+                assert pd.isna(labels[0]) and labels[1:] == ("10", "11")
         else:
             assert required.scope.identity_sha256 == SampleScope.metadata_sha256(
                 ("sample_id",), [(109,), (110,), (111,)]
