@@ -80,7 +80,22 @@ new cursor. Episode binding still verifies the actual eligible windows against
 their source and declared contract before training; that verification reads
 the bound windows independently of cursor restoration.
 
-Migrate consumers of `local_fit_manifest`, `local_fit`, `evaluate_view`, and
-`fit_*_checkpoint` together with the provider. Keep the original manifest,
-checkpoint, and matching installed versions for previously accepted work;
-do not transfer a pending private checkpoint between owners or fit contracts.
+## Migrate legacy dataset checkpoints
+
+Use ordinary typed `FitHistory` for new dataset workflows. To continue an
+authorized dataset v2 checkpoint, use `FitHistory.for_legacy_dataset` with
+the exact approved sample scope and view, or with `EpisodeAssignment()` after
+the trusted recipe binds the approved training view and schedule. Select the
+predecessor from the original owner's store. Pass the approved worker device
+to `fit_once` with `use_worker_device=True`. NexuML derives the matching
+checkpoint identity; the caller does not supply a replacement identity.
+
+Historical arbitrary direct objective callbacks with caller-supplied identities,
+and legacy episode histories from unbound schedules or snapshot calls, do not
+gain callback or snapshot authority through this migration. For new admissions
+that require those contracts, use the matched pre-retirement runtime: NexuML
+`749ea671` with NexuFL client and protocol `d10454ae`, the approved scenario,
+and the locked wheels and dependencies recorded by the installed cohort.
+Keep active attempts on their original runtime with their original owners.
+Do not relabel or reset a checkpoint, downgrade an active owner, or move an
+unsettled checkpoint to a different owner or fit contract.
