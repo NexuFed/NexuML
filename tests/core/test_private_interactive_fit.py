@@ -21,7 +21,7 @@ from nexuml.training import (
     InteractiveContinuation,
     NexuSession,
     NumericalCheckpointStore,
-    fit_interactive_checkpoint,
+    NumericalStart,
     local_fit,
     local_fit_manifest,
 )
@@ -277,17 +277,22 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     )
     assert reset.provenance["critic_mode"] == "fresh"
     assert reset.provenance["optimizer_mode"] == "reset"
+    session = NexuSession(recipe)
+    assignment = EnvironmentAssignment()
+    budget = FitBudget(transitions=16)
+    start = NumericalStart(state, manifest, trainable_names=trainable, state_scope="actor")
     selection = InteractiveContinuation(actor_optimizer=True)
-    first, checkpoint = fit_interactive_checkpoint(
-        trusted_recipe=recipe,
-        initial_tensors=state,
-        model_manifest=manifest,
-        trainable_names=trainable,
-        budget={"frames": 16},
+    # Keep the recipe's accelerator declaration while the synthetic worker runs on CPU.
+    first = session.fit_once(
+        assignment,
+        start=start,
+        budget=budget,
         seed=3,
-        selection=selection,
-        previous=None,
+        history=FitHistory(interactive=selection),
+        use_worker_device=True,
     )
+    checkpoint = first.history
+    assert checkpoint is not None
     saved = _unpacked(checkpoint)
     store = NumericalCheckpointStore(tmp_path / "private")
     candidate = store.stage(checkpoint, expected_previous=None)
@@ -308,9 +313,7 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     assert not torch.equal(first.updated_tensors[trainable[1]], state[trainable[1]])
     next_actor = {name: value.clone() for name, value in first.updated_tensors.items()}
     next_actor[trainable[0]] += 0.01
-    next_manifest = local_fit_manifest(
-        recipe, next_actor, global_version="round-2", trainable_names=trainable
-    )
+    next_start = start.with_tensors(next_actor)
     original = NexuRLLightningModule.train_dataloader
 
     def before_collection(module):
@@ -327,21 +330,21 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
         return loader
 
     monkeypatch.setattr(NexuRLLightningModule, "train_dataloader", before_collection)
+    history = FitHistory(previous=checkpoint, interactive=selection)
     fit_next = partial(
-        fit_interactive_checkpoint,
-        trusted_recipe=recipe,
-        initial_tensors=next_actor,
-        model_manifest=next_manifest,
-        global_version="round-2",
-        trainable_names=trainable,
-        budget={"frames": 16},
+        session.fit_once,
+        assignment,
+        start=next_start,
+        budget=budget,
         seed=7,
-        selection=selection,
-        previous=checkpoint,
+        history=history,
+        use_worker_device=True,
     )
     outer = torch.get_rng_state().clone()
-    second, successor = fit_next()
-    retry, retried = fit_next()
+    second = fit_next()
+    retry = fit_next()
+    successor, retried = second.history, retry.history
+    assert successor is not None and retried is not None
     assert torch.equal(torch.get_rng_state(), outer)
     torch.testing.assert_close(second.updated_tensors, retry.updated_tensors, rtol=0, atol=0)
     assert successor.state == retried.state
@@ -390,7 +393,7 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     assert after["progress"] == {"frames": 32, "batches": 2, "updates": 8}
     assert all(float(slot["step"]) == 8 for slot in after["optimizers"]["critic"]["state"].values())
     with pytest.raises(ValueError, match="Incompatible private interactive checkpoint"):
-        fit_next(selection=InteractiveContinuation())
+        fit_next(history=replace(history, interactive=InteractiveContinuation()))
     damaged = _unpacked(checkpoint)
     actor_slots = damaged["optimizers"]["actor"]["state"]
     del actor_slots[next(iter(actor_slots))]
@@ -402,4 +405,4 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
         tensors=tensors,
     )
     with pytest.raises(ValueError, match="Invalid private interactive numerical state"):
-        fit_next(previous=invalid)
+        fit_next(history=replace(history, previous=invalid))

@@ -52,7 +52,7 @@ system that selected the snapshot.
 Schema 3 keeps the shared graph, actor semantics and tensor roles separate
 from the exact starting tensor digest. The receipt
 contains opaque local recipe and implementation fingerprints, the objective and ownership
-of optimizer and critic state. Both start fresh for every fit.
+of optimizer and critic state. Both start fresh when no private history is requested.
 
 The JSON manifest has `schema_version: 3`, `scope: "actor"`, `update_kind: "full"`,
 `base: {tensor_sha256}` and
@@ -67,6 +67,20 @@ is zero for live interaction; a simulator frame is not a dataset window.
 The receipt also includes `schema_version`, `update_kind`, `model_manifest`,
 `recipe_sha256`, `objective`, `critic_mode`, `optimizer_mode`, and
 `updated_tensor_sha256`.
-`result.tensors` contains only CPU actor tensors. An opt-in history is a
-separate private value; it does not belong in a numeric handoff.
+`result.tensors` contains only CPU actor tensors.
 NexuML does not aggregate or deploy the result.
+
+## Continue private learner state
+
+Pass `history=FitHistory(interactive=selection)` to `fit_once` to capture
+private learner state, with `selection` an approved `InteractiveContinuation`.
+Stage the returned `result.history` in the owner's `NumericalCheckpointStore`.
+After acceptance, promote the staged successor. For the next fit, pass
+`FitHistory(previous=selected_checkpoint, interactive=selection)` with the
+checkpoint loaded from that store and a separately approved actor
+`NumericalStart`. Each fit gathers fresh experience. Keep private history out
+of the actor handoff.
+
+Roll back only new admissions, using the matching pinned caller, installed
+provider, scenario, and runtime. Keep existing attempts and private checkpoints
+with their original owners and installed versions until settlement.
