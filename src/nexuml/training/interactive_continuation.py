@@ -49,6 +49,7 @@ class _InteractiveCheckpoint(L.Callback):
         self.selection = selection
         self.previous = previous
         self.successor = None
+        self._resume_rng = None
 
     def bind(self, module, contract, implementation):
         roles = getattr(module.algorithm, "continuation_roles", None)
@@ -128,10 +129,18 @@ class _InteractiveCheckpoint(L.Callback):
                 scheduler.load_state_dict(saved)
                 for group, lr in zip(scheduler.optimizer.param_groups, lrs, strict=True):
                     group["lr"] = lr
-            _restore_rng(state, trainer.strategy.root_device)
+            device = trainer.strategy.root_device
+            _restore_rng(state, device)
+            self._resume_rng = _capture_rng(device)
             self.progress = state["progress"]
         except (AttributeError, IndexError, KeyError, ValueError, TypeError, RuntimeError) as error:
             raise ValueError("Invalid private interactive numerical state") from error
+
+    def on_train_start(self, trainer, pl_module):
+        if self._resume_rng is not None:
+            # Collector and loader setup can draw RNG before the first rollout.
+            _restore_rng(self._resume_rng, trainer.strategy.root_device)
+            self._resume_rng = None
 
     def on_train_end(self, trainer, pl_module):
         optimizers = {role: opt.state_dict() for role, opt in self.optimizers.items()}

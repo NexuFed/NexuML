@@ -4,6 +4,7 @@ import random
 from dataclasses import replace
 from functools import partial
 
+import numpy as np
 import pytest
 import torch
 from tensordict import TensorDict
@@ -14,6 +15,9 @@ from nexuml.core.types import FactorySpec
 from nexuml.interaction.runtime import InteractionStep
 from nexuml.reinforcement.collector import build_collector
 from nexuml.training import (
+    EnvironmentAssignment,
+    FitBudget,
+    FitHistory,
     InteractiveContinuation,
     NexuSession,
     NumericalCheckpointStore,
@@ -50,6 +54,149 @@ def test_private_optimizer_rejects_duplicate_ids_with_pruned_slots():
     del saved["state"][second]
     with pytest.raises(ValueError, match="parameter IDs"):
         _PPORuntime.validate_continuation_optimizer(optimizer, saved)
+
+
+def test_ppo_fit_once_restores_learner_at_a_fresh_episode_boundary(monkeypatch, tmp_path):
+    observations, actions, builds, seeded_resets, closes = [], [], [], [], []
+
+    class Environment:
+        def __init__(self, definition, context):
+            self.contract = definition.contract.model_copy(update={"num_envs": context.num_envs})
+            self.steps = torch.zeros(context.num_envs, 1)
+            self.seed = context.seed
+            builds.append(self.seed)
+            random.seed(self.seed)
+            np.random.seed(self.seed)
+            torch.manual_seed(self.seed)
+
+        def observation(self):
+            return TensorDict({"observation": (self.steps / 4).expand(-1, 15).clone()}, [2])
+
+        def reset(self, *, seed=None, mask=None):
+            if seed is not None:
+                seeded_resets.append(seed)
+            if mask is None:
+                self.steps.zero_()
+            else:
+                self.steps.masked_fill_(mask.reshape_as(self.steps), 0)
+            return self.observation()
+
+        def step(self, action):
+            observations.append(self.observation()["observation"])
+            actions.append(action["action"].clone())
+            self.steps.add_(1)
+            return InteractionStep(
+                observation=self.observation(),
+                reward=1 - action["action"].square().mean(dim=-1, keepdim=True),
+                terminated=self.steps == 4,
+                truncated=torch.zeros_like(self.steps, dtype=torch.bool),
+            )
+
+        def close(self):
+            closes.append(self.seed)
+
+    monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
+    monkeypatch.setattr(
+        IsaacLabEnvironment, "build", lambda definition, ctx: Environment(definition, ctx)
+    )
+    recipe = physical_ppo(total_frames=32, frames_per_batch=16, num_envs=2)
+    recipe.training.accelerator = "cpu"
+    recipe.training.collector = recipe.training.collector.model_copy(
+        update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
+    )
+    scheduler = FactorySpec(
+        factory="torch.optim.lr_scheduler:StepLR", kwargs={"step_size": 2, "gamma": 0.5}
+    )
+    recipe.training.algorithm = recipe.training.algorithm.model_copy(
+        update={
+            "minibatch_size": 8,
+            "update_epochs": 2,
+            "actor_scheduler": scheduler,
+            "critic_scheduler": scheduler,
+        }
+    )
+    assignment = EnvironmentAssignment()
+    selection = InteractiveContinuation(actor_optimizer=True)
+    session = NexuSession(recipe)
+    names = tuple(session.describe().start.tensors)[:2]
+    start = session.describe(trainable_names=names).start
+    caller_rng = random.getstate(), np.random.get_state(), torch.random.get_rng_state()
+
+    def fit(owner, base, frames, seed, previous=None):
+        return owner.fit_once(
+            assignment,
+            start=base,
+            budget=FitBudget(transitions=frames),
+            seed=seed,
+            device="cpu",
+            history=FitHistory(previous=previous, interactive=selection),
+        )
+
+    uninterrupted = fit(session, start, 32, seed=3)
+    prefix = fit(session, start, 16, seed=3)
+    store = NumericalCheckpointStore(tmp_path / "history")
+    version = store.stage(prefix.history, expected_previous=None)
+    store.promote(version, expected_previous=None)
+    restored = NumericalCheckpointStore(store.root).load(version)
+    saved = _unpacked(restored)
+    assert saved["progress"] == {"frames": 16, "batches": 1, "updates": 4}
+    assert saved["optimizers"].keys() == saved["schedulers"].keys() == {"actor", "critic"}
+    assert all(optimizer["state"] for optimizer in saved["optimizers"].values())
+    assert all(state["last_epoch"] == 4 for state, _ in saved["schedulers"].values())
+
+    original = NexuRLLightningModule.train_dataloader
+    carried = []
+
+    def before_collection(module):
+        assert not module.policy.stateful
+        torch.testing.assert_close(module.policy.state_dict(), prefix.tensors, rtol=0, atol=0)
+        critic, roles = module.algorithm.continuation_roles()
+        torch.testing.assert_close(critic.state_dict(), saved["critic"], rtol=0, atol=0)
+        optimizers = dict(zip(roles, module.trainer.optimizers, strict=True))
+        schedulers = {
+            id(config.scheduler.optimizer): config.scheduler
+            for config in module.trainer.lr_scheduler_configs
+        }
+        for role, optimizer in optimizers.items():
+            torch.testing.assert_close(
+                optimizer.state_dict(), saved["optimizers"][role], rtol=0, atol=0
+            )
+            state, rates = saved["schedulers"][role]
+            assert schedulers[id(optimizer)].state_dict() == state
+            assert [group["lr"] for group in optimizer.param_groups] == rates
+        carried.append(True)
+        return original(module)
+
+    monkeypatch.setattr(NexuRLLightningModule, "train_dataloader", before_collection)
+    resumed = fit(
+        NexuSession(recipe), start.with_tensors(prefix.tensors), 16, seed=7, previous=restored
+    )
+    assert carried == [True]
+    assert builds == seeded_resets == closes == [3, 3, 7]
+    # Each lane terminates after four steps. The split is at a completed reset in both paths.
+    expected_clock = torch.tensor([0.0, 0.25, 0.5, 0.75] * 8)
+    torch.testing.assert_close(
+        torch.stack(observations)[:, :, 0], expected_clock[:, None].expand(-1, 2), rtol=0, atol=0
+    )
+    frozen = {name: value for name, value in start.tensors.items() if name not in names}
+    assert frozen
+    for result, frames in ((uninterrupted, 32), (prefix, 16), (resumed, 16)):
+        assert result.provenance["frames"] == frames
+        assert result.provenance["rollout_batches"] == frames // 16
+        assert result.provenance["completed_episodes"] == frames // 4
+        assert result.provenance["optimizer_steps"] == frames // 2
+        assert all(torch.equal(value, result.tensors[name]) for name, value in frozen.items())
+    assert random.getstate() == caller_rng[0]
+    np.testing.assert_equal(np.random.get_state(), caller_rng[1])
+    assert torch.equal(torch.random.get_rng_state(), caller_rng[2])
+    action_bytes = torch.stack(actions).view(torch.uint8)
+    assert torch.equal(action_bytes[:8], action_bytes[16:24])
+    assert torch.equal(action_bytes[8:16], action_bytes[24:])
+    assert _state_hash(resumed.tensors) == _state_hash(uninterrupted.tensors)
+    assert resumed.history.steps == uninterrupted.history.steps == 16
+    assert resumed.history.state == uninterrupted.history.state
+    # The packed payload includes critic, both optimizers and schedulers, and each learner RNG.
+    assert _state_hash(resumed.history.tensors) == _state_hash(uninterrupted.history.tensors)
 
 
 def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tmp_path):
