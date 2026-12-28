@@ -29,8 +29,11 @@ from nexuml.core.types import (
     ReinforcementLearningSpec,
     TensorBoardSpec,
     TensorFieldContract,
+    TrainingSpec,
 )
 from nexuml.interaction.runtime import InteractionStep
+from nexuml.interaction.task_sampling import SceneTaskContract
+from nexuml.training import NexuSession
 from nexuml.training.reinforcement import NexuRLLightningModule, evaluate_policy
 from nexuml_library.reinforcement.algorithms.ppo import PPO
 from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo, pendulum_ppo
@@ -129,6 +132,35 @@ def fake(monkeypatch):
     scenario.interaction.environment = FakeEnvironment()
     scenario.policy_evaluation = RLEvaluationSpec(episodes=2, seed=7, max_steps_per_episode=5)
     return scenario, FakePolicy()
+
+
+def test_snapshot_assessment_preserves_ordinary_and_independent_scene_seeding(fake, monkeypatch):
+    scenario, _ = fake
+    scenario.training = TrainingSpec()
+    scenario.data.input_shapes = {"observation": [4]}
+    monkeypatch.setattr(
+        FakeEnvironment,
+        "describe_scene_tasks",
+        lambda _: SceneTaskContract(choices=("left", "right"), observation="observation", offset=0),
+    )
+    session = NexuSession(scenario)
+    start = session.describe().start
+    request = scenario.policy_evaluation
+    ordinary = session.evaluate_snapshot(snapshot=start, request=request, seed=41)
+    assert FakeEnvironment.instances[-1].resets == [41, 42]
+
+    identity = session.policy_evaluation_identity(request=request, scene_task="left")
+    assert identity != session.policy_evaluation_identity(request=request, scene_task="right")
+    with pytest.raises(ValueError, match="identity differs"):
+        session.evaluate_snapshot(
+            start, evaluation=session, scene_task="right", expected_evaluation_sha256=identity
+        )
+    assert len(FakeEnvironment.instances) == 1
+    independent = session.evaluate_snapshot(
+        start, evaluation=session, expected_evaluation_sha256=session.policy_evaluation_identity()
+    )
+    assert FakeEnvironment.instances[-1].resets == [7, 8]
+    assert independent.metrics == ordinary.metrics
 
 
 @pytest.mark.parametrize("different_runtime_asset", [False, True])

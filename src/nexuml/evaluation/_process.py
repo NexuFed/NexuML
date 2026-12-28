@@ -19,7 +19,11 @@ from nexuml.core.export import (
     export_package,
     load_inference_package,
 )
-from nexuml.evaluation.policy import evaluate_policy, resolve_policy_evaluation
+from nexuml.evaluation.policy import (
+    _snapshot_policy_evaluation,
+    evaluate_policy,
+    resolve_policy_evaluation,
+)
 
 
 def _digest(path: Path) -> str:
@@ -36,6 +40,8 @@ def evaluate_snapshot(
     receipt_sink=None,
     spectator_port: int | None = None,
     scene_task: str | None = None,
+    expected_evaluation_sha256: str | None = None,
+    evaluation_source_sha256: str | None = None,
 ) -> dict:
     """Evaluate a verified actor using prepared inputs.
 
@@ -53,8 +59,18 @@ def evaluate_snapshot(
         raise ValueError("Snapshot worker requires a complete inference-only policy")
     actor = _restore_packaged_policy(model, metadata)
     scenario = ResolvedConfig.load(root / "evaluation.yaml").to_scenario()
-    assert scenario.interaction is not None
-    definition = scenario.interaction.evaluation_environment or scenario.interaction.environment
+    verified_identity = None
+    if expected_evaluation_sha256 is not None:
+        scenario, definition, verified_identity = _snapshot_policy_evaluation(
+            scenario, None, scene_task, evaluation_source_sha256
+        )
+        if verified_identity != expected_evaluation_sha256:
+            raise ValueError(
+                "Worker policy evaluation identity differs from the approved selection"
+            )
+    else:
+        assert scenario.interaction is not None
+        definition = scenario.interaction.evaluation_environment or scenario.interaction.environment
     frame, version = metadata["training_frames"], metadata["training_batches"]
     reports: list[dict] = []
     with definition.job_scope():
@@ -65,7 +81,7 @@ def evaluate_snapshot(
             spectator_port=spectator_port,
             scene_task=scene_task,
             media_sink=media_sink,
-            episode_report_sink=reports.append,
+            episode_report_sink=None if verified_identity is not None else reports.append,
             provenance={
                 "source_policy_files_sha256": metadata["policy_files_sha256"],
                 "source_training_frames": frame,
@@ -73,7 +89,6 @@ def evaluate_snapshot(
                 "source_package_sha256": digest,
             },
         )
-        (report,) = reports
         receipt = {
             "snapshot_sha256": digest,
             "source_training_frames": frame,
@@ -81,8 +96,11 @@ def evaluate_snapshot(
             "evaluator_pid": os.getpid(),
             "evaluator_device": device,
             "metrics": metrics,
-            "episode_report": report,
         }
+        if verified_identity is None:
+            (receipt["episode_report"],) = reports
+        else:
+            receipt["evaluation_sha256"] = verified_identity
         if receipt_sink is not None:
             receipt_sink(receipt)
         return receipt
@@ -94,6 +112,8 @@ def _worker(
     device: str,
     spectator_port: int | None = None,
     scene_task: str | None = None,
+    expected_evaluation_sha256: str | None = None,
+    evaluation_source_sha256: str | None = None,
 ) -> None:
     def cancel(signum, _frame):
         raise SystemExit(128 + signum)
@@ -118,6 +138,8 @@ def _worker(
         receipt_sink=write_receipt,
         spectator_port=spectator_port,
         scene_task=scene_task,
+        expected_evaluation_sha256=expected_evaluation_sha256,
+        evaluation_source_sha256=evaluation_source_sha256,
     )
 
 
@@ -164,7 +186,16 @@ def _terminate(worker: subprocess.Popen) -> None:
 
 
 @contextmanager
-def _snapshot_process(root, digest, device, spectator_port=None, scene_task=None):
+def _snapshot_process(
+    root,
+    digest,
+    device,
+    spectator_port=None,
+    scene_task=None,
+    *,
+    expected_evaluation_sha256=None,
+    evaluation_source_sha256=None,
+):
     with (root / "worker.log").open("w+b") as log:
         worker = subprocess.Popen(
             [
@@ -176,6 +207,11 @@ def _snapshot_process(root, digest, device, spectator_port=None, scene_task=None
                 device,
                 "" if spectator_port is None else str(spectator_port),
                 "" if scene_task is None else scene_task,
+                *(
+                    [expected_evaluation_sha256, evaluation_source_sha256 or ""]
+                    if expected_evaluation_sha256 is not None
+                    else []
+                ),
             ],
             env={**os.environ, "CUDA_VISIBLE_DEVICES": ""} if device == "cpu" else None,
             stdout=log,
@@ -187,9 +223,11 @@ def _snapshot_process(root, digest, device, spectator_port=None, scene_task=None
             _terminate(worker)
 
 
-def _read_result(root, worker, log, device):
+def _read_result(root, worker, log, device, *, metrics_only=False):
     result_path = root / "result.json"
     if worker.returncode != 0 or not result_path.is_file():
+        if metrics_only:
+            raise RuntimeError(f"Snapshot evaluation exited {worker.returncode} without a result")
         log.seek(max(0, log.seek(0, os.SEEK_END) - 3000))
         output = log.read().decode(errors="replace")
         raise RuntimeError(
@@ -232,7 +270,10 @@ class ProcessEvaluation:
         device: str = "cpu",
         spectator_port: int | None = None,
         scene_task: str | None = None,
+        expected_evaluation_sha256: str | None = None,
+        evaluation_source_sha256: str | None = None,
     ):
+        self.expected_evaluation_sha256 = expected_evaluation_sha256
         self.timeout_s = timeout_s
         self.device = device
         _, spec, _ = resolve_policy_evaluation(scenario)
@@ -243,7 +284,15 @@ class ProcessEvaluation:
                 self.root, policy, scenario, owner
             )
             self.worker, self.log = stack.enter_context(
-                _snapshot_process(self.root, self.sha256, device, spectator_port, scene_task)
+                _snapshot_process(
+                    self.root,
+                    self.sha256,
+                    device,
+                    spectator_port,
+                    scene_task,
+                    expected_evaluation_sha256=expected_evaluation_sha256,
+                    evaluation_source_sha256=evaluation_source_sha256,
+                )
             )
             self.deadline = monotonic() + timeout_s
             self.resources = stack.pop_all()
@@ -264,20 +313,34 @@ class ProcessEvaluation:
                 self.worker.wait(
                     timeout=remaining if check_cancelled is None else min(remaining, 0.25)
                 )
-                break
             except subprocess.TimeoutExpired as error:
-                if monotonic() >= self.deadline:
-                    raise RuntimeError(
-                        f"{self.device.upper()} snapshot evaluation exceeded {self.timeout_s:g} s"
-                    ) from error
+                if monotonic() < self.deadline:
+                    continue
+                message = f"{self.device.upper()} snapshot evaluation exceeded {self.timeout_s:g} s"
+                if self.expected_evaluation_sha256 is None:
+                    raise RuntimeError(message) from error
+            else:
+                break
+            # TimeoutExpired includes the private worker command. Do not retain it as context.
+            raise RuntimeError(message)
         if check_cancelled is not None:
             check_cancelled()
-        result = _read_result(self.root, self.worker, self.log, self.device)
+        result = _read_result(
+            self.root,
+            self.worker,
+            self.log,
+            self.device,
+            metrics_only=self.expected_evaluation_sha256 is not None,
+        )
         if _digest(self.artifact) != self.sha256:
             raise RuntimeError("CPU snapshot was modified during evaluation")
         validate_receipt(result, self.sha256, self.frame, self.version)
         if result["evaluator_device"] != self.device:
             raise RuntimeError("Snapshot evaluation returned unrelated device provenance")
+        if self.expected_evaluation_sha256 is not None and (
+            result.get("evaluation_sha256") != self.expected_evaluation_sha256
+        ):
+            raise RuntimeError("Snapshot evaluation returned unrelated evaluator provenance")
         return result
 
     def publish_media(self, loggers, report: dict) -> None:
@@ -313,4 +376,6 @@ if __name__ == "__main__":
         sys.argv[3],
         int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
         sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else None,
+        sys.argv[6] if len(sys.argv) > 6 else None,
+        (sys.argv[7] or None) if len(sys.argv) > 7 else None,
     )

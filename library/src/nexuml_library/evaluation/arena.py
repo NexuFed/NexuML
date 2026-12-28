@@ -322,6 +322,26 @@ class ArenaBenchmarkEnvironment(BenchmarkEnvironmentDefinition):
     def describe(self) -> InteractionContract:
         return self.contract
 
+    def evaluation_metric_keys(self) -> frozenset[str]:
+        """Return the scalar metrics emitted by every completed Arena suite."""
+        return frozenset(
+            {
+                "eval/rl/episodes",
+                "eval/rl/task_successes",
+                "eval/rl/task_success_rate",
+                "eval/rl/success_wilson95_low",
+                "eval/rl/success_wilson95_high",
+                "eval/rl/length_mean",
+                "eval/rl/rollout_seconds",
+                "eval/rl/steps_per_second",
+                "eval/rl/action_p50_ms",
+                "eval/rl/action_p95_ms",
+                "eval/rl/action_p99_ms",
+                "eval/rl/peak_torch_cuda_bytes",
+                "eval/rl/wall_seconds",
+            }
+        )
+
     @contextmanager
     def job_scope(self):
         """Keep the native app alive through ordinary CLI tracking finalization.

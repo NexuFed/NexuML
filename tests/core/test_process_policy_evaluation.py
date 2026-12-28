@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic
+from traceback import format_exception
 from types import SimpleNamespace
 
 import lightning as L
@@ -329,32 +330,58 @@ def test_async_evaluator_reaped_on_cancel_or_worker_failure(
     assert not list(tmp_path.rglob("evaluation-frame-*.json"))
 
 
-def test_timeout_reaps_owned_worker_and_removes_temporary_snapshot(tmp_path, monkeypatch):
+@pytest.mark.parametrize("metrics_only", [False, True])
+def test_timeout_reaps_owned_worker_and_removes_temporary_snapshot(
+    tmp_path, monkeypatch, metrics_only
+):
     pytest.importorskip("gymnasium")
     scenario = pendulum_ppo()
     policy = CompiledPolicy.from_pipeline(compile(scenario))
     owner = SimpleNamespace(policy=policy, frames=torch.tensor(0), batches=torch.tensor(0))
+    private_root = tmp_path / "private-snapshot-command-sentinel"
+    private_root.mkdir()
     monkeypatch.setattr(
-        _process, "TemporaryDirectory", lambda **kwargs: TemporaryDirectory(dir=tmp_path, **kwargs)
+        _process,
+        "TemporaryDirectory",
+        lambda **kwargs: TemporaryDirectory(dir=private_root, **kwargs),
     )
     launch = _process.subprocess.Popen
     workers = []
 
-    def record_worker(*args, **kwargs):
-        worker = launch(*args, **kwargs)
-        workers.append(worker)
+    def record_worker(command, *args, **kwargs):
+        worker = launch(command, *args, **kwargs)
+        if command[1:3] == ["-m", _process.__name__]:
+            workers.append(worker)
         return worker
 
     monkeypatch.setattr(_process.subprocess, "Popen", record_worker)
-    pending = _process.ProcessEvaluation(policy, scenario, owner=owner, timeout_s=0.001)
+    pending = _process.ProcessEvaluation(
+        policy,
+        scenario,
+        owner=owner,
+        timeout_s=0.001,
+        expected_evaluation_sha256="1" * 64 if metrics_only else None,
+    )
+    started = monotonic()
     try:
-        with pytest.raises(RuntimeError, match="CPU snapshot evaluation exceeded"):
+        with pytest.raises(RuntimeError, match="CPU snapshot evaluation exceeded") as error:
             pending.result(wait=True)
+        assert not (pending.root / "result.json").exists()
     finally:
         pending.close()
     (worker,) = workers
+    formatted = "".join(format_exception(error.value))
+    assert str(private_root) in str(worker.args)
+    if metrics_only:
+        assert str(private_root) not in formatted
+        assert "subprocess.TimeoutExpired" not in formatted
+        assert error.value.__cause__ is error.value.__context__ is None
+    else:
+        assert str(private_root) in formatted
+        assert isinstance(error.value.__cause__, subprocess.TimeoutExpired)
+    assert monotonic() - started < 12
     assert worker.returncode is not None
-    assert not list(tmp_path.iterdir())
+    assert not list(private_root.iterdir())
 
 
 def test_process_evaluation_requires_explicit_device():

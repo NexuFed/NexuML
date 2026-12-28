@@ -1066,17 +1066,37 @@ class NexuSession:
             plan,
         )
 
+    def policy_evaluation_identity(
+        self, *, request: PolicyEvaluationSpec | None = None, scene_task: str | None = None
+    ) -> str:
+        """Fingerprint the selected policy evaluation without preparing a simulator.
+
+        Returns:
+            The SHA-256 digest of the bound evaluation inputs.
+        """
+        from nexuml.evaluation.policy import _snapshot_policy_evaluation
+
+        _, _, digest = _snapshot_policy_evaluation(
+            self.scenario, request, scene_task, self._source_sha256
+        )
+        return digest
+
     def evaluate_snapshot(
         self,
         snapshot: NumericalStart,
-        request: SampleAssignment | EpisodeAssignment | PolicyEvaluationSpec,
+        request: SampleAssignment | EpisodeAssignment | PolicyEvaluationSpec | None = None,
         *,
-        seed: int,
+        evaluation: NexuSession | ScenarioSpec | None = None,
+        seed: int | None = None,
         device: str = "cpu",
         batch_size: int | None = None,
         scene_task: str | None = None,
+        expected_evaluation_sha256: str | None = None,
     ) -> SnapshotEvaluation:
         """Evaluate separately from training on an approved immutable snapshot.
+
+        An independent policy evaluator must already be authorized by the caller.
+        Its declared sampling applies, and the optional digest pins its selection.
 
         Returns:
             Finite scoped metrics and numerical provenance.
@@ -1084,7 +1104,15 @@ class NexuSession:
         from nexuml.training.local_fit import _evaluate_snapshot
 
         return _evaluate_snapshot(
-            self.scenario, snapshot, request, seed, device, batch_size, scene_task
+            self.scenario,
+            snapshot,
+            request,
+            seed,
+            device,
+            batch_size,
+            scene_task,
+            evaluation=evaluation,
+            expected_evaluation_sha256=expected_evaluation_sha256,
         )
 
     def export_snapshot(

@@ -90,8 +90,35 @@ def test_file_and_name_share_binding_and_exact_initial_state(tmp_path, monkeypat
     assert description.start.manifest == named.describe().start.manifest
     assert description.start.manifest["base"].keys() == {"tensor_sha256"}
     assert description.assignment_kind == "sample"
+    assert description.operations == ("describe", "fit", "evaluate", "export")
+    assert description.budget_units == ("steps", "epochs")
     assert description.defaults["seed"] == 12
     assert description.state_groups["model"] == tuple(description.start.tensors)
+
+    start = description.start
+    parameter = next(
+        name
+        for name, entry in start.manifest["manifest"]["tensors"].items()
+        if entry["role"] == "trainable_parameter"
+    )
+    tensors = {name: tensor.clone() for name, tensor in start.tensors.items()}
+    tensors[parameter].add_(1)
+    expected = start.with_tensors(tensors)
+    explicit = file.describe(tensors=tensors)
+    assert (
+        explicit.start.manifest["base"]["tensor_sha256"] != start.manifest["base"]["tensor_sha256"]
+    )
+    assert explicit.start.manifest["manifest"] == start.manifest["manifest"]
+    assert explicit.state_groups == description.state_groups
+    tensors[parameter].add_(1)
+    assert torch.equal(explicit.start.tensors[parameter], expected.tensors[parameter])
+    assert explicit.start.manifest == expected.manifest
+
+    with pytest.raises(ValueError, match="shape, dtype, layout or finiteness differs"):
+        file.describe(tensors={**tensors, parameter: tensors[parameter].unsqueeze(0)})
+    del tensors[parameter]
+    with pytest.raises(ValueError, match="exactly the approved named tensors"):
+        file.describe(tensors=tensors)
     assert not RowDataset.reads
     relocated = tmp_path / "copy"
     relocated.mkdir()
@@ -198,8 +225,8 @@ def test_sample_fit_reference_history_and_evaluation_are_independent(tmp_path, d
     before = session.fit_once(assignment, **resumed)
     scope = session.sample_metadata("val").scope
     evaluation = session.evaluate_snapshot(
-        snapshot,
-        SampleAssignment(scope, SampleView(scope.source_revision, "val", (2, 0, 1))),
+        snapshot=snapshot,
+        request=SampleAssignment(scope, SampleView(scope.source_revision, "val", (2, 0, 1))),
         seed=3,
         device=device,
     )

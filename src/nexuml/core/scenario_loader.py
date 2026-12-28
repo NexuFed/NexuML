@@ -232,8 +232,8 @@ def _implementation_identity(
     return digest.hexdigest()
 
 
-def scenario_factory_identity(factory: Callable[..., ScenarioSpec]) -> str | None:
-    """Fingerprint a named factory and its local implementation dependencies.
+def scenario_factory_identity(factory: Callable[..., object]) -> str | None:
+    """Fingerprint an importable factory and its local implementation dependencies.
 
     Returns:
         The implementation digest, or None without a Python source module.

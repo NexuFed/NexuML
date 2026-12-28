@@ -1,7 +1,11 @@
 """Hermetic Arena policy protocol checks with a synthetic physical contract."""
 
 import json
+import random
+import subprocess
 import sys
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -21,14 +25,19 @@ from nexuml.core.types import (
     PipelineSpec,
     PolicyEvaluationSpec,
     PolicySpec,
+    ProcessEvaluationSpec,
     SensorProcessingContract,
     TensorFieldContract,
 )
 from nexuml.evaluation.policy import evaluate_policy
+from nexuml.evaluation import _process
+from nexuml.training import NexuSession
+from nexuml.training.local_fit import _state_hash
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.evaluation import arena
 from nexuml_library.evaluation.arena import ArenaPolicy, run_arena_condition
 from nexuml_library.layers.processing.sensor_history import SensorHistoryProcessor
+from nexuml_library.scenarios.reinforcement.gymnasium import cartpole_ppo
 from physical_fixture import physical_ppo
 
 
@@ -88,6 +97,211 @@ def test_arena_watch_rejects_conflicting_outputs_before_native_launch(sample):
         evaluate_policy(policy, scenario, spectator_port=8081)
 
 
+def assessment(*, suite: str = "development"):
+    scenario = physical_ppo()
+    play = scenario.interaction.environment
+    scenario.interaction.evaluation_environment = arena.ArenaBenchmarkEnvironment(
+        suite=suite,
+        revision="1",
+        contract=play.describe(),
+        bindings=play.bindings,
+        factory=FactorySpec.from_factory(cartpole_ppo),
+        conditions={"right": 41, "left": 35},
+    )
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=2)
+    return scenario
+
+
+def test_snapshot_identity_binds_source_selection_and_order(tmp_path):
+    source = "from test_arena_policy import assessment as scenario\n"
+    first, second = tmp_path / "first", tmp_path / "second"
+    for root in (first, second):
+        root.mkdir()
+        (root / "evaluation.py").write_text(source)
+
+    def bind(root, suite):
+        return NexuSession.from_file(
+            "evaluation.py", project_root=root, parameters={"suite": suite}
+        )
+
+    evaluator = bind(first, "development")
+    digest = evaluator.policy_evaluation_identity()
+    assert bind(second, "development").policy_evaluation_identity() == digest
+    assert bind(first, "validation").policy_evaluation_identity() != digest
+    (second / "evaluation.py").write_text(source + "# New source revision.\n")
+    assert bind(second, "development").policy_evaluation_identity() != digest
+    conditions = evaluator.scenario.interaction.evaluation_environment.conditions
+    conditions.clear()
+    conditions.update({"left": 35, "right": 41})
+    assert evaluator.policy_evaluation_identity() != digest
+
+
+@pytest.mark.parametrize(
+    "problem, expected",
+    [
+        ("identity", "identity differs"),
+        ("play", "physical system identity"),
+        ("scoring", "physical system identity"),
+        ("snapshot", "approved base"),
+        ("seed", "declared sampling and seeds"),
+        ("task", "owns its evaluation budget, seeds and tasks"),
+        ("budget", "owns its evaluation budget, seeds and tasks"),
+    ],
+)
+def test_independent_snapshot_rejects_unapproved_inputs_before_preparing(
+    monkeypatch, problem, expected
+):
+    def forbidden(*args, **kwargs):
+        pytest.fail("The invalid snapshot reached evaluation preparation")
+
+    monkeypatch.setattr(_process, "prepare_snapshot", forbidden)
+    monkeypatch.setattr(arena.ArenaBenchmarkEnvironment, "job_scope", forbidden)
+    learner = NexuSession(physical_ppo())
+    start = learner.describe().start
+    evaluator = assessment()
+    if problem in ("play", "scoring"):
+        field = "environment" if problem == "play" else "evaluation_environment"
+        definition = getattr(evaluator.interaction, field)
+        contract = definition.describe()
+        physical = contract.physical.model_copy(update={"calibration_id": "other calibration"})
+        invalid = contract.model_copy(update={"physical": physical})
+        setattr(evaluator.interaction, field, definition.model_copy(update={"contract": invalid}))
+    if problem == "snapshot":
+        name, tensor = next(iter(start.tensors.items()))
+        start = replace(start, tensors={**start.tensors, name: tensor + 1})
+    identity = NexuSession(evaluator).policy_evaluation_identity()
+    options = {
+        "identity": {"expected_evaluation_sha256": "0" * 64},
+        "seed": {"seed": 42},
+        "task": {"scene_task": "left"},
+        "budget": {"request": PolicyEvaluationSpec(episodes=4)},
+    }.get(problem, {"expected_evaluation_sha256": identity})
+    with pytest.raises(ValueError, match=expected):
+        learner.evaluate_snapshot(start, evaluation=evaluator, **options)
+
+
+@pytest.mark.parametrize("changed", [None, "conditions", "factory", "receipt", "timeout"])
+def test_independent_snapshot_worker_verifies_the_actor_and_frozen_suite(
+    monkeypatch, tmp_path, changed
+):
+    learner = NexuSession(physical_ppo())
+    original = learner.describe().start
+    name, tensor = next(iter(original.tensors.items()))
+    start = original.with_tensors({**original.tensors, name: tensor + 1})
+    accepted_digest = start.manifest["base"]["tensor_sha256"]
+    file = tmp_path / "evaluation.py"
+    file.write_text("from test_arena_policy import assessment as scenario\n")
+    evaluator = NexuSession.from_file(file.name, project_root=tmp_path)
+    if changed == "timeout":
+        evaluator.scenario.policy_evaluation.process = ProcessEvaluationSpec(timeout_s=0.01)
+    evaluator.scenario.run_dir = str(tmp_path / "private-owner-root")
+    expected = evaluator.policy_evaluation_identity()
+    launch = subprocess.Popen
+    reached = tmp_path / "job-entered"
+    worker_logs = []
+    workers = []
+
+    def verify_child(args, *pos, **kwargs):
+        assert args[1:3] == ["-m", _process.__name__]
+        assert args[-2:] == [expected, evaluator._source_sha256]
+        if changed == "conditions":
+            path = Path(args[3]) / "evaluation.yaml"
+            altered = ResolvedConfig.load(path)
+            altered.interaction.evaluation_environment.conditions["right"] = 42
+            altered.save(path)
+        script = f"""
+import runpy
+import sys
+from pathlib import Path
+from nexuml.training.local_fit import _state_hash
+from nexuml_library.evaluation.arena import ArenaBenchmarkEnvironment
+
+if {changed == "factory"!r}:
+    from nexuml_library.scenarios.reinforcement import gymnasium
+    original = Path(gymnasium.__file__)
+    alternate = Path({str(tmp_path)!r}) / "alternate_factory.py"
+    alternate.write_bytes(original.read_bytes() + b'\\n# Different installed source.\\n')
+    gymnasium.__file__ = str(alternate)
+
+job_scope = ArenaBenchmarkEnvironment.job_scope
+
+def observe_job_scope(self):
+    Path({str(reached)!r}).touch()
+    return job_scope(self)
+
+def benchmark(self, actor, spec, **options):
+    assert _state_hash(actor.state_dict()) == {accepted_digest!r}
+    assert list(self.conditions.items()) == [('right', 41), ('left', 35)]
+    assert spec.episodes == 2 and spec.seed is None
+    assert not options
+    return {{'eval/rl/episodes': float(len(self.conditions))}}, {{'private': {str(tmp_path)!r}}}
+
+ArenaBenchmarkEnvironment.run_benchmark = benchmark
+ArenaBenchmarkEnvironment.job_scope = observe_job_scope
+runpy.run_module(sys.argv.pop(1), run_name='__main__')
+"""
+        worker = launch([args[0], "-B", "-c", script, *args[2:]], *pos, **kwargs)
+        workers.append(worker)
+        return worker
+
+    read_result = _process._read_result
+    receipts = []
+
+    def observe(*args, **kwargs):
+        try:
+            receipt = read_result(*args, **kwargs)
+        except RuntimeError:
+            log = args[2]
+            log.seek(0)
+            worker_logs.append(log.read().decode())
+            raise
+        receipts.append(receipt)
+        if changed == "receipt":
+            return {**receipt, "evaluation_sha256": "0" * 64}
+        return receipt
+
+    def no_training(*args, **kwargs):
+        pytest.fail("Independent evaluation entered training")
+
+    monkeypatch.setattr(subprocess, "Popen", verify_child)
+    monkeypatch.setattr(_process, "_read_result", observe)
+    monkeypatch.setattr(NexuSession, "build_runtime", no_training)
+    random_state, torch_state = random.getstate(), torch.random.get_rng_state()
+    options = dict(evaluation=evaluator, expected_evaluation_sha256=expected)
+    if changed in ("conditions", "factory"):
+        with pytest.raises(RuntimeError, match="without a result") as error:
+            learner.evaluate_snapshot(start, **options)
+        assert str(tmp_path) not in str(error.value)
+        assert "Worker policy evaluation identity differs" in worker_logs[0]
+        assert not receipts and not reached.exists()
+    elif changed == "timeout":
+        with pytest.raises(RuntimeError, match="exceeded 0.01 s") as error:
+            learner.evaluate_snapshot(start, **options)
+        assert str(tmp_path) not in str(error.value)
+        assert not receipts and not reached.exists()
+    else:
+        if changed == "receipt":
+            with pytest.raises(RuntimeError, match="unrelated evaluator provenance"):
+                learner.evaluate_snapshot(start, **options)
+        else:
+            measured = learner.evaluate_snapshot(start, **options)
+            assert measured.metrics == {"eval/rl/episodes": 2.0}
+            assert measured.provenance == {
+                "base": {"tensor_sha256": accepted_digest},
+                "evaluation_sha256": expected,
+            }
+        (receipt,) = receipts
+        assert receipt["evaluation_sha256"] == expected
+        assert "episode_report" not in receipt and str(tmp_path) not in json.dumps(receipt)
+    assert len(workers) == 1 and workers[0].poll() is not None
+    assert _state_hash(start.tensors) == accepted_digest
+    assert learner.describe().start.manifest == original.manifest
+    assert learner.scenario.policy_evaluation.episodes == 0
+    assert random.getstate() == random_state and torch.equal(
+        torch.random.get_rng_state(), torch_state
+    )
+
+
 @pytest.mark.parametrize(
     "override",
     [
@@ -140,6 +354,9 @@ def test_arena_suite_timing_and_uncertainty():
     assert metrics["eval/rl/action_p99_ms"] == 99
     assert metrics["eval/rl/success_wilson95_low"] == pytest.approx(0.7864, abs=1e-4)
     assert metrics["eval/rl/success_wilson95_high"] == pytest.approx(0.9565, abs=1e-4)
+    declared = assessment().interaction.evaluation_environment.evaluation_metric_keys()
+    assert declared == metrics.keys() | {"eval/rl/peak_torch_cuda_bytes", "eval/rl/wall_seconds"}
+    assert {"eval/rl/return_mean", "eval/rl/truncated"}.isdisjoint(declared)
     assert arena._suite_metrics(rows[-3:], [1], 1)["eval/rl/success_wilson95_low"] == 0
     assert arena._suite_metrics(rows[:3], [1], 1)["eval/rl/success_wilson95_high"] == 1
 

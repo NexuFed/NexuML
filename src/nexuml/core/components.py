@@ -347,6 +347,10 @@ class EnvironmentDefinition(ComponentDefinition):
 class BenchmarkEnvironmentDefinition(EnvironmentDefinition):
     """Evaluation-only environment whose upstream suite owns rollouts and scoring."""
 
+    def evaluation_metric_keys(self) -> frozenset[str] | None:
+        """Return the suite's metric keys when the provider declares them."""
+        return None
+
     def build(self, context: EnvironmentBuildContext) -> "EnvironmentRuntime":
         """Reject ordinary training and scalar replay for an upstream suite.
 

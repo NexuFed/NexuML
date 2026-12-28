@@ -30,7 +30,7 @@ from tensordict import TensorDict
 from torch.utils.data import Subset
 
 from nexuml.core.compiler import compile
-from nexuml.core.components import EnvironmentDefinition
+from nexuml.core.components import BenchmarkEnvironmentDefinition, EnvironmentDefinition
 from nexuml.core.factory import normalize_json_value
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_component, lower_model
@@ -39,6 +39,7 @@ from nexuml.core.types import (
     EpisodeSamplingSpec,
     EpisodeView,
     PolicyEvaluationSpec,
+    ProcessEvaluationSpec,
     RLEvaluationSchedule,
     ReinforcementLearningSpec,
     ScenarioSpec,
@@ -85,10 +86,14 @@ def _seed_fit_rng(seed: int, device: str) -> None:
             torch.cuda.manual_seed(seed)
 
 
-@contextmanager
 def _fit_rng(device: str, seed: int):
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("seed must be an unsigned 32-bit integer")
+    return _operation_rng(device, seed)
+
+
+@contextmanager
+def _operation_rng(device: str, seed: int | None = None):
     _device_placement(device)
     devices = [] if device == "cpu" else [int(device.split(":")[1])]
     keys = ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
@@ -101,8 +106,9 @@ def _fit_rng(device: str, seed: int):
         sigint = signal.getsignal(signal.SIGINT) if current_thread() is main_thread() else None
         try:
             torch.set_float32_matmul_precision("highest")
-            _seed_fit_rng(seed, device)
-            os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
+            if seed is not None:
+                _seed_fit_rng(seed, device)
+                os.environ.update(PL_GLOBAL_SEED=str(seed), PL_SEED_WORKERS="1")
             yield
         finally:
             if sigint is not None and signal.getsignal(signal.SIGINT) != sigint:
@@ -2785,71 +2791,122 @@ def _inference_model(scenario, model):
     return policy
 
 
-def _evaluate_snapshot(scenario, snapshot, request, seed, device, batch_size, scene_task):
+def _evaluate_snapshot(
+    scenario,
+    snapshot,
+    request,
+    seed,
+    device,
+    batch_size,
+    scene_task,
+    *,
+    evaluation=None,
+    expected_evaluation_sha256=None,
+):
+    from nexuml.evaluation.policy import (
+        _snapshot_policy_evaluation,
+        _validate_evaluation_contract,
+        evaluate_policy,
+        resolve_policy_evaluation,
+    )
+
     if not isinstance(snapshot, NumericalStart) or "global_version" in snapshot.manifest.get(
         "base", {}
     ):
         raise ValueError("A complete approved numerical snapshot is required")
-    if isinstance(request, (SampleAssignment, EpisodeAssignment)):
-        if scene_task is not None or (
-            isinstance(request, SampleAssignment)
-            and (request.transform is not None or request.sampler_seed is not None)
-        ):
-            raise ValueError("Dataset evaluation cannot use training transforms or scene tasks")
-        return _evaluate_dataset(scenario, snapshot, request, seed, device, batch_size)
-    provenance = {"base": snapshot.manifest["base"], "seed": seed}
-    with _fit_rng(device, seed):
-        if isinstance(request, PolicyEvaluationSpec):
-            from nexuml.evaluation.policy import evaluate_policy, resolve_policy_evaluation
-
-            if batch_size is not None or request.video.enabled or request.ray is not None:
-                raise ValueError(
-                    "Snapshot policy assessment requires local evaluation without media"
-                )
-            model = _restore_snapshot(scenario, snapshot, for_inference=True)
-            actor = _inference_model(scenario, model)
-            if not isinstance(actor, CompiledPolicy):
-                raise ValueError("The installed scenario does not declare a deployable policy")
-            evaluation = scenario.model_copy(
-                update={
-                    "policy_evaluation": PolicyEvaluationSpec.model_validate(
-                        {**lower_model(request), "seed": seed}
-                    ),
-                }
-            )
-            definition, _, _ = resolve_policy_evaluation(evaluation)
-            before = _state_hash(actor.state_dict())
-            if request.process is None:
-                with definition.rollout_scope():
-                    metrics = evaluate_policy(actor.to(device), evaluation, scene_task=scene_task)
-            else:
-                from nexuml.evaluation._process import ProcessEvaluation
-
-                if request.process.device != device:
-                    raise ValueError("Snapshot assessment device conflicts with process placement")
-                pending = ProcessEvaluation(
-                    actor,
-                    evaluation,
-                    owner=None,
-                    device=device,
-                    timeout_s=request.process.timeout_s,
-                    scene_task=scene_task,
-                )
-                try:
-                    report = pending.result(wait=True)
-                    assert report is not None
-                    metrics = report["metrics"]
-                finally:
-                    pending.close()
-            if _state_hash(actor.state_dict()) != before:
-                raise ValueError("Snapshot evaluation changed numeric policy state")
-            samples = 0
-        else:
+    provenance = {"base": dict(snapshot.manifest["base"])}
+    digest = source = None
+    independent = evaluation is not None
+    if independent:
+        if seed is not None or batch_size is not None:
+            raise ValueError("Independent policy evaluation uses its declared sampling and seeds")
+        evaluator = evaluation.scenario if isinstance(evaluation, NexuSession) else evaluation
+        if not isinstance(evaluator, ScenarioSpec):
+            raise ValueError("An authorized policy evaluation session or scenario is required")
+        source = evaluation._source_sha256 if isinstance(evaluation, NexuSession) else None
+        selected, definition, digest = _snapshot_policy_evaluation(
+            evaluator, request, scene_task, source
+        )
+        if expected_evaluation_sha256 is not None and expected_evaluation_sha256 != digest:
+            raise ValueError("Policy evaluation identity differs from the approved selection")
+        provenance["evaluation_sha256"] = digest
+        rng = _operation_rng(device)
+    else:
+        if expected_evaluation_sha256 is not None:
+            raise ValueError("An evaluation identity requires an independent policy evaluator")
+        if isinstance(request, (SampleAssignment, EpisodeAssignment)):
+            if scene_task is not None or (
+                isinstance(request, SampleAssignment)
+                and (request.transform is not None or request.sampler_seed is not None)
+            ):
+                raise ValueError("Dataset evaluation cannot use training transforms or scene tasks")
+            return _evaluate_dataset(scenario, snapshot, request, seed, device, batch_size)
+        if not isinstance(request, PolicyEvaluationSpec):
             raise ValueError("Snapshot evaluation requires a sample, episode or policy request")
+        if batch_size is not None or request.video.enabled or request.ray is not None:
+            raise ValueError("Snapshot policy assessment requires local evaluation without media")
+        selected = scenario.model_copy(
+            update={
+                "policy_evaluation": PolicyEvaluationSpec.model_validate(
+                    {**lower_model(request), "seed": seed}
+                )
+            }
+        )
+        definition, _, _ = resolve_policy_evaluation(selected)
+        provenance["seed"] = seed
+        rng = _fit_rng(device, seed)
+
+    with rng:
+        model = _restore_snapshot(scenario, snapshot, for_inference=True)
+        actor = _inference_model(scenario, model)
+        if not isinstance(actor, CompiledPolicy):
+            raise ValueError("The installed scenario does not declare a deployable policy")
+        spec = selected.policy_evaluation
+        assert spec is not None and selected.interaction is not None
+        process = spec.process
+        if independent:
+            _validate_evaluation_contract(
+                actor.contract, selected.interaction.environment.describe()
+            )
+            _validate_evaluation_contract(actor.contract, definition.describe())
+            if process is None and isinstance(definition, BenchmarkEnvironmentDefinition):
+                # The worker must publish metrics before the native app can exit on close.
+                process = ProcessEvaluationSpec(device=device)
+        before = _state_hash(actor.state_dict())
+        if process is None:
+            with definition.rollout_scope():
+                metrics = evaluate_policy(actor.to(device), selected, scene_task=scene_task)
+        else:
+            from nexuml.evaluation._process import ProcessEvaluation
+
+            if process.device != device:
+                raise ValueError("Snapshot assessment device conflicts with process placement")
+            pending = ProcessEvaluation(
+                actor,
+                selected,
+                owner=None,
+                device=device,
+                timeout_s=process.timeout_s,
+                scene_task=scene_task,
+                expected_evaluation_sha256=digest,
+                evaluation_source_sha256=source,
+            )
+            try:
+                report = pending.result(wait=True)
+                assert report is not None
+                metrics = report["metrics"]
+                if independent:
+                    provenance["evaluation_sha256"] = report["evaluation_sha256"]
+            finally:
+                pending.close()
+        if _state_hash(actor.state_dict()) != before:
+            raise ValueError("Snapshot evaluation changed numeric policy state")
+    if independent and metrics.get("eval/rl/episodes") != spec.episodes:
+        raise ValueError("Independent policy evaluation did not complete its declared episodes")
     scalars = {key: float(value) for key, value in metrics.items()}
     if not all(math.isfinite(value) for value in scalars.values()):
         raise ValueError("Snapshot evaluation produced a nonfinite metric")
-    return SnapshotEvaluation(scalars, samples, provenance)
+    return SnapshotEvaluation(scalars, 0, provenance)
 
 
 def _export_snapshot(

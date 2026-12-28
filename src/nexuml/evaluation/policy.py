@@ -24,6 +24,7 @@ from nexuml.core.config import ResolvedConfig
 from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.serialization import lower_component, lower_model
 from nexuml.core.types import (
+    FactorySpec,
     InteractionContract,
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
@@ -148,6 +149,69 @@ def resolve_policy_evaluation(
         seed = scenario.training.seed
     definition = scenario.interaction.evaluation_environment or scenario.interaction.environment
     return definition, spec, seed
+
+
+def _snapshot_policy_evaluation(
+    scenario: ScenarioSpec,
+    request: PolicyEvaluationSpec | None,
+    scene_task: str | None,
+    source_sha256: str | None,
+) -> tuple[ScenarioSpec, EnvironmentDefinition, str]:
+    from nexuml.core.scenario_loader import scenario_factory_identity
+    from nexuml.execution.definitions import LocalExecution
+
+    if not isinstance(scenario.execution, LocalExecution):
+        raise ValueError("An independent policy evaluator requires local execution")
+    if request is not None and not isinstance(request, PolicyEvaluationSpec):
+        raise ValueError("An independent policy evaluator requires a policy evaluation request")
+    selected = scenario.model_copy(deep=True)
+    if request is not None:
+        selected.policy_evaluation = request
+    definition, spec, seed = resolve_policy_evaluation(selected)
+    if not spec.episodes or spec.video.enabled or spec.ray is not None:
+        raise ValueError(
+            "Independent policy evaluation requires a positive local budget without media"
+        )
+    scene = definition.describe_scene_tasks()
+    benchmark_source = None
+    environment_source = scenario_factory_identity(type(definition))
+    if isinstance(definition, BenchmarkEnvironmentDefinition):
+        if spec != scenario.policy_evaluation or spec.seed is not None or scene_task is not None:
+            raise ValueError("An upstream benchmark owns its evaluation budget, seeds and tasks")
+        factory = getattr(definition, "factory", None)
+        if isinstance(factory, FactorySpec):
+            benchmark_source = scenario_factory_identity(factory.resolve())
+            if benchmark_source is None:
+                raise ValueError("The benchmark factory has no verifiable Python source")
+        if environment_source is None:
+            raise ValueError("The benchmark evaluator has no verifiable Python source")
+        seed = None
+    elif scene_task is not None and (
+        scene is None or scene_task not in scene.choices or seed is None
+    ):
+        raise ValueError("Named scene evaluation requires an installed task and declared seed")
+    selected.policy_evaluation = spec
+    assert selected.interaction is not None
+    # Benchmark condition maps are ordered by the provider; keep that order in the digest.
+    identity = {
+        "source_sha256": source_sha256,
+        "environment_source_sha256": environment_source,
+        "benchmark_source_sha256": benchmark_source,
+        "scenario": selected.name,
+        "parameters": selected.scenario_parameters,
+        "play_contract": lower_model(selected.interaction.environment.describe()),
+        "environment": json.dumps(lower_component(definition), allow_nan=False),
+        "contract": lower_model(definition.describe()),
+        "evaluation": lower_model(spec),
+        "requires_reward": isinstance(selected.training, ReinforcementLearningSpec),
+        "seed": seed,
+        "scene": lower_model(scene) if scene is not None else None,
+        "scene_task": scene_task,
+    }
+    digest = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+    return selected, definition, digest
 
 
 def load_offline_policy(
