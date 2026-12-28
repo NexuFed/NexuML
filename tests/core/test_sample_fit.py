@@ -25,11 +25,9 @@ from nexuml.training import (
     NumericalStart,
     SampleAssignment,
     SampleCheckpoint,
-    SampleEvaluation,
     SampleOptimizerHistory,
     SampleScope,
     SampleView,
-    evaluate_view,
     local_fit,
     local_fit_manifest,
 )
@@ -120,7 +118,6 @@ def test_sample_public_types_keep_their_serialized_import_paths(request_args):
     module = importlib.import_module("nexuml.training.local_fit")
     assert module.SampleScope is SampleScope
     assert module.SampleView is SampleView
-    assert module.SampleEvaluation is SampleEvaluation
     for key in ("sample_view", "sample_scope"):
         value = request_args[key]
         assert pickle.loads(pickle.dumps(value)) == value
@@ -195,16 +192,9 @@ def test_training_only_transform_preserves_order_budget_and_retry(
     val_scope = SampleScope("rows-v1", "val")
 
     def evaluate_base():
-        return evaluate_view(
-            scenario,
-            request_args["initial_tensors"],
-            val,
-            sample_scope=val_scope,
-            model_manifest=local_fit_manifest(
-                scenario, request_args["initial_tensors"], sample_scope=val_scope
-            ),
-            seed=19,
-        )
+        session = NexuSession(scenario)
+        start = session.describe(tensors=request_args["initial_tensors"]).start
+        return session.evaluate_snapshot(start, SampleAssignment(val_scope, val), seed=19)
 
     evaluation = evaluate_base()
     plain, plain_batches = fit(args)
@@ -337,89 +327,6 @@ def test_private_transformed_sample_resume_binds_transform_identity(
             _fit_sample(
                 one, FitHistory(), replace(assignment, transform=transform, transform_id=identity)
             )
-
-
-def test_legacy_sample_history_reuses_checkpoint_without_changing_worker_scope(request_args):
-    scenario = request_args["trusted_recipe"]
-    scenario.training.accelerator = "gpu"
-    scenario.training.devices = 2
-    session = NexuSession(scenario)
-    assignment = SampleAssignment(
-        request_args["sample_scope"],
-        request_args["sample_view"],
-        transform=ShiftTargets,
-        transform_id="shift-v1",
-    )
-    start = NumericalStart(request_args["initial_tensors"], request_args["model_manifest"])
-    first = session.fit_once(
-        assignment,
-        start=start,
-        budget=FitBudget(steps=1),
-        seed=request_args["seed"],
-        device="cpu",
-        history=FitHistory.for_legacy_dataset(),
-        use_worker_device=True,
-    )
-    predecessor = first.history
-    assert isinstance(predecessor, SampleCheckpoint)
-    assert (predecessor.steps, predecessor.epochs) == (1, 0)
-    assert predecessor.state["batch_cursor"][1][-1] == 1
-    assert first.metrics["consumed_samples"] == 4
-    settings = {
-        "start": start.with_tensors(first.tensors),
-        "budget": FitBudget(steps=1),
-        "seed": request_args["seed"],
-        "device": "cpu",
-    }
-    history = FitHistory.for_legacy_dataset(previous=predecessor)
-    with pytest.raises(ValueError, match="explicit placement"):
-        session.fit_once(assignment, history=history, **settings)
-    with pytest.raises(ValueError, match="no private trainables"):
-        session.fit_once(
-            assignment,
-            history=FitHistory.for_legacy_dataset(private_trainable_names=("private",)),
-            use_worker_device=True,
-            **settings,
-        )
-    with pytest.raises(ValueError, match="Incompatible private sample checkpoint"):
-        session.fit_once(
-            replace(assignment, transform_id="shift-v2"),
-            history=history,
-            use_worker_device=True,
-            **settings,
-        )
-    result = session.fit_once(assignment, history=history, use_worker_device=True, **settings)
-
-    # This is an uninterrupted typed control, not a reference from the retired wrapper.
-    control = session.fit_once(
-        assignment,
-        start=start,
-        budget=FitBudget(steps=2),
-        seed=request_args["seed"],
-        device="cpu",
-        history=FitHistory.for_legacy_dataset(),
-        use_worker_device=True,
-    )
-    successor = control.history
-    assert isinstance(successor, SampleCheckpoint)
-    assert isinstance(result.history, SampleCheckpoint)
-    assert (
-        (result.history.steps, result.history.epochs)
-        == (successor.steps, successor.epochs)
-        == (
-            2,
-            1,
-        )
-    )
-    assert result.history.state["batch_cursor"][1][-1] == 0
-    assert result.metrics["consumed_samples"] == 1
-    assert control.metrics["consumed_samples"] == 5
-    assert result.provenance["sampler_seed"] is None
-    assert result.history.contract_sha256 == successor.contract_sha256
-    assert result.history.state == successor.state
-    assert (scenario.training.accelerator, scenario.training.devices) == ("gpu", 2)
-    torch.testing.assert_close(result.history.tensors, successor.tensors, rtol=0, atol=0)
-    torch.testing.assert_close(result.tensors, control.tensors, rtol=0, atol=0)
 
 
 def test_optimizer_history_scheduler_matches_uninterrupted(request_args):

@@ -306,28 +306,6 @@ class FitHistory:
     private_trainable_names: tuple[str, ...] = ()
     interactive: InteractiveContinuation | None = None
 
-    @staticmethod
-    def for_legacy_dataset(
-        *,
-        previous: NumericalCheckpoint | None = None,
-        private_trainable_names: tuple[str, ...] = (),
-    ) -> FitHistory:
-        """Preserve the historical checkpoint contract for an approved local dataset fit.
-
-        The caller must authorize the assignment and select the predecessor locally.
-        Sample fits use a typed sample assignment with no private trainables. Episode
-        fits use an empty assignment over a prebound training view and schedule.
-        Worker placement still requires a separately authorized device and opt-in.
-
-        Returns:
-            Fit history that reads and writes the selected legacy dataset format.
-        """
-        return _LegacyDatasetHistory(previous, private_trainable_names)
-
-
-class _LegacyDatasetHistory(FitHistory):
-    """Local opt-in; the checkpoint never selects its own compatibility contract."""
-
 
 @dataclass(frozen=True)
 class NumericalStart:
@@ -1743,16 +1721,11 @@ def _decode_environment_plan(
 
 
 def _validate_operation(
-    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False, history=None
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
 ):
     if type(use_worker_device) is not bool:
         raise ValueError("use_worker_device must be a boolean")
-    legacy_worker = (
-        use_worker_device
-        and type(history) is _LegacyDatasetHistory
-        and type(assignment) in (SampleAssignment, EpisodeAssignment)
-    )
-    if use_worker_device and not (legacy_worker or isinstance(assignment, EnvironmentAssignment)):
+    if use_worker_device and not isinstance(assignment, EnvironmentAssignment):
         raise ValueError("Worker device placement requires an environment assignment")
     kind = _assignment_kind(scenario)
     expected = {
@@ -1763,19 +1736,15 @@ def _validate_operation(
     if not isinstance(assignment, expected) or not isinstance(budget, FitBudget):
         raise ValueError(f"The scenario requires a {kind} assignment and a typed budget")
     training = scenario.training
-    if legacy_worker and kind == "episode":
-        accelerator, devices, strategy, precision = _dataset_placement(device)
-    else:
-        accelerator, devices = _device_placement(device)
-        strategy, precision = training.strategy, training.precision
+    accelerator, devices = _device_placement(device)
     requested_accelerators = {"auto", accelerator}
     if accelerator == "gpu":
         requested_accelerators.add("cuda")
     if (not use_worker_device and training.accelerator not in requested_accelerators) or (
-        not legacy_worker and training.devices not in (1, "auto", devices)
+        training.devices not in (1, "auto", devices)
     ):
         raise ValueError("Selected single learner conflicts with the scenario's explicit placement")
-    if strategy != "auto" or precision != "32-true":
+    if training.strategy != "auto" or training.precision != "32-true":
         raise ValueError("Assigned fits require single-device, full precision learning")
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("Seed must be an unsigned 32-bit integer")
@@ -1820,7 +1789,7 @@ def _episode_window_bound(scenario: ScenarioSpec) -> int | None:
 
 
 def _plan_fit(
-    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False, history=None
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
 ) -> FitPlan:
     _validate_operation(
         scenario,
@@ -1830,7 +1799,6 @@ def _plan_fit(
         device,
         overrides,
         use_worker_device=use_worker_device,
-        history=history,
     )
     identity = _assignment_identity(scenario, assignment, budget, seed, device, overrides)
     if isinstance(assignment, EnvironmentAssignment):
@@ -1919,7 +1887,7 @@ def _bind_sample_runtime(session: NexuSession, view: SampleView, scope: SampleSc
     )
 
 
-def _proximal_contribution(start, objective, *, legacy_sample=False):
+def _proximal_contribution(start, objective):
     if objective is None:
         return None, None
     if (
@@ -1937,8 +1905,6 @@ def _proximal_contribution(start, objective, *, legacy_sample=False):
         if row["role"] == "trainable_parameter"
     }
     keys = set(objective.tensors)
-    if keys != set(start.tensors) and legacy_sample:
-        raise ValueError("A legacy sample proximal reference must match the full approved state")
     if not keys or (keys != set(start.tensors) and not keys <= trainable):
         raise ValueError(
             "A proximal reference must select approved trainable tensors or full state"
@@ -1965,46 +1931,8 @@ def _proximal_contribution(start, objective, *, legacy_sample=False):
         penalty = torch.stack(tuple(terms)).sum() if objective.stacked_reduction else sum(terms)
         return (objective.coefficient / 2.0) * penalty
 
-    identity = (
-        f"parameter-proximal-v1:{objective.stacked_reduction}:{float(objective.coefficient).hex()}"
-        if legacy_sample
-        else _hash([sorted(reference), objective.coefficient, objective.stacked_reduction])
-    )
+    identity = _hash([sorted(reference), objective.coefficient, objective.stacked_reduction])
     return contribution, identity
-
-
-def _legacy_sample_contract(scenario, manifest, assignment, learning_rate, objective_id, device):
-    return _hash(
-        {
-            "recipe": lower_model(scenario),
-            "actor": manifest["manifest"],
-            "source_revision": assignment.view.source_revision,
-            "split": assignment.view.split,
-            "source_metadata": assignment.scope.identity_sha256,
-            "device_type": device.split(":")[0],
-            "learning_rate": learning_rate,
-            **({"additional_objective_id": objective_id} if objective_id is not None else {}),
-            **(
-                {"sample_view_transform_id": assignment.transform_id}
-                if assignment.transform_id is not None
-                else {}
-            ),
-        }
-    )
-
-
-def _legacy_episode_contract(scenario, manifest, private_trainables, device):
-    recipe = lower_model(scenario)
-    # Sampling choices belong to the current assignment, not to the predecessor.
-    del recipe["data"]["loader"]["episode_sampling"]
-    return _hash(
-        {
-            "recipe": recipe,
-            "model": manifest["manifest"],
-            "private_trainables": sorted(private_trainables),
-            "device_type": device.split(":")[0],
-        }
-    )
 
 
 def _dataset_history(scenario, start, assignment, history, overrides, objective_id, device):
@@ -2028,25 +1956,6 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
         )
     ):
         raise ValueError("A checkpointed sample view transform requires a compatibility identity")
-    if type(history) is _LegacyDatasetHistory:
-        if sample:
-            return _DatasetContinuation(
-                history.previous,
-                _legacy_sample_contract(
-                    scenario,
-                    start.manifest,
-                    assignment,
-                    overrides.learning_rate,
-                    objective_id,
-                    device,
-                ),
-            )
-        return _DatasetContinuation(
-            history.previous,
-            _legacy_episode_contract(scenario, start.manifest, names, device),
-            profile=_EPISODE_FORMAT,
-            local_parameters=names,
-        )
     recipe = lower_model(scenario)
     identity = {
         "recipe": recipe,
@@ -2093,35 +2002,6 @@ def _fit_once(
         not isinstance(history, FitHistory)
         or (history.previous is not None and not isinstance(history.previous, NumericalCheckpoint))
     )
-    legacy_dataset = type(history) is _LegacyDatasetHistory
-    if legacy_dataset:
-        if invalid_history or history.interactive is not None:
-            raise ValueError("Fit history requires a verified numerical predecessor")
-        if start.state_scope not in (None, "pipeline"):
-            raise ValueError("Legacy dataset history requires the pipeline state scope")
-        if type(assignment) is SampleAssignment:
-            if history.private_trainable_names != ():
-                raise ValueError("Legacy sample history requires no private trainables")
-        elif type(assignment) is EpisodeAssignment:
-            view = getattr(_episode_source(scenario), "episode_view", None)
-            if (
-                assignment.view is not None
-                or assignment.sampling is not None
-                or not isinstance(view, EpisodeView)
-                or view.split != "train"
-                or scenario.data.loader.episode_sampling is None
-                or overrides not in (None, FitOverrides())
-                or objective is not None
-                or not isinstance(budget, FitBudget)
-                or budget.exact_steps
-            ):
-                raise ValueError(
-                    "Legacy episode history requires the admitted prebound "
-                    "training view and schedule"
-                )
-            EpisodeView.model_validate(view.model_dump())
-        else:
-            raise ValueError("Legacy dataset history requires a typed sample or episode assignment")
     _validate_operation(
         scenario,
         assignment,
@@ -2130,7 +2010,6 @@ def _fit_once(
         device,
         overrides,
         use_worker_device=use_worker_device,
-        history=history,
     )
     if plan is None:
         plan = _plan_fit(
@@ -2141,7 +2020,6 @@ def _fit_once(
             device,
             overrides,
             use_worker_device=use_worker_device,
-            history=history,
         )
     else:
         identity = (
@@ -2182,9 +2060,7 @@ def _fit_once(
                 planned_environment=plan._environment,
             )
     else:
-        contribution, objective_id = _proximal_contribution(
-            start, objective, legacy_sample=legacy_dataset and type(assignment) is SampleAssignment
-        )
+        contribution, objective_id = _proximal_contribution(start, objective)
         if isinstance(assignment, SampleAssignment):
             _check_sample_fit(scenario, assignment)
         else:
@@ -2204,7 +2080,6 @@ def _fit_once(
                 overrides,
                 continuation,
                 contribution,
-                legacy_reporting=legacy_dataset,
             )
     if continuation is not None:
         if continuation.successor is None:
@@ -2787,42 +2662,7 @@ class SnapshotEvaluation:
     provenance: dict[str, Any]
 
 
-SampleEvaluation = SnapshotEvaluation
-
-
-def evaluate_view(
-    trusted_recipe: ScenarioSpec,
-    snapshot: Mapping[str, torch.Tensor],
-    view: SampleView,
-    *,
-    sample_scope: SampleScope,
-    model_manifest: Mapping[str, Any],
-    seed: int,
-    device: str = "cpu",
-    trainable_names: tuple[str, ...] | None = None,
-    batch_size: int | None = None,
-    global_version: str | None = None,
-) -> SampleEvaluation:
-    """Evaluate an accepted snapshot against an independently authorized view.
-
-    Returns:
-        Finite evaluation metrics and view identity.
-    """
-    start = NumericalStart(snapshot, model_manifest, trainable_names, "pipeline")
-    return _evaluate_dataset(
-        trusted_recipe,
-        start,
-        SampleAssignment(sample_scope, view),
-        seed,
-        device,
-        batch_size,
-        global_version=global_version,
-    )
-
-
-def _evaluate_dataset(
-    scenario, snapshot, assignment, seed, device, batch_size, *, global_version=None
-):
+def _evaluate_dataset(scenario, snapshot, assignment, seed, device, batch_size):
     _check_recipe(scenario)
     sample = isinstance(assignment, SampleAssignment)
     view = assignment.view
@@ -2854,11 +2694,8 @@ def _evaluate_dataset(
         )
         if sample:
             _bind_sample_runtime(session, view, assignment.scope)
-            expected = _legacy_version(
-                _model_manifest(
-                    session.pipeline, snapshot.tensors, snapshot.trainable_names, sample_view=True
-                ),
-                global_version,
+            expected = _model_manifest(
+                session.pipeline, snapshot.tensors, snapshot.trainable_names, sample_view=True
             )
             session.pipeline.load_state_dict(
                 _approved_base(snapshot.manifest, expected, snapshot.tensors), strict=True

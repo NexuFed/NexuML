@@ -17,7 +17,6 @@ from nexuml.training.local_fit import (
     NumericalStart,
     ProximalObjective,
     SampleAssignment,
-    SampleEvaluation,
     SampleMetadata,
     SampleScope,
     SampleView,
@@ -25,7 +24,6 @@ from nexuml.training.local_fit import (
     SnapshotEvaluation,
     local_fit,
     local_fit_manifest,
-    evaluate_view,
 )
 from nexuml.training.sample_continuation import (
     NumericalCheckpoint,
@@ -66,8 +64,6 @@ __all__ = [
     "SampleScope",
     "SampleView",
     "SampleViewTransform",
-    "SampleEvaluation",
-    "evaluate_view",
     "local_fit",
     "local_fit_manifest",
     "train",

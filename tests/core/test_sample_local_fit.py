@@ -2,6 +2,7 @@
 
 import os
 import random
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -17,9 +18,9 @@ from nexuml.core.types import DatasetSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     NexuSession,
+    SampleAssignment,
     SampleScope,
     SampleView,
-    evaluate_view,
     local_fit,
     local_fit_manifest,
 )
@@ -217,40 +218,18 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
 
     val = SampleView("rows-v1", "val", (2, 0))
     val_scope = SampleScope("rows-v1", "val", frozenset({0, 2}))
-    manifest = local_fit_manifest(
-        scenario, result.updated_tensors, sample_scope=val_scope, global_version="round-2"
-    )
+    session = NexuSession(scenario)
+    start = session.describe(tensors=result.updated_tensors).start
+    assignment = SampleAssignment(val_scope, val)
     RowDataset.reads.clear()
-    report = evaluate_view(
-        scenario,
-        result.updated_tensors,
-        val,
-        sample_scope=val_scope,
-        model_manifest=manifest,
-        seed=3,
-        batch_size=1,
-        global_version="round-2",
-    )
+    report = session.evaluate_snapshot(start, assignment, seed=3, batch_size=1)
     assert report.samples == 2
     assert "test/loss" in report.metrics
     assert set(RowDataset.reads) == {9, 11}
     assert torch.equal(torch.get_rng_state(), torch_before)
+    wrong_base = replace(start, manifest={**start.manifest, "base": {"tensor_sha256": "0" * 64}})
     with pytest.raises(ValueError, match="Model manifest or approved base"):
-        evaluate_view(
-            scenario,
-            result.updated_tensors,
-            val,
-            sample_scope=val_scope,
-            model_manifest=manifest,
-            seed=3,
-            global_version="wrong-round",
-        )
+        session.evaluate_snapshot(wrong_base, assignment, seed=3)
     with pytest.raises(ValueError, match="unauthorized index"):
-        evaluate_view(
-            scenario,
-            result.updated_tensors,
-            val,
-            sample_scope=SampleScope("rows-v1", "val", frozenset({0})),
-            model_manifest=manifest,
-            seed=3,
-        )
+        denied = SampleAssignment(SampleScope("rows-v1", "val", frozenset({0})), val)
+        session.evaluate_snapshot(start, denied, seed=3)
