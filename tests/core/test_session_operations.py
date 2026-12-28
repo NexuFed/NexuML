@@ -33,7 +33,6 @@ from nexuml.training import (
     SampleAssignment,
     SampleScope,
     SampleView,
-    fit_episode_checkpoint,
     local_fit_manifest,
 )
 from nexuml.training.local_fit import (
@@ -781,7 +780,7 @@ def test_episode_receipt_counts_the_restored_tail_then_resets_the_offset():
         schedule.summarize_consumption({0: 4}, start_window=3)
 
 
-def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path):
+def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path, monkeypatch):
     scenario = _request(tmp_path)["trusted_recipe"]
     view = EpisodeView(source_revision="1" * 64, split="train", episodes=(1,))
     scenario.data.datasets[0].source = OrderedEpisodes(root=str(tmp_path), episode_view=view)
@@ -795,16 +794,6 @@ def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path
     initial = compile(scenario).state_dict()
     private = (next(name for name in initial if name.endswith(".bias")),)
     numerical = local_fit_manifest(scenario, initial)
-    control, checkpoint = fit_episode_checkpoint(
-        trusted_recipe=scenario,
-        initial_tensors=initial,
-        model_manifest=numerical,
-        local_data=scenario.data,
-        budget={"steps": 1},
-        seed=7,
-        previous=None,
-        private_trainable_names=private,
-    )
     settings = {
         "start": NumericalStart(initial, numerical),
         "budget": FitBudget(steps=1),
@@ -812,6 +801,9 @@ def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path
         "device": "cpu",
     }
     history = FitHistory.for_legacy_dataset(private_trainable_names=private)
+    assignment = EpisodeAssignment()
+    with pytest.raises(ValueError, match="explicit placement"):
+        session.fit_once(assignment, history=history, **settings)
     with pytest.raises(ValueError, match="admitted prebound"):
         session.fit_once(
             EpisodeAssignment(view), history=history, use_worker_device=True, **settings
@@ -827,20 +819,59 @@ def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path
             use_worker_device=True,
             **{**settings, "start": replace(settings["start"], state_scope="actor")},
         )
-    result = session.fit_once(
-        EpisodeAssignment(), history=history, use_worker_device=True, **settings
-    )
 
-    assert result.history.contract_sha256 == checkpoint.contract_sha256
-    assert result.history.state == checkpoint.state
+    effective_placement = []
+    fit = NexuSession.fit
+
+    def observe_fit(session, *args, **kwargs):
+        config = session.scenario.training
+        effective_placement.append(
+            (config.accelerator, config.devices, config.strategy, config.precision)
+        )
+        return fit(session, *args, **kwargs)
+
+    monkeypatch.setattr(NexuSession, "fit", observe_fit)
+    result = session.fit_once(assignment, history=history, use_worker_device=True, **settings)
+    checkpoint = result.history
+    assert checkpoint is not None
+    assert checkpoint.profile == "episode-state-v1"
+    assert (checkpoint.steps, checkpoint.epochs) == (1, 0)
+    assert "local_parameters" in checkpoint.state
+
+    store = NumericalCheckpointStore(tmp_path / "private")
+    saved = store.stage(checkpoint, expected_previous=None)
+    store.promote(saved, expected_previous=None)
+    store.check_selected(saved)
+    resumed_history = FitHistory.for_legacy_dataset(
+        previous=store.load(saved), private_trainable_names=private
+    )
+    rebound = {**settings, "start": settings["start"].with_tensors(result.tensors)}
+    changed = scenario.model_copy(deep=True)
+    changed.data.datasets[0].source = OrderedEpisodes(
+        root=str(tmp_path), episode_view=view.model_copy(update={"episodes": (3,)})
+    )
+    Frames.reads.clear()
+    with pytest.raises(ValueError, match="Incompatible private episode checkpoint"):
+        NexuSession(changed).fit_once(
+            assignment, history=resumed_history, use_worker_device=True, **rebound
+        )
+    assert not Frames.reads
+    resumed = session.fit_once(
+        assignment, history=resumed_history, use_worker_device=True, **rebound
+    )
+    assert resumed.history is not None
+    assert resumed.history.contract_sha256 == checkpoint.contract_sha256
+    assert (resumed.history.steps, resumed.history.epochs) == (2, 1)
+    assert effective_placement == [("cpu", 1, "auto", "32-true")] * 2
+
     assert result.provenance["precision"] == "32-true"
+    assert scenario.training.accelerator == "gpu"
     assert (scenario.training.devices, scenario.training.strategy, scenario.training.precision) == (
         2,
         "ddp",
         "16-mixed",
     )
-    torch.testing.assert_close(result.history.tensors, checkpoint.tensors, rtol=0, atol=0)
-    torch.testing.assert_close(result.tensors, control.updated_tensors, rtol=0, atol=0)
+    torch.testing.assert_close(resumed.tensors[private[0]], initial[private[0]], rtol=0, atol=0)
 
 
 def test_legacy_history_does_not_authorize_fit_once_snapshots(tmp_path, monkeypatch):

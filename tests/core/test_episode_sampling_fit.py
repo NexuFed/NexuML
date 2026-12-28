@@ -29,7 +29,15 @@ from nexuml.core.types import (
 from nexuml.data.dataset import NexuDataset
 from nexuml.data.episode_sampling import build_episode_schedule
 from nexuml.data.module import NexuDataModule
-from nexuml.training import local_fit, local_fit_manifest
+from nexuml.training import (
+    EpisodeAssignment,
+    FitBudget,
+    FitHistory,
+    NexuSession,
+    NumericalCheckpointStore,
+    local_fit,
+    local_fit_manifest,
+)
 from nexuml.training.local_fit import _episode_receipt
 from physical_fixture import physical_contract
 from test_local_fit import recipe
@@ -142,7 +150,6 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     tmp_path, monkeypatch
 ):
     from nexuml import nn_module
-    from nexuml.training import NumericalCheckpointStore, fit_episode_checkpoint
     from nexuml.training.lightning import NexuLightningModule
 
     args = _request(tmp_path, budget={"epochs": 1})
@@ -173,14 +180,17 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     initial = compile(recipe).state_dict()
     trainable = tuple(name for name in initial if name.startswith("stages.actor."))
     private = (next(name for name in trainable if name.endswith(".bias")),)
-    args["initial_tensors"] = initial
-    args["model_manifest"] = local_fit_manifest(recipe, initial, trainable_names=trainable)
+    session = NexuSession(recipe)
+    start = session.describe(tensors=initial, trainable_names=trainable, include_source=False).start
+    settings = {"start": start, "budget": FitBudget(**args["budget"]), "seed": args["seed"]}
+    assignment = EpisodeAssignment()
+    history = FitHistory(private_trainable_names=private)
     python_rng = random.getstate()
     numpy_rng = np.random.get_state()
     torch_rng = torch.random.get_rng_state()
-    first, checkpoint = fit_episode_checkpoint(
-        **args, trainable_names=trainable, private_trainable_names=private, previous=None
-    )
+    first = session.fit_once(assignment, history=history, **settings)
+    checkpoint = first.history
+    assert checkpoint is not None
     assert random.getstate() == python_rng
     np.testing.assert_equal(np.random.get_state(), numpy_rng)
     assert torch.equal(torch.random.get_rng_state(), torch_rng)
@@ -190,23 +200,16 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     store = NumericalCheckpointStore(tmp_path / "private")
     saved = store.stage(checkpoint, expected_previous=None)
     store.promote(saved, expected_previous=None)
-    assigned = first.updated_tensors
-    rebound: EpisodeFitArgs = {
-        **args,
-        "initial_tensors": assigned,
-        "model_manifest": local_fit_manifest(recipe, assigned, trainable_names=trainable),
-        "seed": 987,
-    }
-    joined, successor = fit_episode_checkpoint(
-        **rebound,
-        trainable_names=trainable,
-        private_trainable_names=private,
-        previous=store.load(saved),
+    store.check_selected(saved)
+    rebound = {**settings, "start": start.with_tensors(first.tensors), "seed": 987}
+    joined = session.fit_once(
+        assignment, history=replace(history, previous=store.load(saved)), **rebound
     )
-    uninterrupted: EpisodeFitArgs = {**args, "budget": {"epochs": 2}}
-    control, control_checkpoint = fit_episode_checkpoint(
-        **uninterrupted, trainable_names=trainable, private_trainable_names=private, previous=None
+    control = session.fit_once(
+        assignment, history=history, **{**settings, "budget": FitBudget(epochs=2)}
     )
+    successor, control_checkpoint = joined.history, control.history
+    assert successor is not None and control_checkpoint is not None
     assert successor.steps == control_checkpoint.steps == 4
     assert successor.epochs == control_checkpoint.epochs == 2
     assert successor.state == control_checkpoint.state
@@ -225,29 +228,27 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
         replace(checkpoint, contract_sha256="0" * 64),
     ):
         with pytest.raises(ValueError, match="Incompatible private episode checkpoint"):
-            fit_episode_checkpoint(
-                **rebound,
-                trainable_names=trainable,
-                private_trainable_names=private,
-                previous=previous,
-            )
+            session.fit_once(assignment, history=replace(history, previous=previous), **rebound)
     with pytest.raises(ValueError, match="approved trainable scope"):
-        fit_episode_checkpoint(
+        session.fit_once(
+            assignment,
+            history=FitHistory(
+                private_trainable_names=(next(name for name in initial if name not in trainable),)
+            ),
             **rebound,
-            trainable_names=trainable,
-            private_trainable_names=(next(name for name in initial if name not in trainable),),
-            previous=None,
         )
     for field, corrupt in (("local_parameters", ["dict", []]), ("parameter_order", ["tuple", []])):
         python_rng = random.getstate()
         numpy_rng = np.random.get_state()
         torch_rng = torch.random.get_rng_state()
         with pytest.raises(ValueError, match="Invalid private episode numerical state"):
-            fit_episode_checkpoint(
+            session.fit_once(
+                assignment,
+                history=replace(
+                    history,
+                    previous=replace(checkpoint, state={**checkpoint.state, field: corrupt}),
+                ),
                 **rebound,
-                trainable_names=trainable,
-                private_trainable_names=private,
-                previous=replace(checkpoint, state={**checkpoint.state, field: corrupt}),
             )
         assert random.getstate() == python_rng
         np.testing.assert_equal(np.random.get_state(), numpy_rng)
@@ -255,15 +256,22 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
 
 
 def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_path, monkeypatch):
-    from nexuml.training import fit_episode_checkpoint
     from nexuml.training.lightning import NexuLightningModule
 
     args = _request(tmp_path)
+    session = NexuSession(args["trusted_recipe"])
     original = args["initial_tensors"]
+    start = session.describe(tensors=original, include_source=False).start
     private = (next(name for name in original if name.endswith(".bias")),)
-    first, checkpoint = fit_episode_checkpoint(
-        **args, private_trainable_names=private, previous=None
-    )
+    history = FitHistory(private_trainable_names=private)
+    assignment = EpisodeAssignment()
+    settings = {"budget": FitBudget(**args["budget"]), "seed": args["seed"]}
+    first = session.fit_once(assignment, start=start, history=history, **settings)
+    assert first.history is not None
+    store = NumericalCheckpointStore(tmp_path / "private")
+    saved = store.stage(first.history, expected_previous=None)
+    store.promote(saved, expected_previous=None)
+    store.check_selected(saved)
     assigned = {
         name: tensor if name in private else tensor + 0.25
         for name, tensor in first.updated_tensors.items()
@@ -283,15 +291,11 @@ def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_
         return train_step(module, batch, batch_idx)
 
     monkeypatch.setattr(NexuLightningModule, "training_step", observe)
-    rebound: EpisodeFitArgs = {
-        **args,
-        "trusted_recipe": recipe,
-        "initial_tensors": assigned,
-        "local_data": recipe.data,
-        "model_manifest": local_fit_manifest(recipe, assigned),
-    }
-    second, _ = fit_episode_checkpoint(
-        **rebound, private_trainable_names=private, previous=checkpoint
+    second = NexuSession(recipe).fit_once(
+        assignment,
+        start=start.with_tensors(assigned),
+        history=replace(history, previous=store.load(saved)),
+        **settings,
     )
     assert second.provenance["optimizer_mode"] == "private_continuation"
     assert second.provenance["episode_sampling"] != first.provenance["episode_sampling"]
