@@ -239,11 +239,8 @@ def test_native_chunk_fit_resume_and_export(
         ScenarioSpec,
         TrainingSpec,
     )
-    from nexuml.training import local_fit_manifest
-    from nexuml.training.lightning import (
-        NexuSession,
-        create_runtime_artifacts_from_trainer_checkpoint,
-    )
+    from nexuml.training import NexuSession
+    from nexuml.training.lightning import create_runtime_artifacts_from_trainer_checkpoint
     from nexuml_library.action_adapters.adapters import DirectActionAdapter
     from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
     from nexuml_library.layers.model.lerobot_act import LeRobotACT
@@ -318,7 +315,10 @@ def test_native_chunk_fit_resume_and_export(
     renamed.pipeline.stages["model"][0].keys_out[1] = "local_loss"
     assert isinstance(renamed.training, TrainingSpec)
     renamed.training.loss_keys = {"local_loss": 1}
-    assert local_fit_manifest(scenario, initial_state) == local_fit_manifest(renamed, initial_state)
+    assert (
+        NexuSession(scenario).describe(tensors=initial_state, include_source=False).start.manifest
+        == NexuSession(renamed).describe(tensors=initial_state, include_source=False).start.manifest
+    )
 
     class StopAfterFirstEpoch(Callback):
         def on_train_epoch_end(self, trainer, pl_module):

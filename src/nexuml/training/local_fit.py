@@ -2108,7 +2108,6 @@ def _run_local_fit(
     batch_size: int | None = None,
     learning_rate: float | None = None,
     sampler_seed: int | None = None,
-    additional_objective: AdditionalObjective | None = None,
     sample_view_transform: SampleViewTransform | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
@@ -2168,8 +2167,6 @@ def _run_local_fit(
         type(learning_rate) not in (int, float) or not 0 < learning_rate < math.inf
     ):
         raise ValueError("Sample fit learning rate must be finite and positive")
-    if additional_objective is not None and (not callable(additional_objective) or not samples):
-        raise ValueError("Additional objective requires a callable and a supported dataset fit")
     if samples:
         if (
             interactive
@@ -2252,7 +2249,7 @@ def _run_local_fit(
         device,
         FitOverrides(batch_size, learning_rate),
         None,
-        additional_objective,
+        None,
         legacy_reporting=True,
         allow_snapshots=True,
     )

@@ -9,14 +9,13 @@ import torch
 from tensordict import TensorDict
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from nexuml.core.compiler import compile
 from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source
 from nexuml.core.serialization import lower_model
 from nexuml.core.types import (
-    DataSpec,
     DatasetSpec,
     EpisodeSamplingSpec,
     LayerSpec,
@@ -35,8 +34,6 @@ from nexuml.training import (
     FitHistory,
     NexuSession,
     NumericalCheckpointStore,
-    local_fit,
-    local_fit_manifest,
 )
 from nexuml.training.local_fit import _episode_receipt
 from physical_fixture import physical_contract
@@ -98,8 +95,6 @@ class Frames(NexuDataset):
 class EpisodeFitArgs(TypedDict):
     trusted_recipe: ScenarioSpec
     initial_tensors: dict[str, torch.Tensor]
-    model_manifest: dict[str, Any]
-    local_data: DataSpec
     budget: dict[str, int]
     seed: int
 
@@ -115,17 +110,23 @@ def _request(tmp_path, *, unit="window", draws=16, budget=None) -> EpisodeFitArg
     return {
         "trusted_recipe": scenario,
         "initial_tensors": state,
-        "model_manifest": local_fit_manifest(scenario, state),
-        "local_data": scenario.data,
         "budget": budget or {"steps": 2},
         "seed": 7,
     }
 
 
+def _fit_episode(args: EpisodeFitArgs):
+    session = NexuSession(args["trusted_recipe"])
+    start = session.describe(tensors=args["initial_tensors"], include_source=False).start
+    return session.fit_once(
+        EpisodeAssignment(), start=start, budget=FitBudget(**args["budget"]), seed=args["seed"]
+    )
+
+
 def test_sixteen_window_fit_counts_and_retry(tmp_path):
     args = _request(tmp_path)
     Frames.reads.clear()
-    first = local_fit(**args)
+    first = _fit_episode(args)
     assert {split for _, _, split in Frames.reads} == {"train"}
     assert first.train_windows == 16 and first.episodes == 4
     assert first.metrics["consumed_windows"] == 16
@@ -141,7 +142,7 @@ def test_sixteen_window_fit_counts_and_retry(tmp_path):
         "consumed_windows": 16,
     }
     assert receipt["tasks"]["unused"]["scheduled_draws_per_epoch"] == 0
-    again = local_fit(**args)
+    again = _fit_episode(args)
     assert again.provenance["episode_sampling"] == receipt
     torch.testing.assert_close(first.updated_tensors, again.updated_tensors, rtol=0, atol=0)
 
@@ -310,10 +311,8 @@ def test_scheduled_fit_hydrates_from_training_when_heldout_is_first(tmp_path):
     scenario.data.input_contracts = {
         "observation": TensorFieldContract(shape=(2,), dtype="float32")
     }
-    args["local_data"] = scenario.data
-    args["model_manifest"] = local_fit_manifest(scenario, args["initial_tensors"])
     Frames.reads.clear()
-    result = local_fit(**args)
+    result = _fit_episode(args)
     assert Frames.reads and Frames.reads[0][2] == "train"
     assert all(split == "train" for _, _, split in Frames.reads)
     assert result.metrics["consumed_windows"] == 16
@@ -336,7 +335,7 @@ def test_standalone_hydration_retains_original_first_row(tmp_path):
 
 
 def test_episode_draw_counts_partial_window_consumption(tmp_path):
-    result = local_fit(**_request(tmp_path, unit="episode", draws=2, budget={"steps": 1}))
+    result = _fit_episode(_request(tmp_path, unit="episode", draws=2, budget={"steps": 1}))
     task = result.provenance["episode_sampling"]["tasks"]["push"]
     assert result.metrics["consumed_windows"] == 3
     assert task["eligible_episodes"] == 4 and task["eligible_windows"] == 16
@@ -347,7 +346,7 @@ def test_episode_draw_counts_partial_window_consumption(tmp_path):
 
 def test_epoch_and_step_cap_account_each_consumed_draw(tmp_path):
     args = _request(tmp_path, budget={"steps": 3, "epochs": 2})
-    result = local_fit(**args)
+    result = _fit_episode(args)
     task = result.provenance["episode_sampling"]["tasks"]["push"]
     assert result.provenance["stop_reason"] == "step_limit"
     assert result.metrics["optimizer_steps"] == 3

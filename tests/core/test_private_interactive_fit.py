@@ -21,9 +21,6 @@ from nexuml.training import (
     InteractiveContinuation,
     NexuSession,
     NumericalCheckpointStore,
-    NumericalStart,
-    local_fit,
-    local_fit_manifest,
 )
 from nexuml.training.interactive_continuation import _InteractiveCheckpoint, preserve_learner_rng
 from nexuml.training.local_fit import _apply_trainable_scope, _fit_rng, _state_hash
@@ -265,22 +262,14 @@ def test_private_successor_rebases_and_retries_deterministically(monkeypatch, tm
     names = tuple(name for name, value in actor.named_parameters() if value.requires_grad)
     assert len(names) >= 3
     trainable = names[:2]
-    manifest = local_fit_manifest(recipe, state, trainable_names=trainable)
-    assert "global_version" not in manifest["base"]
-    reset = local_fit(
-        trusted_recipe=recipe,
-        initial_tensors=state,
-        model_manifest=manifest,
-        trainable_names=trainable,
-        budget={"frames": 16},
-        seed=3,
-    )
-    assert reset.provenance["critic_mode"] == "fresh"
-    assert reset.provenance["optimizer_mode"] == "reset"
     session = NexuSession(recipe)
     assignment = EnvironmentAssignment()
     budget = FitBudget(transitions=16)
-    start = NumericalStart(state, manifest, trainable_names=trainable, state_scope="actor")
+    start = session.describe(tensors=state, trainable_names=trainable, include_source=False).start
+    assert "global_version" not in start.manifest["base"]
+    reset = session.fit_once(assignment, start=start, budget=budget, seed=3, use_worker_device=True)
+    assert reset.provenance["critic_mode"] == "fresh"
+    assert reset.provenance["optimizer_mode"] == "reset"
     selection = InteractiveContinuation(actor_optimizer=True)
     # Keep the recipe's accelerator declaration while the synthetic worker runs on CPU.
     first = session.fit_once(

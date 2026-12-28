@@ -20,6 +20,7 @@ from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
     FitBudget,
     FitHistory,
+    FitOverrides,
     NexuSession,
     NumericalCheckpointStore,
     NumericalStart,
@@ -27,8 +28,6 @@ from nexuml.training import (
     SampleCheckpoint,
     SampleScope,
     SampleView,
-    local_fit,
-    local_fit_manifest,
 )
 from nexuml.training.lightning import NexuLightningModule
 from test_local_fit import recipe
@@ -77,7 +76,9 @@ def request_args(tmp_path) -> SampleFitArgs:
     return {
         "trusted_recipe": scenario,
         "initial_tensors": tensors,
-        "model_manifest": local_fit_manifest(scenario, tensors, sample_scope=scope),
+        "model_manifest": NexuSession(scenario)
+        .describe(tensors=tensors, include_source=False)
+        .start.manifest,
         "sample_scope": scope,
         "sample_view": SampleView("rows-v1", "train", (7, 2, 4, 1, 3)),
         "budget": {"epochs": 2},
@@ -89,9 +90,9 @@ def _next_args(args, tensors) -> SampleFitArgs:
     return {
         **args,
         "initial_tensors": tensors,
-        "model_manifest": local_fit_manifest(
-            args["trusted_recipe"], tensors, sample_scope=args["sample_scope"]
-        ),
+        "model_manifest": NexuSession(args["trusted_recipe"])
+        .describe(tensors=tensors, include_source=False)
+        .start.manifest,
     }
 
 
@@ -174,32 +175,38 @@ def test_training_only_transform_preserves_order_budget_and_retry(
         batches.append((inputs["observation"].clone(), targets["action"].clone()))
         return train_step(module, batch, batch_idx)
 
-    def fit(options, **kwargs):
-        batches.clear()
-        return local_fit(**options, **kwargs), list(batches)
-
     monkeypatch.setattr(NexuLightningModule, "training_step", observe)
     scenario = request_args["trusted_recipe"]
     scenario.data.loader.shuffle_train = shuffle
-    args = {
-        **_next_args(request_args, request_args["initial_tensors"]),
-        "budget": {"epochs": 2, "steps": 4},
-        "batch_size": 2,
-        "sampler_seed": 77,
-    }
+    session = NexuSession(scenario)
+    start = session.describe(tensors=request_args["initial_tensors"], include_source=False).start
+    assignment = SampleAssignment(
+        request_args["sample_scope"], request_args["sample_view"], sampler_seed=77
+    )
+    overrides = FitOverrides(batch_size=2)
+    budget = FitBudget(epochs=2, steps=4)
     val = SampleView("rows-v1", "val", (2, 0))
     val_scope = SampleScope("rows-v1", "val")
 
+    def fit(selected, selected_budget):
+        batches.clear()
+        return session.fit_once(
+            selected,
+            start=start,
+            budget=selected_budget,
+            seed=request_args["seed"],
+            overrides=overrides,
+        ), list(batches)
+
     def evaluate_base():
-        session = NexuSession(scenario)
-        start = session.describe(tensors=request_args["initial_tensors"]).start
         return session.evaluate_snapshot(start, SampleAssignment(val_scope, val), seed=19)
 
     evaluation = evaluate_base()
-    plain, plain_batches = fit(args)
+    plain, plain_batches = fit(assignment, budget)
     transform: SampleViewTransform = ShiftTargets
-    changed, changed_batches = fit(args, sample_view_transform=transform)
-    retry, retry_batches = fit(args, sample_view_transform=transform)
+    transformed = replace(assignment, transform=transform)
+    changed, changed_batches = fit(transformed, budget)
+    retry, retry_batches = fit(transformed, budget)
     assert set(rows) == {1, 2, 3, 4, 7, 9, 11}
     for inputs, targets in rows.values():
         torch.testing.assert_close(targets["action"], inputs["observation"] * 0.3)
@@ -240,9 +247,7 @@ def test_training_only_transform_preserves_order_budget_and_retry(
         assert result.provenance["sampler_seed"] == 77
         assert result.provenance["data_hash"] == request_args["sample_view"].sha256
         assert result.provenance["stop_reason"] == "step_limit"
-    epoch_limited, _ = fit(
-        {**args, "budget": {"epochs": 1, "steps": 100}}, sample_view_transform=transform
-    )
+    epoch_limited, _ = fit(transformed, FitBudget(epochs=1, steps=100))
     assert epoch_limited.provenance["stop_reason"] == "epoch_limit"
     assert epoch_limited.metrics["consumed_samples"] == 5
     assert epoch_limited.metrics["optimizer_steps"] == 3
@@ -255,21 +260,31 @@ def test_sample_transform_rejects_unsupported_view_changes(request_args, monkeyp
         pytest.fail("incompatible transform reached numerical training")
 
     monkeypatch.setattr(NexuLightningModule, "training_step", forbidden)
-    with pytest.raises(ValueError, match="callable"):
-        local_fit(**request_args, sample_view_transform=object())
-    with pytest.raises(ValueError, match="approved row count"):
-        local_fit(**request_args, sample_view_transform=lambda view: Subset(view, [0]))
-    with pytest.raises(ValueError, match="indexed dataset"):
-        local_fit(**request_args, sample_view_transform=lambda _: iter([0]))
-    with pytest.raises(ValueError, match="authorized train view"):
-        local_fit(
-            **{**request_args, "sample_scope": None, "sample_view": None},
-            sample_view_transform=forbidden,
+    args = request_args
+    session = NexuSession(args["trusted_recipe"])
+    start = NumericalStart(args["initial_tensors"], args["model_manifest"])
+    assignment = SampleAssignment(args["sample_scope"], args["sample_view"])
+
+    def fit(selected):
+        return session.fit_once(
+            selected, start=start, budget=FitBudget(**args["budget"]), seed=args["seed"]
         )
+
+    with pytest.raises(ValueError, match="callable"):
+        fit(replace(assignment, transform=object()))
+    with pytest.raises(ValueError, match="approved row count"):
+        fit(replace(assignment, transform=lambda view: Subset(view, [0])))
+    with pytest.raises(ValueError, match="indexed dataset"):
+        fit(replace(assignment, transform=lambda _: iter([0])))
+    with pytest.raises(ValueError, match="require the training split"):
+        fit(replace(assignment, view=SampleView("rows-v1", "val", (0,)), transform=forbidden))
     with pytest.raises(ValueError, match="unauthorized index"):
-        local_fit(
-            **{**request_args, "sample_scope": SampleScope("rows-v1", "train", frozenset({1}))},
-            sample_view_transform=forbidden,
+        fit(
+            replace(
+                assignment,
+                scope=SampleScope("rows-v1", "train", frozenset({1})),
+                transform=forbidden,
+            )
         )
 
 
@@ -441,7 +456,13 @@ def test_private_checkpoint_rejects_unsupported_scheduler_before_training(
         guard.setattr(NexuLightningModule, "training_step", forbidden)
         with pytest.raises(ValueError, match="Private sample checkpoints require"):
             _fit_sample(request_args, FitHistory())
-    assert local_fit(**request_args).metrics["optimizer_steps"] > 0
+    result = NexuSession(scenario).fit_once(
+        SampleAssignment(request_args["sample_scope"], request_args["sample_view"]),
+        start=NumericalStart(request_args["initial_tensors"], request_args["model_manifest"]),
+        budget=FitBudget(**request_args["budget"]),
+        seed=request_args["seed"],
+    )
+    assert result.metrics["optimizer_steps"] > 0
 
 
 def test_private_and_returned_buffers_keep_separate_ownership(request_args, monkeypatch):
@@ -459,8 +480,7 @@ def test_private_and_returned_buffers_keep_separate_ownership(request_args, monk
         monkeypatch.setattr(importlib.import_module(path), "compile", with_buffers)
     scenario = request_args["trusted_recipe"]
     base = with_buffers(scenario).state_dict()
-    scope = request_args["sample_scope"]
-    manifest = local_fit_manifest(scenario, base, sample_scope=scope)
+    manifest = NexuSession(scenario).describe(tensors=base, include_source=False).start.manifest
     names = {field["role"]: name for name, field in manifest["manifest"]["tensors"].items()}
     visits, scale = names["local_buffer"], names["returned_buffer"]
     train_step = NexuLightningModule.training_step
