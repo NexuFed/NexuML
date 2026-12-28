@@ -2237,7 +2237,6 @@ def _run_local_fit(
     additional_objective: AdditionalObjective | None = None,
     sample_optimizer: SampleOptimizerHistory | None = None,
     sample_view_transform: SampleViewTransform | None = None,
-    _dataset_continuation: _DatasetContinuation | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
 
@@ -2286,16 +2285,11 @@ def _run_local_fit(
     ):
         raise ValueError("A sample view transform requires a callable and an authorized train view")
     if sample_optimizer is not None and (
-        not isinstance(sample_optimizer, SampleOptimizerHistory)
-        or not samples
-        or interactive
-        or _dataset_continuation is not None
+        not isinstance(sample_optimizer, SampleOptimizerHistory) or not samples or interactive
     ):
         raise ValueError(
             "Optimizer-only history requires a sample fit without a private checkpoint"
         )
-    if _dataset_continuation is not None and interactive:
-        raise ValueError("A private dataset checkpoint requires supervised training")
     if (
         any(value is not None for value in (batch_size, learning_rate, sampler_seed))
         and not samples
@@ -2397,7 +2391,7 @@ def _run_local_fit(
         seed,
         device,
         FitOverrides(batch_size, learning_rate),
-        _dataset_continuation,
+        None,
         additional_objective,
         sample_optimizer=sample_optimizer,
         legacy_reporting=True,
@@ -2782,146 +2776,6 @@ def _fit_dataset(
 
 
 local_fit = _run_local_fit
-
-
-def fit_sample_checkpoint(
-    *,
-    trusted_recipe: ScenarioSpec,
-    initial_tensors: Mapping[str, torch.Tensor],
-    model_manifest: Mapping[str, Any],
-    sample_scope: SampleScope,
-    sample_view: SampleView,
-    budget: Mapping[str, int],
-    seed: int,
-    previous: NumericalCheckpoint | None,
-    device: str = "cpu",
-    batch_size: int | None = None,
-    learning_rate: float | None = None,
-    sampler_seed: int | None = None,
-    additional_objective: AdditionalObjective | None = None,
-    additional_objective_id: str | None = None,
-    sample_view_transform: SampleViewTransform | None = None,
-    sample_view_transform_id: str | None = None,
-) -> tuple[LocalFitResult, NumericalCheckpoint]:
-    """Fit the assigned base and return a separate local numerical successor.
-
-    Supply a stable ``sample_view_transform_id`` with a transform. It must
-    identify the ordered transform and its settings across fits; change the ID
-    when the transform's numerical behavior changes. For reproducible
-    continuation, keep the wrapper stateless and draw randomness when reading
-    rows using the learner's seeded RNGs.
-
-    Returns:
-        Shareable fit result and private sample checkpoint.
-
-    Raises:
-        ValueError: If objective or transform identity or the private state is invalid.
-        RuntimeError: If no private checkpoint was produced.
-    """
-    if not isinstance(sample_scope, SampleScope) or not isinstance(sample_view, SampleView):
-        raise ValueError("A trusted sample scope and an authorized train view are required")
-    sample_scope.authorize(sample_view)
-    if (additional_objective is None) != (additional_objective_id is None) or (
-        additional_objective_id is not None
-        and (not isinstance(additional_objective_id, str) or not additional_objective_id.strip())
-    ):
-        raise ValueError("A checkpointed additional objective requires a compatibility identity")
-    if (sample_view_transform is None) != (sample_view_transform_id is None) or (
-        sample_view_transform_id is not None
-        and (not isinstance(sample_view_transform_id, str) or not sample_view_transform_id.strip())
-    ):
-        raise ValueError("A checkpointed sample view transform requires a compatibility identity")
-    continuation = _DatasetContinuation(
-        previous,
-        _legacy_sample_contract(
-            trusted_recipe,
-            model_manifest,
-            SampleAssignment(sample_scope, sample_view, transform_id=sample_view_transform_id),
-            learning_rate,
-            additional_objective_id,
-            device,
-        ),
-    )
-    result = local_fit(
-        trusted_recipe=trusted_recipe,
-        initial_tensors=initial_tensors,
-        model_manifest=model_manifest,
-        sample_scope=sample_scope,
-        sample_view=sample_view,
-        budget=budget,
-        seed=seed,
-        device=device,
-        batch_size=batch_size,
-        learning_rate=learning_rate,
-        sampler_seed=sampler_seed,
-        additional_objective=additional_objective,
-        sample_view_transform=sample_view_transform,
-        _dataset_continuation=continuation,
-    )
-    if continuation.successor is None:
-        raise RuntimeError("Private sample fit did not produce a boundary checkpoint")
-    return result, continuation.successor
-
-
-def fit_episode_checkpoint(
-    *,
-    trusted_recipe: ScenarioSpec,
-    initial_tensors: Mapping[str, torch.Tensor],
-    model_manifest: Mapping[str, Any],
-    local_data: DataSpec,
-    budget: Mapping[str, int],
-    seed: int,
-    previous: NumericalCheckpoint | None,
-    trainable_names: tuple[str, ...] | None = None,
-    private_trainable_names: tuple[str, ...] = (),
-    device: str = "cpu",
-) -> tuple[LocalFitResult, NumericalCheckpoint]:
-    """Fit the authorized episode schedule and checkpoint private learning state.
-
-    The continuation restores only locally owned parameters and learner state.
-    Each assignment supplies a fresh schedule and the current external model.
-
-    Returns:
-        Fit result with private trainables held at their input values, and a private successor.
-
-    Raises:
-        ValueError: If the episode recipe, private selection or predecessor is incompatible.
-        RuntimeError: If no private checkpoint was produced.
-    """
-    _check_recipe(trusted_recipe)
-    if trusted_recipe.data.loader.episode_sampling is None:
-        raise ValueError("A private episode checkpoint requires an approved episode schedule")
-    if not isinstance(model_manifest, Mapping) or not isinstance(
-        model_manifest.get("manifest"), dict
-    ):
-        raise ValueError("A private episode checkpoint requires an approved model manifest")
-    if (
-        not isinstance(private_trainable_names, tuple)
-        or any(type(name) is not str for name in private_trainable_names)
-        or len(set(private_trainable_names)) != len(private_trainable_names)
-    ):
-        raise ValueError("Private episode trainables must be a tuple of unique parameter names")
-    continuation = _DatasetContinuation(
-        previous,
-        _legacy_episode_contract(trusted_recipe, model_manifest, private_trainable_names, device),
-        profile=_EPISODE_FORMAT,
-        local_parameters=private_trainable_names,
-    )
-    with _fit_rng(device, seed):
-        result = local_fit(
-            trusted_recipe=trusted_recipe,
-            initial_tensors=initial_tensors,
-            model_manifest=model_manifest,
-            local_data=local_data,
-            budget=budget,
-            seed=seed,
-            trainable_names=trainable_names,
-            device=device,
-            _dataset_continuation=continuation,
-        )
-    if continuation.successor is None:
-        raise RuntimeError("Private episode fit did not produce a boundary checkpoint")
-    return result, continuation.successor
 
 
 @dataclass(frozen=True)
