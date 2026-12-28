@@ -2238,7 +2238,6 @@ def _run_local_fit(
     sample_optimizer: SampleOptimizerHistory | None = None,
     sample_view_transform: SampleViewTransform | None = None,
     _dataset_continuation: _DatasetContinuation | None = None,
-    _interactive_continuation: _InteractiveCheckpoint | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
 
@@ -2328,8 +2327,6 @@ def _run_local_fit(
         sample_scope.authorize(sample_view)
         if local_data is not None or state_scope not in (None, "pipeline"):
             raise ValueError("A sample fit requires a pipeline and cannot also bind episodes")
-    if _interactive_continuation is not None and not interactive:
-        raise ValueError("An interactive checkpoint requires reinforcement training")
     scope = _resolve_state_scope(interactive, state_scope)
     if not interactive:
         _check_recipe(trusted_recipe)
@@ -2364,7 +2361,7 @@ def _run_local_fit(
             global_version,
             environment_tasks,
             environment_sampling,
-            _interactive_continuation,
+            None,
         )
     if environment_tasks is not None or environment_sampling is not None:
         raise ValueError("Only interactive fits can bind environment tasks")
@@ -2937,56 +2934,6 @@ class SnapshotEvaluation:
 
 
 SampleEvaluation = SnapshotEvaluation
-
-
-def fit_interactive_checkpoint(
-    *,
-    trusted_recipe: ScenarioSpec,
-    initial_tensors: Mapping[str, torch.Tensor],
-    model_manifest: Mapping[str, Any],
-    budget: Mapping[str, int],
-    seed: int,
-    selection: InteractiveContinuation,
-    previous: NumericalCheckpoint | None,
-    global_version: str | None = None,
-    trainable_names: tuple[str, ...] | None = None,
-    device: str = "cpu",
-    environment_tasks: Mapping[str, EnvironmentDefinition] | None = None,
-    environment_sampling: EnvironmentSamplingSpec | None = None,
-) -> tuple[LocalFitResult, NumericalCheckpoint]:
-    """Run fresh collection with an assigned actor and an optional private predecessor.
-
-    Returns:
-        The actor update and a separate caller-owned numerical successor.
-
-    Raises:
-        ValueError: If the interactive recipe or selected private state is incompatible.
-        RuntimeError: If the fit did not produce a private successor.
-    """
-    if not isinstance(trusted_recipe.training, ReinforcementLearningSpec):
-        raise ValueError("A private interactive checkpoint requires reinforcement training")
-    if not isinstance(selection, InteractiveContinuation) or (
-        previous is not None and not isinstance(previous, NumericalCheckpoint)
-    ):
-        raise ValueError("Invalid interactive continuation selection or predecessor")
-    checkpoint = _InteractiveCheckpoint(selection, previous)
-    with _fit_rng(device, seed):
-        result = local_fit(
-            trusted_recipe=trusted_recipe,
-            initial_tensors=initial_tensors,
-            model_manifest=model_manifest,
-            budget=budget,
-            seed=seed,
-            global_version=global_version,
-            trainable_names=trainable_names,
-            device=device,
-            environment_tasks=environment_tasks,
-            environment_sampling=environment_sampling,
-            _interactive_continuation=checkpoint,
-        )
-    if checkpoint.successor is None:
-        raise RuntimeError("Interactive fit did not produce a private numerical checkpoint")
-    return result, checkpoint.successor
 
 
 def evaluate_view(
