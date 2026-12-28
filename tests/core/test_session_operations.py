@@ -9,12 +9,14 @@ import pytest
 import torch
 from tensordict import TensorDict
 
+from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.compiler import compile
-from nexuml.core.discovery import data_source
+from nexuml.core.components import LayerDefinition
+from nexuml.core.discovery import data_source, layer
 from nexuml.core.export import load_inference_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.scenario_registry import get_scenario_registry
-from nexuml.core.types import DatasetSpec
+from nexuml.core.types import DatasetSpec, LayerSpec
 from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.training import (
     EnvironmentAssignment,
@@ -30,7 +32,11 @@ from nexuml.training import (
     SampleScope,
     SampleView,
 )
-from nexuml.training.local_fit import _decode_environment_plan, _encode_environment_plan
+from nexuml.training.local_fit import (
+    _decode_environment_plan,
+    _encode_environment_plan,
+    _sample_buffer_roles,
+)
 from physical_fixture import physical_ppo
 from test_episode_sampling_fit import Episodes, Frames, _request
 from test_local_fit import _interactive_example, recipe
@@ -71,6 +77,207 @@ def _sample_scenario(root, seed=7):
     scenario.training.seed = seed
     scenario.state_groups = {"model": ("stages.actor.*",)}
     return scenario
+
+
+class SampleEvaluationObserver(PipelineLayer):
+    sample_evaluation_buffers = ("count",)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._count_name = self.sample_evaluation_buffers[0]
+        self.register_buffer(self._count_name, torch.zeros(()), persistent=False)
+
+    def forward_tensor(self, x, y=None):
+        count = self.get_buffer(self._count_name)
+        count.add_(len(x))
+        x.add_(count)
+        y.zero_()
+        return x
+
+    def get_epoch_metrics(self, stage):
+        return {"observer_count": self.get_buffer(self._count_name)}
+
+
+@layer("test-sample-evaluation-observer")
+class ObserverDefinition(LayerDefinition):
+    def build(self, context):
+        return SampleEvaluationObserver(**context.runtime_kwargs())
+
+
+def _sample_scenario_with_observer(root):
+    scenario = _sample_scenario(root)
+    scenario.pipeline.stages["observer"] = [
+        LayerSpec(
+            component=ObserverDefinition(), keys_in=["observation"], keys_out=[], label_key="action"
+        )
+    ]
+    return scenario
+
+
+def test_sample_evaluation_buffers_stay_out_of_fit_and_checkpoint(tmp_path, monkeypatch):
+    scenario = _sample_scenario_with_observer(tmp_path)
+    scenario.training.metric_keys = ["observer_count"]
+    session = NexuSession(scenario)
+    start = session.describe().start
+    train = session.sample_metadata("train").scope
+    assignment = SampleAssignment(train, SampleView(train.source_revision, "train", (0, 1, 2, 3)))
+    result = session.fit_once(
+        assignment, start=start, budget=FitBudget(steps=1), seed=7, history=FitHistory()
+    )
+    assert result.provenance["optimizer_steps"] == 1
+    assert result.history is not None
+    assert not result.history.state.get("local_buffers")
+    assert set(start.tensors) == set(result.tensors)
+
+    pipeline = compile(scenario)
+    (observer_name,) = _sample_buffer_roles(pipeline)
+    assert _sample_buffer_roles(pipeline)[observer_name] == "evaluation_buffer"
+    assert observer_name not in start.manifest["manifest"]["tensors"]
+    assert observer_name not in result.history.tensors
+    pipeline.load_state_dict(result.tensors, strict=True)
+    with pytest.raises(RuntimeError, match="Unexpected key"):
+        pipeline.load_state_dict({**result.tensors, observer_name: torch.zeros(())}, strict=True)
+
+    observer = next(value for stage, _, value in pipeline.iter_layers() if stage == "observer")
+    inputs = TensorDict({"observation": torch.ones(3, 2)}, [3])
+    labels = TensorDict({"action": torch.ones(3, 2)}, [3])
+    observer.on_train_start()
+    observer(inputs, labels)
+    assert observer.count.item() == 0
+    observer.on_validation_start()
+    observer(inputs, labels)
+    assert observer.count.item() == 3
+    assert inputs["observation"].eq(1).all() and labels["action"].eq(1).all()
+    observer.on_validation_end()
+    observer(inputs, labels)
+    assert observer.count.item() == 3
+    observer.on_test_start()
+    observer(inputs, labels)
+    assert observer.count.item() == 6
+    observer.on_test_end()
+    observer.eval()
+    observer(inputs, labels)
+    assert observer.count.item() == 6
+
+    heldout = session.sample_metadata("val").scope
+    request = SampleAssignment(heldout, SampleView(heldout.source_revision, "val", (0, 1)))
+    snapshot = start.with_tensors(result.tensors)
+    first = session.evaluate_snapshot(snapshot=snapshot, request=request, seed=7)
+    second = session.evaluate_snapshot(snapshot=snapshot, request=request, seed=7)
+    assert first.metrics == second.metrics
+    assert first.metrics["test/observer_count"] == 2
+
+    monkeypatch.setattr(SampleEvaluationObserver, "sample_evaluation_buffers", ("another_count",))
+    changed = session.describe().start
+    assert (
+        changed.manifest["manifest"]["architecture_sha256"]
+        != start.manifest["manifest"]["architecture_sha256"]
+    )
+    assert changed.manifest["manifest"]["tensors"] == start.manifest["manifest"]["tensors"]
+
+
+@pytest.mark.parametrize(
+    "case, diagnostic",
+    [
+        ("batch_norm", "unqualified model buffers"),
+        ("training_state", "unqualified model buffers"),
+        ("persistent", "isolated evaluation observer"),
+        ("grad", "isolated evaluation observer"),
+        ("parameters", "isolated evaluation observer"),
+        ("outputs", "isolated evaluation observer"),
+        ("shared_outputs", "isolated evaluation observer"),
+        ("forward", "isolated evaluation observer"),
+        ("on_train_start", "isolated evaluation observer"),
+        ("forward_hook", "isolated evaluation observer"),
+        ("same_tensor", "cannot share tensor storage"),
+        ("storage_view", "cannot share tensor storage"),
+    ],
+)
+def test_sample_evaluation_buffer_admission_rejects_unqualified_state(tmp_path, case, diagnostic):
+    pipeline = compile(_sample_scenario_with_observer(tmp_path))
+    actor = next(value for stage, _, value in pipeline.iter_layers() if stage == "actor")
+    observer = next(value for stage, _, value in pipeline.iter_layers() if stage == "observer")
+    if case == "batch_norm":
+        actor.norm = torch.nn.BatchNorm1d(2)
+    elif case == "training_state":
+        observer.sample_evaluation_buffers = ()
+        observer.keys_out = ["observation"]
+        inputs = TensorDict({"observation": torch.ones(1, 2)}, [1])
+        labels = TensorDict({"action": torch.ones(1, 2)}, [1])
+        observer.on_train_start()
+        observer(inputs, labels)
+        assert inputs["observation"].eq(2).all() and observer.count.item() == 1
+    elif case == "persistent":
+        observer.register_buffer("count", observer.count, persistent=True)
+    elif case == "grad":
+        observer.count.requires_grad_()
+    elif case == "parameters":
+        observer.weight = torch.nn.Parameter(torch.ones(2))
+    elif case == "outputs":
+        observer.keys_out = ["observation"]
+    elif case == "shared_outputs":
+        observer.shared_outputs = ["observation"]
+    elif case in ("forward", "on_train_start"):
+        setattr(observer, case, lambda *args: None)
+    elif case == "forward_hook":
+        observer.register_forward_pre_hook(lambda module, inputs: None)
+    elif case == "same_tensor":
+        actor.register_buffer("aliased_count", observer.count)
+        actor.sample_immutable_buffers = ("aliased_count",)
+    else:
+        actor.weight_alias = torch.nn.Parameter(observer.count.view(1))
+    with pytest.raises(ValueError, match=diagnostic):
+        _sample_buffer_roles(pipeline)
+
+
+def test_sample_evaluation_buffer_role_override_cannot_qualify_model(tmp_path, monkeypatch):
+    class ForgedObserver(PipelineLayer):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.register_buffer("count", torch.zeros(()), persistent=False)
+
+        def declared_sample_buffers(self):
+            return {"count": "evaluation_buffer"}
+
+        def forward_tensor(self, x, y=None):
+            self.count.add_(1)
+            return x + self.count
+
+    def build(self, context):
+        return ForgedObserver(**context.runtime_kwargs())
+
+    monkeypatch.setattr(ObserverDefinition, "build", build)
+    scenario = _sample_scenario_with_observer(tmp_path)
+    scenario.pipeline.stages["observer"][0].keys_out = ["observation"]
+    RowDataset.reads.clear()
+    with pytest.raises(ValueError, match="unqualified model buffers"):
+        NexuSession(scenario).describe()
+    assert not RowDataset.reads
+
+
+@pytest.mark.parametrize("phase", ["validation", "test"])
+def test_sample_evaluation_observer_cannot_override_phase_exit(tmp_path, monkeypatch, phase):
+    monkeypatch.setattr(SampleEvaluationObserver, f"on_{phase}_end", lambda self: None)
+    scenario = _sample_scenario_with_observer(tmp_path)
+    RowDataset.reads.clear()
+    with pytest.raises(ValueError, match="isolated evaluation observer"):
+        NexuSession(scenario).describe()
+    assert not RowDataset.reads
+
+
+@pytest.mark.parametrize("direction", ["meta_in", "meta_out"])
+def test_sample_evaluation_observer_cannot_share_metadata(tmp_path, direction):
+    scenario = _sample_scenario_with_observer(tmp_path)
+    observer = scenario.pipeline.stages["observer"][0]
+    if direction == "meta_in":
+        scenario.pipeline.stages["actor"][0].meta_out = {"input_sizes": "training_input"}
+        observer.meta_in = {"training_sizes": "training_input"}
+    else:
+        observer.meta_out = {"count": "training_input"}
+    RowDataset.reads.clear()
+    with pytest.raises(ValueError, match="pipeline metadata"):
+        NexuSession(scenario).describe()
+    assert not RowDataset.reads
 
 
 @pytest.mark.parametrize(

@@ -38,11 +38,12 @@ class PipelineLayer(torch.nn.Module):
 
     sample_immutable_buffers: ClassVar[tuple[str, ...]] = ()
     sample_mutable_buffers: ClassVar[dict[str, Literal["local", "returned"]]] = {}
+    sample_evaluation_buffers: ClassVar[tuple[str, ...]] = ()
     # Positions used only for training reports, never consumed by inference.
     training_output_positions: ClassVar[tuple[int, ...]] = ()
 
     def declared_sample_buffers(self) -> dict[str, str]:
-        """Return validated roles for persistent sample learner buffers.
+        """Return sample buffer roles, including runtime-only evaluation observer state.
 
         Returns:
             Buffer names relative to this layer and their roles.
@@ -53,8 +54,9 @@ class PipelineLayer(torch.nn.Module):
         immutable = set(self.sample_immutable_buffers)
         mutable = self.sample_mutable_buffers
         buffers = dict(self.named_buffers())
+        persistent = self.state_dict()
         if immutable & mutable.keys() or not (immutable | mutable.keys()) <= (
-            buffers.keys() & self.state_dict().keys()
+            buffers.keys() & persistent.keys()
         ):
             raise ValueError("Sample buffer declarations must name distinct persistent buffers")
         for name, role in mutable.items():
@@ -65,9 +67,61 @@ class PipelineLayer(torch.nn.Module):
                 or (role == "returned" and not buffer.is_floating_point())
             ):
                 raise ValueError("Invalid sample mutable buffer policy")
+        evaluation = self.sample_evaluation_buffers
+        if evaluation:
+            unguarded_hooks = (
+                "forward",
+                "__call__",
+                "_call_impl",
+                "train",
+                "check_update",
+                "get_label",
+                "on_validation_end",
+                "on_test_end",
+                "state_dict",
+                "_save_to_state_dict",
+                "_load_from_state_dict",
+                *(
+                    name
+                    for name in dir(self)
+                    if name.startswith(("on_fit_", "on_train_", "on_predict_"))
+                ),
+            )
+            if (
+                len(evaluation) != len(set(evaluation))
+                or set(evaluation) != dict(self.named_buffers(recurse=False)).keys()
+                or persistent
+                or any(
+                    buffer.requires_grad or buffer.layout != torch.strided or buffer.is_meta
+                    for buffer in buffers.values()
+                )
+                or self.keys_out
+                or self.shared_memory is not None
+                or self.shared_inputs
+                or self.shared_outputs
+                or next(self.children(), None) is not None
+                or next(self.parameters(), None) is not None
+                or self._forward_hooks
+                or self._forward_pre_hooks
+                or self._backward_hooks
+                or self._backward_pre_hooks
+                or self._state_dict_hooks
+                or self._state_dict_pre_hooks
+                or self._load_state_dict_pre_hooks
+                or self._load_state_dict_post_hooks
+                or any(
+                    name in vars(self)
+                    or getattr(type(self), name, None) is not getattr(PipelineLayer, name, None)
+                    for name in unguarded_hooks
+                )
+            ):
+                raise ValueError(
+                    "Sample evaluation buffers require an isolated evaluation observer"
+                )
         return {
             **dict.fromkeys(immutable, "frozen_buffer"),
             **{name: f"{role}_buffer" for name, role in mutable.items()},
+            **dict.fromkeys(evaluation, "evaluation_buffer"),
         }
 
     def __init__(
@@ -148,6 +202,12 @@ class PipelineLayer(torch.nn.Module):
         x: TensorDict | torch.Tensor,
         y: TensorDict | None = None,
     ) -> tuple[TensorDict | torch.Tensor, TensorDict | None]:
+        evaluation_observer = bool(self.sample_evaluation_buffers)
+        if evaluation_observer and self.lightning_mode not in (
+            LightningMode.VALIDATING,
+            LightningMode.TESTING,
+        ):
+            return x, y
         if not self.check_update():
             return x, y
 
@@ -165,14 +225,19 @@ class PipelineLayer(torch.nn.Module):
 
         for key_in, key_out in zip(keys_in_list, keys_out):
             x_mod = cast(torch.Tensor, x[key_in]) if isinstance(x, TensorDict) else x
+            if evaluation_observer:
+                # Do not let observers write through to other layers' outputs or labels.
+                x_mod = x_mod.detach().clone()
 
             if self.label_key is not None:
                 y_input = self.get_label(x, y)
+                if evaluation_observer and y_input is not None:
+                    y_input = y_input.detach().clone()
                 x_mod = self.forward_tensor(x_mod, y_input)
             else:
                 x_mod = self.forward_tensor(x_mod)
 
-            if key_out is None:
+            if evaluation_observer or key_out is None:
                 pass
             elif isinstance(x_out, TensorDict):
                 x_out[key_out] = x_mod

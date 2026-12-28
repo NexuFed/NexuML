@@ -29,6 +29,7 @@ import torch
 from tensordict import TensorDict
 from torch.utils.data import Subset
 
+from nexuml.core.base_layer import PipelineLayer
 from nexuml.core.compiler import compile
 from nexuml.core.components import BenchmarkEnvironmentDefinition, EnvironmentDefinition
 from nexuml.core.factory import normalize_json_value
@@ -907,9 +908,11 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
     if set(state) - (parameters.keys() | buffers.keys()):
         raise ValueError("Shared model state must contain only named parameters and buffers")
     persistent_buffers = buffers.keys() & state.keys()
-    mutable = _sample_buffer_roles(pipeline) if sample_view else {}
+    sample_roles = _sample_buffer_roles(pipeline) if sample_view else {}
+    if any(sample_roles.get(name) == "evaluation_buffer" for name in persistent_buffers):
+        raise ValueError("Sample evaluation buffers cannot appear in saved model state")
     fixed_buffers = persistent_buffers - {
-        name for name, role in mutable.items() if role == "returned_buffer"
+        name for name, role in sample_roles.items() if role == "returned_buffer"
     }
     if (actor or sample_view) and (
         _state_hash({name: initial_tensors[name] for name in fixed_buffers})
@@ -933,6 +936,12 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
     for name, stage in pipeline.stages.items():
         layers = []
         for layer, runtime in zip(config.pipeline.stages[name], stage.values(), strict=True):
+            if (
+                sample_view
+                and runtime.sample_evaluation_buffers
+                and (layer.meta_in or layer.meta_out)
+            ):
+                raise ValueError("Sample evaluation observers cannot share pipeline metadata")
             lowered = lower_model(layer)
             if aliases.intersection(layer.keys_out) and not layer.meta_out:
                 training_outputs = runtime.training_output_positions
@@ -1001,7 +1010,7 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
             "input_shapes": None if actor else data["input_shapes"],
             "num_classes": None if actor else data["num_classes"],
             **({"numeric_policy_semantics": data_semantics} if data_semantics else {}),
-            **({"sample_buffer_roles": mutable} if mutable else {}),
+            **({"sample_buffer_roles": sample_roles} if sample_roles else {}),
         }
     )
     return {
@@ -1021,7 +1030,7 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
                         if name in trainable
                         else "frozen_parameter"
                         if name in parameters
-                        else mutable.get(name, "frozen_buffer")
+                        else sample_roles.get(name, "frozen_buffer")
                     ),
                 }
                 for name, value in state.items()
@@ -1032,14 +1041,33 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
 
 def _sample_buffer_roles(pipeline):
     qualified = {}
+    evaluation = []
     for _, _, layer in pipeline.iter_layers():
         buffers = dict(layer.named_buffers())
-        qualified.update(
-            (id(buffers[name]), role) for name, role in layer.declared_sample_buffers().items()
-        )
+        # Admission uses the framework validator, never a provider's override.
+        for name, role in PipelineLayer.declared_sample_buffers(layer).items():
+            buffer = buffers[name]
+            qualified[id(buffer)] = role
+            if role == "evaluation_buffer":
+                evaluation.append(buffer)
     buffers = dict(pipeline.named_buffers())
     if any(id(buffer) not in qualified for buffer in buffers.values()):
         raise ValueError("Sample fits require a pipeline without unqualified model buffers")
+    if evaluation:
+        # Include every registration and compare storage, so neither tied tensors nor views escape.
+        storages = Counter(
+            (tensor.device, tensor.untyped_storage().data_ptr())
+            for _, tensor in (
+                *pipeline.named_buffers(remove_duplicate=False),
+                *pipeline.named_parameters(remove_duplicate=False),
+            )
+            if tensor.layout == torch.strided and not tensor.is_meta
+        )
+        if any(
+            storages[buffer.device, buffer.untyped_storage().data_ptr()] != 1
+            for buffer in evaluation
+        ):
+            raise ValueError("Sample evaluation buffers cannot share tensor storage")
     return {
         name: qualified[id(buffer)]
         for name, buffer in buffers.items()
@@ -2360,7 +2388,6 @@ def _fit_dataset(
         if samples:
             assert sample_view is not None and sample_scope is not None
             _bind_sample_runtime(session, sample_view, sample_scope)
-            from nexuml.core.base_layer import PipelineLayer
             from nexuml.core.post_train_layer import PostTrainFitLayer
 
             for _, _, layer in session.pipeline.iter_layers():
