@@ -30,7 +30,6 @@ from nexuml.training import (
     SampleScope,
     SampleView,
     evaluate_view,
-    fit_sample_checkpoint,
     local_fit,
     local_fit_manifest,
 )
@@ -99,6 +98,24 @@ def _next_args(args, tensors) -> SampleFitArgs:
     }
 
 
+def _fit_sample(
+    args: SampleFitArgs, history: FitHistory, assignment: SampleAssignment | None = None
+):
+    if assignment is None:
+        assignment = SampleAssignment(args["sample_scope"], args["sample_view"])
+    result = NexuSession(args["trusted_recipe"]).fit_once(
+        assignment,
+        start=NumericalStart(args["initial_tensors"], args["model_manifest"]),
+        budget=FitBudget(**args["budget"]),
+        seed=args["seed"],
+        device="cpu",
+        history=history,
+    )
+    checkpoint = result.history
+    assert isinstance(checkpoint, SampleCheckpoint)
+    return result, checkpoint
+
+
 def test_sample_public_types_keep_their_serialized_import_paths(request_args):
     module = importlib.import_module("nexuml.training.local_fit")
     assert module.SampleScope is SampleScope
@@ -108,8 +125,7 @@ def test_sample_public_types_keep_their_serialized_import_paths(request_args):
         value = request_args[key]
         assert pickle.loads(pickle.dumps(value)) == value
     one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
-    _, checkpoint = fit_sample_checkpoint(**one, previous=None)
-    assert isinstance(checkpoint, SampleCheckpoint)
+    _, checkpoint = _fit_sample(one, FitHistory())
     assert checkpoint.profile == "sample-state-v3"
 
 
@@ -272,23 +288,20 @@ def test_private_transformed_sample_resume_binds_transform_identity(
     request_args, tmp_path, monkeypatch
 ):
     one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    assignment = SampleAssignment(
+        one["sample_scope"], one["sample_view"], transform=ShiftTargets, transform_id="shift-v1"
+    )
 
-    def fit(args: SampleFitArgs, previous: SampleCheckpoint | None = None):
-        return fit_sample_checkpoint(
-            **args,
-            previous=previous,
-            sample_view_transform=ShiftTargets,
-            sample_view_transform_id="shift-v1",
-        )
-
-    first, checkpoint = fit(one)
+    first, checkpoint = _fit_sample(one, FitHistory(), assignment)
     store = NumericalCheckpointStore(tmp_path / "transformed")
     saved = store.stage(checkpoint, expected_previous=None)
     store.promote(saved, expected_previous=None)
-    rebound: SampleFitArgs = {**_next_args(one, first.updated_tensors), "seed": 123}
-    resumed, successor = fit(rebound, store.load(saved))
-    retry, retry_checkpoint = fit(rebound, store.load(saved))
-    uninterrupted, control_checkpoint = fit(request_args)
+    rebound: SampleFitArgs = {**_next_args(one, first.tensors), "seed": 123}
+    resumed, successor = _fit_sample(rebound, FitHistory(previous=store.load(saved)), assignment)
+    retry, retry_checkpoint = _fit_sample(
+        rebound, FitHistory(previous=store.load(saved)), assignment
+    )
+    uninterrupted, control_checkpoint = _fit_sample(request_args, FitHistory(), assignment)
     assert retry.provenance == resumed.provenance
     assert successor.steps == retry_checkpoint.steps == control_checkpoint.steps == 4
     assert successor.epochs == retry_checkpoint.epochs == control_checkpoint.epochs == 2
@@ -296,14 +309,9 @@ def test_private_transformed_sample_resume_binds_transform_identity(
     assert successor.state == retry_checkpoint.state == control_checkpoint.state
     torch.testing.assert_close(successor.tensors, retry_checkpoint.tensors, rtol=0, atol=0)
     torch.testing.assert_close(successor.tensors, control_checkpoint.tensors, rtol=0, atol=0)
-    torch.testing.assert_close(
-        resumed.updated_tensors, uninterrupted.updated_tensors, rtol=0, atol=0
-    )
-    plain, plain_checkpoint = fit_sample_checkpoint(**one, previous=None)
-    assert not all(
-        torch.equal(first.updated_tensors[k], plain.updated_tensors[k])
-        for k in first.updated_tensors
-    )
+    torch.testing.assert_close(resumed.tensors, uninterrupted.tensors, rtol=0, atol=0)
+    plain, plain_checkpoint = _fit_sample(one, FitHistory())
+    assert not all(torch.equal(first.tensors[k], plain.tensors[k]) for k in first.tensors)
 
     def forbidden(*args, **kwargs):
         pytest.fail("incompatible transform reached the sample source")
@@ -315,11 +323,10 @@ def test_private_transformed_sample_resume_binds_transform_identity(
         (plain_checkpoint, ShiftTargets, "shift-v1"),
     ]:
         with pytest.raises(ValueError, match="Incompatible private sample checkpoint"):
-            fit_sample_checkpoint(
-                **rebound,
-                previous=prior,
-                sample_view_transform=transform,
-                sample_view_transform_id=identity,
+            _fit_sample(
+                rebound,
+                FitHistory(previous=prior),
+                replace(assignment, transform=transform, transform_id=identity),
             )
     for transform, identity in [
         (ShiftTargets, None),
@@ -327,11 +334,8 @@ def test_private_transformed_sample_resume_binds_transform_identity(
         (ShiftTargets, " "),
     ]:
         with pytest.raises(ValueError, match="transform requires a compatibility identity"):
-            fit_sample_checkpoint(
-                **one,
-                previous=None,
-                sample_view_transform=transform,
-                sample_view_transform_id=identity,
+            _fit_sample(
+                one, FitHistory(), replace(assignment, transform=transform, transform_id=identity)
             )
 
 
@@ -339,28 +343,32 @@ def test_legacy_sample_history_reuses_checkpoint_without_changing_worker_scope(r
     scenario = request_args["trusted_recipe"]
     scenario.training.accelerator = "gpu"
     scenario.training.devices = 2
-    inputs = {**request_args, "budget": {"steps": 1}}
-    transform = {
-        "sample_view_transform": ShiftTargets,
-        "sample_view_transform_id": "shift-v1",
-    }
-    initial, predecessor = fit_sample_checkpoint(**inputs, **transform, previous=None)
-    resumed_inputs = _next_args(inputs, initial.updated_tensors)
-    control, successor = fit_sample_checkpoint(**resumed_inputs, **transform, previous=predecessor)
-
     session = NexuSession(scenario)
     assignment = SampleAssignment(
-        inputs["sample_scope"],
-        inputs["sample_view"],
+        request_args["sample_scope"],
+        request_args["sample_view"],
         transform=ShiftTargets,
         transform_id="shift-v1",
     )
+    start = NumericalStart(request_args["initial_tensors"], request_args["model_manifest"])
+    first = session.fit_once(
+        assignment,
+        start=start,
+        budget=FitBudget(steps=1),
+        seed=request_args["seed"],
+        device="cpu",
+        history=FitHistory.for_legacy_dataset(),
+        use_worker_device=True,
+    )
+    predecessor = first.history
+    assert isinstance(predecessor, SampleCheckpoint)
+    assert (predecessor.steps, predecessor.epochs) == (1, 0)
+    assert predecessor.state["batch_cursor"][1][-1] == 1
+    assert first.metrics["consumed_samples"] == 4
     settings = {
-        "start": NumericalStart(
-            resumed_inputs["initial_tensors"], resumed_inputs["model_manifest"]
-        ),
+        "start": start.with_tensors(first.tensors),
         "budget": FitBudget(steps=1),
-        "seed": inputs["seed"],
+        "seed": request_args["seed"],
         "device": "cpu",
     }
     history = FitHistory.for_legacy_dataset(previous=predecessor)
@@ -382,11 +390,36 @@ def test_legacy_sample_history_reuses_checkpoint_without_changing_worker_scope(r
         )
     result = session.fit_once(assignment, history=history, use_worker_device=True, **settings)
 
+    # This is an uninterrupted typed control, not a reference from the retired wrapper.
+    control = session.fit_once(
+        assignment,
+        start=start,
+        budget=FitBudget(steps=2),
+        seed=request_args["seed"],
+        device="cpu",
+        history=FitHistory.for_legacy_dataset(),
+        use_worker_device=True,
+    )
+    successor = control.history
+    assert isinstance(successor, SampleCheckpoint)
+    assert isinstance(result.history, SampleCheckpoint)
+    assert (
+        (result.history.steps, result.history.epochs)
+        == (successor.steps, successor.epochs)
+        == (
+            2,
+            1,
+        )
+    )
+    assert result.history.state["batch_cursor"][1][-1] == 0
+    assert result.metrics["consumed_samples"] == 1
+    assert control.metrics["consumed_samples"] == 5
+    assert result.provenance["sampler_seed"] is None
     assert result.history.contract_sha256 == successor.contract_sha256
     assert result.history.state == successor.state
     assert (scenario.training.accelerator, scenario.training.devices) == ("gpu", 2)
     torch.testing.assert_close(result.history.tensors, successor.tensors, rtol=0, atol=0)
-    torch.testing.assert_close(result.tensors, control.updated_tensors, rtol=0, atol=0)
+    torch.testing.assert_close(result.tensors, control.tensors, rtol=0, atol=0)
 
 
 def test_optimizer_history_scheduler_matches_uninterrupted(request_args):
@@ -407,8 +440,8 @@ def test_optimizer_history_scheduler_matches_uninterrupted(request_args):
 
 def test_private_resume_uses_the_new_assigned_weights(request_args, monkeypatch):
     one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
-    first, checkpoint = fit_sample_checkpoint(**one, previous=None)
-    assigned = {name: tensor + 0.1 for name, tensor in first.updated_tensors.items()}
+    first, checkpoint = _fit_sample(one, FitHistory())
+    assigned = {name: tensor + 0.1 for name, tensor in first.tensors.items()}
     starts = []
     train_step = NexuLightningModule.training_step
 
@@ -420,17 +453,21 @@ def test_private_resume_uses_the_new_assigned_weights(request_args, monkeypatch)
         return train_step(module, batch, batch_idx)
 
     monkeypatch.setattr(NexuLightningModule, "training_step", observe)
-    resumed, successor = fit_sample_checkpoint(
-        **_next_args(one, assigned), previous=checkpoint, sampler_seed=987
+    resumed, successor = _fit_sample(
+        _next_args(one, assigned),
+        FitHistory(previous=checkpoint),
+        SampleAssignment(one["sample_scope"], one["sample_view"], sampler_seed=987),
     )
     torch.testing.assert_close(starts[0], assigned, rtol=0, atol=0)
     assert successor.steps > checkpoint.steps
     assert first.provenance["sampler_seed"] == one["seed"]
     assert resumed.provenance["sampler_seed"] is None
     with pytest.raises(ValueError, match="Invalid private sample numerical state"):
-        fit_sample_checkpoint(
-            **_next_args(one, assigned),
-            previous=replace(checkpoint, state={**checkpoint.state, "scheduler": ["dict", []]}),
+        _fit_sample(
+            _next_args(one, assigned),
+            FitHistory(
+                previous=replace(checkpoint, state={**checkpoint.state, "scheduler": ["dict", []]})
+            ),
         )
 
 
@@ -449,19 +486,19 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
     )
     request_args = _next_args(request_args, request_args["initial_tensors"])
     one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
-    first, checkpoint = fit_sample_checkpoint(**one, previous=None)
+    first, checkpoint = _fit_sample(one, FitHistory())
     store = NumericalCheckpointStore(tmp_path / "private")
     version = store.stage(checkpoint, expected_previous=None)
     store.promote(version, expected_previous=None)
-    second, successor = fit_sample_checkpoint(
-        **_next_args(one, first.updated_tensors), previous=store.load(version)
+    second, successor = _fit_sample(
+        _next_args(one, first.tensors), FitHistory(previous=store.load(version))
     )
-    control, control_checkpoint = fit_sample_checkpoint(**request_args, previous=None)
+    control, control_checkpoint = _fit_sample(request_args, FitHistory())
     assert (successor.epochs, successor.steps) == (
         control_checkpoint.epochs,
         control_checkpoint.steps,
     )
-    torch.testing.assert_close(second.updated_tensors, control.updated_tensors, rtol=0, atol=0)
+    torch.testing.assert_close(second.tensors, control.tensors, rtol=0, atol=0)
     assert successor.state == control_checkpoint.state
     torch.testing.assert_close(successor.tensors, control_checkpoint.tensors, rtol=0, atol=0)
 
@@ -469,18 +506,22 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
 @pytest.mark.parametrize(("field", "value"), [("gamma", 0.9), ("step_size", 2), ("last_epoch", -1)])
 def test_private_resume_rejects_scheduler_drift(request_args, field, value):
     one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
-    first, checkpoint = fit_sample_checkpoint(**one, previous=None)
+    first, checkpoint = _fit_sample(one, FitHistory())
     tag, entries = checkpoint.state["scheduler"]
     changed = [[key, value if key == field else current] for key, current in entries]
     with pytest.raises(ValueError, match="Invalid private sample numerical state"):
-        fit_sample_checkpoint(
-            **_next_args(one, first.updated_tensors),
-            previous=replace(checkpoint, state={**checkpoint.state, "scheduler": [tag, changed]}),
+        _fit_sample(
+            _next_args(one, first.tensors),
+            FitHistory(
+                previous=replace(
+                    checkpoint, state={**checkpoint.state, "scheduler": [tag, changed]}
+                )
+            ),
         )
 
 
 def test_private_store_bounds_large_parameter_inventory(request_args, tmp_path):
-    _, checkpoint = fit_sample_checkpoint(**request_args, previous=None)
+    _, checkpoint = _fit_sample(request_args, FitHistory())
     store = NumericalCheckpointStore(tmp_path / "private")
     names = [f"encoder.layers.{index}.attention.projection.weight" for index in range(1600)]
     state = {**checkpoint.state, "parameter_order": ["tuple", [["tuple", names]]]}
@@ -494,14 +535,22 @@ def test_private_store_bounds_large_parameter_inventory(request_args, tmp_path):
     assert store.load(version).state == state
 
 
-def test_private_checkpoint_rejects_unsupported_scheduler_before_training(request_args):
+def test_private_checkpoint_rejects_unsupported_scheduler_before_training(
+    request_args, monkeypatch
+):
     scenario = request_args["trusted_recipe"]
     scenario.training.scheduler = SchedulerSpec(
         factory="torch.optim.lr_scheduler:CosineAnnealingWarmRestarts", kwargs={"T_0": 4}
     )
     request_args = _next_args(request_args, request_args["initial_tensors"])
-    with pytest.raises(ValueError, match="Private sample checkpoints require"):
-        fit_sample_checkpoint(**request_args, previous=None)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unsupported scheduler reached numerical training")
+
+    with monkeypatch.context() as guard:
+        guard.setattr(NexuLightningModule, "training_step", forbidden)
+        with pytest.raises(ValueError, match="Private sample checkpoints require"):
+            _fit_sample(request_args, FitHistory())
     assert local_fit(**request_args).metrics["optimizer_steps"] > 0
 
 
@@ -541,19 +590,19 @@ def test_private_and_returned_buffers_keep_separate_ownership(request_args, monk
         "model_manifest": manifest,
         "budget": {"epochs": 1},
     }
-    first, checkpoint = fit_sample_checkpoint(**args, previous=None)
+    first, checkpoint = _fit_sample(args, FitHistory())
     assert before == [(0, 2), (1, 3)]
-    assert first.updated_tensors[visits] == 0
-    assert first.updated_tensors[scale] == 4
-    assigned = {**first.updated_tensors, scale: torch.tensor(11.0)}
+    assert first.tensors[visits] == 0
+    assert first.tensors[scale] == 4
+    assigned = {**first.tensors, scale: torch.tensor(11.0)}
     before.clear()
-    second, successor = fit_sample_checkpoint(**_next_args(args, assigned), previous=checkpoint)
+    second, successor = _fit_sample(_next_args(args, assigned), FitHistory(previous=checkpoint))
     assert before == [(2, 11), (3, 12)]
-    assert second.updated_tensors[visits] == 0
-    assert second.updated_tensors[scale] == 13
+    assert second.tensors[visits] == 0
+    assert second.tensors[scale] == 13
     assert second.provenance["optimizer_mode"] == "private_continuation"
     incompatible = {**successor.state, "local_buffers": ["dict", []]}
     with pytest.raises(ValueError, match="Invalid private sample numerical state"):
-        fit_sample_checkpoint(
-            **_next_args(args, assigned), previous=replace(successor, state=incompatible)
+        _fit_sample(
+            _next_args(args, assigned), FitHistory(previous=replace(successor, state=incompatible))
         )
