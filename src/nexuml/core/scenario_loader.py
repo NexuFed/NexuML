@@ -399,8 +399,14 @@ def bind_scenario(
     *,
     parameters: Mapping[str, Any] | Sequence[str] = (),
     fetch_missing: bool = False,
+    input_root: str | Path | None = None,
 ) -> ScenarioSpec:
     """Build a trusted scenario with typed parameters or existing CLI arguments.
+
+    With a trusted input root, explicitly supplied top-level Path arguments must
+    select existing inputs under that root, without a working-directory fallback.
+    Their recorded values remain relative. Omitted arguments use the provider's
+    defaults unchanged, and the root does not restrict I/O inside the factory.
 
     Returns:
         The scenario with effective supplied parameters recorded.
@@ -413,6 +419,29 @@ def bind_scenario(
     if fetch_missing and "fetch_missing" in signature.parameters:
         arguments["fetch_missing"] = True
     signature.bind(**arguments)
+    if input_root is not None:
+        try:
+            root = Path(input_root).resolve(strict=True)
+            if not root.is_dir():
+                raise ValueError
+        except (OSError, RuntimeError, TypeError, ValueError):
+            raise ValueError("Scenario input root must be an existing directory") from None
+        for name, value in arguments.items():
+            if not isinstance(value, Path):
+                continue
+            if value.anchor or ".." in value.parts:
+                raise ValueError(
+                    f"Scenario Path parameter {name!r} must be relative without traversal"
+                )
+            try:
+                path = (root / value).resolve(strict=True)
+                if not path.is_relative_to(root) or not (path.is_file() or path.is_dir()):
+                    raise ValueError
+            except (OSError, RuntimeError, ValueError):
+                raise ValueError(
+                    f"Scenario Path parameter {name!r} must select an existing input within its root"
+                ) from None
+            arguments[name] = path
     scenario = factory(**arguments)
     if not isinstance(scenario, ScenarioSpec):
         raise TypeError(f"scenario() must return ScenarioSpec, got {type(scenario).__name__}")

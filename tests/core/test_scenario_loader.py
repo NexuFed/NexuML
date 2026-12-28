@@ -17,6 +17,7 @@ from nexuml.core.scenario_loader import (
     _tags,
     _tuning_spec,
     _validate_search_space_entry,
+    bind_scenario,
     load_scenario_file,
     project_root_for,
 )
@@ -212,6 +213,105 @@ def test_scenario_parameters_bind_before_construction(tmp_path):
     restored = ResolvedConfig.from_scenario(loaded.scenario).to_scenario()
     assert restored.name == "sac:ready:True"
     assert restored.scenario_parameters == {"algorithm": "sac", "data": str(data), "enabled": True}
+
+
+def test_input_root_binds_only_supplied_top_level_paths(tmp_path, monkeypatch):
+    root = tmp_path / "owner"
+    roles = root / "roles"
+    roles.mkdir(parents=True)
+    archive = root / "archive.zip"
+    archive.write_bytes(b"fixture")
+    (root / "inside").symlink_to(archive)
+    monkeypatch.chdir(tmp_path)
+
+    def factory(*, dataset: Path, assignments: Path, text: str, nested: list[Path], seed: int = 17):
+        assert Path.cwd() == tmp_path
+        assert dataset == archive and assignments == roles
+        assert text == "archive.zip" and nested == [Path("nested.zip")]
+        assert seed == 17
+        return ScenarioSpec(name="rooted")
+
+    public = {
+        "dataset": "inside",
+        "assignments": "roles",
+        "text": "archive.zip",
+        "nested": ["nested.zip"],
+    }
+    scenario = bind_scenario(factory, parameters=public, input_root=root)
+    assert scenario.scenario_parameters == public
+
+
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("absolute", "relative without traversal"),
+        ("traversal", "relative without traversal"),
+        ("missing", "existing input within its root"),
+        ("state_only", "existing input within its root"),
+        ("escaping_symlink", "existing input within its root"),
+        ("invalid_type", "Invalid value for scenario parameter"),
+        ("invalid_root", "input root must be an existing directory"),
+    ],
+)
+def test_input_root_rejects_bad_path_before_factory(tmp_path, monkeypatch, case, diagnostic):
+    root = tmp_path / "owner"
+    state = root / ".nexufl"
+    state.mkdir(parents=True)
+    (root / "existing").touch()
+    (state / "only-in-state").touch()
+    outside = tmp_path / "private-file"
+    outside.touch()
+    (root / "escape").symlink_to(outside)
+    monkeypatch.chdir(state)
+    value = {
+        "absolute": str(root / "existing"),
+        "traversal": ".nexufl/../existing",
+        "missing": "absent",
+        "state_only": "only-in-state",
+        "escaping_symlink": "escape",
+        "invalid_type": 7,
+        "invalid_root": "existing",
+    }[case]
+
+    def factory(*, dataset: Path):
+        raise AssertionError("factory ran with an unapproved input")
+
+    with pytest.raises(ValueError, match=diagnostic) as caught:
+        bind_scenario(
+            factory,
+            parameters={"dataset": value},
+            input_root=outside if case == "invalid_root" else root,
+        )
+    assert str(tmp_path) not in str(caught.value)
+    assert caught.value.__suppress_context__ or caught.value.__context__ is None
+
+
+def test_input_root_preserves_provider_path_default_and_checks_explicit_override(tmp_path):
+    root = tmp_path / "owner"
+    root.mkdir()
+    approved = root / "approved.zip"
+    approved.touch()
+    outside = tmp_path / "outside.zip"
+    outside.touch()
+    provider_default = Path("escape.zip")
+    (root / provider_default).symlink_to(outside)
+    seen = []
+
+    def factory(*, dataset: Path = provider_default):
+        seen.append(dataset)
+        return ScenarioSpec(name="default-path")
+
+    defaulted = bind_scenario(factory, input_root=root)
+    assert seen[0] is provider_default
+    assert defaulted.scenario_parameters == {}
+
+    explicit = bind_scenario(factory, parameters={"dataset": approved.name}, input_root=root)
+    assert seen[1] == approved
+    assert explicit.scenario_parameters == {"dataset": approved.name}
+
+    with pytest.raises(ValueError, match="existing input within its root"):
+        bind_scenario(factory, parameters={"dataset": provider_default.name}, input_root=root)
+    assert len(seen) == 2
 
 
 @pytest.mark.parametrize(

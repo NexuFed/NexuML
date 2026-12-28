@@ -949,9 +949,13 @@ class NexuSession:
         *,
         parameters: Mapping[str, Any] | Sequence[str] | None = None,
         fetch_missing: bool = False,
+        input_root: str | Path | None = None,
         **session_options,
     ) -> "NexuSession":
         """Bind an installed scenario using the same parameters as trusted files.
+
+        A trusted input root anchors explicitly supplied, top-level Path arguments.
+        Omitted arguments use the installed factory's defaults unchanged.
 
         Returns:
             A lazy session bound to the installed scenario.
@@ -960,7 +964,9 @@ class NexuSession:
         from nexuml.core.scenario_registry import get_scenario_registry
 
         factory = get_scenario_registry().get(name)
-        scenario = bind_scenario(factory, parameters=parameters or (), fetch_missing=fetch_missing)
+        scenario = bind_scenario(
+            factory, parameters=parameters or (), fetch_missing=fetch_missing, input_root=input_root
+        )
         session = cls(scenario, **session_options)
         session._source_sha256 = scenario_factory_identity(factory)
         return session

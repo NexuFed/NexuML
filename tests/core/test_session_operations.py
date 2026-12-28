@@ -3,6 +3,7 @@ import importlib
 import json
 import shutil
 from dataclasses import replace
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -518,6 +519,28 @@ def test_file_and_name_share_binding_and_exact_initial_state(tmp_path, monkeypat
         NexuSession.from_file(path, project_root=relocated)
     with pytest.raises(ValueError, match="Invalid value"):
         NexuSession.from_name("unit-session", parameters={"seed": True})
+
+
+def test_named_session_roots_path_without_rewriting_public_parameters(tmp_path, monkeypatch):
+    root = tmp_path / "owner"
+    root.mkdir()
+    data = root / "data.bin"
+    data.touch()
+    monkeypatch.chdir(tmp_path)
+
+    def installed(*, dataset: Path):
+        assert dataset == data
+        return _sample_scenario(tmp_path)
+
+    registry = get_scenario_registry()
+    monkeypatch.setattr(registry, "_loaded", True)
+    monkeypatch.setitem(registry._registry, "unit-rooted-session", installed)
+    RowDataset.reads.clear()
+    session = NexuSession.from_name(
+        "unit-rooted-session", parameters={"dataset": data.name}, input_root=root
+    )
+    assert session.scenario.scenario_parameters == {"dataset": data.name}
+    assert not RowDataset.reads
 
 
 def test_relocated_scenario_reloads_its_own_helpers_and_fingerprints_handoff(tmp_path):
