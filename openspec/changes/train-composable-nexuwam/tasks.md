@@ -82,7 +82,7 @@ The original checks record their historical scope; §9 is a two-update lifecycle
 - [ ] 11.3 Review collection and temporal reader duplication without weakening immutable append, ancestry or legacy reads. Attribute the reported dependency, type and lint failures using comparable checks. Verify isolated public wheel, installed private regression paths and hosted CI on the revised heads.
 - [x] 11.4 Audit D0 geometry, repeated trajectories, teacher/learner failure stages, true decoded and processed observations, physical alignment, action eligibility and realized anchor exposure. Report any measurements unavailable from the recordings.
 - [x] 11.5 Verify native SmolVLA initialization, trainability, processor and optimizer/controller parity against the supported upstream route. Measure same-checkpoint visual grounding, grasp/lift and closed-loop correction; compare strides 4/8/16/33, discontinuities and end-to-end tail latency.
-- [ ] 11.6 Verify ground-truth future readout adequacy for global pooling, spatial patch targets and bounded alternative representations using disjoint validation families before training predictors.
+- [x] 11.6 Verify ground-truth future readout adequacy for global pooling, spatial patch targets and bounded alternative representations using disjoint validation families before training predictors.
 
 ## 12. Stronger pretrained baselines and diverse data
 
