@@ -18,7 +18,12 @@ from nexuml.core.discovery import data_source
 from nexuml.core.types import DatasetSpec, OptimizerSpec, ScenarioSpec, SchedulerSpec
 from nexuml.data.dataset import NexuDataset
 from nexuml.training import (
+    FitBudget,
+    FitHistory,
+    NexuSession,
     NumericalCheckpointStore,
+    NumericalStart,
+    SampleAssignment,
     SampleCheckpoint,
     SampleEvaluation,
     SampleOptimizerHistory,
@@ -328,6 +333,60 @@ def test_private_transformed_sample_resume_binds_transform_identity(
                 sample_view_transform=transform,
                 sample_view_transform_id=identity,
             )
+
+
+def test_legacy_sample_history_reuses_checkpoint_without_changing_worker_scope(request_args):
+    scenario = request_args["trusted_recipe"]
+    scenario.training.accelerator = "gpu"
+    scenario.training.devices = 2
+    inputs = {**request_args, "budget": {"steps": 1}}
+    transform = {
+        "sample_view_transform": ShiftTargets,
+        "sample_view_transform_id": "shift-v1",
+    }
+    initial, predecessor = fit_sample_checkpoint(**inputs, **transform, previous=None)
+    resumed_inputs = _next_args(inputs, initial.updated_tensors)
+    control, successor = fit_sample_checkpoint(**resumed_inputs, **transform, previous=predecessor)
+
+    session = NexuSession(scenario)
+    assignment = SampleAssignment(
+        inputs["sample_scope"],
+        inputs["sample_view"],
+        transform=ShiftTargets,
+        transform_id="shift-v1",
+    )
+    settings = {
+        "start": NumericalStart(
+            resumed_inputs["initial_tensors"], resumed_inputs["model_manifest"]
+        ),
+        "budget": FitBudget(steps=1),
+        "seed": inputs["seed"],
+        "device": "cpu",
+    }
+    history = FitHistory.for_legacy_dataset(previous=predecessor)
+    with pytest.raises(ValueError, match="explicit placement"):
+        session.fit_once(assignment, history=history, **settings)
+    with pytest.raises(ValueError, match="no private trainables"):
+        session.fit_once(
+            assignment,
+            history=FitHistory.for_legacy_dataset(private_trainable_names=("private",)),
+            use_worker_device=True,
+            **settings,
+        )
+    with pytest.raises(ValueError, match="Incompatible private sample checkpoint"):
+        session.fit_once(
+            replace(assignment, transform_id="shift-v2"),
+            history=history,
+            use_worker_device=True,
+            **settings,
+        )
+    result = session.fit_once(assignment, history=history, use_worker_device=True, **settings)
+
+    assert result.history.contract_sha256 == successor.contract_sha256
+    assert result.history.state == successor.state
+    assert (scenario.training.accelerator, scenario.training.devices) == ("gpu", 2)
+    torch.testing.assert_close(result.history.tensors, successor.tensors, rtol=0, atol=0)
+    torch.testing.assert_close(result.tensors, control.updated_tensors, rtol=0, atol=0)
 
 
 def test_optimizer_history_scheduler_matches_uninterrupted(request_args):

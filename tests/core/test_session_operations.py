@@ -17,7 +17,7 @@ from nexuml.core.discovery import data_source, layer
 from nexuml.core.export import load_inference_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.scenario_registry import get_scenario_registry
-from nexuml.core.types import DatasetSpec, LayerSpec
+from nexuml.core.types import DatasetSpec, LayerSpec, PolicyEvaluationSpec, ProcessEvaluationSpec
 from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.training import (
     EnvironmentAssignment,
@@ -28,10 +28,13 @@ from nexuml.training import (
     FitHistory,
     NexuSession,
     NumericalCheckpointStore,
+    NumericalStart,
     ProximalObjective,
     SampleAssignment,
     SampleScope,
     SampleView,
+    fit_episode_checkpoint,
+    local_fit_manifest,
 )
 from nexuml.training.local_fit import (
     _decode_environment_plan,
@@ -776,6 +779,101 @@ def test_episode_receipt_counts_the_restored_tail_then_resets_the_offset():
             schedule.summarize_consumption({0: 1}, start_window=offset)
     with pytest.raises(ValueError, match="outside"):
         schedule.summarize_consumption({0: 4}, start_window=3)
+
+
+def test_legacy_episode_history_uses_prebound_view_and_worker_execution(tmp_path):
+    scenario = _request(tmp_path)["trusted_recipe"]
+    view = EpisodeView(source_revision="1" * 64, split="train", episodes=(1,))
+    scenario.data.datasets[0].source = OrderedEpisodes(root=str(tmp_path), episode_view=view)
+    scenario.data.loader.episode_sampling.draws = 4
+    scenario.data.loader.batch_size = 2
+    scenario.training.accelerator = "gpu"
+    scenario.training.devices = 2
+    scenario.training.strategy = "ddp"
+    scenario.training.precision = "16-mixed"
+    session = NexuSession(scenario)
+    initial = compile(scenario).state_dict()
+    private = (next(name for name in initial if name.endswith(".bias")),)
+    numerical = local_fit_manifest(scenario, initial)
+    control, checkpoint = fit_episode_checkpoint(
+        trusted_recipe=scenario,
+        initial_tensors=initial,
+        model_manifest=numerical,
+        local_data=scenario.data,
+        budget={"steps": 1},
+        seed=7,
+        previous=None,
+        private_trainable_names=private,
+    )
+    settings = {
+        "start": NumericalStart(initial, numerical),
+        "budget": FitBudget(steps=1),
+        "seed": 7,
+        "device": "cpu",
+    }
+    history = FitHistory.for_legacy_dataset(private_trainable_names=private)
+    with pytest.raises(ValueError, match="admitted prebound"):
+        session.fit_once(
+            EpisodeAssignment(view), history=history, use_worker_device=True, **settings
+        )
+    with pytest.raises(ValueError, match="requires a typed sample or episode assignment"):
+        session.fit_once(
+            EnvironmentAssignment(), history=history, use_worker_device=True, **settings
+        )
+    with pytest.raises(ValueError, match="pipeline state scope"):
+        session.fit_once(
+            EpisodeAssignment(),
+            history=history,
+            use_worker_device=True,
+            **{**settings, "start": replace(settings["start"], state_scope="actor")},
+        )
+    result = session.fit_once(
+        EpisodeAssignment(), history=history, use_worker_device=True, **settings
+    )
+
+    assert result.history.contract_sha256 == checkpoint.contract_sha256
+    assert result.history.state == checkpoint.state
+    assert result.provenance["precision"] == "32-true"
+    assert (scenario.training.devices, scenario.training.strategy, scenario.training.precision) == (
+        2,
+        "ddp",
+        "16-mixed",
+    )
+    torch.testing.assert_close(result.history.tensors, checkpoint.tensors, rtol=0, atol=0)
+    torch.testing.assert_close(result.tensors, control.updated_tensors, rtol=0, atol=0)
+
+
+def test_legacy_history_does_not_authorize_fit_once_snapshots(tmp_path, monkeypatch):
+    scenario = recipe(tmp_path, robot=True)
+    scenario.data.loader.episode_sampling = _request(tmp_path)[
+        "trusted_recipe"
+    ].data.loader.episode_sampling
+    view = EpisodeView(source_revision="1" * 64, split="train", episodes=(1,))
+    scenario.data.datasets[0].source = OrderedEpisodes(root=str(tmp_path), episode_view=view)
+    scenario.policy_evaluation = PolicyEvaluationSpec(episodes=1, process=ProcessEvaluationSpec())
+    scenario.training.snapshot_every_n_steps = 1
+    scenario.validate_offline_snapshots()
+    session = NexuSession(scenario)
+    initial = compile(scenario).state_dict()
+    numerical = local_fit_manifest(scenario, initial)
+
+    class ObservedFit(RuntimeError):
+        pass
+
+    def observe_runtime(self, scenario, **kwargs):
+        assert scenario.training.snapshot_every_n_steps is None
+        raise ObservedFit
+
+    monkeypatch.setattr(NexuSession, "__init__", observe_runtime)
+    with pytest.raises(ObservedFit):
+        session.fit_once(
+            EpisodeAssignment(),
+            start=NumericalStart(initial, numerical),
+            budget=FitBudget(steps=1),
+            seed=7,
+            history=FitHistory.for_legacy_dataset(),
+        )
+    assert scenario.training.snapshot_every_n_steps == 1
 
 
 def test_explicit_episode_assignment_binds_before_reads_and_preserves_order(tmp_path):

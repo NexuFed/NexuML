@@ -306,6 +306,28 @@ class FitHistory:
     private_trainable_names: tuple[str, ...] = ()
     interactive: InteractiveContinuation | None = None
 
+    @staticmethod
+    def for_legacy_dataset(
+        *,
+        previous: NumericalCheckpoint | None = None,
+        private_trainable_names: tuple[str, ...] = (),
+    ) -> FitHistory:
+        """Preserve the historical checkpoint contract for an approved local dataset fit.
+
+        The caller must authorize the assignment and select the predecessor locally.
+        Sample fits use a typed sample assignment with no private trainables. Episode
+        fits use an empty assignment over a prebound training view and schedule.
+        Worker placement still requires a separately authorized device and opt-in.
+
+        Returns:
+            Fit history that reads and writes the selected legacy dataset format.
+        """
+        return _LegacyDatasetHistory(previous, private_trainable_names)
+
+
+class _LegacyDatasetHistory(FitHistory):
+    """Local opt-in; the checkpoint never selects its own compatibility contract."""
+
 
 @dataclass(frozen=True)
 class NumericalStart:
@@ -1721,11 +1743,16 @@ def _decode_environment_plan(
 
 
 def _validate_operation(
-    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False, history=None
 ):
     if type(use_worker_device) is not bool:
         raise ValueError("use_worker_device must be a boolean")
-    if use_worker_device and not isinstance(assignment, EnvironmentAssignment):
+    legacy_worker = (
+        use_worker_device
+        and type(history) is _LegacyDatasetHistory
+        and type(assignment) in (SampleAssignment, EpisodeAssignment)
+    )
+    if use_worker_device and not (legacy_worker or isinstance(assignment, EnvironmentAssignment)):
         raise ValueError("Worker device placement requires an environment assignment")
     kind = _assignment_kind(scenario)
     expected = {
@@ -1735,16 +1762,20 @@ def _validate_operation(
     }[kind]
     if not isinstance(assignment, expected) or not isinstance(budget, FitBudget):
         raise ValueError(f"The scenario requires a {kind} assignment and a typed budget")
-    accelerator, devices = _device_placement(device)
     training = scenario.training
+    if legacy_worker and kind == "episode":
+        accelerator, devices, strategy, precision = _dataset_placement(device)
+    else:
+        accelerator, devices = _device_placement(device)
+        strategy, precision = training.strategy, training.precision
     requested_accelerators = {"auto", accelerator}
     if accelerator == "gpu":
         requested_accelerators.add("cuda")
-    if (
-        not use_worker_device and training.accelerator not in requested_accelerators
-    ) or training.devices not in (1, "auto", devices):
+    if (not use_worker_device and training.accelerator not in requested_accelerators) or (
+        not legacy_worker and training.devices not in (1, "auto", devices)
+    ):
         raise ValueError("Selected single learner conflicts with the scenario's explicit placement")
-    if training.strategy != "auto" or training.precision != "32-true":
+    if strategy != "auto" or precision != "32-true":
         raise ValueError("Assigned fits require single-device, full precision learning")
     if type(seed) is not int or not 0 <= seed < 2**32:
         raise ValueError("Seed must be an unsigned 32-bit integer")
@@ -1789,10 +1820,17 @@ def _episode_window_bound(scenario: ScenarioSpec) -> int | None:
 
 
 def _plan_fit(
-    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
+    scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False, history=None
 ) -> FitPlan:
     _validate_operation(
-        scenario, assignment, budget, seed, device, overrides, use_worker_device=use_worker_device
+        scenario,
+        assignment,
+        budget,
+        seed,
+        device,
+        overrides,
+        use_worker_device=use_worker_device,
+        history=history,
     )
     identity = _assignment_identity(scenario, assignment, budget, seed, device, overrides)
     if isinstance(assignment, EnvironmentAssignment):
@@ -1855,6 +1893,11 @@ def _device_placement(device: str) -> tuple[str, str | int]:
     return "gpu", f"{index},"
 
 
+def _dataset_placement(device: str) -> tuple[str, str | int, str, str]:
+    accelerator, devices = _device_placement(device)
+    return accelerator, devices, "auto", "32-true"
+
+
 def _bind_sample_runtime(session: NexuSession, view: SampleView, scope: SampleScope) -> None:
     from nexuml.data.creator import NexuDataCreator
 
@@ -1876,7 +1919,7 @@ def _bind_sample_runtime(session: NexuSession, view: SampleView, scope: SampleSc
     )
 
 
-def _proximal_contribution(start, objective):
+def _proximal_contribution(start, objective, *, legacy_sample=False):
     if objective is None:
         return None, None
     if (
@@ -1894,6 +1937,8 @@ def _proximal_contribution(start, objective):
         if row["role"] == "trainable_parameter"
     }
     keys = set(objective.tensors)
+    if keys != set(start.tensors) and legacy_sample:
+        raise ValueError("A legacy sample proximal reference must match the full approved state")
     if not keys or (keys != set(start.tensors) and not keys <= trainable):
         raise ValueError(
             "A proximal reference must select approved trainable tensors or full state"
@@ -1920,8 +1965,45 @@ def _proximal_contribution(start, objective):
         penalty = torch.stack(tuple(terms)).sum() if objective.stacked_reduction else sum(terms)
         return (objective.coefficient / 2.0) * penalty
 
-    return contribution, _hash(
-        [sorted(reference), objective.coefficient, objective.stacked_reduction]
+    identity = (
+        f"parameter-proximal-v1:{objective.stacked_reduction}:{float(objective.coefficient).hex()}"
+        if legacy_sample
+        else _hash([sorted(reference), objective.coefficient, objective.stacked_reduction])
+    )
+    return contribution, identity
+
+
+def _legacy_sample_contract(scenario, manifest, assignment, learning_rate, objective_id, device):
+    return _hash(
+        {
+            "recipe": lower_model(scenario),
+            "actor": manifest["manifest"],
+            "source_revision": assignment.view.source_revision,
+            "split": assignment.view.split,
+            "source_metadata": assignment.scope.identity_sha256,
+            "device_type": device.split(":")[0],
+            "learning_rate": learning_rate,
+            **({"additional_objective_id": objective_id} if objective_id is not None else {}),
+            **(
+                {"sample_view_transform_id": assignment.transform_id}
+                if assignment.transform_id is not None
+                else {}
+            ),
+        }
+    )
+
+
+def _legacy_episode_contract(scenario, manifest, private_trainables, device):
+    recipe = lower_model(scenario)
+    # Sampling choices belong to the current assignment, not to the predecessor.
+    del recipe["data"]["loader"]["episode_sampling"]
+    return _hash(
+        {
+            "recipe": recipe,
+            "model": manifest["manifest"],
+            "private_trainables": sorted(private_trainables),
+            "device_type": device.split(":")[0],
+        }
     )
 
 
@@ -1935,6 +2017,36 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
         or len(set(names)) != len(names)
     ):
         raise ValueError("Invalid private dataset history selection")
+    sample = isinstance(assignment, SampleAssignment)
+    if sample and (
+        (assignment.transform is None) != (assignment.transform_id is None)
+        or (
+            assignment.transform_id is not None
+            and (
+                not isinstance(assignment.transform_id, str) or not assignment.transform_id.strip()
+            )
+        )
+    ):
+        raise ValueError("A checkpointed sample view transform requires a compatibility identity")
+    if type(history) is _LegacyDatasetHistory:
+        if sample:
+            return _DatasetContinuation(
+                history.previous,
+                _legacy_sample_contract(
+                    scenario,
+                    start.manifest,
+                    assignment,
+                    overrides.learning_rate,
+                    objective_id,
+                    device,
+                ),
+            )
+        return _DatasetContinuation(
+            history.previous,
+            _legacy_episode_contract(scenario, start.manifest, names, device),
+            profile=_EPISODE_FORMAT,
+            local_parameters=names,
+        )
     recipe = lower_model(scenario)
     identity = {
         "recipe": recipe,
@@ -1944,13 +2056,7 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
         "overrides": asdict(overrides),
         "objective": objective_id,
     }
-    if isinstance(assignment, SampleAssignment):
-        if (assignment.transform is None) != (assignment.transform_id is None) or (
-            assignment.transform_id is not None and not assignment.transform_id.strip()
-        ):
-            raise ValueError(
-                "A checkpointed sample view transform requires a compatibility identity"
-            )
+    if sample:
         identity.update(
             source_revision=assignment.view.source_revision,
             split=assignment.view.split,
@@ -1983,8 +2089,48 @@ def _fit_once(
 ):
     if not isinstance(start, NumericalStart) or "global_version" in start.manifest.get("base", {}):
         raise ValueError("A complete numerical start without a federation version is required")
+    invalid_history = history is not None and (
+        not isinstance(history, FitHistory)
+        or (history.previous is not None and not isinstance(history.previous, NumericalCheckpoint))
+    )
+    legacy_dataset = type(history) is _LegacyDatasetHistory
+    if legacy_dataset:
+        if invalid_history or history.interactive is not None:
+            raise ValueError("Fit history requires a verified numerical predecessor")
+        if start.state_scope not in (None, "pipeline"):
+            raise ValueError("Legacy dataset history requires the pipeline state scope")
+        if type(assignment) is SampleAssignment:
+            if history.private_trainable_names != ():
+                raise ValueError("Legacy sample history requires no private trainables")
+        elif type(assignment) is EpisodeAssignment:
+            view = getattr(_episode_source(scenario), "episode_view", None)
+            if (
+                assignment.view is not None
+                or assignment.sampling is not None
+                or not isinstance(view, EpisodeView)
+                or view.split != "train"
+                or scenario.data.loader.episode_sampling is None
+                or overrides not in (None, FitOverrides())
+                or objective is not None
+                or not isinstance(budget, FitBudget)
+                or budget.exact_steps
+            ):
+                raise ValueError(
+                    "Legacy episode history requires the admitted prebound "
+                    "training view and schedule"
+                )
+            EpisodeView.model_validate(view.model_dump())
+        else:
+            raise ValueError("Legacy dataset history requires a typed sample or episode assignment")
     _validate_operation(
-        scenario, assignment, budget, seed, device, overrides, use_worker_device=use_worker_device
+        scenario,
+        assignment,
+        budget,
+        seed,
+        device,
+        overrides,
+        use_worker_device=use_worker_device,
+        history=history,
     )
     if plan is None:
         plan = _plan_fit(
@@ -1995,6 +2141,7 @@ def _fit_once(
             device,
             overrides,
             use_worker_device=use_worker_device,
+            history=history,
         )
     else:
         identity = (
@@ -2003,10 +2150,7 @@ def _fit_once(
             else None
         )
         _validate_fit_plan(plan, identity)
-    if history is not None and (
-        not isinstance(history, FitHistory)
-        or (history.previous is not None and not isinstance(history.previous, NumericalCheckpoint))
-    ):
+    if invalid_history:
         raise ValueError("Fit history requires a verified numerical predecessor")
     overrides = overrides or FitOverrides()
     if isinstance(assignment, EnvironmentAssignment):
@@ -2038,7 +2182,9 @@ def _fit_once(
                 planned_environment=plan._environment,
             )
     else:
-        contribution, objective_id = _proximal_contribution(start, objective)
+        contribution, objective_id = _proximal_contribution(
+            start, objective, legacy_sample=legacy_dataset and type(assignment) is SampleAssignment
+        )
         if isinstance(assignment, SampleAssignment):
             _check_sample_fit(scenario, assignment)
         else:
@@ -2058,6 +2204,7 @@ def _fit_once(
                 overrides,
                 continuation,
                 contribution,
+                legacy_reporting=legacy_dataset,
             )
     if continuation is not None:
         if continuation.successor is None:
@@ -2257,6 +2404,7 @@ def _run_local_fit(
         additional_objective,
         sample_optimizer=sample_optimizer,
         legacy_reporting=True,
+        allow_snapshots=True,
     )
 
 
@@ -2322,6 +2470,7 @@ def _fit_dataset(
     *,
     sample_optimizer: SampleOptimizerHistory | None = None,
     legacy_reporting: bool = False,
+    allow_snapshots: bool = False,
 ) -> LocalFitResult:
     assert isinstance(trusted_recipe.training, TrainingSpec)
     samples = isinstance(assignment, SampleAssignment)
@@ -2341,7 +2490,7 @@ def _fit_dataset(
     )
     scope = _resolve_state_scope(False, start.state_scope)
     global_version = model_manifest.get("base", {}).get("global_version")
-    accelerator, devices = _device_placement(device)
+    accelerator, devices, strategy, precision = _dataset_placement(device)
     with _fit_rng("cpu", 0):
         model = _numeric_model(
             trusted_recipe,
@@ -2363,12 +2512,12 @@ def _fit_dataset(
             "deterministic": True,
             "accelerator": accelerator,
             "devices": devices,
-            "strategy": "auto",
-            "precision": "32-true",
+            "strategy": strategy,
+            "precision": precision,
         },
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
-    if not legacy_reporting:
+    if not allow_snapshots:
         training.snapshot_every_n_steps = None
     if batch_size is not None:
         scenario.data.loader.batch_size = batch_size
@@ -2687,26 +2836,13 @@ def fit_sample_checkpoint(
         raise ValueError("A checkpointed sample view transform requires a compatibility identity")
     continuation = _DatasetContinuation(
         previous,
-        _hash(
-            {
-                "recipe": lower_model(trusted_recipe),
-                "actor": model_manifest["manifest"],
-                "source_revision": sample_view.source_revision,
-                "split": sample_view.split,
-                "source_metadata": sample_scope.identity_sha256,
-                "device_type": device.split(":")[0],
-                "learning_rate": learning_rate,
-                **(
-                    {"additional_objective_id": additional_objective_id}
-                    if additional_objective_id is not None
-                    else {}
-                ),
-                **(
-                    {"sample_view_transform_id": sample_view_transform_id}
-                    if sample_view_transform_id is not None
-                    else {}
-                ),
-            }
+        _legacy_sample_contract(
+            trusted_recipe,
+            model_manifest,
+            SampleAssignment(sample_scope, sample_view, transform_id=sample_view_transform_id),
+            learning_rate,
+            additional_objective_id,
+            device,
         ),
     )
     result = local_fit(
@@ -2768,19 +2904,9 @@ def fit_episode_checkpoint(
         or len(set(private_trainable_names)) != len(private_trainable_names)
     ):
         raise ValueError("Private episode trainables must be a tuple of unique parameter names")
-    recipe = lower_model(trusted_recipe)
-    # Sampling choices belong to the current assignment, not to the predecessor.
-    del recipe["data"]["loader"]["episode_sampling"]
     continuation = _DatasetContinuation(
         previous,
-        _hash(
-            {
-                "recipe": recipe,
-                "model": model_manifest["manifest"],
-                "private_trainables": sorted(private_trainable_names),
-                "device_type": device.split(":")[0],
-            }
-        ),
+        _legacy_episode_contract(trusted_recipe, model_manifest, private_trainable_names, device),
         profile=_EPISODE_FORMAT,
         local_parameters=private_trainable_names,
     )
