@@ -25,7 +25,6 @@ from nexuml.training import (
     NumericalStart,
     SampleAssignment,
     SampleCheckpoint,
-    SampleOptimizerHistory,
     SampleScope,
     SampleView,
     local_fit,
@@ -135,7 +134,7 @@ def test_optimizer_state_rejects_invalid_parameter_ids(ids):
     saved = optimizer.state_dict()
     saved["param_groups"][0]["params"] = ids
     with pytest.raises(ValueError, match="parameter IDs"):
-        _validate_optimizer_state(optimizer, saved, allow_empty=True)
+        _validate_optimizer_state(optimizer, saved)
 
 
 class ShiftTargets(Dataset):
@@ -327,22 +326,6 @@ def test_private_transformed_sample_resume_binds_transform_identity(
             _fit_sample(
                 one, FitHistory(), replace(assignment, transform=transform, transform_id=identity)
             )
-
-
-def test_optimizer_history_scheduler_matches_uninterrupted(request_args):
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
-    history = SampleOptimizerHistory(keep_scheduler=True)
-    first = local_fit(**one, sample_optimizer=history)
-    second = local_fit(
-        **{**_next_args(one, first.updated_tensors), "seed": 20, "sampler_seed": 20},
-        sample_optimizer=history,
-    )
-    control_history = SampleOptimizerHistory(keep_scheduler=True)
-    control = local_fit(**request_args, sample_optimizer=control_history)
-    assert history.scheduler_epoch == control_history.scheduler_epoch == 2
-    assert second.provenance["optimizer_mode"] == "optimizer_continuation"
-    torch.testing.assert_close(second.updated_tensors, control.updated_tensors, rtol=0, atol=0)
-    torch.testing.assert_close(history.state_dict, control_history.state_dict, rtol=0, atol=0)
 
 
 def test_private_resume_uses_the_new_assigned_weights(request_args, monkeypatch):

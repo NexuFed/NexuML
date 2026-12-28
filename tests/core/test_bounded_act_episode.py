@@ -21,7 +21,7 @@ from nexuml.core.types import (
     TensorFieldContract,
     TrainingSpec,
 )
-from nexuml.training import local_fit, local_fit_manifest
+from nexuml.training import EpisodeAssignment, FitBudget, NexuSession
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.data.lerobot import LeRobotEpisodeView
 from nexuml_library.environments.isaaclab import IsaacBindings, IsaacLabEnvironment
@@ -89,16 +89,12 @@ def test_scoped_act_uses_native_masked_windows_and_repeats(tmp_path):
         unit="window", weights={"test-task-2": 1}, draws=3, seed=17, replacement="without"
     )
     state = compile(scenario).state_dict()
-    args = {
-        "trusted_recipe": scenario,
-        "initial_tensors": state,
-        "model_manifest": local_fit_manifest(scenario, state),
-        "local_data": scenario.data,
-        "budget": {"steps": 2},
-        "seed": 7,
-    }
-    first = local_fit(**args)
-    second = local_fit(**args)
+    session = NexuSession(scenario)
+    start = session.describe(tensors=state, include_source=False).start
+    first, second = (
+        session.fit_once(EpisodeAssignment(), start=start, budget=FitBudget(steps=2), seed=7)
+        for _ in range(2)
+    )
     assert first.metrics["optimizer_steps"] == 2
     assert first.metrics["consumed_windows"] == 3
     receipt = first.provenance["episode_sampling"]["tasks"]["test-task-2"]

@@ -90,8 +90,6 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
-        self.sample_optimizer = None
-        self.sample_optimizer_step_cap = None
         self.capture_batch_losses = False
         self.sample_batch_losses = {}
         self._eval_results: dict[str, float] = {}
@@ -260,22 +258,8 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
-        if self.sample_optimizer is not None:
-            self.sample_optimizer.restore(self.pipeline, optimizer)
         scheduler = self.pipeline.create_scheduler(optimizer)
-        if self.sample_optimizer is not None and self.sample_optimizer.keep_scheduler:
-            from nexuml.training.sample_continuation import restore_epoch_scheduler
-
-            restore_epoch_scheduler(
-                scheduler,
-                self.sample_optimizer.scheduler_epoch,
-                optimizer_state=self.sample_optimizer.state_dict,
-            )
         return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
-
-    def lr_scheduler_step(self, scheduler, metric):
-        if self.global_step != self.sample_optimizer_step_cap:
-            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         if self.scenario is not None:

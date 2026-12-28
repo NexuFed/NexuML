@@ -71,7 +71,6 @@ from nexuml.training.sample_continuation import (
     _EPISODE_FORMAT,
     _DatasetContinuation,
     NumericalCheckpoint,
-    SampleOptimizerHistory,
 )
 
 _SCHEMA_VERSION = 3
@@ -2110,7 +2109,6 @@ def _run_local_fit(
     learning_rate: float | None = None,
     sampler_seed: int | None = None,
     additional_objective: AdditionalObjective | None = None,
-    sample_optimizer: SampleOptimizerHistory | None = None,
     sample_view_transform: SampleViewTransform | None = None,
 ) -> LocalFitResult:
     """Fit an approved sample view, private episodes or environment with NexuSession.
@@ -2159,12 +2157,6 @@ def _run_local_fit(
         not callable(sample_view_transform) or not samples or interactive
     ):
         raise ValueError("A sample view transform requires a callable and an authorized train view")
-    if sample_optimizer is not None and (
-        not isinstance(sample_optimizer, SampleOptimizerHistory) or not samples or interactive
-    ):
-        raise ValueError(
-            "Optimizer-only history requires a sample fit without a private checkpoint"
-        )
     if (
         any(value is not None for value in (batch_size, learning_rate, sampler_seed))
         and not samples
@@ -2176,13 +2168,6 @@ def _run_local_fit(
         type(learning_rate) not in (int, float) or not 0 < learning_rate < math.inf
     ):
         raise ValueError("Sample fit learning rate must be finite and positive")
-    if learning_rate is not None and sample_optimizer is not None:
-        history = sample_optimizer.state_dict
-        if history is not None and any(
-            group.get("initial_lr", group["lr"]) != learning_rate
-            for group in history["param_groups"]
-        ):
-            raise ValueError("Sample fit learning rate differs from optimizer history")
     if additional_objective is not None and (not callable(additional_objective) or not samples):
         raise ValueError("Additional objective requires a callable and a supported dataset fit")
     if samples:
@@ -2268,7 +2253,6 @@ def _run_local_fit(
         FitOverrides(batch_size, learning_rate),
         None,
         additional_objective,
-        sample_optimizer=sample_optimizer,
         legacy_reporting=True,
         allow_snapshots=True,
     )
@@ -2334,7 +2318,6 @@ def _fit_dataset(
     _dataset_continuation: _DatasetContinuation | None,
     additional_objective: AdditionalObjective | None,
     *,
-    sample_optimizer: SampleOptimizerHistory | None = None,
     legacy_reporting: bool = False,
     allow_snapshots: bool = False,
 ) -> LocalFitResult:
@@ -2462,9 +2445,6 @@ def _fit_dataset(
         module.additional_objective = additional_objective
         if samples:
             assert sample_view is not None
-            module.sample_optimizer = sample_optimizer
-            if sample_optimizer is not None:
-                module.sample_optimizer_step_cap = budget.get("steps")
             module.capture_batch_losses = True
             session.data_module.train_generator = torch.Generator().manual_seed(
                 seed if sampler_seed is None else sampler_seed
@@ -2603,11 +2583,6 @@ def _fit_dataset(
     _validate_update(updated, state, expected)
     if not all(math.isfinite(value) for value in metrics.values()):
         raise ValueError("Local fit produced a nonfinite approved metric")
-    continued_optimizer = sample_optimizer is not None and sample_optimizer.state_dict is not None
-    if sample_optimizer is not None:
-        (optimizer,) = session.trainer.optimizers
-        (scheduler,) = session.trainer.lr_scheduler_configs
-        sample_optimizer.capture(session.pipeline, optimizer, scheduler=scheduler.scheduler)
     return LocalFitResult(
         updated,
         metrics,
@@ -2621,8 +2596,6 @@ def _fit_dataset(
             "optimizer_mode": (
                 "private_continuation"
                 if _dataset_continuation is not None and _dataset_continuation.previous is not None
-                else "optimizer_continuation"
-                if continued_optimizer
                 else "reset"
             ),
             "seed": seed,

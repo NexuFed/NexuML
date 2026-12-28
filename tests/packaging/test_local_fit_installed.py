@@ -38,7 +38,7 @@ def test_installed_library_fit_without_server_or_simulator(tmp_path, monkeypatch
     try:
         import nexuml
         import nexuml_library
-        from nexuml.training import local_fit
+        from nexuml.training import EpisodeAssignment, FitBudget, NexuSession
 
         roots = {Path("src").resolve(), Path("library/src").resolve()}
         assert roots.isdisjoint(Path(p).resolve() for p in sys.path if p)
@@ -50,8 +50,11 @@ def test_installed_library_fit_without_server_or_simulator(tmp_path, monkeypatch
         test_dir = Path(__file__).resolve().parents[1] / "core"
         monkeypatch.syspath_prepend(str(test_dir))
         unit = runpy.run_path(str(test_dir / "test_local_fit.py"))
-        args = unit["request"](tmp_path)
-        result = local_fit(**args)
+        session = NexuSession(unit["recipe"](tmp_path, robot=True))
+        start = session.describe(include_source=False).start
+        result = session.fit_once(
+            EpisodeAssignment(), start=start, budget=FitBudget(steps=3), seed=7
+        )
         assert result.train_windows == 8 and result.episodes == 2
         assert result.metrics["optimizer_steps"] == 3
         assert result.provenance["optimizer_mode"] == "reset"

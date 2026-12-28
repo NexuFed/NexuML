@@ -672,8 +672,7 @@ def _local_fit_round(output):
 
     from nexuml.core.compiler import compile
     from nexuml.core.policy import CompiledPolicy
-    from nexuml.training import local_fit, local_fit_manifest
-    from nexuml.training.lightning import NexuSession
+    from nexuml.training import EnvironmentAssignment, FitBudget, NexuSession
     from nexuml.training.local_fit import _state_hash
     from nexuml_library.scenarios.reinforcement.isaaclab_custom import (
         isaac_custom_direct_cartpole_ppo,
@@ -688,8 +687,9 @@ def _local_fit_round(output):
     scope = tuple(name for name in base if name.endswith("model.4.bias"))
     if output.name == "2":
         base[scope[0]][0] += 0.125
-    version = f"round-{output.name}"
-    manifest = local_fit_manifest(scenario, base, trainable_names=scope, global_version=version)
+    session = NexuSession(scenario)
+    start = session.describe(tensors=base, trainable_names=scope, include_source=False).start
+    manifest = start.manifest
     base_hash = manifest["base"]["tensor_sha256"]
 
     class FirstRollout(Callback):
@@ -727,15 +727,12 @@ def _local_fit_round(output):
         return result
 
     with patch.object(NexuSession, "fit", with_oracle):
-        result = local_fit(
-            trusted_recipe=scenario,
-            initial_tensors=base,
-            model_manifest=manifest,
-            budget={"frames": 1024},
+        result = session.fit_once(
+            EnvironmentAssignment(),
+            start=start,
+            budget=FitBudget(transitions=1024),
             seed=0,
-            trainable_names=scope,
             device="cuda:0",
-            global_version=version,
         )
     from isaaclab.sim import SimulationContext
 

@@ -21,7 +21,7 @@ from nexuml.core.types import (
     TensorFieldContract,
 )
 from nexuml.evaluation.policy import evaluate_policy
-from nexuml.training import local_fit, local_fit_manifest
+from nexuml.training import EnvironmentAssignment, FitBudget, NexuSession
 from nexuml_library.environments.gymnasium import GymnasiumEnvironment
 from nexuml_library.environments.isaaclab import (
     IsaacBindings,
@@ -251,14 +251,12 @@ def run(domain, phase, root):
             index = int(phase[-1])
             base_name = "base" if index == 1 else "combined"
             base = torch.load(root / f"{base_name}.pt", weights_only=True)
-            version = f"paired-{index}"
-            manifest = local_fit_manifest(scenario, base, global_version=version)
-            result = local_fit(
-                trusted_recipe=scenario,
-                initial_tensors=base,
-                model_manifest=manifest,
-                global_version=version,
-                budget={"frames": 1024},
+            session = NexuSession(scenario)
+            start = session.describe(tensors=base, include_source=False).start
+            result = session.fit_once(
+                EnvironmentAssignment(),
+                start=start,
+                budget=FitBudget(transitions=1024),
                 seed=(31, 47)[index - 1],
                 device=device,
             )

@@ -28,7 +28,6 @@ from nexuml.training.local_fit import (
 from nexuml.training.sample_continuation import (
     NumericalCheckpoint,
     SampleCheckpoint,
-    SampleOptimizerHistory,
     restore_epoch_scheduler,
 )
 from nexuml.training.sample_checkpoint_store import NumericalCheckpointStore
@@ -55,7 +54,6 @@ __all__ = [
     "NumericalCheckpoint",
     "NumericalCheckpointStore",
     "SampleCheckpoint",
-    "SampleOptimizerHistory",
     "restore_epoch_scheduler",
     "NexuSession",
     "TrainResult",
