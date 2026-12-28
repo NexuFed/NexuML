@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load_file, save, save_file
 
 from nexuml.training.sample_continuation import NumericalCheckpoint
 
@@ -37,6 +37,23 @@ def _fsync(directory):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _checkpoint_metadata(checkpoint, previous, tensor_sha256):
+    data = {
+        "profile": checkpoint.profile,
+        "contract_sha256": checkpoint.contract_sha256,
+        "implementation_sha256": checkpoint.implementation_sha256,
+        "epochs": checkpoint.epochs,
+        "steps": checkpoint.steps,
+        "state": checkpoint.state,
+        "previous": previous,
+        "tensor_sha256": tensor_sha256,
+    }
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if len(raw) > _MAX_METADATA_BYTES:
+        raise ValueError("Private checkpoint metadata exceeds the supported profile")
+    return raw
 
 
 class NumericalCheckpointStore:
@@ -93,40 +110,64 @@ class NumericalCheckpointStore:
             raise ValueError("Private checkpoint tensors changed")
         return blob, metadata
 
-    def stage(self, checkpoint: NumericalCheckpoint, *, expected_previous: str | None) -> str:
+    def stage(
+        self,
+        checkpoint: NumericalCheckpoint,
+        *,
+        expected_previous: str | None,
+        max_write_bytes: int | None = None,
+    ) -> str:
         """Write a successor without changing the selected predecessor.
+
+        ``max_write_bytes`` limits the combined Safetensors bytes (including its
+        header) and JSON metadata for one temporary candidate. Candidates whose
+        raw tensor bytes already exceed the allowance are rejected before serialization.
+        Other candidates still need memory for the encoded blobs and serializer
+        workspace, so the allowance is not a RAM limit. Renaming the directory
+        adds no second disk copy. Reserve space separately for retained records,
+        filesystem allocation overhead, and both 64-byte selection pointers
+        during replacement.
 
         Returns:
             The immutable candidate's full content identity.
 
         Raises:
-            ValueError: If the predecessor is no longer selected.
+            ValueError: If the predecessor changed or the byte allowance is invalid or exceeded.
         """
+        if max_write_bytes is not None and (
+            type(max_write_bytes) is not int or max_write_bytes < 0
+        ):
+            raise ValueError(
+                "Private checkpoint stage byte allowance must be a non-negative integer"
+            )
         with self._locked():
             if self._current() != expected_previous:
                 raise ValueError("Private checkpoint predecessor changed")
+            tensor_bytes = raw = None
+            if max_write_bytes is not None:
+                tensor_payload = sum(
+                    tensor.numel() * tensor.element_size() for tensor in checkpoint.tensors.values()
+                )
+                if tensor_payload > max_write_bytes:
+                    raise ValueError("Private checkpoint exceeds the stage byte allowance")
+                tensor_bytes = save(checkpoint.tensors)
+                raw = _checkpoint_metadata(
+                    checkpoint, expected_previous, hashlib.sha256(tensor_bytes).hexdigest()
+                )
+                if len(tensor_bytes) + len(raw) > max_write_bytes:
+                    raise ValueError("Private checkpoint exceeds the stage byte allowance")
             directory = self.root / "staged"
             with TemporaryDirectory(prefix=".prepare-", dir=directory) as temporary:
                 record = Path(temporary)
                 blob = record / "state.safetensors"
-                save_file(checkpoint.tensors, str(blob))
+                if tensor_bytes is None:
+                    save_file(checkpoint.tensors, str(blob))
+                else:
+                    blob.write_bytes(tensor_bytes)
                 with blob.open("rb") as stream:
                     os.fsync(stream.fileno())
-                data = {
-                    "profile": checkpoint.profile,
-                    "contract_sha256": checkpoint.contract_sha256,
-                    "implementation_sha256": checkpoint.implementation_sha256,
-                    "epochs": checkpoint.epochs,
-                    "steps": checkpoint.steps,
-                    "state": checkpoint.state,
-                    "previous": expected_previous,
-                    "tensor_sha256": _sha256(blob),
-                }
-                raw = json.dumps(
-                    data, sort_keys=True, separators=(",", ":"), allow_nan=False
-                ).encode()
-                if len(raw) > _MAX_METADATA_BYTES:
-                    raise ValueError("Private checkpoint metadata exceeds the supported profile")
+                if raw is None:
+                    raw = _checkpoint_metadata(checkpoint, expected_previous, _sha256(blob))
                 with (record / "checkpoint.json").open("xb") as stream:
                     stream.write(raw)
                     stream.flush()
