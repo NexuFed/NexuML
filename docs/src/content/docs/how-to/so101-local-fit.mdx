@@ -86,3 +86,8 @@ The legacy dataset continuation entry point has been removed. Keep an
 existing attempt with the original owner, approved scenario, and exact
 installed runtime that issued its checkpoints. Use ordinary `FitHistory`
 for new fits.
+
+Replace `local_fit_manifest` with `NexuSession.describe(...).start` and
+`local_fit` with `NexuSession.fit_once`. Pass the authorized assignment and
+budget separately from the numerical start. Use `evaluate_snapshot` for
+held-out metrics and `ProximalObjective` for a detached reference penalty.

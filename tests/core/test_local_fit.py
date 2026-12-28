@@ -1,11 +1,11 @@
 """Small synthetic unit fixtures, never native SO-101 demonstration evidence."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import importlib
 import json
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from tensordict import TensorDict
 
 from nexuml.core.compiler import compile
-from nexuml.core.components import DataSourceDefinition, EnvironmentDefinition
+from nexuml.core.components import DataSourceDefinition
 from nexuml.core.discovery import data_source, layer
 from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.policy import CompiledPolicy
@@ -32,7 +32,17 @@ from nexuml.core.types import (
 )
 from nexuml.data.dataset import NexuDataset
 from nexuml.interaction.runtime import InteractionStep
-from nexuml.training import EnvironmentSamplingSpec, local_fit, local_fit_manifest
+from nexuml.training import (
+    EnvironmentAssignment,
+    EnvironmentSamplingSpec,
+    EpisodeAssignment,
+    FitBudget,
+    NexuSession,
+    NumericalStart,
+    SampleAssignment,
+    SampleScope,
+    SampleView,
+)
 from nexuml.training.local_fit import _check_recipe, _state_hash
 from nexuml_library.action_adapters.adapters import DirectActionAdapter
 from nexuml_library.environments.isaaclab import IsaacLabEnvironment
@@ -130,18 +140,7 @@ def _interactive_example():
     return scenario, actor.state_dict()
 
 
-class WeightedRequest(TypedDict):
-    trusted_recipe: ScenarioSpec
-    initial_tensors: dict[str, torch.Tensor]
-    model_manifest: dict[str, Any]
-    global_version: str
-    budget: dict[str, int]
-    seed: int
-    environment_tasks: dict[str, EnvironmentDefinition]
-    environment_sampling: EnvironmentSamplingSpec
-
-
-def _weighted_interactive_request() -> WeightedRequest:
+def _weighted_interactive_request():
     scenario = physical_ppo(total_frames=256, frames_per_batch=128, num_envs=2)
     scenario.training.collector = scenario.training.collector.model_copy(
         update={"env_device": "cpu", "storing_device": "cpu", "policy_device": "cpu"}
@@ -151,26 +150,26 @@ def _weighted_interactive_request() -> WeightedRequest:
         "short": provider.model_copy(update={"task": "Synthetic-Short"}),
         "long": provider.model_copy(update={"task": "Synthetic-Long"}),
     }
-    state = CompiledPolicy.from_pipeline(compile(scenario)).state_dict()
-    return {
-        "trusted_recipe": scenario,
-        "initial_tensors": state,
-        "model_manifest": local_fit_manifest(scenario, state, global_version="round-1"),
-        "global_version": "round-1",
-        "budget": {"frames": 256},
+    session = NexuSession(scenario)
+    return session, {
+        "start": session.describe(include_source=False).start,
+        "budget": FitBudget(transitions=256),
         "seed": 4,
-        "environment_tasks": tasks,
-        "environment_sampling": EnvironmentSamplingSpec(
-            unit="transition", weights={"short": 1.0, "long": 1.0}
+        "assignment": EnvironmentAssignment(
+            tasks=tasks,
+            sampling=EnvironmentSamplingSpec(
+                unit="transition", weights={"short": 1.0, "long": 1.0}
+            ),
         ),
+        "use_worker_device": True,
     }
 
 
 @pytest.mark.parametrize("reason", ["units", "unknown", "placement", "budget", "rounding", "scope"])
 def test_weighted_interactive_admission_precedes_environment_allocation(monkeypatch, reason):
-    args = _weighted_interactive_request()
-    recipe = args["trusted_recipe"]
-    tasks = args["environment_tasks"]
+    session, args = _weighted_interactive_request()
+    recipe = session.scenario
+    tasks = args["assignment"].tasks
     if reason == "units":
         contract = tasks["short"].describe()
         data = contract.model_dump()
@@ -188,11 +187,14 @@ def test_weighted_interactive_admission_precedes_environment_allocation(monkeypa
         training.collector = training.collector.model_copy(update={"backend": "process"})
         expected = "fresh direct synchronous"
     elif reason == "budget":
-        args["budget"] = {"frames": 192}
+        args["budget"] = FitBudget(transitions=192)
         expected = "whole rollouts"
     elif reason == "rounding":
-        args["environment_sampling"] = EnvironmentSamplingSpec(
-            unit="transition", weights={"short": 1.0, "long": 3.0}
+        args["assignment"] = replace(
+            args["assignment"],
+            sampling=EnvironmentSamplingSpec(
+                unit="transition", weights={"short": 1.0, "long": 3.0}
+            ),
         )
         expected = "cannot be realized"
     else:
@@ -200,7 +202,7 @@ def test_weighted_interactive_admission_precedes_environment_allocation(monkeypa
     monkeypatch.setattr(IsaacLabEnvironment, "build", lambda *_: pytest.fail("allocated simulator"))
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
     with pytest.raises(ValueError, match=expected):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 def test_weighted_environment_rejects_empty_mass():
@@ -211,9 +213,9 @@ def test_weighted_environment_rejects_empty_mass():
 def test_weighted_environment_rounds_whole_batches_with_stable_ties(monkeypatch):
     from nexuml.training.local_fit import _environment_batches
 
-    args = _weighted_interactive_request()
-    recipe = args["trusted_recipe"]
-    tasks = args["environment_tasks"]
+    session, args = _weighted_interactive_request()
+    recipe = session.scenario
+    tasks = args["assignment"].tasks
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *_, **kw: None)
     monkeypatch.setattr(IsaacLabEnvironment, "validate_local_task_sequence", lambda *_: None)
     with_rounding = EnvironmentSamplingSpec(
@@ -235,7 +237,7 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     from nexuml.evaluation.policy import evaluate_policy
     from nexuml.training.reinforcement import NexuRLLightningModule
 
-    args = _weighted_interactive_request()
+    session, args = _weighted_interactive_request()
     remaining = set()
     events = []
     starts = []
@@ -305,10 +307,10 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     )
     if failure:
         with pytest.raises(RuntimeError, match=f"Injected {failure} failure"):
-            local_fit(**args)
+            session.fit_once(**args)
         assert not remaining
         return
-    result = local_fit(**args)
+    result = session.fit_once(**args)
     assert not remaining
     assert [event[0] for event in events] == ["build", "close", "build", "close"]
     assert counts == {"Synthetic-Short": 128, "Synthetic-Long": 128}
@@ -323,10 +325,10 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
         result.provenance["optimizer_steps"] == short["optimizer_steps"] + long["optimizer_steps"]
     )
     assert result.episodes == 96
-    assert set(result.updated_tensors) == set(args["initial_tensors"])
-    evaluation = args["trusted_recipe"].model_copy(deep=True)
+    assert set(result.updated_tensors) == set(args["start"].tensors)
+    evaluation = session.scenario.model_copy(deep=True)
     assert evaluation.interaction is not None and evaluation.policy_evaluation is not None
-    evaluation.interaction.evaluation_environment = args["environment_tasks"]["short"]
+    evaluation.interaction.evaluation_environment = args["assignment"].tasks["short"]
     evaluation.policy_evaluation = evaluation.policy_evaluation.model_copy(
         update={"episodes": 2, "seed": 122}
     )
@@ -339,19 +341,11 @@ def test_weighted_interactive_fit_preserves_distinct_rollout_and_episode_counts(
     assert metrics["eval/rl/length_mean"] == 2
     assert evaluation_steps == ["Synthetic-Short"] * 4
     assert not remaining
-    successor = local_fit_manifest(
-        args["trusted_recipe"], result.updated_tensors, global_version="round-2"
-    )
-    another_request: WeightedRequest = {
-        **args,
-        "initial_tensors": result.updated_tensors,
-        "model_manifest": successor,
-        "global_version": "round-2",
-    }
-    another = local_fit(**another_request)
+    successor = args["start"].with_tensors(result.updated_tensors)
+    another = session.fit_once(**{**args, "start": successor})
     assert starts == [
-        args["model_manifest"]["base"]["tensor_sha256"],
-        successor["base"]["tensor_sha256"],
+        args["start"].manifest["base"]["tensor_sha256"],
+        successor.manifest["base"]["tensor_sha256"],
     ]
     assert starts[0] != starts[1]
     assert another.provenance["tasks"] == result.provenance["tasks"]
@@ -372,11 +366,11 @@ def test_shared_actor_manifest_matches_complete_policy_state(monkeypatch):
 
     monkeypatch.setattr(IsaacLabEnvironment, "build", no_runtime)
     scenario, state = _interactive_example()
-    manifest = local_fit_manifest(scenario, state, global_version="round-1")
+    manifest = NexuSession(scenario).describe(tensors=state, include_source=False).start.manifest
     assert manifest["schema_version"] == 3
     assert manifest["update_kind"] == "full"
     assert manifest["scope"] == "actor"
-    assert set(manifest["base"]) == {"global_version", "tensor_sha256"}
+    assert set(manifest["base"]) == {"tensor_sha256"}
     assert set(manifest["manifest"]) == {"architecture_sha256", "actor_semantics", "tensors"}
     tensors = manifest["manifest"]["tensors"]
     assert set(tensors) == set(state)
@@ -399,9 +393,9 @@ def test_shared_actor_manifest_excludes_local_provenance_but_not_calibration():
         alternate.interaction.environment = provider.model_copy(
             update={"contract": provider.describe().model_validate(data)}
         )
-        return local_fit_manifest(alternate, state, global_version="round-1")
+        return NexuSession(alternate).describe(tensors=state, include_source=False).start.manifest
 
-    original = local_fit_manifest(scenario, state, global_version="round-1")
+    original = NexuSession(scenario).describe(tensors=state, include_source=False).start.manifest
     alternate.training.total_frames *= 2
     assert manifest() == original
     data["physical"]["calibration_id"] = "different-calibration"
@@ -426,15 +420,15 @@ def test_shared_actor_manifest_accepts_explicit_nonaffine_joint_mapping():
 
     set_action(fields)
     with pytest.raises(ValueError, match="typed single-actor physical semantics"):
-        local_fit_manifest(scenario, state)
+        NexuSession(scenario).describe(tensors=state, include_source=False)
 
     fields = fields.model_copy(update={"mapping_id": "test/joint-mapping/v1"})
     set_action(fields.model_copy(update={"physical": physical.model_copy(update={"joints": ()})}))
     with pytest.raises(ValueError, match="typed single-actor physical semantics"):
-        local_fit_manifest(scenario, state)
+        NexuSession(scenario).describe(tensors=state, include_source=False)
 
     set_action(fields)
-    manifest = local_fit_manifest(scenario, state)
+    manifest = NexuSession(scenario).describe(tensors=state, include_source=False).start.manifest
     declared = manifest["manifest"]["actor_semantics"]["actions"]["action"]
     assert declared["mapping_id"] == fields.mapping_id and declared["physical"]["scale"] is None
     assert declared["physical"]["joints"] == list(physical.joints)
@@ -465,13 +459,18 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     )
 
     scenario, state = _interactive_example()
-    manifest = local_fit_manifest(scenario, state, global_version="round-1")
+    session = NexuSession(scenario)
+    start = session.describe(tensors=state, include_source=False).start
     assert scenario.interaction is not None
-    manifest = copy.deepcopy(manifest)
-    args: dict[str, Any] = {"global_version": "round-1", "budget": {"frames": 128}}
+    manifest = copy.deepcopy(start.manifest)
+    args = {
+        "assignment": EnvironmentAssignment(),
+        "budget": FitBudget(transitions=128),
+        "use_worker_device": True,
+    }
     weight = next(iter(state))
     if reason == "version":
-        args["global_version"] = "round-0"
+        manifest["base"]["global_version"] = "round-0"
     elif reason == "base":
         state[weight] = state[weight] + 1
     elif reason == "nan":
@@ -481,17 +480,17 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     elif reason == "buffer":
         state["action_adapter.high"].mul_(2)
     elif reason == "budget":
-        args["budget"] = {"frames": 384}
+        args["budget"] = FitBudget(transitions=192)
     elif reason == "dataset":
-        args["local_data"] = DataSpec()
+        args["assignment"] = EpisodeAssignment()
     elif reason == "provider":
         scenario.interaction.environment = Ros2JointReachEnvironment()
     elif reason == "state_scope":
-        args["state_scope"] = "pipeline"
+        start = replace(start, state_scope="pipeline")
     elif reason == "role":
         manifest["manifest"]["tensors"][weight]["role"] = "frozen_buffer"
     else:
-        args["trainable_names"] = ("action_adapter.high",)
+        start = replace(start, trainable_names=("action_adapter.high",))
 
     def forbidden(*args, **kwargs):
         pytest.fail("Unauthorized fit allocated a runtime or optimizer")
@@ -502,17 +501,16 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     match = {
         "buffer": "immutable",
         "nan": "finiteness",
-        "budget": "frame budget",
-        "dataset": "dataset",
+        "budget": "whole rollouts",
+        "dataset": "environment assignment",
         "provider": "does not support",
         "scope": "trainable parameter",
         "state_scope": "complete actor state",
+        "version": "without a federation version",
     }.get(reason, "manifest or approved base")
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match=match):
-        local_fit(
-            trusted_recipe=scenario, initial_tensors=state, model_manifest=manifest, seed=0, **args
-        )
+        session.fit_once(start=replace(start, tensors=state, manifest=manifest), seed=0, **args)
 
 
 def test_local_fit_requires_registered_local_execution(tmp_path):
@@ -566,16 +564,26 @@ def recipe(root, *, robot=False, broken=""):
     )
 
 
-def request(root, **kwargs) -> dict[str, Any]:
-    scenario = recipe(root, **kwargs)
-    state = {name: value.detach().clone() for name, value in compile(scenario).state_dict().items()}
-    return dict(
-        trusted_recipe=scenario,
-        initial_tensors=state,
-        model_manifest=local_fit_manifest(scenario, state),
-        local_data=scenario.data,
-        budget={"steps": 3},
-        seed=7,
+def _episode_request(root, *, broken=""):
+    session = NexuSession(recipe(root, robot=True, broken=broken))
+    return session, {
+        "assignment": EpisodeAssignment(),
+        "start": session.describe(include_source=False).start,
+        "budget": FitBudget(steps=3),
+        "seed": 7,
+    }
+
+
+def _manifest(scenario, tensors, *, trainable_names=None, state_scope=None):
+    return (
+        NexuSession(scenario)
+        .describe(
+            tensors=tensors,
+            trainable_names=trainable_names,
+            state_scope=state_scope,
+            include_source=False,
+        )
+        .start.manifest
     )
 
 
@@ -595,22 +603,18 @@ def test_two_external_initial_states_are_used_repeatably_and_inputs_remain_priva
         return original_fit(session)
 
     monkeypatch.setattr(NexuSession, "fit", checked_fit)
-    first = request(tmp_path)
-    original = {name: value.clone() for name, value in first["initial_tensors"].items()}
-    a = local_fit(**first)
-    a_again = local_fit(**first)
-    second: dict[str, Any] = {
-        **first,
-        "initial_tensors": {name: value + 0.25 for name, value in original.items()},
-    }
-    second["model_manifest"] = local_fit_manifest(
-        second["trusted_recipe"], second["initial_tensors"]
-    )
-    b = local_fit(**second)
-    b_again = local_fit(**second)
+    session, first = _episode_request(tmp_path)
+    start = first["start"]
+    original = {name: value.clone() for name, value in start.tensors.items()}
+    a = session.fit_once(**first)
+    a_again = session.fit_once(**first)
+    new_tensors = {name: value + 0.25 for name, value in original.items()}
+    second = {**first, "start": start.with_tensors(new_tensors)}
+    b = session.fit_once(**second)
+    b_again = session.fit_once(**second)
     for actual, expected in zip(
         starts,
-        [original, original, second["initial_tensors"], second["initial_tensors"]],
+        [original, original, new_tensors, new_tensors],
         strict=True,
     ):
         assert all(torch.equal(actual[name], expected[name]) for name in original)
@@ -619,7 +623,7 @@ def test_two_external_initial_states_are_used_repeatably_and_inputs_remain_priva
     assert a.metrics["consumed_windows"] == 12
     assert a.provenance["model_manifest"]["base"] != b.provenance["model_manifest"]["base"]
     for name in original:
-        assert torch.equal(first["initial_tensors"][name], original[name])
+        assert torch.equal(start.tensors[name], original[name])
         assert torch.equal(a.updated_tensors[name], a_again.updated_tensors[name])
         assert torch.equal(b.updated_tensors[name], b_again.updated_tensors[name])
         assert not torch.equal(a.updated_tensors[name], original[name])
@@ -629,21 +633,21 @@ def test_two_external_initial_states_are_used_repeatably_and_inputs_remain_priva
     public = asdict(a)
     del public["updated_tensors"]
     assert str(tmp_path) not in json.dumps(public)
-    assert set(a.metrics) <= {"train/loss", "val/loss", "optimizer_steps", "consumed_windows"}
+    assert set(a.metrics) <= {"train/loss", "optimizer_steps", "consumed_windows"}
 
 
 def test_epoch_budget_uses_existing_session(tmp_path):
-    args = request(tmp_path)
-    args["budget"] = {"epochs": 2}
-    result = local_fit(**args)
+    session, args = _episode_request(tmp_path)
+    args["budget"] = FitBudget(epochs=2)
+    result = session.fit_once(**args)
     assert result.metrics["optimizer_steps"] == 4
     assert result.metrics["consumed_windows"] == 16
 
 
 @pytest.mark.parametrize("bad", ["missing", "unexpected", "shape", "dtype", "nan", "pickle"])
 def test_reject_invalid_tensor_state_before_dataset_build(tmp_path, monkeypatch, bad):
-    args = request(tmp_path)
-    state = dict(args["initial_tensors"])
+    session, args = _episode_request(tmp_path)
+    state = dict(args["start"].tensors)
     name = next(iter(state))
     if bad == "missing":
         state.pop(name)
@@ -658,54 +662,57 @@ def test_reject_invalid_tensor_state_before_dataset_build(tmp_path, monkeypatch,
     else:
         state[name] = b"not a tensor or pickle update"
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
-    args["initial_tensors"] = state
+    args["start"] = replace(args["start"], tensors=state)
     with pytest.raises(ValueError, match="tensor|state"):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
-@pytest.mark.parametrize("change", ["manifest", "data", "optimizer", "remote_recipe", "seed"])
+@pytest.mark.parametrize("change", ["manifest", "history", "seed"])
 def test_reject_contract_source_or_state_requests_before_build(tmp_path, monkeypatch, change):
-    args = request(tmp_path, robot=True)
+    session, args = _episode_request(tmp_path)
     if change == "manifest":
-        args["model_manifest"]["manifest"]["actor_semantics"]["control_period_s"] = 0.1
-    elif change == "data":
-        args["local_data"] = recipe(tmp_path / "unauthorized").data
-    elif change == "optimizer":
-        args["optimizer_mode"] = "continue"
-    elif change == "seed":
-        args["seed"] = True
+        args["start"].manifest["manifest"]["actor_semantics"]["control_period_s"] = 0.1
+    elif change == "history":
+        args["history"] = "continue"
     else:
-        args["trusted_recipe"] = "https://untrusted/remote.py"
+        args["seed"] = True
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     with pytest.raises(ValueError):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 @pytest.mark.parametrize(
     "budget",
-    [{}, {"steps": 0}, {"steps": True}, {"epochs": -1}, {"steps": 1, "epochs": 2}, {"steps": 1.5}],
+    [
+        {},
+        {"steps": 0},
+        {"steps": True},
+        {"epochs": -1},
+        {"steps": 1, "transitions": 2},
+        {"steps": 1.5},
+    ],
 )
-def test_reject_unbounded_or_ambiguous_budget(tmp_path, budget):
+def test_reject_unbounded_or_ambiguous_budget(budget):
     with pytest.raises(ValueError, match="budget"):
-        local_fit(**{**request(tmp_path), "budget": budget})
+        FitBudget(**budget)
 
 
 @pytest.mark.parametrize("broken", ["split", "clock", "nan", "physical"])
 def test_reject_invalid_episode_or_physical_data_before_fit(tmp_path, monkeypatch, broken):
-    args = request(tmp_path, robot=True, broken=broken)
+    session, args = _episode_request(tmp_path, broken=broken)
     monkeypatch.setattr(
         "nexuml.training.lightning.NexuSession.fit", lambda *_: pytest.fail("fit called")
     )
     with pytest.raises(ValueError):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 def test_same_shapes_wrong_control_period_rejected(tmp_path):
-    args = request(tmp_path, robot=True)
-    other = json.loads(json.dumps(args["model_manifest"]))
+    session, args = _episode_request(tmp_path)
+    other = json.loads(json.dumps(args["start"].manifest))
     other["manifest"]["actor_semantics"]["control_period_s"] = 0.1
     with pytest.raises(ValueError, match="physical"):
-        local_fit(**{**args, "model_manifest": other})
+        session.fit_once(**{**args, "start": replace(args["start"], manifest=other)})
 
 
 def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_path):
@@ -717,23 +724,13 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
     offline.pipeline.stages = {**interactive.pipeline.stages, "loss": [loss]}
     scope = tuple(name for name in base if name.endswith("model.4.bias"))
     assert scope
-    manifest = local_fit_manifest(
-        offline, base, trainable_names=scope, global_version="round-1", state_scope="actor"
-    )
-    assert manifest == local_fit_manifest(
-        interactive, base, trainable_names=scope, global_version="round-1", state_scope="actor"
-    )
-    result = local_fit(
-        trusted_recipe=offline,
-        initial_tensors=base,
-        model_manifest=manifest,
-        local_data=offline.data,
-        budget={"steps": 2},
-        seed=7,
-        trainable_names=scope,
-        global_version="round-1",
-        state_scope="actor",
-    )
+    session = NexuSession(offline)
+    start = session.describe(
+        tensors=base, trainable_names=scope, state_scope="actor", include_source=False
+    ).start
+    manifest = start.manifest
+    assert manifest == _manifest(interactive, base, trainable_names=scope, state_scope="actor")
+    result = session.fit_once(EpisodeAssignment(), start=start, budget=FitBudget(steps=2), seed=7)
     assert (result.train_windows, result.episodes) == (8, 2)
     assert result.metrics["optimizer_steps"] == 2 and result.metrics["consumed_windows"] == 8
     assert "frames" not in result.provenance
@@ -744,32 +741,33 @@ def test_offline_fit_uses_complete_actor_base_and_preserves_owned_buffers(tmp_pa
     actor = CompiledPolicy.from_pipeline(compile(interactive))
     actor.load_state_dict(result.updated_tensors, strict=True)
     assert torch.isfinite(actor(TensorDict({"observation": torch.zeros(15)}, []))["action"]).all()
-    successor = local_fit_manifest(
-        interactive, actor.state_dict(), trainable_names=scope, global_version="round-2"
-    )
+    successor = _manifest(interactive, actor.state_dict(), trainable_names=scope)
     assert successor["manifest"] == manifest["manifest"]
     assert successor["base"]["tensor_sha256"] == result.provenance["updated_tensor_sha256"]
 
 
 @pytest.mark.parametrize("old_version", [1, 2])
 def test_hash_only_manifest_cannot_authorize_fit(tmp_path, monkeypatch, old_version):
-    args = request(tmp_path)
-    args["model_manifest"] = {"schema_version": old_version, "recipe_hash": "0" * 64}
+    session, args = _episode_request(tmp_path)
+    args["start"] = replace(
+        args["start"], manifest={"schema_version": old_version, "recipe_hash": "0" * 64}
+    )
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
-    with pytest.raises(ValueError, match="trusted ordered recipe and verified base tensors"):
-        local_fit(**args)
+    with pytest.raises(ValueError, match="Model manifest or approved base"):
+        session.fit_once(**args)
 
 
 @pytest.mark.parametrize("role", ["loss", "metric"])
 def test_metric_rename_preserves_manifest_and_update(tmp_path, role):
-    baseline = request(tmp_path, robot=True)
-    original = baseline["trusted_recipe"]
+    session, baseline = _episode_request(tmp_path)
+    original = session.scenario
+    tensors = baseline["start"].tensors
     if role == "metric":
         original.pipeline.stages["loss"].append(
             original.pipeline.stages["loss"][0].model_copy(update={"keys_out": ["local_metric"]})
         )
         original.training.metric_keys = ["local_metric"]
-        baseline["model_manifest"] = local_fit_manifest(original, baseline["initial_tensors"])
+        baseline["start"] = session.describe(tensors=tensors, include_source=False).start
     renamed = original.model_copy(deep=True)
     renamed.pipeline.stages["loss"][-1].keys_out = ["independent"]
     if role == "loss":
@@ -777,9 +775,9 @@ def test_metric_rename_preserves_manifest_and_update(tmp_path, role):
     else:
         renamed.training.metric_keys = ["independent"]
 
-    assert local_fit_manifest(renamed, baseline["initial_tensors"]) == baseline["model_manifest"]
-    before = local_fit(**baseline)
-    after = local_fit(**{**baseline, "trusted_recipe": renamed})
+    assert _manifest(renamed, tensors) == baseline["start"].manifest
+    before = session.fit_once(**baseline)
+    after = NexuSession(renamed).fit_once(**baseline)
     assert before.provenance["fit_config_hash"] != after.provenance["fit_config_hash"]
     assert before.updated_tensors.keys() == after.updated_tensors.keys()
     for name, tensor in before.updated_tensors.items():
@@ -787,15 +785,16 @@ def test_metric_rename_preserves_manifest_and_update(tmp_path, role):
 
 
 def test_manifest_keeps_loss_alias_that_would_overwrite_policy_route(tmp_path):
-    baseline = request(tmp_path, robot=True)
-    original = baseline["trusted_recipe"]
+    session, baseline = _episode_request(tmp_path)
+    original = session.scenario
     renamed = original.model_copy(deep=True)
     renamed.pipeline.stages["loss"][0].keys_out = ["prediction"]
     renamed.training.loss_keys = {"prediction": 1}
 
-    changed = local_fit_manifest(renamed, baseline["initial_tensors"])
-    assert changed["manifest"]["tensors"] == baseline["model_manifest"]["manifest"]["tensors"]
-    assert changed["manifest"] != baseline["model_manifest"]["manifest"]
+    start = baseline["start"]
+    changed = _manifest(renamed, start.tensors)
+    assert changed["manifest"]["tensors"] == start.manifest["manifest"]["tensors"]
+    assert changed["manifest"] != start.manifest["manifest"]
 
 
 def test_manifest_preserves_executable_stage_order(tmp_path):
@@ -821,26 +820,24 @@ def test_manifest_preserves_executable_stage_order(tmp_path):
         }
     )
     state = compile(scenario).state_dict()
-    original = local_fit_manifest(scenario, state)
+    original = _manifest(scenario, state)
     scenario.pipeline.stages = dict(reversed(list(scenario.pipeline.stages.items())))
-    reordered = local_fit_manifest(scenario, state)
+    reordered = _manifest(scenario, state)
     assert original["manifest"]["tensors"] == reordered["manifest"]["tensors"]
     assert original["base"] == reordered["base"]
     assert (
         original["manifest"]["architecture_sha256"] != reordered["manifest"]["architecture_sha256"]
     )
     with pytest.raises(ValueError, match="manifest"):
-        local_fit(
-            trusted_recipe=scenario,
-            initial_tensors=state,
-            model_manifest=original,
-            local_data=scenario.data,
-            budget={"steps": 1},
+        NexuSession(scenario).fit_once(
+            SampleAssignment(SampleScope("fixture", "train"), SampleView("fixture", "train", (0,))),
+            start=NumericalStart(state, original),
+            budget=FitBudget(steps=1),
             seed=0,
         )
 
     scenario.pipeline.stages["relu"][0].component = nn_module(torch.nn.Sigmoid)
-    changed_layer = local_fit_manifest(scenario, state)
+    changed_layer = _manifest(scenario, state)
     assert changed_layer["manifest"]["tensors"] == reordered["manifest"]["tensors"]
     assert (
         changed_layer["manifest"]["architecture_sha256"]
@@ -863,7 +860,7 @@ def test_manifest_distinguishes_ordered_inputs_from_local_recipe_metadata(tmp_pa
     scenario.pipeline.stages["actor"].insert(0, merge)
     pipeline = compile(scenario)
     state = pipeline.state_dict()
-    initial = local_fit_manifest(scenario, state)
+    initial = _manifest(scenario, state)
     observation = TensorDict({"left": torch.tensor([[2.0]]), "right": torch.tensor([[7.0]])}, [1])
     assert pipeline(observation.clone())[0]["observation"].tolist() == [[2.0, 7.0]]
 
@@ -873,11 +870,11 @@ def test_manifest_distinguishes_ordered_inputs_from_local_recipe_metadata(tmp_pa
     monkeypatch.setattr(
         inspect, "getsource", lambda *_: pytest.fail("hashed installed source text")
     )
-    assert local_fit_manifest(scenario, state) == initial
+    assert _manifest(scenario, state) == initial
 
     merge.keys_in = {"second": "right", "first": "left"}
     assert compile(scenario)(observation.clone())[0]["observation"].tolist() == [[7.0, 2.0]]
-    reversed_route = local_fit_manifest(scenario, state)
+    reversed_route = _manifest(scenario, state)
     assert reversed_route["base"] == initial["base"]
     assert reversed_route["manifest"]["tensors"] == initial["manifest"]["tensors"]
     assert (
@@ -900,34 +897,34 @@ def test_manifest_content_identities_and_data_semantics(tmp_path):
         root=str(tmp_path), calibration_path=str(calibration)
     )
     state = compile(scenario).state_dict()
-    initial = local_fit_manifest(scenario, state)
+    initial = _manifest(scenario, state)
     scenario.pipeline.stages["actor"][0].component = ContentHead(
         num_outputs=2, asset_path=str(relocated)
     )
-    assert local_fit_manifest(scenario, state) == initial
+    assert _manifest(scenario, state) == initial
 
     relocated.write_bytes(b"different content")
-    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, state)["manifest"] != initial["manifest"]
     relocated.write_bytes(first.read_bytes())
     scenario.pipeline.stages["actor"][0].component = ContentHead(
         num_outputs=2, asset_path=str(relocated), action_setting="velocity"
     )
-    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, state)["manifest"] != initial["manifest"]
     scenario.pipeline.stages["actor"][0].component = ContentHead(
         num_outputs=3, asset_path=str(relocated)
     )
     changed_state = compile(scenario).state_dict()
-    assert local_fit_manifest(scenario, changed_state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, changed_state)["manifest"] != initial["manifest"]
     scenario.pipeline.stages["actor"][0].component = ContentHead(
         num_outputs=2, asset_path=str(relocated)
     )
     calibration.write_bytes(b"different calibration")
-    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, state)["manifest"] != initial["manifest"]
     calibration.write_bytes(b"calibration")
     scenario.data.datasets[0].source = SemanticEpisodes(
         root=str(tmp_path / "another"), calibration_path=str(calibration), control_period=0.1
     )
-    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, state)["manifest"] != initial["manifest"]
 
 
 def test_manifest_keeps_named_content_routing(tmp_path):
@@ -943,24 +940,24 @@ def test_manifest_keeps_named_content_routing(tmp_path):
     )
     layer.component = component
     state = compile(scenario).state_dict()
-    initial = local_fit_manifest(scenario, state)
+    initial = _manifest(scenario, state)
     layer.component = component.model_copy(
         update={"processors": {"front": str(relocated), "wrist": str(relocated)}}
     )
-    assert local_fit_manifest(scenario, state) == initial
+    assert _manifest(scenario, state) == initial
     layer.component = component.model_copy(
         update={"processors": {"wrist": str(relocated), "front": str(relocated)}}
     )
-    assert local_fit_manifest(scenario, state)["manifest"] != initial["manifest"]
+    assert _manifest(scenario, state)["manifest"] != initial["manifest"]
     relocated.write_bytes(b"other processor")
     layer.component = component.model_copy(
         update={"processors": {"front": str(source), "wrist": str(relocated)}}
     )
-    one = local_fit_manifest(scenario, state)["manifest"]
+    one = _manifest(scenario, state)["manifest"]
     layer.component = component.model_copy(
         update={"processors": {"front": str(relocated), "wrist": str(source)}}
     )
-    assert local_fit_manifest(scenario, state)["manifest"] != one
+    assert _manifest(scenario, state)["manifest"] != one
 
 
 def test_actor_manifest_binds_declared_data_semantics(tmp_path, monkeypatch):
@@ -975,23 +972,24 @@ def test_actor_manifest_binds_declared_data_semantics(tmp_path, monkeypatch):
     offline.data.datasets[0].source = SemanticEpisodes(
         root=str(tmp_path), calibration_path=str(calibration)
     )
-    initial = local_fit_manifest(offline, base, state_scope="actor")
+    initial = _manifest(offline, base, state_scope="actor")
     calibration.write_bytes(b"changed")
-    assert local_fit_manifest(offline, base, state_scope="actor")["manifest"] != initial["manifest"]
+    assert _manifest(offline, base, state_scope="actor")["manifest"] != initial["manifest"]
     monkeypatch.setattr(
         SemanticEpisodes, "numeric_policy_semantics", lambda _: {"invalid": object()}
     )
     with pytest.raises(ValueError, match="numeric_policy_semantics"):
-        local_fit_manifest(offline, base, state_scope="actor")
+        _manifest(offline, base, state_scope="actor")
 
 
 def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_path, monkeypatch):
-    args = request(tmp_path)
-    initial = args["initial_tensors"]
+    session, args = _episode_request(tmp_path)
+    initial = args["start"].tensors
     scope = tuple(name for name in initial if name.endswith(".bias"))
     assert scope
-    manifest = local_fit_manifest(args["trusted_recipe"], initial, trainable_names=scope)
-    assert manifest != args["model_manifest"]
+    start = session.describe(tensors=initial, trainable_names=scope, include_source=False).start
+    manifest = start.manifest
+    assert manifest != args["start"].manifest
     original_optimizer = CompiledPipeline.create_optimizer
     optimizer_scopes = []
 
@@ -1002,9 +1000,9 @@ def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_pat
         return original_optimizer(pipeline)
 
     monkeypatch.setattr(CompiledPipeline, "create_optimizer", checked_optimizer)
-    selected_args: dict[str, Any] = {**args, "trainable_names": scope, "model_manifest": manifest}
-    result = local_fit(**selected_args)
-    repeated = local_fit(**selected_args)
+    selected_args = {**args, "start": start}
+    result = session.fit_once(**selected_args)
+    repeated = session.fit_once(**selected_args)
     assert len(optimizer_scopes) == 2
     assert result.train_windows == 8 and result.episodes == 2
     assert result.metrics["optimizer_steps"] == 3
@@ -1020,19 +1018,21 @@ def test_bias_only_scope_is_applied_before_optimizer_and_repeats_exactly(tmp_pat
 
 
 def test_manifest_matches_equivalent_trainable_scopes(tmp_path):
-    args = request(tmp_path)
-    scenario, state = args["trusted_recipe"], args["initial_tensors"]
-    assert local_fit_manifest(scenario, state, trainable_names=None) == args["model_manifest"]
+    session, args = _episode_request(tmp_path)
+    start = args["start"]
+    scenario, state = session.scenario, start.tensors
+    assert _manifest(scenario, state) == start.manifest
     scope = tuple(state)
-    explicit = local_fit_manifest(scenario, state, trainable_names=scope)
-    assert explicit == args["model_manifest"]
-    assert explicit == local_fit_manifest(scenario, state, trainable_names=tuple(reversed(scope)))
+    explicit = _manifest(scenario, state, trainable_names=scope)
+    assert explicit == start.manifest
+    assert explicit == _manifest(scenario, state, trainable_names=tuple(reversed(scope)))
 
 
 @pytest.mark.parametrize("bad", ["empty", "string", "list", "duplicate", "unknown", "type", "glob"])
 def test_reject_invalid_scope_before_dataset_build(tmp_path, monkeypatch, bad):
-    args = request(tmp_path)
-    name = next(iter(args["initial_tensors"]))
+    session, args = _episode_request(tmp_path)
+    start = args["start"]
+    name = next(iter(start.tensors))
     scope: Any = {
         "empty": (),
         "string": name,
@@ -1044,15 +1044,17 @@ def test_reject_invalid_scope_before_dataset_build(tmp_path, monkeypatch, bad):
     }[bad]
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     with pytest.raises(ValueError, match="scope"):
-        local_fit_manifest(args["trusted_recipe"], args["initial_tensors"], trainable_names=scope)
+        session.describe(tensors=start.tensors, trainable_names=scope, include_source=False)
     with pytest.raises(ValueError, match="scope"):
-        local_fit(**{**args, "trainable_names": scope})
+        session.fit_once(**{**args, "start": replace(start, trainable_names=scope)})
 
 
 @pytest.mark.parametrize("bad", ["buffer", "frozen"])
 def test_reject_ineligible_tensor_scope_before_dataset_build(tmp_path, monkeypatch, bad):
-    args = request(tmp_path)
-    name = "unit_buffer" if bad == "buffer" else next(iter(args["initial_tensors"]))
+    session, args = _episode_request(tmp_path)
+    start = args["start"]
+    tensors = dict(start.tensors)
+    name = "unit_buffer" if bad == "buffer" else next(iter(tensors))
 
     def ineligible_pipeline(scenario):
         pipeline = compile(scenario)
@@ -1063,49 +1065,49 @@ def test_reject_ineligible_tensor_scope_before_dataset_build(tmp_path, monkeypat
         return pipeline
 
     if bad == "buffer":
-        args["initial_tensors"][name] = torch.zeros(1)
-    args["trainable_names"] = (name,)
+        tensors[name] = torch.zeros(1)
+    args["start"] = replace(start, tensors=tensors, trainable_names=(name,))
     module = importlib.import_module("nexuml.training.local_fit")
     monkeypatch.setattr(module, "compile", ineligible_pipeline)
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     with pytest.raises(ValueError, match="originally trainable parameter"):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 def test_reject_scope_manifest_mismatch_before_dataset_build(tmp_path, monkeypatch):
-    args = request(tmp_path)
-    scope = tuple(name for name in args["initial_tensors"] if name.endswith(".bias"))
-    args["model_manifest"] = local_fit_manifest(
-        args["trusted_recipe"], args["initial_tensors"], trainable_names=scope
-    )
+    session, args = _episode_request(tmp_path)
+    start = args["start"]
+    scope = tuple(name for name in start.tensors if name.endswith(".bias"))
+    manifest = _manifest(session.scenario, start.tensors, trainable_names=scope)
+    args["start"] = replace(start, manifest=manifest)
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     with pytest.raises(ValueError, match="manifest"):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 @pytest.mark.parametrize(
     "device", [None, 0, "auto", "cpu:0", "cuda", "gpu", "mps", "cuda:-1", "cuda:0,1", "cuda:01"]
 )
 def test_reject_ambiguous_or_unsupported_device_before_dataset_build(tmp_path, monkeypatch, device):
-    args = request(tmp_path)
+    session, args = _episode_request(tmp_path)
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     monkeypatch.setattr(
         torch.cuda, "is_available", lambda: pytest.fail("ambiguous device must not query CUDA")
     )
     with pytest.raises(ValueError, match="device"):
-        local_fit(**{**args, "device": device})
+        session.fit_once(**args, device=device)
 
 
 @pytest.mark.parametrize("available,count,device", [(False, 0, "cuda:0"), (True, 1, "cuda:1")])
 def test_reject_unavailable_device_before_dataset_build(
     tmp_path, monkeypatch, available, count, device
 ):
-    args = request(tmp_path)
+    session, args = _episode_request(tmp_path)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: available)
     monkeypatch.setattr(torch.cuda, "device_count", lambda: count)
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
     with pytest.raises(ValueError, match="not available"):
-        local_fit(**{**args, "device": device})
+        session.fit_once(**args, device=device)
 
 
 def test_episode_receipt_describes_physical_contract_once_without_changing_hash(
@@ -1129,8 +1131,8 @@ def test_episode_receipt_describes_physical_contract_once_without_changing_hash(
 
 
 def test_repeated_fit_revalidates_changed_private_windows(tmp_path, monkeypatch):
-    args = request(tmp_path)
-    local_fit(**args)
+    session, args = _episode_request(tmp_path)
+    session.fit_once(**args)
     original_getitem = UnitDataset.__getitem__
 
     def changed_window(dataset, index):
@@ -1143,19 +1145,19 @@ def test_repeated_fit_revalidates_changed_private_windows(tmp_path, monkeypatch)
         "nexuml.training.lightning.NexuSession.fit", lambda *_: pytest.fail("fit called")
     )
     with pytest.raises(ValueError, match="finite"):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 def test_reject_changes_outside_selected_scope(tmp_path, monkeypatch):
     from nexuml.training.lightning import NexuSession
 
-    args = request(tmp_path)
-    scope = tuple(name for name in args["initial_tensors"] if name.endswith(".bias"))
-    frozen = next(name for name in args["initial_tensors"] if name not in scope)
-    args["trainable_names"] = scope
-    args["model_manifest"] = local_fit_manifest(
-        args["trusted_recipe"], args["initial_tensors"], trainable_names=scope
-    )
+    session, args = _episode_request(tmp_path)
+    tensors = args["start"].tensors
+    scope = tuple(name for name in tensors if name.endswith(".bias"))
+    frozen = next(name for name in tensors if name not in scope)
+    args["start"] = session.describe(
+        tensors=tensors, trainable_names=scope, include_source=False
+    ).start
     original_fit = NexuSession.fit
 
     def changed_frozen(session):
@@ -1166,7 +1168,7 @@ def test_reject_changes_outside_selected_scope(tmp_path, monkeypatch):
 
     monkeypatch.setattr(NexuSession, "fit", changed_frozen)
     with pytest.raises(ValueError, match="outside the shared trainable scope"):
-        local_fit(**args)
+        session.fit_once(**args)
 
 
 @pytest.mark.requires_gpu
@@ -1174,7 +1176,7 @@ def test_explicit_single_cuda_fit_updates_on_gpu_and_returns_cpu_tensors(tmp_pat
     from nexuml.training.lightning import NexuSession
     from nexuml.training.local_fit import _hash
 
-    args = request(tmp_path)
+    session, args = _episode_request(tmp_path)
     steps = []
     config_hashes = []
     original_optimizer = CompiledPipeline.create_optimizer
@@ -1202,12 +1204,11 @@ def test_explicit_single_cuda_fit_updates_on_gpu_and_returns_cpu_tensors(tmp_pat
 
     monkeypatch.setattr(CompiledPipeline, "create_optimizer", checked_optimizer)
     monkeypatch.setattr(NexuSession, "fit", checked_fit)
-    args["device"] = "cuda:0"
-    result = local_fit(**args)
+    result = session.fit_once(**args, device="cuda:0")
     assert len(steps) == result.metrics["optimizer_steps"] == 3
     assert result.provenance["fit_config_hash"] == config_hashes[0]
-    assert result.provenance["model_manifest"] == args["model_manifest"]
+    assert result.provenance["model_manifest"] == args["start"].manifest
     assert result.train_windows == 8 and result.episodes == 2
     for name, value in result.updated_tensors.items():
         assert value.device.type == "cpu" and not value.requires_grad
-        assert not torch.equal(value, args["initial_tensors"][name])
+        assert not torch.equal(value, args["start"].tensors[name])
