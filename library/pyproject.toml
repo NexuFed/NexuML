@@ -42,6 +42,7 @@ classic = [
     "librosa>=0.10",
     "soundfile>=0.12",
     "datasets>=2.18",
+    "datasets<5.0.1; python_version == '3.12'",
     "torchcodec>=0.11",
     "tqdm>=4.66",
     "timm>=1.0",
@@ -58,6 +59,7 @@ robotics = [
 ]
 all = ["nexuml-library[classic,robotics]"]
 robot-data = [
+    "datasets<5.0.1; python_version == '3.12'",
     "lerobot[dataset,diffusion]>=0.7.1,<0.8",
     "lancedb>=0.42.1",
     "lerobot-lancedb>=0.3.1",
