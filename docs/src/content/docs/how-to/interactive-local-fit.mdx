@@ -47,6 +47,14 @@ independently approved `NumericalStart` with the complete actor tensors,
 including immutable adapter buffers. Verify any parent or version in the
 system that selected the snapshot.
 
+For an approved process boundary, `nexuml.training.encode_environment_plan(plan)`
+returns bytes. The receiver calls `decode_environment_plan(body, expected_sha256=...,
+scenario=..., assignment=..., budget=..., seed=..., device=..., overrides=...)`
+with the independently approved SHA-256 digest and its installed scenario and fit
+settings. Decoding validates the plan against those inputs; changed assignments,
+budgets, seeds, devices, overrides or scenario parameters require a new plan.
+The caller still binds approval to its invocation and verifies clean child exit.
+
 ## Read the receipt
 
 Schema 3 keeps the shared graph, actor semantics and tensor roles separate

@@ -1535,13 +1535,21 @@ def _environment_plan_bytes(bounds, preimage) -> bytes:
     return json.dumps([1, bounds, preimage], separators=(",", ":"), allow_nan=False).encode()
 
 
-def _encode_environment_plan(plan: FitPlan) -> bytes:
+def encode_environment_plan(plan: FitPlan) -> bytes:
+    """Encode an intact environment plan for transfer to an approved worker.
+
+    Returns:
+        The encoded plan bytes.
+
+    Raises:
+        ValueError: If the plan is not an intact environment plan.
+    """
     if not isinstance(plan, FitPlan) or plan._environment is None:
         raise ValueError("A precomputed environment fit plan is required")
     return _environment_plan_bytes(plan._bounds_sha256, _validate_fit_plan(plan, plan._identity))
 
 
-def _decode_environment_plan(
+def decode_environment_plan(
     body: bytes,
     *,
     expected_sha256: str,
@@ -1552,6 +1560,14 @@ def _decode_environment_plan(
     device: str,
     overrides: FitOverrides | None,
 ) -> FitPlan:
+    """Restore approved bytes for the same scenario, assignment and fit settings.
+
+    Returns:
+        The validated environment fit plan.
+
+    Raises:
+        ValueError: If the bytes or fit settings do not match the approved plan.
+    """
     if type(body) is not bytes or hashlib.sha256(body).hexdigest() != expected_sha256:
         raise ValueError("Environment fit plan bytes differ from approval")
     try:

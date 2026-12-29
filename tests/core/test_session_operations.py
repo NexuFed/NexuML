@@ -26,16 +26,17 @@ from nexuml.training import (
     EnvironmentSamplingSpec,
     FitBudget,
     FitHistory,
+    FitOverrides,
     NexuSession,
     NumericalCheckpointStore,
     ProximalObjective,
     SampleAssignment,
     SampleScope,
     SampleView,
+    decode_environment_plan,
+    encode_environment_plan,
 )
 from nexuml.training.local_fit import (
-    _decode_environment_plan,
-    _encode_environment_plan,
     _sample_buffer_roles,
 )
 from physical_fixture import physical_ppo
@@ -962,15 +963,15 @@ def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
     session = NexuSession(scenario)
     budget = FitBudget(transitions=256)
     plan = session.plan_fit(assignment, budget=budget, seed=7)
-    body = _encode_environment_plan(plan)
+    body = encode_environment_plan(plan)
     worker_plan = session.plan_fit(assignment, budget=budget, seed=7, use_worker_device=True)
-    assert _encode_environment_plan(worker_plan) == body
+    assert encode_environment_plan(worker_plan) == body
     module = importlib.import_module("nexuml.training.local_fit")
     monkeypatch.setattr(module, "_plan_environment", lambda *args: pytest.fail("Plan recomputed"))
     monkeypatch.setattr(
         SceneTaskSampling, "__init__", lambda *args: pytest.fail("Lanes recomputed")
     )
-    restored = _decode_environment_plan(
+    restored = decode_environment_plan(
         body,
         expected_sha256=hashlib.sha256(body).hexdigest(),
         scenario=scenario,
@@ -1006,7 +1007,7 @@ def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
         assert scene._counts is scene._active is scene._allowed is scene._expected is None
         assert provenance["sampling"]["unit"] == kind
     assert restored.counts == expected
-    assert _encode_environment_plan(restored) == body
+    assert encode_environment_plan(restored) == body
 
 
 def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypatch):
@@ -1028,9 +1029,9 @@ def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypa
     assert scenario.training.accelerator == plan._environment[0].accelerator == "gpu"
     with pytest.raises(ValueError, match="explicit placement"):
         session.fit_once(assignment, **fit_settings, plan=plan)
-    body = _encode_environment_plan(plan)
+    body = encode_environment_plan(plan)
     with pytest.raises(ValueError, match="explicit placement"):
-        _decode_environment_plan(
+        decode_environment_plan(
             body,
             expected_sha256=hashlib.sha256(body).hexdigest(),
             scenario=scenario,
@@ -1103,7 +1104,7 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
         EnvironmentSamplingSpec(unit="transition", weights={"push": 1, "region": 1})
     )
     budget = FitBudget(transitions=256)
-    body = _encode_environment_plan(
+    body = encode_environment_plan(
         NexuSession(scenario).plan_fit(assignment, budget=budget, seed=7)
     )
     digest = hashlib.sha256(body).hexdigest()
@@ -1116,13 +1117,13 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
         overrides=None,
     )
     with pytest.raises(ValueError, match="bytes differ from approval"):
-        _decode_environment_plan(b"not JSON", expected_sha256=digest, **inputs)
+        decode_environment_plan(b"not JSON", expected_sha256=digest, **inputs)
     with pytest.raises(ValueError, match="Invalid environment fit plan payload"):
-        _decode_environment_plan(b"{}", expected_sha256=hashlib.sha256(b"{}").hexdigest(), **inputs)
+        decode_environment_plan(b"{}", expected_sha256=hashlib.sha256(b"{}").hexdigest(), **inputs)
     version, bounds, fields = json.loads(body)
     unsupported = json.dumps([version + 1, bounds, fields]).encode()
     with pytest.raises(ValueError, match="Unsupported environment fit plan version"):
-        _decode_environment_plan(
+        decode_environment_plan(
             unsupported, expected_sha256=hashlib.sha256(unsupported).hexdigest(), **inputs
         )
     slots = fields[5][0]["slots"]
@@ -1143,9 +1144,15 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
     with monkeypatch.context() as simulated_placement:
         simulated_placement.setattr(module, "_device_placement", lambda _: ("gpu", 1))
         with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
-            _decode_environment_plan(
+            decode_environment_plan(
                 changed, expected_sha256=hashlib.sha256(changed).hexdigest(), **inputs
             )
         for change in changes:
             with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
-                _decode_environment_plan(body, expected_sha256=digest, **{**inputs, **change})
+                decode_environment_plan(body, expected_sha256=digest, **{**inputs, **change})
+        with pytest.raises(ValueError, match="installed optimizer settings"):
+            decode_environment_plan(
+                body,
+                expected_sha256=digest,
+                **{**inputs, "overrides": FitOverrides(learning_rate=0.001)},
+            )
