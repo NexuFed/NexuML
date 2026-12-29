@@ -834,7 +834,7 @@ def test_fit_once_history_does_not_authorize_snapshots(tmp_path, monkeypatch):
     assert scenario.training.snapshot_every_n_steps == 1
 
 
-def test_explicit_episode_assignment_binds_before_reads_and_preserves_order(tmp_path):
+def test_explicit_episode_assignment_binds_before_reads_and_preserves_order(tmp_path, monkeypatch):
     scenario = _request(tmp_path)["trusted_recipe"]
     scenario.data.datasets[0].source = OrderedEpisodes(root=str(tmp_path))
     scenario.data.loader.episode_sampling = None
@@ -859,7 +859,16 @@ def test_explicit_episode_assignment_binds_before_reads_and_preserves_order(tmp_
     assigned = EpisodeAssignment(
         EpisodeView(source_revision="1" * 64, split="train", episodes=(3, 1))
     )
+    bound_views = []
+    bind = OrderedEpisodes.bind_episode_view
+
+    def observe_bind(source, view):
+        bound_views.append(view)
+        return bind(source, view)
+
+    monkeypatch.setattr(OrderedEpisodes, "bind_episode_view", observe_bind)
     result = session.fit_once(assigned, start=start, budget=FitBudget(steps=1), seed=7)
+    assert bound_views == [assigned.view]
     assert result.provenance["eligible_episodes"] == 2
     assert Frames.reads[-8:] == [
         (episode, frame, "train") for episode in (3, 1) for frame in range(4)

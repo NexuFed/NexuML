@@ -1040,7 +1040,7 @@ class NexuSession:
         """
         from nexuml.training.local_fit import _plan_fit
 
-        return _plan_fit(
+        plan, _ = _plan_fit(
             self.scenario,
             assignment,
             budget,
@@ -1049,6 +1049,7 @@ class NexuSession:
             overrides,
             use_worker_device=use_worker_device,
         )
+        return plan
 
     def fit_once(
         self,

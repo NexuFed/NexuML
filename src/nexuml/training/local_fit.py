@@ -1722,7 +1722,7 @@ def _episode_window_bound(scenario: ScenarioSpec) -> int | None:
 
 def _plan_fit(
     scenario, assignment, budget, seed, device, overrides, *, use_worker_device=False
-) -> FitPlan:
+) -> tuple[FitPlan, ScenarioSpec]:
     _validate_operation(
         scenario,
         assignment,
@@ -1760,7 +1760,9 @@ def _plan_fit(
         counts.update(
             {f"planned_transitions/{task}": value for task, value in (tasks or {}).items()}
         )
-        return FitPlan(counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds)
+        return FitPlan(
+            counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds
+        ), scenario
     _check_recipe(scenario)
     batch_size = (overrides.batch_size if overrides is not None else None) or (
         scenario.data.loader.batch_size or scenario.training.batch_size
@@ -1771,15 +1773,15 @@ def _plan_fit(
         counts["eligible_samples"] = len(assignment.view.indices)
         _check_exact_budget(budget, len(assignment.view.indices), batch_size)
     elif isinstance(assignment, EpisodeAssignment):
-        bound = _episode_scenario(scenario, assignment, split="train")
-        _check_episode_fit(bound)
+        scenario = _episode_scenario(scenario, assignment, split="train")
+        _check_episode_fit(scenario)
         if budget.exact_steps and budget.epochs is not None:
-            maximum = _episode_window_bound(bound)
+            maximum = _episode_window_bound(scenario)
             if maximum is not None:
                 _check_exact_budget(budget, maximum, batch_size)
         if assignment.view is not None:
             counts["eligible_episodes"] = len(assignment.view.episodes)
-    return FitPlan(counts, identity, _fit_plan_bounds(identity, counts))
+    return FitPlan(counts, identity, _fit_plan_bounds(identity, counts)), scenario
 
 
 def _device_placement(device: str) -> tuple[str, str | int]:
@@ -1940,17 +1942,9 @@ def _fit_once(
         not isinstance(history, FitHistory)
         or (history.previous is not None and not isinstance(history.previous, NumericalCheckpoint))
     )
-    _validate_operation(
-        scenario,
-        assignment,
-        budget,
-        seed,
-        device,
-        overrides,
-        use_worker_device=use_worker_device,
-    )
+    supplied_plan = plan is not None
     if plan is None:
-        plan = _plan_fit(
+        plan, scenario = _plan_fit(
             scenario,
             assignment,
             budget,
@@ -1960,6 +1954,15 @@ def _fit_once(
             use_worker_device=use_worker_device,
         )
     else:
+        _validate_operation(
+            scenario,
+            assignment,
+            budget,
+            seed,
+            device,
+            overrides,
+            use_worker_device=use_worker_device,
+        )
         identity = (
             _assignment_identity(scenario, assignment, budget, seed, device, overrides)
             if isinstance(plan, FitPlan)
@@ -1995,11 +1998,12 @@ def _fit_once(
             )
     else:
         contribution, objective_id = _proximal_contribution(start, objective)
-        if isinstance(assignment, SampleAssignment):
-            _check_sample_fit(scenario, assignment)
-        else:
-            scenario = _episode_scenario(scenario, assignment, split="train")
-            _check_episode_fit(scenario)
+        if supplied_plan:
+            if isinstance(assignment, SampleAssignment):
+                _check_sample_fit(scenario, assignment)
+            else:
+                scenario = _episode_scenario(scenario, assignment, split="train")
+                _check_episode_fit(scenario)
         continuation = _dataset_history(
             scenario, start, assignment, history, overrides, objective_id, device
         )

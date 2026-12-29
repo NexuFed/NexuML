@@ -3,10 +3,10 @@
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from fractions import Fraction
 from random import Random
 
 from nexuml.core.types import EpisodeSamplingSpec
+from nexuml.interaction.task_sampling import allocate_task_quotas
 
 
 @dataclass(frozen=True)
@@ -104,17 +104,12 @@ def build_episode_schedule(meta, spec: EpisodeSamplingSpec) -> EpisodeSchedule:
             pools[task].append(windows)
         else:
             pools[task].extend([window] for window in windows)
-    weights = {task: Fraction(str(value)) for task, value in spec.weights.items() if value}
+    weights = {task: value for task, value in spec.weights.items() if value}
     if missing := weights.keys() - pools.keys():
         raise ValueError(
             f"No eligible {spec.unit} units for positive-weight tasks: {sorted(missing)}"
         )
-    total = sum(weights.values())
-    quotas = {task: spec.draws * weight / total for task, weight in weights.items()}
-    counts = {task: int(quota) for task, quota in quotas.items()}
-    remainder = spec.draws - sum(counts.values())
-    for task in sorted(quotas, key=lambda task: (counts[task] - quotas[task], task))[:remainder]:
-        counts[task] += 1
+    counts = allocate_task_quotas(weights, spec.draws, exact=False)
 
     rng = Random(spec.seed)
     units = []
