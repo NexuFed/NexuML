@@ -2,8 +2,10 @@ import hashlib
 import importlib
 import json
 import shutil
+from collections.abc import MutableMapping
 from dataclasses import replace
 from pathlib import Path
+from typing import TypedDict, cast
 
 import pandas as pd
 import pytest
@@ -17,7 +19,13 @@ from nexuml.core.discovery import data_source, layer
 from nexuml.core.export import load_inference_package
 from nexuml.core.policy import CompiledPolicy
 from nexuml.core.scenario_registry import get_scenario_registry
-from nexuml.core.types import DatasetSpec, LayerSpec, PolicyEvaluationSpec, ProcessEvaluationSpec
+from nexuml.core.types import (
+    DatasetSpec,
+    LayerSpec,
+    PolicyEvaluationSpec,
+    ProcessEvaluationSpec,
+    ScenarioSpec,
+)
 from nexuml.data.episode_sampling import EpisodeSchedule
 from nexuml.training import (
     EnvironmentAssignment,
@@ -29,6 +37,7 @@ from nexuml.training import (
     FitOverrides,
     NexuSession,
     NumericalCheckpointStore,
+    NumericalStart,
     ProximalObjective,
     SampleAssignment,
     SampleScope,
@@ -90,6 +99,7 @@ class SampleEvaluationObserver(PipelineLayer):
         self.register_buffer(self._count_name, torch.zeros(()), persistent=False)
 
     def forward_tensor(self, x, y=None):
+        assert y is not None
         count = self.get_buffer(self._count_name)
         count.add_(len(x))
         x.add_(count)
@@ -141,25 +151,28 @@ def test_sample_evaluation_buffers_stay_out_of_fit_and_checkpoint(tmp_path, monk
         pipeline.load_state_dict({**result.tensors, observer_name: torch.zeros(())}, strict=True)
 
     observer = next(value for stage, _, value in pipeline.iter_layers() if stage == "observer")
-    inputs = TensorDict({"observation": torch.ones(3, 2)}, [3])
-    labels = TensorDict({"action": torch.ones(3, 2)}, [3])
+    assert isinstance(observer, SampleEvaluationObserver)
+    count = observer.get_buffer("count")
+    observation, action = torch.ones(3, 2), torch.ones(3, 2)
+    inputs = TensorDict({"observation": observation}, [3])
+    labels = TensorDict({"action": action}, [3])
     observer.on_train_start()
     observer(inputs, labels)
-    assert observer.count.item() == 0
+    assert count.item() == 0
     observer.on_validation_start()
     observer(inputs, labels)
-    assert observer.count.item() == 3
-    assert inputs["observation"].eq(1).all() and labels["action"].eq(1).all()
+    assert count.item() == 3
+    assert observation.eq(1).all() and action.eq(1).all()
     observer.on_validation_end()
     observer(inputs, labels)
-    assert observer.count.item() == 3
+    assert count.item() == 3
     observer.on_test_start()
     observer(inputs, labels)
-    assert observer.count.item() == 6
+    assert count.item() == 6
     observer.on_test_end()
     observer.eval()
     observer(inputs, labels)
-    assert observer.count.item() == 6
+    assert count.item() == 6
 
     heldout = session.sample_metadata("val").scope
     request = SampleAssignment(heldout, SampleView(heldout.source_revision, "val", (0, 1)))
@@ -195,22 +208,27 @@ def test_sample_evaluation_buffers_stay_out_of_fit_and_checkpoint(tmp_path, monk
         ("storage_view", "cannot share tensor storage"),
     ],
 )
-def test_sample_evaluation_buffer_admission_rejects_unqualified_state(tmp_path, case, diagnostic):
+def test_sample_evaluation_buffer_admission_rejects_unqualified_state(
+    tmp_path, case, diagnostic, monkeypatch
+):
     pipeline = compile(_sample_scenario_with_observer(tmp_path))
     actor = next(value for stage, _, value in pipeline.iter_layers() if stage == "actor")
     observer = next(value for stage, _, value in pipeline.iter_layers() if stage == "observer")
+    assert isinstance(observer, SampleEvaluationObserver)
+    count = observer.get_buffer("count")
     if case == "batch_norm":
         actor.norm = torch.nn.BatchNorm1d(2)
     elif case == "training_state":
-        observer.sample_evaluation_buffers = ()
+        monkeypatch.setattr(observer, "sample_evaluation_buffers", ())
         observer.keys_out = ["observation"]
-        inputs = TensorDict({"observation": torch.ones(1, 2)}, [1])
+        observation = torch.ones(1, 2)
+        inputs = TensorDict({"observation": observation}, [1])
         labels = TensorDict({"action": torch.ones(1, 2)}, [1])
         observer.on_train_start()
         observer(inputs, labels)
-        assert inputs["observation"].eq(2).all() and observer.count.item() == 1
+        assert observation.eq(2).all() and count.item() == 1
     elif case == "persistent":
-        observer.register_buffer("count", observer.count, persistent=True)
+        observer.register_buffer("count", count, persistent=True)
     elif case == "grad":
         observer.count.requires_grad_()
     elif case == "parameters":
@@ -224,10 +242,10 @@ def test_sample_evaluation_buffer_admission_rejects_unqualified_state(tmp_path, 
     elif case == "forward_hook":
         observer.register_forward_pre_hook(lambda module, inputs: None)
     elif case == "same_tensor":
-        actor.register_buffer("aliased_count", observer.count)
-        actor.sample_immutable_buffers = ("aliased_count",)
+        actor.register_buffer("aliased_count", count)
+        monkeypatch.setattr(actor, "sample_immutable_buffers", ("aliased_count",))
     else:
-        actor.weight_alias = torch.nn.Parameter(observer.count.view(1))
+        actor.weight_alias = torch.nn.Parameter(count.view(1))
     with pytest.raises(ValueError, match=diagnostic):
         _sample_buffer_roles(pipeline)
 
@@ -242,8 +260,9 @@ def test_sample_evaluation_buffer_role_override_cannot_qualify_model(tmp_path, m
             return {"count": "evaluation_buffer"}
 
         def forward_tensor(self, x, y=None):
-            self.count.add_(1)
-            return x + self.count
+            count = self.get_buffer("count")
+            count.add_(1)
+            return x + count
 
     def build(self, context):
         return ForgedObserver(**context.runtime_kwargs())
@@ -625,15 +644,19 @@ def test_sample_fit_reference_history_and_evaluation_are_independent(tmp_path, d
     assert changed.provenance["eligible_samples"] == 5
     assert changed.provenance["consumed_samples"] == 4
     snapshot = start.with_tensors(changed.tensors)
-    resumed = dict(
-        start=snapshot,
-        budget=budget,
-        seed=19,
-        device=device,
-        objective=objective,
-        history=FitHistory(previous=checkpoint),
-    )
-    before = session.fit_once(assignment, **resumed)
+
+    def resume():
+        return session.fit_once(
+            assignment,
+            start=snapshot,
+            budget=budget,
+            seed=19,
+            device=device,
+            objective=objective,
+            history=FitHistory(previous=checkpoint),
+        )
+
+    before = resume()
     scope = session.sample_metadata("val").scope
     evaluation = session.evaluate_snapshot(
         snapshot=snapshot,
@@ -642,7 +665,7 @@ def test_sample_fit_reference_history_and_evaluation_are_independent(tmp_path, d
         device=device,
     )
     assert evaluation.samples == 3
-    after = session.fit_once(assignment, **resumed)
+    after = resume()
     torch.testing.assert_close(before.tensors, after.tensors, rtol=0, atol=0)
 
 
@@ -865,7 +888,7 @@ def test_single_environment_plan_without_task_catalogue_rejects_stale_geometry(m
     plan = session.plan_fit(assignment, budget=budget, seed=7)
     assert plan.counts == {"transitions": 384, "rollout_batches": 3}
     with pytest.raises(TypeError):
-        plan.counts["transitions"] = 128
+        cast(MutableMapping[str, int], plan.counts)["transitions"] = 128
     edited = replace(plan, counts={"transitions": 128, "rollout_batches": 1})
     with pytest.raises(ValueError, match="current scenario"):
         session.fit_once(assignment, start=start, budget=budget, seed=7, plan=edited)
@@ -1010,6 +1033,15 @@ def test_environment_plan_codec_preserves_planned_execution(monkeypatch, kind):
     assert encode_environment_plan(restored) == body
 
 
+class FitSettings(TypedDict):
+    budget: FitBudget
+    seed: int
+
+
+class StartedFitSettings(FitSettings):
+    start: NumericalStart
+
+
 def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypatch):
     scenario = physical_ppo()
     scenario.training.accelerator = "gpu"
@@ -1019,8 +1051,8 @@ def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypa
     session = NexuSession(scenario)
     start = session.describe().start
     assignment = EnvironmentAssignment()
-    settings = {"budget": FitBudget(transitions=256), "seed": 7}
-    fit_settings = {**settings, "start": start}
+    settings: FitSettings = {"budget": FitBudget(transitions=256), "seed": 7}
+    fit_settings: StartedFitSettings = {**settings, "start": start}
 
     with pytest.raises(ValueError, match="explicit placement"):
         session.plan_fit(assignment, **settings)
@@ -1041,11 +1073,19 @@ def test_worker_placement_requires_an_explicit_opt_in_at_each_operation(monkeypa
             overrides=None,
         )
 
-    for operation, options in ((session.plan_fit, settings), (session.fit_once, fit_settings)):
+    def plan_at(device, authorized):
+        return session.plan_fit(assignment, **settings, device=device, use_worker_device=authorized)
+
+    def fit_at(device, authorized):
+        return session.fit_once(
+            assignment, **fit_settings, device=device, use_worker_device=authorized
+        )
+
+    for operation in (plan_at, fit_at):
         with pytest.raises(ValueError, match="must be a boolean"):
-            operation(assignment, **options, use_worker_device=1)
+            operation("cpu", 1)
         with pytest.raises(ValueError, match="one explicit 'cuda:N' device"):
-            operation(assignment, **options, device="mps", use_worker_device=True)
+            operation("mps", True)
     with monkeypatch.context() as visibility:
         visibility.setattr(torch.cuda, "is_available", lambda: False)
         with pytest.raises(ValueError, match="not available"):
@@ -1079,11 +1119,18 @@ def test_worker_placement_is_unavailable_for_dataset_work(tmp_path, kind):
         assignment = EpisodeAssignment()
     session = NexuSession(scenario)
     start = session.describe(include_source=False).start
-    settings = {"budget": FitBudget(steps=1), "seed": 7, "use_worker_device": True}
+    settings: FitSettings = {"budget": FitBudget(steps=1), "seed": 7}
     with pytest.raises(ValueError, match="requires an environment assignment"):
-        session.plan_fit(assignment, **settings)
+        session.plan_fit(assignment, **settings, use_worker_device=True)
     with pytest.raises(ValueError, match="requires an environment assignment"):
-        session.fit_once(assignment, start=start, **settings)
+        session.fit_once(assignment, start=start, **settings, use_worker_device=True)
+
+
+class EnvironmentPlanInputs(FitSettings):
+    scenario: ScenarioSpec
+    assignment: EnvironmentAssignment
+    device: str
+    overrides: FitOverrides | None
 
 
 def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_launch(monkeypatch):
@@ -1108,14 +1155,14 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
         NexuSession(scenario).plan_fit(assignment, budget=budget, seed=7)
     )
     digest = hashlib.sha256(body).hexdigest()
-    inputs = dict(
-        scenario=scenario,
-        assignment=assignment,
-        budget=budget,
-        seed=7,
-        device="cpu",
-        overrides=None,
-    )
+    inputs: EnvironmentPlanInputs = {
+        "scenario": scenario,
+        "assignment": assignment,
+        "budget": budget,
+        "seed": 7,
+        "device": "cpu",
+        "overrides": None,
+    }
     with pytest.raises(ValueError, match="bytes differ from approval"):
         decode_environment_plan(b"not JSON", expected_sha256=digest, **inputs)
     with pytest.raises(ValueError, match="Invalid environment fit plan payload"):
@@ -1130,15 +1177,16 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
     push, region = slots.index(0), slots.index(1)
     slots[push], slots[region] = slots[region], slots[push]
     changed = json.dumps([version, bounds, fields]).encode()
-    changes = (
+    changes: tuple[EnvironmentPlanInputs, ...] = (
         {
+            **inputs,
             "assignment": replace(
                 assignment, sampling=EnvironmentSamplingSpec(unit="transition", weights={"push": 1})
-            )
+            ),
         },
-        {"seed": 8},
-        {"device": "cuda:0"},
-        {"budget": FitBudget(transitions=128)},
+        {**inputs, "seed": 8},
+        {**inputs, "device": "cuda:0"},
+        {**inputs, "budget": FitBudget(transitions=128)},
     )
     module = importlib.import_module("nexuml.training.local_fit")
     with monkeypatch.context() as simulated_placement:
@@ -1149,10 +1197,14 @@ def test_environment_plan_codec_rejects_tampering_and_stale_assignment_before_la
             )
         for change in changes:
             with pytest.raises(ValueError, match="current scenario, assignment or geometry"):
-                decode_environment_plan(body, expected_sha256=digest, **{**inputs, **change})
+                decode_environment_plan(body, expected_sha256=digest, **change)
+        changed_optimizer: EnvironmentPlanInputs = {
+            **inputs,
+            "overrides": FitOverrides(learning_rate=0.001),
+        }
         with pytest.raises(ValueError, match="installed optimizer settings"):
             decode_environment_plan(
                 body,
                 expected_sha256=digest,
-                **{**inputs, "overrides": FitOverrides(learning_rate=0.001)},
+                **changed_optimizer,
             )

@@ -34,6 +34,7 @@ from nexuml.training import (
     FitHistory,
     NexuSession,
     NumericalCheckpointStore,
+    NumericalStart,
 )
 from nexuml.training.local_fit import _episode_receipt
 from physical_fixture import physical_contract
@@ -95,7 +96,13 @@ class Frames(NexuDataset):
 class EpisodeFitArgs(TypedDict):
     trusted_recipe: ScenarioSpec
     initial_tensors: dict[str, torch.Tensor]
-    budget: dict[str, int]
+    budget: FitBudget
+    seed: int
+
+
+class EpisodeFitSettings(TypedDict):
+    start: NumericalStart
+    budget: FitBudget
     seed: int
 
 
@@ -110,7 +117,7 @@ def _request(tmp_path, *, unit="window", draws=16, budget=None) -> EpisodeFitArg
     return {
         "trusted_recipe": scenario,
         "initial_tensors": state,
-        "budget": budget or {"steps": 2},
+        "budget": budget or FitBudget(steps=2),
         "seed": 7,
     }
 
@@ -119,7 +126,7 @@ def _fit_episode(args: EpisodeFitArgs):
     session = NexuSession(args["trusted_recipe"])
     start = session.describe(tensors=args["initial_tensors"], include_source=False).start
     return session.fit_once(
-        EpisodeAssignment(), start=start, budget=FitBudget(**args["budget"]), seed=args["seed"]
+        EpisodeAssignment(), start=start, budget=args["budget"], seed=args["seed"]
     )
 
 
@@ -153,7 +160,7 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     from nexuml import nn_module
     from nexuml.training.lightning import NexuLightningModule
 
-    args = _request(tmp_path, budget={"epochs": 1})
+    args = _request(tmp_path, budget=FitBudget(epochs=1))
     recipe = args["trusted_recipe"]
     recipe.training.seed = 123
     monkeypatch.setattr(
@@ -183,7 +190,7 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     private = (next(name for name in trainable if name.endswith(".bias")),)
     session = NexuSession(recipe)
     start = session.describe(tensors=initial, trainable_names=trainable, include_source=False).start
-    settings = {"start": start, "budget": FitBudget(**args["budget"]), "seed": args["seed"]}
+    settings: EpisodeFitSettings = {"start": start, "budget": args["budget"], "seed": args["seed"]}
     assignment = EpisodeAssignment()
     history = FitHistory(private_trainable_names=private)
     python_rng = random.getstate()
@@ -202,13 +209,16 @@ def test_episode_checkpoint_keeps_private_trainables_and_matches_uninterrupted_f
     saved = store.stage(checkpoint, expected_previous=None)
     store.promote(saved, expected_previous=None)
     store.check_selected(saved)
-    rebound = {**settings, "start": start.with_tensors(first.tensors), "seed": 987}
+    rebound: EpisodeFitSettings = {
+        **settings,
+        "start": start.with_tensors(first.tensors),
+        "seed": 987,
+    }
     joined = session.fit_once(
         assignment, history=replace(history, previous=store.load(saved)), **rebound
     )
-    control = session.fit_once(
-        assignment, history=history, **{**settings, "budget": FitBudget(epochs=2)}
-    )
+    control_settings: EpisodeFitSettings = {**settings, "budget": FitBudget(epochs=2)}
+    control = session.fit_once(assignment, history=history, **control_settings)
     successor, control_checkpoint = joined.history, control.history
     assert successor is not None and control_checkpoint is not None
     assert successor.steps == control_checkpoint.steps == 4
@@ -266,8 +276,9 @@ def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_
     private = (next(name for name in original if name.endswith(".bias")),)
     history = FitHistory(private_trainable_names=private)
     assignment = EpisodeAssignment()
-    settings = {"budget": FitBudget(**args["budget"]), "seed": args["seed"]}
-    first = session.fit_once(assignment, start=start, history=history, **settings)
+    first = session.fit_once(
+        assignment, start=start, history=history, budget=args["budget"], seed=args["seed"]
+    )
     assert first.history is not None
     store = NumericalCheckpointStore(tmp_path / "private")
     saved = store.stage(first.history, expected_previous=None)
@@ -296,7 +307,8 @@ def test_episode_checkpoint_rebases_shared_weights_and_draws_fresh_schedule(tmp_
         assignment,
         start=start.with_tensors(assigned),
         history=replace(history, previous=store.load(saved)),
-        **settings,
+        budget=args["budget"],
+        seed=args["seed"],
     )
     assert second.provenance["optimizer_mode"] == "private_continuation"
     assert second.provenance["episode_sampling"] != first.provenance["episode_sampling"]
@@ -335,7 +347,7 @@ def test_standalone_hydration_retains_original_first_row(tmp_path):
 
 
 def test_episode_draw_counts_partial_window_consumption(tmp_path):
-    result = _fit_episode(_request(tmp_path, unit="episode", draws=2, budget={"steps": 1}))
+    result = _fit_episode(_request(tmp_path, unit="episode", draws=2, budget=FitBudget(steps=1)))
     task = result.provenance["episode_sampling"]["tasks"]["push"]
     assert result.metrics["consumed_windows"] == 3
     assert task["eligible_episodes"] == 4 and task["eligible_windows"] == 16
@@ -345,7 +357,7 @@ def test_episode_draw_counts_partial_window_consumption(tmp_path):
 
 
 def test_epoch_and_step_cap_account_each_consumed_draw(tmp_path):
-    args = _request(tmp_path, budget={"steps": 3, "epochs": 2})
+    args = _request(tmp_path, budget=FitBudget(steps=3, epochs=2))
     result = _fit_episode(args)
     task = result.provenance["episode_sampling"]["tasks"]["push"]
     assert result.provenance["stop_reason"] == "step_limit"

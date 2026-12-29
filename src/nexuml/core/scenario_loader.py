@@ -195,11 +195,9 @@ def _implementation_identity(
     digest = hashlib.sha256(source.encode())
     prefix = module.__name__ + "_project."
     modules = [module]
-    modules.extend(
-        value
-        for name, value in tuple(sys.modules.items())
-        if value is not None and (name.startswith(prefix) or name in (local_names or ()))
-    )
+    for name, dependency in tuple(sys.modules.items()):
+        if dependency is not None and (name.startswith(prefix) or name in (local_names or ())):
+            modules.append(dependency)
     paths: set[Path] = set()
     seen: set[str] = set()
     for dependency in modules:
@@ -217,6 +215,8 @@ def _implementation_identity(
                 if isinstance(value, ModuleType)
                 else sys.modules.get(getattr(value, "__module__", ""))
             )
+            if imported is None:
+                continue
             filename = getattr(imported, "__file__", None)
             if filename is not None:
                 path = Path(filename).resolve()
@@ -239,10 +239,11 @@ def scenario_factory_identity(factory: Callable[..., object]) -> str | None:
         The implementation digest, or None without a Python source module.
     """
     module = inspect.getmodule(factory)
-    if module is None or not getattr(module, "__file__", None):
+    filename = getattr(module, "__file__", None)
+    if module is None or not filename:
         return None
     package = sys.modules.get(module.__name__.partition(".")[0], module)
-    path = Path(module.__file__).resolve()
+    path = Path(filename).resolve()
     root = Path(getattr(package, "__file__", None) or path).resolve().parent
     return _implementation_identity(module, path.read_text(encoding="utf-8"), root, None)
 
@@ -413,6 +414,7 @@ def bind_scenario(
 
     Raises:
         TypeError: If the factory does not return a scenario.
+        ValueError: If a supplied Path parameter is outside its input root or does not exist.
     """
     arguments, recorded = _bind_parameters(factory, parameters) if parameters else ({}, {})
     signature = inspect.signature(factory)
@@ -439,7 +441,8 @@ def bind_scenario(
                     raise ValueError
             except (OSError, RuntimeError, ValueError):
                 raise ValueError(
-                    f"Scenario Path parameter {name!r} must select an existing input within its root"
+                    f"Scenario Path parameter {name!r} must select an existing input "
+                    "within its root"
                 ) from None
             arguments[name] = path
     scenario = factory(**arguments)

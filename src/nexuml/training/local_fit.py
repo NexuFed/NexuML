@@ -1700,6 +1700,7 @@ def _check_exact_budget(budget: FitBudget, windows: int, batch_size: int) -> Non
     if (
         budget.exact_steps
         and budget.epochs is not None
+        and budget.steps is not None
         and budget.steps > math.ceil(windows / batch_size) * budget.epochs
     ):
         raise ValueError("Epoch limit cannot cover the required exact optimizer steps")

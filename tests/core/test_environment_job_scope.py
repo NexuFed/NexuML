@@ -343,7 +343,7 @@ def test_train_failure_unwinds_only_after_session_cleanup_and_outputs(
 def test_train_cancellation_preserves_scope_exception_after_session_cleanup(
     error, lifetime, monkeypatch
 ):
-    monkeypatch.setattr("nexuml.cli.main._load_scenario", lambda *args: scenario())
+    monkeypatch.setattr("nexuml.cli.main._load_scenario", lambda *args, **kwargs: scenario())
 
     class Logger:
         def finalize(self, status):
@@ -371,7 +371,9 @@ def test_train_cancellation_preserves_scope_exception_after_session_cleanup(
 
 
 def test_train_without_interaction_needs_no_environment_scope(monkeypatch):
-    monkeypatch.setattr("nexuml.cli.main._load_scenario", lambda *args: ScenarioSpec(name="plain"))
+    monkeypatch.setattr(
+        "nexuml.cli.main._load_scenario", lambda *args, **kwargs: ScenarioSpec(name="plain")
+    )
     monkeypatch.setattr(NexuSession, "run", lambda self: train_result())
     result = runner.invoke(app, ["train", "plain"])
     assert result.exit_code == 0, (result.output, result.exception)

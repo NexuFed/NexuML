@@ -169,15 +169,20 @@ def test_independent_snapshot_rejects_unapproved_inputs_before_preparing(
     if problem == "snapshot":
         name, tensor = next(iter(start.tensors.items()))
         start = replace(start, tensors={**start.tensors, name: tensor + 1})
-    identity = NexuSession(evaluator).policy_evaluation_identity()
-    options = {
-        "identity": {"expected_evaluation_sha256": "0" * 64},
-        "seed": {"seed": 42},
-        "task": {"scene_task": "left"},
-        "budget": {"request": PolicyEvaluationSpec(episodes=4)},
-    }.get(problem, {"expected_evaluation_sha256": identity})
+    identity: str | None = NexuSession(evaluator).policy_evaluation_identity()
+    if problem == "identity":
+        identity = "0" * 64
+    elif problem in ("seed", "task", "budget"):
+        identity = None
     with pytest.raises(ValueError, match=expected):
-        learner.evaluate_snapshot(start, evaluation=evaluator, **options)
+        learner.evaluate_snapshot(
+            start,
+            evaluation=evaluator,
+            expected_evaluation_sha256=identity,
+            seed=42 if problem == "seed" else None,
+            scene_task="left" if problem == "task" else None,
+            request=PolicyEvaluationSpec(episodes=4) if problem == "budget" else None,
+        )
 
 
 @pytest.mark.parametrize("changed", [None, "conditions", "factory", "receipt", "timeout"])
@@ -193,7 +198,9 @@ def test_independent_snapshot_worker_verifies_the_actor_and_frozen_suite(
     file.write_text("from test_arena_policy import assessment as scenario\n")
     evaluator = NexuSession.from_file(file.name, project_root=tmp_path)
     if changed == "timeout":
-        evaluator.scenario.policy_evaluation.process = ProcessEvaluationSpec(timeout_s=0.01)
+        policy_evaluation = evaluator.scenario.policy_evaluation
+        assert policy_evaluation is not None
+        policy_evaluation.process = ProcessEvaluationSpec(timeout_s=0.01)
     evaluator.scenario.run_dir = str(tmp_path / "private-owner-root")
     expected = evaluator.policy_evaluation_identity()
     launch = subprocess.Popen
@@ -207,7 +214,10 @@ def test_independent_snapshot_worker_verifies_the_actor_and_frozen_suite(
         if changed == "conditions":
             path = Path(args[3]) / "evaluation.yaml"
             altered = ResolvedConfig.load(path)
-            altered.interaction.evaluation_environment.conditions["right"] = 42
+            assert altered.interaction is not None
+            environment = altered.interaction.evaluation_environment
+            assert isinstance(environment, arena.ArenaBenchmarkEnvironment)
+            environment.conditions["right"] = 42
             altered.save(path)
         script = f"""
 import runpy
@@ -267,24 +277,29 @@ runpy.run_module(sys.argv.pop(1), run_name='__main__')
     monkeypatch.setattr(_process, "_read_result", observe)
     monkeypatch.setattr(NexuSession, "build_runtime", no_training)
     random_state, torch_state = random.getstate(), torch.random.get_rng_state()
-    options = dict(evaluation=evaluator, expected_evaluation_sha256=expected)
+
+    def evaluate():
+        return learner.evaluate_snapshot(
+            start, evaluation=evaluator, expected_evaluation_sha256=expected
+        )
+
     if changed in ("conditions", "factory"):
         with pytest.raises(RuntimeError, match="without a result") as error:
-            learner.evaluate_snapshot(start, **options)
+            evaluate()
         assert str(tmp_path) not in str(error.value)
         assert "Worker policy evaluation identity differs" in worker_logs[0]
         assert not receipts and not reached.exists()
     elif changed == "timeout":
         with pytest.raises(RuntimeError, match="exceeded 0.01 s") as error:
-            learner.evaluate_snapshot(start, **options)
+            evaluate()
         assert str(tmp_path) not in str(error.value)
         assert not receipts and not reached.exists()
     else:
         if changed == "receipt":
             with pytest.raises(RuntimeError, match="unrelated evaluator provenance"):
-                learner.evaluate_snapshot(start, **options)
+                evaluate()
         else:
-            measured = learner.evaluate_snapshot(start, **options)
+            measured = evaluate()
             assert measured.metrics == {"eval/rl/episodes": 2.0}
             assert measured.provenance == {
                 "base": {"tensor_sha256": accepted_digest},
@@ -296,7 +311,8 @@ runpy.run_module(sys.argv.pop(1), run_name='__main__')
     assert len(workers) == 1 and workers[0].poll() is not None
     assert _state_hash(start.tensors) == accepted_digest
     assert learner.describe().start.manifest == original.manifest
-    assert learner.scenario.policy_evaluation.episodes == 0
+    policy_evaluation = learner.scenario.policy_evaluation
+    assert policy_evaluation is not None and policy_evaluation.episodes == 0
     assert random.getstate() == random_state and torch.equal(
         torch.random.get_rng_state(), torch_state
     )

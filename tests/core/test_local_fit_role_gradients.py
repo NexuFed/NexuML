@@ -86,13 +86,7 @@ def test_scoped_fit_gradients_and_frozen_parameter(tmp_path, monkeypatch, kind):
     original_reference = {name: tensor.detach().clone() for name, tensor in reference.items()}
     coefficient = 0.4
     objective = ProximalObjective(reference, coefficient, stacked_reduction=True)
-    options = dict(
-        start=start,
-        budget=FitBudget(steps=1, exact_steps=True),
-        seed=7,
-        device="cpu",
-        objective=objective,
-    )
+    budget = FitBudget(steps=1, exact_steps=True)
 
     steps = []
 
@@ -106,10 +100,10 @@ def test_scoped_fit_gradients_and_frozen_parameter(tmp_path, monkeypatch, kind):
 
     monkeypatch.setattr(NexuLightningModule, "on_before_optimizer_step", observe_step)
     with pytest.raises(ValueError, match=denial):
-        session.fit_once(denied, **options)
+        session.fit_once(denied, start=start, budget=budget, seed=7, objective=objective)
     assert not reads and not steps and not authorized
 
-    result = session.fit_once(allowed, **options)
+    result = session.fit_once(allowed, start=start, budget=budget, seed=7, objective=objective)
     assert reads[-len(expected_reads) :] == expected_reads
     assert set(reads) == set(expected_reads)
     assert result.metrics["optimizer_steps"] == 1

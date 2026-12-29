@@ -463,11 +463,8 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     start = session.describe(tensors=state, include_source=False).start
     assert scenario.interaction is not None
     manifest = copy.deepcopy(start.manifest)
-    args = {
-        "assignment": EnvironmentAssignment(),
-        "budget": FitBudget(transitions=128),
-        "use_worker_device": True,
-    }
+    assignment: EnvironmentAssignment | EpisodeAssignment = EnvironmentAssignment()
+    budget = FitBudget(transitions=128)
     weight = next(iter(state))
     if reason == "version":
         manifest["base"]["global_version"] = "round-0"
@@ -480,9 +477,9 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     elif reason == "buffer":
         state["action_adapter.high"].mul_(2)
     elif reason == "budget":
-        args["budget"] = FitBudget(transitions=192)
+        budget = FitBudget(transitions=192)
     elif reason == "dataset":
-        args["assignment"] = EpisodeAssignment()
+        assignment = EpisodeAssignment()
     elif reason == "provider":
         scenario.interaction.environment = Ros2JointReachEnvironment()
     elif reason == "state_scope":
@@ -510,7 +507,13 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
     }.get(reason, "manifest or approved base")
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match=match):
-        session.fit_once(start=replace(start, tensors=state, manifest=manifest), seed=0, **args)
+        session.fit_once(
+            assignment,
+            start=replace(start, tensors=state, manifest=manifest),
+            budget=budget,
+            seed=0,
+            use_worker_device=True,
+        )
 
 
 def test_local_fit_requires_registered_local_execution(tmp_path):

@@ -146,16 +146,6 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
     view = SampleView("rows-v1", "train", (7, 2, 4, 1, 3))
     session = NexuSession(scenario)
     start = session.describe(tensors=state, include_source=False).start
-    args = dict(
-        assignment=SampleAssignment(scope, view, sampler_seed=77),
-        start=start,
-        budget=FitBudget(epochs=2, steps=4),
-        seed=19,
-        overrides=FitOverrides(batch_size=2, learning_rate=0.005),
-        objective=ProximalObjective(
-            {name: torch.zeros_like(value) for name, value in state.items()}, 0.02
-        ),
-    )
     random.seed(9)
     np.random.seed(9)
     torch.manual_seed(9)
@@ -170,7 +160,23 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
         for key in ("PL_GLOBAL_SEED", "PL_SEED_WORKERS", "CUBLAS_WORKSPACE_CONFIG")
     }
     monkeypatch.setattr("lightning.seed_everything", lambda *a, **k: pytest.fail("global seeding"))
-    result = session.fit_once(**args)
+    train_assignment = SampleAssignment(scope, view, sampler_seed=77)
+    train_start = start
+    optimizer_objective = ProximalObjective(
+        {name: torch.zeros_like(value) for name, value in state.items()}, 0.02
+    )
+
+    def fit(budget=FitBudget(epochs=2, steps=4), objective=optimizer_objective):
+        return session.fit_once(
+            train_assignment,
+            start=train_start,
+            budget=budget,
+            seed=19,
+            overrides=FitOverrides(batch_size=2, learning_rate=0.005),
+            objective=objective,
+        )
+
+    result = fit()
     assert lower_model(scenario) == original_recipe
     assert result.metrics["optimizer_steps"] == 4
     assert result.metrics["consumed_samples"] == 7
@@ -185,22 +191,22 @@ def test_seeded_overrides_and_independent_evaluation(tmp_path, monkeypatch):
     assert np.array_equal(numpy_after[1], numpy_before[1])
     assert torch.equal(torch.get_rng_state(), torch_before)
     assert {key: os.environ.get(key) for key in env_before} == env_before
-    again = session.fit_once(**args)
+    again = fit()
     for name in result.updated_tensors:
         torch.testing.assert_close(
             result.updated_tensors[name], again.updated_tensors[name], rtol=0, atol=0
         )
-    epoch_limited = session.fit_once(**{**args, "budget": FitBudget(epochs=1, steps=100)})
+    epoch_limited = fit(budget=FitBudget(epochs=1, steps=100))
     assert epoch_limited.metrics["optimizer_steps"] == 3
     assert epoch_limited.metrics["consumed_samples"] == 5
     assert epoch_limited.provenance["stop_reason"] == "epoch_limit"
-    unregularized = session.fit_once(**{**args, "objective": None})
+    unregularized = fit(objective=None)
     assert any(
         not torch.equal(result.updated_tensors[name], unregularized.updated_tensors[name])
         for name in result.updated_tensors
     )
     with pytest.raises(ValueError, match="finite nonnegative coefficient"):
-        session.fit_once(**{**args, "objective": ProximalObjective(state, float("nan"))})
+        fit(objective=ProximalObjective(state, float("nan")))
     assert lower_model(scenario) == original_recipe
     assert torch.equal(torch.get_rng_state(), torch_before)
 

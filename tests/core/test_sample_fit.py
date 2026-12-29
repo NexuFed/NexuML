@@ -58,7 +58,7 @@ class SampleFitArgs(TypedDict):
     model_manifest: Mapping[str, Any]
     sample_scope: SampleScope
     sample_view: SampleView
-    budget: Mapping[str, int]
+    budget: FitBudget
     seed: int
 
 
@@ -81,7 +81,7 @@ def request_args(tmp_path) -> SampleFitArgs:
         .start.manifest,
         "sample_scope": scope,
         "sample_view": SampleView("rows-v1", "train", (7, 2, 4, 1, 3)),
-        "budget": {"epochs": 2},
+        "budget": FitBudget(epochs=2),
         "seed": 19,
     }
 
@@ -104,7 +104,7 @@ def _fit_sample(
     result = NexuSession(args["trusted_recipe"]).fit_once(
         assignment,
         start=NumericalStart(args["initial_tensors"], args["model_manifest"]),
-        budget=FitBudget(**args["budget"]),
+        budget=args["budget"],
         seed=args["seed"],
         device="cpu",
         history=history,
@@ -121,7 +121,7 @@ def test_sample_public_types_keep_their_serialized_import_paths(request_args):
     for key in ("sample_view", "sample_scope"):
         value = request_args[key]
         assert pickle.loads(pickle.dumps(value)) == value
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": FitBudget(epochs=1)}
     _, checkpoint = _fit_sample(one, FitHistory())
     assert checkpoint.profile == "sample-state-v3"
 
@@ -266,9 +266,7 @@ def test_sample_transform_rejects_unsupported_view_changes(request_args, monkeyp
     assignment = SampleAssignment(args["sample_scope"], args["sample_view"])
 
     def fit(selected):
-        return session.fit_once(
-            selected, start=start, budget=FitBudget(**args["budget"]), seed=args["seed"]
-        )
+        return session.fit_once(selected, start=start, budget=args["budget"], seed=args["seed"])
 
     with pytest.raises(ValueError, match="callable"):
         fit(replace(assignment, transform=object()))
@@ -291,7 +289,7 @@ def test_sample_transform_rejects_unsupported_view_changes(request_args, monkeyp
 def test_private_transformed_sample_resume_binds_transform_identity(
     request_args, tmp_path, monkeypatch
 ):
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": FitBudget(epochs=1)}
     assignment = SampleAssignment(
         one["sample_scope"], one["sample_view"], transform=ShiftTargets, transform_id="shift-v1"
     )
@@ -344,7 +342,7 @@ def test_private_transformed_sample_resume_binds_transform_identity(
 
 
 def test_private_resume_uses_the_new_assigned_weights(request_args, monkeypatch):
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": FitBudget(epochs=1)}
     first, checkpoint = _fit_sample(one, FitHistory())
     assigned = {name: tensor + 0.1 for name, tensor in first.tensors.items()}
     starts = []
@@ -390,7 +388,7 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
         factory=f"torch.optim.lr_scheduler:{name}", kwargs=settings
     )
     request_args = _next_args(request_args, request_args["initial_tensors"])
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": FitBudget(epochs=1)}
     first, checkpoint = _fit_sample(one, FitHistory())
     store = NumericalCheckpointStore(tmp_path / "private")
     version = store.stage(checkpoint, expected_previous=None)
@@ -410,7 +408,7 @@ def test_sample_checkpoint_matches_uninterrupted_and_store(request_args, tmp_pat
 
 @pytest.mark.parametrize(("field", "value"), [("gamma", 0.9), ("step_size", 2), ("last_epoch", -1)])
 def test_private_resume_rejects_scheduler_drift(request_args, field, value):
-    one: SampleFitArgs = {**request_args, "budget": {"epochs": 1}}
+    one: SampleFitArgs = {**request_args, "budget": FitBudget(epochs=1)}
     first, checkpoint = _fit_sample(one, FitHistory())
     tag, entries = checkpoint.state["scheduler"]
     changed = [[key, value if key == field else current] for key, current in entries]
@@ -459,7 +457,7 @@ def test_private_checkpoint_rejects_unsupported_scheduler_before_training(
     result = NexuSession(scenario).fit_once(
         SampleAssignment(request_args["sample_scope"], request_args["sample_view"]),
         start=NumericalStart(request_args["initial_tensors"], request_args["model_manifest"]),
-        budget=FitBudget(**request_args["budget"]),
+        budget=request_args["budget"],
         seed=request_args["seed"],
     )
     assert result.metrics["optimizer_steps"] > 0
@@ -498,7 +496,7 @@ def test_private_and_returned_buffers_keep_separate_ownership(request_args, monk
         **request_args,
         "initial_tensors": base,
         "model_manifest": manifest,
-        "budget": {"epochs": 1},
+        "budget": FitBudget(epochs=1),
     }
     first, checkpoint = _fit_sample(args, FitHistory())
     assert before == [(0, 2), (1, 3)]
