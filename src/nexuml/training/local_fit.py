@@ -1887,6 +1887,8 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
         )
     ):
         raise ValueError("A checkpointed sample view transform requires a compatibility identity")
+    if not sample and scenario.training.scheduler.warmup is not None:
+        raise ValueError("Private episode warmup requires a step scheduler that implements it")
     recipe = lower_model(scenario)
     identity = {
         "recipe": recipe,
@@ -1904,6 +1906,8 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
             transform=assignment.transform_id,
         )
         return _DatasetContinuation(history.previous, _hash(identity), local_parameters=names)
+    if start.state_scope == "actor":
+        names = tuple(name.removeprefix("pipeline.") for name in names)
     recipe["data"]["loader"].pop("episode_sampling", None)
     if assignment.view is not None:
         recipe["data"]["datasets"][0]["source"]["params"].pop("episode_view", None)
@@ -2032,6 +2036,7 @@ def _check_sample_recipe(scenario: ScenarioSpec) -> None:
         not isinstance(factory, type)
         or not issubclass(factory, torch.optim.lr_scheduler.LRScheduler)
         or issubclass(factory, torch.optim.lr_scheduler.ReduceLROnPlateau)
+        or scheduler.interval != "epoch"
         or scheduler.warmup is not None
     ):
         raise ValueError("Sample fits require an epoch-stepped scheduler without warmup")

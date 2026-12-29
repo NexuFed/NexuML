@@ -585,6 +585,9 @@ class SchedulerSpec(FactorySpec):
 
     factory: str = "torch.optim.lr_scheduler:ConstantLR"
     kwargs: dict[str, object] = Field(default_factory=lambda: dict(_DEFAULT_SCHEDULER_KWARGS))
+    interval: Literal["epoch", "step"] = Field(
+        default="epoch", exclude_if=lambda value: value == "epoch"
+    )
     warmup: str | int | None = None
 
     def resolve_warmup(self, max_epochs: int) -> int:

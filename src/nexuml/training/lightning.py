@@ -259,7 +259,9 @@ class NexuLightningModule(L.LightningModule):
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
         scheduler = self.pipeline.create_scheduler(optimizer)
-        return [optimizer], [{"scheduler": scheduler, "interval": "epoch"}]
+        training = self.scenario.training if self.scenario is not None else None
+        interval = training.scheduler.interval if isinstance(training, TrainingSpec) else "epoch"
+        return [optimizer], [{"scheduler": scheduler, "interval": interval}]
 
     def on_fit_start(self):
         if self.scenario is not None:

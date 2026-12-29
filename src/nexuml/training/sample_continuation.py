@@ -256,10 +256,11 @@ class _DatasetContinuation(L.Callback):
 
     def on_fit_start(self, trainer, pl_module):
         (config,) = trainer.lr_scheduler_configs
-        if type(config.scheduler) not in _EPOCH_POSITION_SCHEDULERS:
-            raise ValueError(
-                f"Private {self.label} checkpoints require StepLR, MultiStepLR or ConstantLR"
-            )
+        supported = _EPOCH_POSITION_SCHEDULERS
+        if self.profile == _EPISODE_FORMAT and config.interval == "step":
+            supported += (torch.optim.lr_scheduler.LinearLR,)
+        if type(config.scheduler) not in supported:
+            raise ValueError(f"Private {self.label} checkpoints require a supported scheduler")
         if (
             self._assignment_id is None
             or trainer.world_size != 1
@@ -269,7 +270,7 @@ class _DatasetContinuation(L.Callback):
             or trainer.limit_train_batches != 1.0
             or trainer.overfit_batches
             or not pl_module.automatic_optimization
-            or config.interval != "epoch"
+            or config.interval not in ("epoch", "step")
             or config.frequency != 1
             or any(
                 getattr(type(layer), hook, None) not in (None, getattr(PipelineLayer, hook))
@@ -334,13 +335,14 @@ class _DatasetContinuation(L.Callback):
             if installed.keys() != saved.keys():
                 raise ValueError("Private scheduler fields differ from the installed scheduler")
             progress = {name: saved[name] for name in ("last_epoch", "_step_count", "_last_lr")}
-            epoch, steps = progress["last_epoch"], progress["_step_count"]
+            position, calls = progress["last_epoch"], progress["_step_count"]
+            ticks = self.previous.steps if config.interval == "step" else self.previous.epochs
             rates = [group["lr"] for group in state["optimizer"]["param_groups"]]
             if (
-                type(epoch) is not int
-                or epoch != installed["last_epoch"] + self.previous.epochs
-                or type(steps) is not int
-                or steps - epoch != installed["_step_count"] - installed["last_epoch"]
+                type(position) is not int
+                or position != installed["last_epoch"] + ticks
+                or type(calls) is not int
+                or calls - position != installed["_step_count"] - installed["last_epoch"]
                 or progress["_last_lr"] != rates
                 or any(type(rate) not in (int, float) or not 0 <= rate < math.inf for rate in rates)
             ):
