@@ -10,6 +10,7 @@ from tensordict import TensorDict
 from nexuml.core.compiler import PipelineCompileContext, compile, compile_pipeline
 from nexuml.core.components import LayerDefinition
 from nexuml.core.config import ResolvedConfig
+from nexuml.core.factory import optimizer
 from nexuml.core.types import (
     DataSpec,
     LayerSpec,
@@ -47,6 +48,14 @@ def test_compiler_success():
     pipeline = compile(scenario)
     assert pipeline.stages
     assert "latent" in pipeline.input_sizes
+
+
+def test_compiler_warns_when_training_lr_overrides_optimizer_lr(caplog):
+    scenario = _simple_scenario()
+    scenario.training = TrainingSpec(optimizer=optimizer(torch.optim.AdamW, lr=1e-4))
+    pipeline = compile(scenario)
+    assert pipeline.create_optimizer().param_groups[0]["lr"] == 1e-3
+    assert "training.lr=0.001 overrides training.optimizer.kwargs.lr=0.0001" in caplog.text
 
 
 def test_compiler_forward_on_compiled_pipeline():

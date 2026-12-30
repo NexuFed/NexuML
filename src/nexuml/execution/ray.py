@@ -96,6 +96,8 @@ def _prepare_session_trainer(session: Any) -> L.Trainer:
 
     trainer = L.Trainer(
         max_epochs=max_epochs,
+        max_steps=-1 if reinforcement else (training.max_steps or -1),
+        accumulate_grad_batches=1 if reinforcement else training.accumulate_grad_batches,
         accelerator=resolved_accelerator,
         devices="auto",
         strategy=_ray_strategy(training.strategy),

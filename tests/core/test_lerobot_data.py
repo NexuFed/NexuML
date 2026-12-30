@@ -205,6 +205,102 @@ def local_video_dataset(tmp_path):
     return _write_dataset(tmp_path / "video", video=True)
 
 
+def test_hub_forms_restore_identical_local_view(tmp_path, monkeypatch, forbid_network):
+    import huggingface_hub
+
+    revision = "a" * 40
+    root = _write_dataset(tmp_path / "snapshots" / revision, video=True)
+    key = "observation.images.wrist"
+    view = {
+        "split_episodes": {"train": (2,), "val": (0,), "test": (1,)},
+        "input_keys": ("observation.state", key, "task_index"),
+        "delta_timestamps": {"action": (0.0, 0.1), key: (0.0, 0.1)},
+    }
+
+    def cached(**query):
+        assert query == {
+            "repo_id": "local/tiny",
+            "repo_type": "dataset",
+            "filename": "meta/info.json",
+            "revision": None,
+            "local_files_only": True,
+        }
+        return str(root / query["filename"])
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", cached)
+    actual = LeRobotDataSource.from_hub("local/tiny", **view)
+    assert actual == LeRobotDataSource.from_hub(
+        "https://huggingface.co/datasets/local/tiny", **view
+    )
+    assert actual.hub_revision == revision
+    assert actual.root == str(root)
+
+    # Resume restores the definition, even when the branch reference is no longer available.
+    monkeypatch.setattr(
+        huggingface_hub, "hf_hub_download", lambda **_: pytest.fail("Hub on resume")
+    )
+    restored = restore_component(kind="data_source", value=lower_component(actual))
+    decoded = restored.build()
+    local = _source(root, **view).build()
+    assert decoded.provenance["hub_revision"] == revision
+    assert decoded.meta[["split", "task", "timestamp"]].equals(
+        local.meta[["split", "task", "timestamp"]]
+    )
+    for (dx, dy), (lx, ly) in zip(decoded, local, strict=True):
+        for field in lx.keys():
+            torch.testing.assert_close(dx[field], lx[field], atol=0, rtol=0)
+        for field in ly.keys():
+            torch.testing.assert_close(dy[field], ly[field], atol=0, rtol=0)
+
+
+def test_hub_fetch_retries_missing_files_at_cached_revision(tmp_path, monkeypatch, forbid_network):
+    import huggingface_hub
+
+    revision = "b" * 40
+    root = _write_dataset(tmp_path / "snapshots" / revision)
+    parquet = next((root / "data").glob("*/*.parquet"))
+    contents = parquet.read_bytes()
+    parquet.unlink()
+    relative = parquet.relative_to(root).as_posix()
+
+    def cached(**query):
+        assert query["local_files_only"]
+        return str(root / query["filename"])
+
+    def fetch(**query):
+        assert query == {
+            "repo_id": "local/tiny",
+            "repo_type": "dataset",
+            "revision": revision,
+            "allow_patterns": [relative],
+        }
+        parquet.write_bytes(contents)
+        return str(root)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", cached)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fetch)
+    view = {"split_episodes": {"train": (0,)}}
+    with pytest.raises(FileNotFoundError, match="--fetch-missing"):
+        LeRobotDataSource.from_hub("local/tiny", **view)
+    assert not parquet.exists()
+    source = LeRobotDataSource.from_hub("local/tiny", fetch_missing=True, **view)
+    assert len(source.build()) == 3
+
+
+@pytest.mark.parametrize(
+    "dataset",
+    [
+        "https://example.com/datasets/local/tiny",
+        "https://huggingface.co/local/tiny",
+        "./local/tiny",
+        "https://huggingface.co/datasets/local/tiny?revision=main",
+    ],
+)
+def test_hub_rejects_noncanonical_sources(dataset, forbid_network):
+    with pytest.raises(ValueError, match="canonical"):
+        LeRobotDataSource.from_hub(dataset, split_episodes={"train": (0,)}, fetch_missing=True)
+
+
 def test_observation_only_video_preserves_temporal_masks(tmp_path, forbid_network):
     root = _write_dataset(tmp_path / "video-only", video=True, actions=False)
     key = "observation.images.wrist"

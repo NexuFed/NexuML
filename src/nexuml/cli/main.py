@@ -405,7 +405,8 @@ def train_cmd(
             raise typer.Exit(1)
         scenario.training.max_epochs = max_epochs
         if (
-            scenario.training.scheduler is not None
+            trainer_checkpoint is None
+            and scenario.training.scheduler is not None
             and "max_epochs" in scenario.training.scheduler.kwargs
         ):
             scenario.training.scheduler.kwargs["max_epochs"] = max_epochs

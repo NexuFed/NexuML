@@ -125,13 +125,23 @@ class CompiledPipeline(nn.Module):
     ) -> torch.optim.lr_scheduler.LRScheduler:
         if not self.supervised_training:
             raise RuntimeError("Interactive pipelines use algorithm-owned schedulers")
-        scheduler = SchedulerSpec.model_validate(self._scheduler_spec).build(optimizer)
+        spec = SchedulerSpec.model_validate(self._scheduler_spec)
+        scheduler = spec.build(optimizer)
         if not isinstance(scheduler, torch.optim.lr_scheduler.LRScheduler):
             raise TypeError(
                 "Scheduler factory must return torch.optim.lr_scheduler.LRScheduler, "
                 f"got {type(scheduler).__name__}"
             )
+        interval = getattr(scheduler, "_nexuml_scheduler_interval", spec.interval)
+        if interval != spec.interval:
+            raise ValueError(
+                f"Scheduler units require interval={interval!r}, got {spec.interval!r}"
+            )
         return scheduler
+
+    @property
+    def scheduler_interval(self) -> str:
+        return SchedulerSpec.model_validate(self._scheduler_spec).interval
 
     def call_layer_hook(self, hook_name: str) -> None:
         """Propagate a lifecycle hook to all pipeline layers."""

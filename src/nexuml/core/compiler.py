@@ -154,6 +154,15 @@ def compile_pipeline(
     Raises:
         TypeError: If a definition does not build a pipeline layer.
     """
+    if training is not None and "lr" in training.optimizer.kwargs:
+        optimizer_lr = training.optimizer.kwargs["lr"]
+        if optimizer_lr != training.lr:
+            logger.warning(
+                "training.lr=%s overrides training.optimizer.kwargs.lr=%s; "
+                "set training.lr to the intended base learning rate",
+                training.lr,
+                optimizer_lr,
+            )
     pipeline_dims: dict[str, tuple] = dict(context.input_sizes)
     tensor_metadata = {key: dict(value) for key, value in context.input_metadata.items()}
     metadata: dict[str, Any] = {}
