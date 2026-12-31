@@ -758,22 +758,12 @@ def _print_training_receipt(result: Any) -> None:
 def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
     from tempfile import TemporaryDirectory
 
-    from nexuml.core.export import export_package
-    from nexuml.execution.artifacts import export_adapted_policy
-    from nexuml.training.lightning import (
-        create_runtime_artifacts_from_trainer_checkpoint,
-        load_scenario_from_trainer_checkpoint,
-    )
+    from nexuml.execution.artifacts import export_checkpoint_policy
 
     directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
-    saved = load_scenario_from_trainer_checkpoint(checkpoint)
-    if saved.offline_policy is None and saved.checkpoint_policy is not None:
-        return export_adapted_policy(
-            saved.checkpoint_policy, checkpoint, Path(directory), checkpoint=checkpoint
-        )
-    runtime = create_runtime_artifacts_from_trainer_checkpoint(checkpoint, require_policy=True)
-    assert runtime.policy is not None
-    return export_package(runtime.policy, Path(directory), checkpoint_path=checkpoint)
+    package = export_checkpoint_policy(checkpoint, Path(directory))
+    assert package is not None
+    return package
 
 
 @app.command(name="play", help="Run a fixed policy in a simulation without training or scoring")
@@ -1761,50 +1751,23 @@ def _export_local(
         References to the actual exported files.
     """
     from nexuml.core.export import export_package
-    from nexuml.training.lightning import (
-        NexuSession,
-        create_runtime_artifacts_from_trainer_checkpoint,
-        load_scenario_from_trainer_checkpoint,
-    )
+    from nexuml.execution.artifacts import export_checkpoint_policy, fitted_export_source
+    from nexuml.training.lightning import NexuSession
 
-    if checkpoint is not None and export_kind == "train_package":
-        saved = (
-            scenario
-            if scenario.checkpoint_policy
-            else load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
-        )
-        offline_factory = getattr(saved, "offline_policy", None)
-        if offline_factory is None and (factory := saved.checkpoint_policy):
-            from nexuml.execution.artifacts import export_adapted_policy
-
-            export_adapted_policy(factory, checkpoint, output, checkpoint=checkpoint)
-        elif offline_factory is not None or (saved.run_dir and saved.policy is not None):
-            runtime = create_runtime_artifacts_from_trainer_checkpoint(
-                checkpoint, scenario=saved, require_policy=True
-            )
-            assert runtime.policy is not None
-            export_package(
-                runtime.policy,
-                output,
-                checkpoint_path=checkpoint,
-                source_metadata=(
-                    None
-                    if offline_factory is not None
-                    else {"source": {"checkpoint": str(checkpoint)}}
-                ),
-            )
-        else:
-            saved = None
-        if saved is not None:
-            console.print(f"[green]Exported to {output}[/green]")
-            _print_worker_identity("export")
-            return {
-                "artifacts": [
-                    {"path": str(path.resolve()), "kind": "train_package"}
-                    for path in output.rglob("*")
-                    if path.is_file()
-                ]
-            }
+    if (
+        checkpoint is not None
+        and export_kind == "train_package"
+        and export_checkpoint_policy(checkpoint, output, scenario=scenario) is not None
+    ):
+        console.print(f"[green]Exported to {output}[/green]")
+        _print_worker_identity("export")
+        return {
+            "artifacts": [
+                {"path": str(path.resolve()), "kind": "train_package"}
+                for path in output.rglob("*")
+                if path.is_file()
+            ]
+        }
 
     console.print(f"[blue]Creating pipeline with scenario: {scenario.name}[/blue]")
     session = (
@@ -1832,15 +1795,12 @@ def _export_local(
             if checkpoint is not None:
                 source_metadata["source"] = {"checkpoint": str(checkpoint)}
 
-            policy = session.runtime.policy
-            if policy is None and getattr(scenario, "offline_policy", None) is not None:
-                from nexuml.evaluation.policy import load_offline_policy
-
-                fitted_scenario = session.lightning_module.scenario
-                assert fitted_scenario is not None
-                policy = load_offline_policy(fitted_scenario, session.pipeline.state_dict())
             export_package(
-                policy if policy is not None else session.pipeline,
+                fitted_export_source(
+                    getattr(session.lightning_module, "scenario", None),
+                    session.pipeline,
+                    session.runtime.policy,
+                ),
                 output,
                 lightning_module=session.lightning_module,
                 trainer=session.trainer,

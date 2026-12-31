@@ -31,6 +31,62 @@ def export_adapted_policy(
     )
 
 
+def export_checkpoint_policy(
+    checkpoint: Path, output: Path, *, scenario: Any = None
+) -> Path | None:
+    """Export a policy without training inputs.
+
+    Returns:
+        The package path, or None if the supplied scenario needs pipeline export.
+    """
+    from nexuml.core.export import export_package
+    from nexuml.training.lightning import (
+        create_runtime_artifacts_from_trainer_checkpoint,
+        load_scenario_from_trainer_checkpoint,
+    )
+
+    saved = (
+        scenario
+        if scenario is not None and scenario.checkpoint_policy
+        else load_scenario_from_trainer_checkpoint(checkpoint, fallback=scenario)
+    )
+    offline = getattr(saved, "offline_policy", None) is not None
+    if not offline and saved.checkpoint_policy is not None:
+        return export_adapted_policy(
+            saved.checkpoint_policy, checkpoint, output, checkpoint=checkpoint
+        )
+    if scenario is not None and not (offline or saved.run_dir and saved.policy is not None):
+        return None
+
+    runtime = create_runtime_artifacts_from_trainer_checkpoint(
+        checkpoint, scenario=saved, require_policy=True
+    )
+    assert runtime.policy is not None
+    return export_package(
+        runtime.policy,
+        output,
+        checkpoint_path=checkpoint,
+        source_metadata={"source": {"checkpoint": str(checkpoint)}}
+        if scenario is not None and not offline
+        else None,
+    )
+
+
+def fitted_export_source(scenario: Any, pipeline: Any, policy: Any) -> Any:
+    """Assemble a deferred offline policy only for export.
+
+    Returns:
+        The fitted policy, or the pipeline for non-policy models.
+    """
+    if policy is not None:
+        return policy
+    if getattr(scenario, "offline_policy", None) is not None:
+        from nexuml.evaluation.policy import load_offline_policy
+
+        return load_offline_policy(scenario, pipeline.state_dict())
+    return pipeline
+
+
 def export_local_training(result: Any, scenario: Any) -> list[dict[str, str]]:
     """Write one export after the required ranks participate in checkpointing.
 
@@ -84,15 +140,11 @@ def export_requests(
         if request.kind == "train_package":
             scenario = getattr(source.lightning_module, "scenario", None)
             factory = getattr(scenario, "checkpoint_policy", None)
-            has_offline_factory = getattr(scenario, "offline_policy", None) is not None
-            if factory is None or has_offline_factory:
-                policy = getattr(source, "policy", None)
-                if policy is None and scenario is not None and has_offline_factory:
-                    from nexuml.evaluation.policy import load_offline_policy
-
-                    policy = load_offline_policy(scenario, source.pipeline.state_dict())
+            if factory is None or getattr(scenario, "offline_policy", None) is not None:
                 path = export_package(
-                    policy if policy is not None else source.pipeline,
+                    fitted_export_source(
+                        scenario, source.pipeline, getattr(source, "policy", None)
+                    ),
                     output,
                     lightning_module=source.lightning_module,
                     trainer=source.trainer if checkpoint is None else None,
