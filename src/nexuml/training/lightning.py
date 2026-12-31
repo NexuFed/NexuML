@@ -43,7 +43,6 @@ from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 if TYPE_CHECKING:
-    from nexuml.interaction.task_sampling import EnvironmentSamplingSpec
     from nexuml.training.local_fit import (
         EpisodeAssignment,
         FitBudget,
@@ -978,7 +977,11 @@ class NexuSession:
 
     @staticmethod
     def fit_contract(scenario: ScenarioSpec):
-        """Describe the work kind and budget units without opening sources or constructing models."""
+        """Describe bounded work without opening sources or constructing models.
+
+        Returns:
+            The assignment kind and allowed budget units.
+        """
         from nexuml.training.local_fit import _assignment_kind
 
         kind = _assignment_kind(scenario)
@@ -986,7 +989,11 @@ class NexuSession:
         return kind, units
 
     def scenario_identity(self, *, project_root: Path | None = None) -> str:
-        """Bind the effective scenario and content independently of an approved mount path."""
+        """Bind the effective scenario independently of an approved mount path.
+
+        Returns:
+            The identity of the effective scenario and its content.
+        """
         from nexuml.training.local_fit import _scenario_identity
 
         return _scenario_identity(self.scenario, self._source_sha256, project_root)
@@ -1059,7 +1066,14 @@ class NexuSession:
     def episode_assignment(
         self, view: EpisodeView, sampling: EpisodeSamplingSpec | None = None
     ) -> EpisodeAssignment:
-        """Bind a selected episode view without opening its windows."""
+        """Bind a selected episode view without opening its windows.
+
+        Returns:
+            The checked assignment in its original order.
+
+        Raises:
+            ValueError: If the view or sampling exceeds the installed split.
+        """
         from nexuml.training.local_fit import EpisodeAssignment
 
         inventory = self.episode_tasks(view.split)
@@ -1070,27 +1084,6 @@ class NexuSession:
         }:
             raise ValueError("Episode sampling requests tasks outside the selected episodes")
         return EpisodeAssignment(view=view, sampling=sampling)
-
-    def environment_work_counts(
-        self, transitions: int, sampling: EnvironmentSamplingSpec | None
-    ) -> dict[str, int]:
-        """Describe public work for one installed environment without planning a FIT."""
-        from nexuml.interaction.task_sampling import scene_lane_quotas
-        from nexuml.training.local_fit import _environment_work_counts
-
-        training = self.scenario.training
-        if not isinstance(training, ReinforcementLearningSpec):
-            raise ValueError("The scenario does not expose an environment FIT")
-        tasks = None
-        if sampling is not None and sampling.unit == "transition":
-            width = training.collector.num_envs_per_collector
-            quotas = scene_lane_quotas(sampling, width)
-            tasks = {
-                task: quotas.get(task, 0) * (transitions // width)
-                for task, weight in sampling.weights.items()
-                if weight > 0
-            }
-        return _environment_work_counts(training, transitions, tasks)
 
     def plan_fit(
         self,

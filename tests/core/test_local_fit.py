@@ -503,7 +503,7 @@ def test_interactive_local_fit_preflight_does_not_allocate_or_optimize(reason, m
         "provider": "does not support",
         "scope": "trainable parameter",
         "state_scope": "complete actor state",
-        "version": "without a federation version",
+        "version": "complete approved numerical snapshot",
     }.get(reason, "manifest or approved base")
     monkeypatch.setattr(IsaacLabEnvironment, "validate_training", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match=match):
@@ -756,7 +756,7 @@ def test_hash_only_manifest_cannot_authorize_fit(tmp_path, monkeypatch, old_vers
         args["start"], manifest={"schema_version": old_version, "recipe_hash": "0" * 64}
     )
     monkeypatch.setattr(UnitEpisodes, "build", lambda *_: pytest.fail("unauthorized build"))
-    with pytest.raises(ValueError, match="Model manifest or approved base"):
+    with pytest.raises(ValueError, match="complete approved numerical snapshot"):
         session.fit_once(**args)
 
 

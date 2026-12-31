@@ -43,6 +43,7 @@ def test_exact_stage_allowance_preserves_checkpoint_bytes(checkpoint, tmp_path):
         )
         bounded.check_selected(None)
         bounded.check_staged(version, expected_previous=None)
+        assert bounded.staged_size(version, expected_previous=None) == allowance
         assert _record_bytes(bounded, version) == expected_bytes
         staged = bounded.read_staged(version, expected_previous=None)
         assert staged.state == checkpoint.state
@@ -102,5 +103,22 @@ def test_stage_rejects_invalid_allowance(checkpoint, tmp_path, allowance):
     store = NumericalCheckpointStore(tmp_path / "store")
     with pytest.raises(ValueError, match="non-negative integer"):
         store.stage(checkpoint, expected_previous=None, max_write_bytes=allowance)
+    store.check_selected(None)
+    assert not list((store.root / "staged").iterdir())
+
+
+def test_serialization_allowance_rejects_before_encoding_metadata(
+    checkpoint, tmp_path, monkeypatch
+):
+    store = NumericalCheckpointStore(tmp_path / "store")
+    candidate = replace(checkpoint, state={"cursor": ["x" * 4096]})
+
+    def forbid(*args, **kwargs):
+        pytest.fail("over-budget checkpoint reached the serializer")
+
+    monkeypatch.setattr(sample_checkpoint_store, "save", forbid)
+    monkeypatch.setattr(sample_checkpoint_store, "_checkpoint_metadata", forbid)
+    with pytest.raises(MemoryError, match="serialization allowance"):
+        store.stage(candidate, expected_previous=None, max_serialization_bytes=4096)
     store.check_selected(None)
     assert not list((store.root / "staged").iterdir())

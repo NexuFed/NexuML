@@ -216,9 +216,16 @@ class SampleMetadata:
         transform: SampleViewTransform | None = None,
         transform_id: str | None = None,
     ) -> SampleAssignment:
-        """Bind ordered positions to an independently authorized split."""
+        """Bind ordered positions to an authorized split.
+
+        Returns:
+            The checked assignment in its original order.
+
+        Raises:
+            ValueError: If the split identity or allowed positions differ.
+        """
         if expected_identity is not None and self.scope.identity_sha256 != expected_identity:
-            raise ValueError("Native sample identity differs from the admitted split")
+            raise ValueError("Sample identity differs from the admitted split")
         if not allowed_indices or min(allowed_indices) < 0 or max(allowed_indices) >= self.count:
             raise ValueError("Sample grant exceeds its approved source split")
         scope = replace(self.scope, allowed_indices=frozenset(allowed_indices))
@@ -325,7 +332,7 @@ class FitHistory:
 
 @dataclass(frozen=True)
 class NumericalStart:
-    """Complete local state and numerical approval; no federation version or history."""
+    """Complete local state and numerical approval."""
 
     tensors: Mapping[str, torch.Tensor]
     manifest: Mapping[str, Any]
@@ -345,6 +352,12 @@ class NumericalStart:
             tensors=rebound,
             manifest={**self.manifest, "base": {"tensor_sha256": _state_hash(rebound)}},
         )
+
+
+def _require_numerical_start(start):
+    base = start.manifest.get("base") if isinstance(start, NumericalStart) else None
+    if not isinstance(base, Mapping) or base.keys() != {"tensor_sha256"}:
+        raise ValueError("A complete approved numerical snapshot is required")
 
 
 @dataclass(frozen=True)
@@ -1214,14 +1227,6 @@ def _rollout_batches(frames, training):
     return frames // training.frames_per_batch
 
 
-def _environment_work_counts(training, frames, tasks=None):
-    return {
-        "transitions": frames,
-        "rollout_batches": _rollout_batches(frames, training),
-        **{f"planned_transitions/{task}": count for task, count in (tasks or {}).items()},
-    }
-
-
 def _plan_environment(recipe, frames, seed, device, environment_tasks, environment_sampling):
     from nexuml.execution.semantics import preflight_rl_training
 
@@ -1262,8 +1267,6 @@ def _plan_environment(recipe, frames, seed, device, environment_tasks, environme
 def _fit_interactive(
     recipe,
     start,
-    frames,
-    seed,
     device,
     environment_tasks,
     continuation,
@@ -1274,6 +1277,7 @@ def _fit_interactive(
     assert isinstance(training, ReinforcementLearningSpec) and recipe.interaction is not None
     env = recipe.interaction.environment
     effective, segments, planned, scene_sampling, task_provenance = deepcopy(planned_environment)
+    frames = effective.total_frames
     initial_tensors = start.tensors
     recipe_hash = _hash(
         {
@@ -1377,6 +1381,7 @@ def _fit_interactive(
         if not all(torch.isfinite(tensor).all() for tensor in module.state_dict().values()):
             raise ValueError("Interactive local fit produced nonfinite learning state")
     _validate_update(updated, state, expected)
+    algorithm = lower_component(training.algorithm)["type"]
     return LocalFitResult(
         updated,
         {"optimizer_steps": float(steps)},
@@ -1389,9 +1394,9 @@ def _fit_interactive(
             "model_manifest": expected,
             "recipe_sha256": recipe_hash,
             "implementation_sha256": implementation,
-            "objective": lower_component(training.algorithm)["type"],
+            "objective": algorithm,
             "settings": {
-                "algorithm": lower_component(training.algorithm)["type"],
+                "algorithm": algorithm,
                 "precision": str(effective.precision),
                 "frames_per_batch": effective.frames_per_batch,
                 "learning_rate": receipt.initial_rates or [],
@@ -1831,8 +1836,9 @@ def _plan_fit(
     )
     identity = _assignment_identity(scenario, assignment, budget, seed, device, overrides)
     if isinstance(assignment, EnvironmentAssignment):
+        scenario = _interactive_scenario(scenario)
         bounds = _plan_environment(
-            _interactive_scenario(scenario),
+            scenario,
             budget.transitions,
             seed,
             device,
@@ -1850,7 +1856,11 @@ def _plan_fit(
                 )
                 if weight > 0
             }
-        counts = _environment_work_counts(settings, transitions, tasks)
+        counts = {
+            "transitions": transitions,
+            "rollout_batches": transitions // settings.frames_per_batch,
+            **{f"planned_transitions/{task}": count for task, count in (tasks or {}).items()},
+        }
         return FitPlan(
             counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds
         ), scenario
@@ -1898,6 +1908,9 @@ def _bind_sample_runtime(
 
     scenario = session.scenario
     assert isinstance(scenario.training, TrainingSpec)
+    pipeline = compile(scenario)
+    expected = _model_manifest(pipeline, start.tensors, start.trainable_names, sample_view=True)
+    state = _approved_base(start.manifest, expected, start.tensors)
     data_module = NexuDataCreator().build(
         scenario.data, scenario.training.batch_size, fixed_sample_splits=True
     )
@@ -1909,11 +1922,8 @@ def _bind_sample_runtime(
     for key, shape in scenario.data.input_shapes.items():
         if key not in inputs or tuple(inputs[key].shape) != tuple(shape):
             raise ValueError(f"Dataset input {key!r} does not match the approved shape")
-    session.build_runtime(data_module=data_module, pipeline=compile(scenario))
-    expected = _model_manifest(
-        session.pipeline, start.tensors, start.trainable_names, sample_view=True
-    )
-    return expected, _approved_base(start.manifest, expected, start.tensors)
+    session.build_runtime(data_module=data_module, pipeline=pipeline)
+    return expected, state
 
 
 def _proximal_contribution(start, objective):
@@ -2050,8 +2060,7 @@ def _fit_once(
     *,
     use_worker_device=False,
 ):
-    if not isinstance(start, NumericalStart) or "global_version" in start.manifest.get("base", {}):
-        raise ValueError("A complete numerical start without a federation version is required")
+    _require_numerical_start(start)
     if isinstance(assignment, EnvironmentAssignment):
         _resolve_state_scope(True, start.state_scope)
     invalid_history = history is not None and (
@@ -2089,6 +2098,8 @@ def _fit_once(
         raise ValueError("Fit history requires a verified numerical predecessor")
     overrides = overrides or FitOverrides()
     if isinstance(assignment, EnvironmentAssignment):
+        if supplied_plan:
+            scenario = _interactive_scenario(scenario)
         if objective is not None:
             raise ValueError("This environment learner does not support a proximal objective")
         continuation = None
@@ -2103,10 +2114,8 @@ def _fit_once(
         environment = scenario.interaction.environment
         with _fit_rng(device, seed), environment.rollout_scope():
             result = _fit_interactive(
-                _interactive_scenario(scenario),
+                scenario,
                 start,
-                budget.transitions,
-                seed,
                 device,
                 assignment.tasks,
                 continuation,
@@ -2408,9 +2417,9 @@ def _fit_dataset(
                 training_view = data._train_ds
             assert training_view is not None
             width = len(training_view)
-            expected = dict.fromkeys(range(budget["epochs"]), width)
-            expected[0] -= start_window
-            if consumption.epoch_windows != expected:
+            expected_windows = dict.fromkeys(range(budget["epochs"]), width)
+            expected_windows[0] -= start_window
+            if consumption.epoch_windows != expected_windows:
                 raise ValueError("Episode fit did not consume each required epoch in full")
         fit_receipt = {
             "stop_reason": stop_reason,
@@ -2597,10 +2606,7 @@ def _evaluate_dataset(scenario, snapshot, assignment, seed, device, batch_size):
 
 
 def _restore_snapshot(scenario, snapshot, *, for_inference=False):
-    if not isinstance(snapshot, NumericalStart) or "global_version" in snapshot.manifest.get(
-        "base", {}
-    ):
-        raise ValueError("A complete approved numerical snapshot is required")
+    _require_numerical_start(snapshot)
     kind = _assignment_kind(scenario)
     scope = _resolve_state_scope(kind == "environment", snapshot.state_scope)
     model = _numeric_model(
@@ -2651,10 +2657,7 @@ def _evaluate_snapshot(
         resolve_policy_evaluation,
     )
 
-    if not isinstance(snapshot, NumericalStart) or "global_version" in snapshot.manifest.get(
-        "base", {}
-    ):
-        raise ValueError("A complete approved numerical snapshot is required")
+    _require_numerical_start(snapshot)
     provenance = {"base": dict(snapshot.manifest["base"])}
     digest = source = None
     independent = evaluation is not None

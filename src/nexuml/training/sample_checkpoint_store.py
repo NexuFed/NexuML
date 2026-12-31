@@ -56,6 +56,34 @@ def _checkpoint_metadata(checkpoint, previous, tensor_sha256):
     return raw
 
 
+def _json_budget(value, remaining, depth=0):
+    """Conservatively bound temporary JSON allocations before serialization.
+
+    Returns:
+        Remaining byte allowance, or a negative number on overflow.
+    """
+    kind = type(value)
+    if kind is str:
+        return remaining - 12 * len(value) - 4
+    if kind is int:
+        return remaining - value.bit_length() - 3
+    if value is None or kind in (float, bool):
+        return remaining - 32
+    if depth >= 32 or kind not in (dict, list, tuple):
+        return -1
+    remaining -= 4
+    if kind is dict:
+        if any(type(key) is not str for key in value):
+            return -1
+        remaining -= sum(12 * len(key) + 4 for key in value)
+        value = value.values()
+    for child in value:
+        if remaining < 0:
+            break
+        remaining = _json_budget(child, remaining, depth + 1)
+    return remaining
+
+
 class NumericalCheckpointStore:
     """Keep immutable local snapshots and a separately selected committed version."""
 
@@ -94,11 +122,15 @@ class NumericalCheckpointStore:
         except FileNotFoundError:
             return None
 
-    def _record(self, directory, version):
+    def _record_paths(self, directory, version):
         location = self.root / directory / _version(version)
         blob, manifest = location / "state.safetensors", location / "checkpoint.json"
         if any(path.is_symlink() for path in (location, blob, manifest)):
             raise ValueError("Invalid private checkpoint file")
+        return blob, manifest
+
+    def _record(self, directory, version):
+        blob, manifest = self._record_paths(directory, version)
         with manifest.open("rb") as stream:
             raw = stream.read(_MAX_METADATA_BYTES + 1)
         if len(raw) > _MAX_METADATA_BYTES:
@@ -116,6 +148,7 @@ class NumericalCheckpointStore:
         *,
         expected_previous: str | None,
         max_write_bytes: int | None = None,
+        max_serialization_bytes: int | None = None,
     ) -> str:
         """Write a successor without changing the selected predecessor.
 
@@ -128,11 +161,15 @@ class NumericalCheckpointStore:
         filesystem allocation overhead, and both 64-byte selection pointers
         during replacement.
 
+        ``max_serialization_bytes`` conservatively bounds encoder input and
+        encoded content; it is independent of the exact disk allowance.
+
         Returns:
             The immutable candidate's full content identity.
 
         Raises:
             ValueError: If the predecessor changed or the byte allowance is invalid or exceeded.
+            MemoryError: If the checkpoint exceeds the conservative serialization allowance.
         """
         if max_write_bytes is not None and (
             type(max_write_bytes) is not int or max_write_bytes < 0
@@ -140,14 +177,39 @@ class NumericalCheckpointStore:
             raise ValueError(
                 "Private checkpoint stage byte allowance must be a non-negative integer"
             )
+        if max_serialization_bytes is not None and (
+            type(max_serialization_bytes) is not int or max_serialization_bytes < 0
+        ):
+            raise ValueError(
+                "Private checkpoint serialization allowance must be a non-negative integer"
+            )
         with self._locked():
             if self._current() != expected_previous:
                 raise ValueError("Private checkpoint predecessor changed")
             tensor_bytes = raw = None
-            if max_write_bytes is not None:
+            if max_write_bytes is not None or max_serialization_bytes is not None:
                 tensor_payload = sum(
                     tensor.numel() * tensor.element_size() for tensor in checkpoint.tensors.values()
                 )
+            if max_serialization_bytes is not None:
+                header = 128 + sum(
+                    128 + 12 * len(name) + 32 * tensor.ndim
+                    for name, tensor in checkpoint.tensors.items()
+                )
+                metadata = (
+                    checkpoint.profile,
+                    checkpoint.contract_sha256,
+                    checkpoint.implementation_sha256,
+                    checkpoint.epochs,
+                    checkpoint.steps,
+                    checkpoint.state,
+                )
+                if (
+                    _json_budget(metadata, max_serialization_bytes - tensor_payload - header - 512)
+                    < 0
+                ):
+                    raise MemoryError("Private checkpoint exceeds its serialization allowance")
+            if max_write_bytes is not None:
                 if tensor_payload > max_write_bytes:
                     raise ValueError("Private checkpoint exceeds the stage byte allowance")
                 tensor_bytes = save(checkpoint.tensors)
@@ -238,6 +300,20 @@ class NumericalCheckpointStore:
         """Verify a staged successor before its caller publishes a result."""
         with self._locked():
             self._staged_record(version, expected_previous)
+
+    def staged_size(self, version: str, *, expected_previous: str | None) -> int:
+        """Measure a staged record for owner-local accounting.
+
+        Returns:
+            Combined bytes of the encoded state and metadata.
+
+        Raises:
+            ValueError: If the predecessor changed.
+        """
+        with self._locked():
+            if self._current() != expected_previous:
+                raise ValueError("Private checkpoint predecessor changed")
+            return sum(path.stat().st_size for path in self._record_paths("staged", version))
 
     def _staged_record(self, version: str, expected_previous: str | None):
         if self._current() != expected_previous:
