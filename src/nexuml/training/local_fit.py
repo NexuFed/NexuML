@@ -327,7 +327,6 @@ class FitHistory:
     previous: NumericalCheckpoint | None = None
     private_trainable_names: tuple[str, ...] = ()
     interactive: InteractiveContinuation | None = None
-    optimizer_policy: Literal["persistent", "persistent_with_scheduler"] | None = None
 
 
 @dataclass(frozen=True)
@@ -1864,18 +1863,15 @@ def _plan_fit(
         return FitPlan(
             counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds
         ), scenario
-    _check_recipe(scenario)
+    scenario = _bind_dataset_fit(scenario, assignment)
     batch_size = (overrides.batch_size if overrides is not None else None) or (
         scenario.data.loader.batch_size or scenario.training.batch_size
     )
     counts = {f"{unit.removesuffix('s')}_limit": value for unit, value in budget.limits().items()}
     if isinstance(assignment, SampleAssignment):
-        _check_sample_fit(scenario, assignment)
         counts["eligible_samples"] = len(assignment.view.indices)
         _check_exact_budget(budget, len(assignment.view.indices), batch_size)
-    elif isinstance(assignment, EpisodeAssignment):
-        scenario = _episode_scenario(scenario, assignment, split="train")
-        _check_episode_fit(scenario)
+    else:
         if budget.exact_steps and budget.epochs is not None:
             maximum = _episode_window_bound(scenario)
             if maximum is not None:
@@ -1894,11 +1890,6 @@ def _device_placement(device: str) -> tuple[str, str | int]:
     if not torch.cuda.is_available() or index >= torch.cuda.device_count():
         raise ValueError("Selected CUDA device is not available")
     return "gpu", f"{index},"
-
-
-def _dataset_placement(device: str) -> tuple[str, str | int, str, str]:
-    accelerator, devices = _device_placement(device)
-    return accelerator, devices, "auto", "32-true"
 
 
 def _bind_sample_runtime(
@@ -1985,27 +1976,6 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
     ):
         raise ValueError("Invalid private dataset history selection")
     sample = isinstance(assignment, SampleAssignment)
-    if history.optimizer_policy is not None:
-        if (
-            not sample
-            or overrides.optimizer is None
-            or history.optimizer_policy not in ("persistent", "persistent_with_scheduler")
-            or names
-        ):
-            raise ValueError("Optimizer-only history requires a complete sample optimizer scope")
-        return _DatasetContinuation(
-            history.previous,
-            _hash(
-                [
-                    start.manifest["manifest"],
-                    lower_model(overrides.optimizer),
-                    lower_model(scenario.training.scheduler),
-                    device,
-                    history.optimizer_policy,
-                ]
-            ),
-            optimizer_policy=history.optimizer_policy,
-        )
     if sample and (
         (assignment.transform is None) != (assignment.transform_id is None)
         or (
@@ -2124,11 +2094,7 @@ def _fit_once(
     else:
         contribution, objective_id = _proximal_contribution(start, objective)
         if supplied_plan:
-            if isinstance(assignment, SampleAssignment):
-                _check_sample_fit(scenario, assignment)
-            else:
-                scenario = _episode_scenario(scenario, assignment, split="train")
-                _check_episode_fit(scenario)
+            scenario = _bind_dataset_fit(scenario, assignment)
         continuation = _dataset_history(
             scenario, start, assignment, history, overrides, objective_id, device
         )
@@ -2203,6 +2169,18 @@ def _check_episode_fit(scenario: ScenarioSpec) -> None:
         )
 
 
+def _bind_dataset_fit(
+    scenario: ScenarioSpec, assignment: SampleAssignment | EpisodeAssignment
+) -> ScenarioSpec:
+    _check_recipe(scenario)
+    if isinstance(assignment, SampleAssignment):
+        _check_sample_fit(scenario, assignment)
+    else:
+        scenario = _episode_scenario(scenario, assignment, split="train")
+        _check_episode_fit(scenario)
+    return scenario
+
+
 def _fit_dataset(
     trusted_recipe: ScenarioSpec,
     assignment: SampleAssignment | EpisodeAssignment,
@@ -2215,32 +2193,21 @@ def _fit_dataset(
     additional_objective: AdditionalObjective | None,
 ) -> LocalFitResult:
     assert isinstance(trusted_recipe.training, TrainingSpec)
-    samples = isinstance(assignment, SampleAssignment)
+    sample = assignment if isinstance(assignment, SampleAssignment) else None
     episode_sampling = trusted_recipe.data.loader.episode_sampling
     budget = fit_budget.limits()
     batch_size, learning_rate = overrides.batch_size, overrides.learning_rate
-    sample_view = assignment.view if isinstance(assignment, SampleAssignment) else None
-    sample_scope = assignment.scope if isinstance(assignment, SampleAssignment) else None
-    sampler_seed = assignment.sampler_seed if isinstance(assignment, SampleAssignment) else None
-    sample_view_transform = (
-        assignment.transform if isinstance(assignment, SampleAssignment) else None
-    )
-    initial_tensors, model_manifest, trainable_names = (
-        start.tensors,
-        start.manifest,
-        start.trainable_names,
-    )
     scope = _resolve_state_scope(False, start.state_scope)
-    accelerator, devices, strategy, precision = _dataset_placement(device)
-    if not samples:
+    accelerator, devices = _device_placement(device)
+    if sample is None:
         # Offline actor approval is independent of the training-specific source hydration.
         with _fit_rng("cpu", 0):
             model = _numeric_model(
                 trusted_recipe, scope, restore_policy=trusted_recipe.offline_policy is not None
             )
-            expected = _model_manifest(model, initial_tensors, trainable_names)
+            expected = _model_manifest(model, start.tensors, start.trainable_names)
         del model
-        state = _approved_base(model_manifest, expected, initial_tensors)
+        state = _approved_base(start.manifest, expected, start.tensors)
     training = trusted_recipe.training.model_copy(
         deep=True,
         update={
@@ -2250,8 +2217,6 @@ def _fit_dataset(
             "deterministic": True,
             "accelerator": accelerator,
             "devices": devices,
-            "strategy": strategy,
-            "precision": precision,
         },
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
@@ -2282,9 +2247,8 @@ def _fit_dataset(
             enable_loggers=False,
             enable_progress_bar=False,
         )
-        if samples:
-            assert sample_view is not None and sample_scope is not None
-            expected, state = _bind_sample_runtime(session, sample_view, sample_scope, start)
+        if sample is not None:
+            expected, state = _bind_sample_runtime(session, sample.view, sample.scope, start)
             from nexuml.core.post_train_layer import PostTrainFitLayer
 
             for _, _, layer in session.pipeline.iter_layers():
@@ -2322,35 +2286,29 @@ def _fit_dataset(
         module = session.lightning_module
         assert isinstance(module, NexuLightningModule)
         module.additional_objective = additional_objective
-        if _dataset_continuation is not None and _dataset_continuation.optimizer_policy:
-            module.optimizer_history = _dataset_continuation
-        if samples:
-            assert sample_view is not None
+        data = session.data_module
+        if sample is not None:
             module.capture_batch_losses = True
-            session.data_module.train_generator = torch.Generator().manual_seed(
-                seed if sampler_seed is None else sampler_seed
-            )
-            session.data_module.train_view_transform = sample_view_transform
-            windows, episodes, data_hash = 0, 0, sample_view.sha256
+            sampler_seed = seed if sample.sampler_seed is None else sample.sampler_seed
+            data.train_generator = torch.Generator().manual_seed(sampler_seed)
+            data.train_view_transform = sample.transform
+            windows, episodes, data_hash = 0, 0, sample.view.sha256
         else:
-            windows, episodes, data_hash = _episode_receipt(
-                session.data_module.dataset, trusted_recipe
-            )
-        session.data_module.setup("fit")
+            windows, episodes, data_hash = _episode_receipt(data.dataset, trusted_recipe)
+        data.setup("fit")
+        training_view = data._bound_episode_train
+        if training_view is None:
+            training_view = data._train_ds
+        assert training_view is not None
         if fit_budget.exact_steps and "epochs" in budget:
-            data = session.data_module
-            training_view = data._bound_episode_train
-            if training_view is None:
-                training_view = data._train_ds
-            assert training_view is not None
             batch = data.loader_spec.batch_size
             assert batch is not None
             _check_exact_budget(fit_budget, len(training_view), batch)
-        validation = session.data_module._val_ds
+        validation = data._val_ds
         assert validation is not None
-        session.data_module._val_ds = Subset(validation, [])
+        data._val_ds = Subset(validation, [])
         implementation = _implementation_hash(session.pipeline)
-        consumption = _Consumption(record_lr=samples, record_epochs=not samples)
+        consumption = _Consumption(record_lr=sample is not None, record_epochs=sample is None)
         getattr(session.trainer, "callbacks").append(consumption)
         if _dataset_continuation is not None:
             _dataset_continuation.bind_implementation(implementation, local_buffers)
@@ -2364,15 +2322,15 @@ def _fit_dataset(
                         lower_model(episode_sampling) if episode_sampling is not None else None,
                     ]
                 )
-                schedule = session.data_module.episode_schedule
+                schedule = data.episode_schedule
                 binding_id = _hash([data_hash, schedule.draws if schedule is not None else None])
             _dataset_continuation.bind_assignment(
                 assignment_id, binding_id=binding_id, exact_steps=fit_budget.exact_steps
             )
             getattr(session.trainer, "callbacks").append(_dataset_continuation)
-            if not samples:
-                session.data_module.train_generator = torch.Generator().manual_seed(seed)
-        if samples or _dataset_continuation is not None:
+            if sample is None:
+                data.train_generator = torch.Generator().manual_seed(seed)
+        if sample is not None or _dataset_continuation is not None:
             _seed_fit_rng(seed, device)
         session.fit()
         if not session.trainer.global_step:
@@ -2381,11 +2339,12 @@ def _fit_dataset(
             raise ValueError("Local fit did not execute the required exact optimizer steps")
         metrics = {
             "optimizer_steps": float(session.trainer.global_step),
-            ("consumed_samples" if samples else "consumed_windows"): float(consumption.samples),
+            ("consumed_samples" if sample is not None else "consumed_windows"): float(
+                consumption.samples
+            ),
         }
-        if samples:
-            assert sample_view is not None
-            metrics["eligible_samples"] = float(len(sample_view.indices))
+        if sample is not None:
+            metrics["eligible_samples"] = float(len(sample.view.indices))
             metrics.update(
                 (f"train/{key}", total / consumption.batches)
                 for key, total in consumption.loss_totals.items()
@@ -2410,12 +2369,7 @@ def _fit_dataset(
         )
         stop_reason = _dataset_stop_reason(session.trainer, budget)
         start_window = _dataset_continuation.initial_window if _dataset_continuation else 0
-        if not samples and stop_reason == "epoch_limit":
-            data = session.data_module
-            training_view = data._bound_episode_train
-            if training_view is None:
-                training_view = data._train_ds
-            assert training_view is not None
+        if sample is None and stop_reason == "epoch_limit":
             width = len(training_view)
             expected_windows = dict.fromkeys(range(budget["epochs"]), width)
             expected_windows[0] -= start_window
@@ -2423,7 +2377,7 @@ def _fit_dataset(
                 raise ValueError("Episode fit did not consume each required epoch in full")
         fit_receipt = {
             "stop_reason": stop_reason,
-            "batch_size": session.data_module.loader_spec.batch_size,
+            "batch_size": data.loader_spec.batch_size,
             "precision": scenario.training.precision,
             "overrides": {
                 name: value
@@ -2442,7 +2396,7 @@ def _fit_dataset(
             "sampling": episode_sampling.unit
             if episode_sampling is not None
             else "shuffle"
-            if session.data_module.loader_spec.shuffle_train
+            if data.loader_spec.shuffle_train
             else "ordered",
             "continuation": "accepted"
             if _dataset_continuation is not None and _dataset_continuation.previous is not None
@@ -2451,7 +2405,7 @@ def _fit_dataset(
             "learning_rate_override": learning_rate is not None,
         }
         if episode_sampling is not None:
-            schedule = session.data_module.episode_schedule
+            schedule = data.episode_schedule
             if schedule is None:
                 raise ValueError("Episode sampling did not bind a training schedule")
             fit_receipt["episode_sampling"] = {
@@ -2465,27 +2419,23 @@ def _fit_dataset(
                 fit_receipt["episode_tail"] = schedule.summarize_consumption(
                     {0: consumption.epoch_windows[0]}, start_window=start_window
                 )
-        if samples:
-            (optimizer,) = session.trainer.optimizers
-            (scheduler,) = session.trainer.lr_scheduler_configs
+        if sample is not None:
+            (optimizer_name,) = fit_receipt["settings"]["optimizer"]
+            (scheduler_name,) = fit_receipt["settings"]["scheduler"]
             fit_receipt.update(
                 lr_changes=consumption.lr_changes,
-                shuffle=session.data_module.loader_spec.shuffle_train,
-                optimizer=type(optimizer).__name__,
-                scheduler=type(scheduler.scheduler).__name__,
+                shuffle=data.loader_spec.shuffle_train,
+                optimizer=optimizer_name,
+                scheduler=scheduler_name,
                 matmul_precision=torch.get_float32_matmul_precision(),
                 sampler_seed=(
                     None
                     if _dataset_continuation is not None
                     and _dataset_continuation.resumed_assignment
-                    else seed
-                    if sampler_seed is None
                     else sampler_seed
                 ),
                 loss_reduction="batch_mean",
             )
-            if _dataset_continuation and _dataset_continuation.keeps_scheduler:
-                fit_receipt["settings"]["scheduler_epoch"] = scheduler.scheduler.last_epoch
     _validate_update(updated, state, expected)
     if not all(math.isfinite(value) for value in metrics.values()):
         raise ValueError("Local fit produced a nonfinite approved metric")
@@ -2512,7 +2462,7 @@ def _fit_dataset(
                     "eligible_samples": int(metrics["eligible_samples"]),
                     "consumed_samples": consumption.samples,
                 }
-                if samples
+                if sample is not None
                 else {
                     "eligible_episodes": episodes,
                     "eligible_windows": windows,

@@ -92,7 +92,6 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
-        self.optimizer_history = None
         self.capture_batch_losses = False
         self.sample_batch_losses = {}
         self._eval_results: dict[str, float] = {}
@@ -261,18 +260,10 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
-        history = self.optimizer_history
-        state = history.optimizer_state(self.pipeline, optimizer) if history is not None else None
         scheduler = self.pipeline.create_scheduler(optimizer)
-        if history is not None:
-            history.restore_scheduler(scheduler, state)
         training = self.scenario.training if self.scenario is not None else None
         interval = training.scheduler.interval if isinstance(training, TrainingSpec) else "epoch"
         return [optimizer], [{"scheduler": scheduler, "interval": interval}]
-
-    def lr_scheduler_step(self, scheduler, metric):
-        if self.optimizer_history is None or self.global_step != self.trainer.max_steps:
-            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         if self.scenario is not None:

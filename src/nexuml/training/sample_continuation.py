@@ -186,16 +186,13 @@ def _validate_optimizer_state(optimizer, saved):
 
 
 class _DatasetContinuation(L.Callback):
-    def __init__(
-        self, previous, identity, *, profile=_FORMAT, local_parameters=(), optimizer_policy=None
-    ):
+    def __init__(self, previous, identity, *, profile=_FORMAT, local_parameters=()):
         self.previous = previous
         self.successor = None
         self.identity = identity
         self.profile = profile
         self.label = "sample" if profile == _FORMAT else "episode"
         self.local_parameters = local_parameters
-        self.optimizer_policy = optimizer_policy
         self.implementation = None
         self.local_buffers = ()
         self.initial_window = 0
@@ -223,10 +220,6 @@ class _DatasetContinuation(L.Callback):
         self.implementation = fingerprint
         self.local_buffers = local_buffers
 
-    @property
-    def keeps_scheduler(self):
-        return self.optimizer_policy == "persistent_with_scheduler"
-
     def restore_optimizer(self, pipeline, optimizer, state):
         if state["parameter_order"] != _parameter_order(pipeline, optimizer):
             raise ValueError("Private optimizer parameter order differs")
@@ -235,42 +228,6 @@ class _DatasetContinuation(L.Callback):
             raise ValueError("Private optimizer slot inventory differs")
         _validate_optimizer_state(optimizer, saved)
         optimizer.load_state_dict(saved)
-
-    def optimizer_state(self, pipeline, optimizer):
-        if self.previous is None:
-            return None
-        tensors = dict(self.previous.tensors)
-        state = {key: _unpack(value, tensors) for key, value in self.previous.state.items()}
-        if tensors or state.keys() != {
-            "optimizer",
-            "optimizer_slot_ids",
-            "parameter_order",
-            "scheduler_epoch",
-        }:
-            raise ValueError("Invalid private optimizer-only checkpoint")
-        self.restore_optimizer(pipeline, optimizer, state)
-        return state
-
-    def restore_scheduler(self, scheduler, state):
-        if not self.keeps_scheduler:
-            return
-        if type(scheduler) not in _EPOCH_POSITION_SCHEDULERS:
-            raise ValueError("This scheduler does not support epoch-position continuation")
-        if state is not None:
-            epoch = state["scheduler_epoch"]
-            if type(epoch) is not int or not 0 <= epoch <= self.previous.steps:
-                raise ValueError("Invalid private scheduler epoch")
-            rates = [group["lr"] for group in state["optimizer"]["param_groups"]]
-            for group, rate in zip(scheduler.optimizer.param_groups, rates, strict=True):
-                group["lr"] = rate
-            scheduler.load_state_dict(
-                {
-                    **scheduler.state_dict(),
-                    "last_epoch": epoch,
-                    "_step_count": epoch + 1,
-                    "_last_lr": rates,
-                }
-            )
 
     def bind_assignment(self, assignment_id, *, binding_id, exact_steps):
         self._assignment_id = assignment_id
@@ -307,8 +264,6 @@ class _DatasetContinuation(L.Callback):
         self._batches = batches
 
     def on_fit_start(self, trainer, pl_module):
-        if self.optimizer_policy:
-            return
         (config,) = trainer.lr_scheduler_configs
         supported = _EPOCH_POSITION_SCHEDULERS
         if self.profile == _EPISODE_FORMAT and config.interval == "step":
@@ -430,8 +385,6 @@ class _DatasetContinuation(L.Callback):
             raise ValueError(f"Invalid private {self.label} numerical state") from error
 
     def on_train_start(self, trainer, pl_module):
-        if self.optimizer_policy:
-            return
         if self._batches is None:
             raise ValueError("Private continuation requires the bound Torch training loader")
         if self.initial_window:
@@ -439,8 +392,6 @@ class _DatasetContinuation(L.Callback):
             trainer.fit_loop.max_batches = self._batches.batches
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
-        if self.optimizer_policy:
-            return
         batches = self._batches
         assert batches is not None
         batches.position += 1
@@ -457,10 +408,6 @@ class _DatasetContinuation(L.Callback):
             "optimizer_slot_ids": tuple(sorted(saved["state"])),
             "parameter_order": _parameter_order(pl_module.pipeline, optimizer),
         }
-        if self.optimizer_policy:
-            state["scheduler_epoch"] = config.scheduler.last_epoch if self.keeps_scheduler else None
-            self._capture(trainer, state)
-            return
         batches = self._batches
         assert batches is not None
         consumed = self._completed_epochs * batches.batches + batches.position
@@ -488,9 +435,6 @@ class _DatasetContinuation(L.Callback):
         if self.local_parameters:
             parameters = dict(pl_module.pipeline.named_parameters())
             state["local_parameters"] = {name: parameters[name] for name in self.local_parameters}
-        self._capture(trainer, state)
-
-    def _capture(self, trainer, state):
         tensors: dict[str, torch.Tensor] = {}
         assert self.implementation is not None
         self.successor = SampleCheckpoint(

@@ -39,17 +39,8 @@ def _fsync(directory):
         os.close(fd)
 
 
-def _checkpoint_metadata(checkpoint, previous, tensor_sha256):
-    data = {
-        "profile": checkpoint.profile,
-        "contract_sha256": checkpoint.contract_sha256,
-        "implementation_sha256": checkpoint.implementation_sha256,
-        "epochs": checkpoint.epochs,
-        "steps": checkpoint.steps,
-        "state": checkpoint.state,
-        "previous": previous,
-        "tensor_sha256": tensor_sha256,
-    }
+def _checkpoint_metadata(metadata, previous, tensor_sha256):
+    data = dict(metadata, previous=previous, tensor_sha256=tensor_sha256)
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     if len(raw) > _MAX_METADATA_BYTES:
         raise ValueError("Private checkpoint metadata exceeds the supported profile")
@@ -171,18 +162,22 @@ class NumericalCheckpointStore:
             ValueError: If the predecessor changed or the byte allowance is invalid or exceeded.
             MemoryError: If the checkpoint exceeds the conservative serialization allowance.
         """
-        if max_write_bytes is not None and (
-            type(max_write_bytes) is not int or max_write_bytes < 0
+        for purpose, allowance in (
+            ("stage byte", max_write_bytes),
+            ("serialization", max_serialization_bytes),
         ):
-            raise ValueError(
-                "Private checkpoint stage byte allowance must be a non-negative integer"
-            )
-        if max_serialization_bytes is not None and (
-            type(max_serialization_bytes) is not int or max_serialization_bytes < 0
-        ):
-            raise ValueError(
-                "Private checkpoint serialization allowance must be a non-negative integer"
-            )
+            if allowance is not None and (type(allowance) is not int or allowance < 0):
+                raise ValueError(
+                    f"Private checkpoint {purpose} allowance must be a non-negative integer"
+                )
+        metadata = {
+            "profile": checkpoint.profile,
+            "contract_sha256": checkpoint.contract_sha256,
+            "implementation_sha256": checkpoint.implementation_sha256,
+            "epochs": checkpoint.epochs,
+            "steps": checkpoint.steps,
+            "state": checkpoint.state,
+        }
         with self._locked():
             if self._current() != expected_previous:
                 raise ValueError("Private checkpoint predecessor changed")
@@ -196,25 +191,15 @@ class NumericalCheckpointStore:
                     128 + 12 * len(name) + 32 * tensor.ndim
                     for name, tensor in checkpoint.tensors.items()
                 )
-                metadata = (
-                    checkpoint.profile,
-                    checkpoint.contract_sha256,
-                    checkpoint.implementation_sha256,
-                    checkpoint.epochs,
-                    checkpoint.steps,
-                    checkpoint.state,
-                )
-                if (
-                    _json_budget(metadata, max_serialization_bytes - tensor_payload - header - 512)
-                    < 0
-                ):
+                remaining = max_serialization_bytes - tensor_payload - header - 512
+                if _json_budget(tuple(metadata.values()), remaining) < 0:
                     raise MemoryError("Private checkpoint exceeds its serialization allowance")
             if max_write_bytes is not None:
                 if tensor_payload > max_write_bytes:
                     raise ValueError("Private checkpoint exceeds the stage byte allowance")
                 tensor_bytes = save(checkpoint.tensors)
                 raw = _checkpoint_metadata(
-                    checkpoint, expected_previous, hashlib.sha256(tensor_bytes).hexdigest()
+                    metadata, expected_previous, hashlib.sha256(tensor_bytes).hexdigest()
                 )
                 if len(tensor_bytes) + len(raw) > max_write_bytes:
                     raise ValueError("Private checkpoint exceeds the stage byte allowance")
@@ -229,7 +214,7 @@ class NumericalCheckpointStore:
                 with blob.open("rb") as stream:
                     os.fsync(stream.fileno())
                 if raw is None:
-                    raw = _checkpoint_metadata(checkpoint, expected_previous, _sha256(blob))
+                    raw = _checkpoint_metadata(metadata, expected_previous, _sha256(blob))
                 with (record / "checkpoint.json").open("xb") as stream:
                     stream.write(raw)
                     stream.flush()
