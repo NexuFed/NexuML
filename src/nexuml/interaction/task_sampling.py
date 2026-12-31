@@ -89,6 +89,14 @@ class SceneTaskPlan:
     slots: tuple[int, ...] | None
 
 
+def scene_lane_quotas(spec: EnvironmentSamplingSpec, width: int) -> dict[str, int]:
+    if spec.planned_lanes is None:
+        return allocate_task_quotas(spec.weights, width, exact=spec.rounding == "exact")
+    if sum(spec.planned_lanes.values()) != width:
+        raise ValueError("Planned lanes must account for the entire scene width")
+    return spec.planned_lanes
+
+
 class SceneTaskSampling:
     """Validate one scene's task assignments and measure actual resets and transitions."""
 
@@ -100,11 +108,7 @@ class SceneTaskSampling:
         weights = tuple(spec.weights.get(task, 0.0) for task in contract.choices)
         slots = None
         if spec.unit == "transition":
-            quotas = spec.planned_lanes
-            if quotas is None:
-                quotas = allocate_task_quotas(spec.weights, width, exact=spec.rounding == "exact")
-            elif sum(quotas.values()) != width:
-                raise ValueError("Planned lanes must account for the entire scene width")
+            quotas = scene_lane_quotas(spec, width)
             order = [
                 i for i, task in enumerate(contract.choices) for _ in range(quotas.get(task, 0))
             ]

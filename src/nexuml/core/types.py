@@ -13,6 +13,7 @@ from pydantic import (
     ConfigDict,
     Field,
     FiniteFloat,
+    PrivateAttr,
     StrictInt,
     field_validator,
     model_validator,
@@ -1301,6 +1302,13 @@ class ScenarioSpec(SpecModel):
     )
     exports: list[ExportSpec] = Field(default_factory=list)
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
+    _input_preparation: Callable[[ScenarioSpec, bool], None] | None = PrivateAttr(default=None)
+
+    def prepare_inputs(self, *, fetch_missing: bool = False) -> None:
+        """Resolve this declaration's local inputs under an explicit acquisition policy."""
+        if self._input_preparation is not None:
+            self._input_preparation(self, fetch_missing)
+            self._input_preparation = None
 
     @model_validator(mode="after")
     def _validate_offline_snapshots(self) -> Self:

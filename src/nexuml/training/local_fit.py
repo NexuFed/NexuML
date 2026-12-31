@@ -39,6 +39,7 @@ from nexuml.core.types import (
     DataSpec,
     EpisodeSamplingSpec,
     EpisodeView,
+    OptimizerSpec,
     PolicyEvaluationSpec,
     ProcessEvaluationSpec,
     RLEvaluationSchedule,
@@ -59,7 +60,6 @@ from nexuml.training.lightning import (
     NexuLightningModule,
     NexuSession,
     create_data_module_from_spec,
-    create_runtime_artifacts,
 )
 from nexuml.training.interactive_continuation import (
     InteractiveContinuation,
@@ -206,6 +206,26 @@ class SampleMetadata:
     count: int
     labels: tuple[int | str | bool, ...] | None = None
 
+    def assignment(
+        self,
+        indices: tuple[int, ...],
+        *,
+        allowed_indices: tuple[int, ...],
+        expected_identity: str | None = None,
+        sampler_seed: int | None = None,
+        transform: SampleViewTransform | None = None,
+        transform_id: str | None = None,
+    ) -> SampleAssignment:
+        """Bind ordered positions to an independently authorized split."""
+        if expected_identity is not None and self.scope.identity_sha256 != expected_identity:
+            raise ValueError("Native sample identity differs from the admitted split")
+        if not allowed_indices or min(allowed_indices) < 0 or max(allowed_indices) >= self.count:
+            raise ValueError("Sample grant exceeds its approved source split")
+        scope = replace(self.scope, allowed_indices=frozenset(allowed_indices))
+        view = SampleView(scope.source_revision, scope.split, indices)
+        scope.authorize(view)
+        return SampleAssignment(scope, view, sampler_seed, transform, transform_id)
+
 
 @dataclass(frozen=True)
 class SampleAssignment:
@@ -274,6 +294,7 @@ class FitOverrides:
 
     batch_size: int | None = None
     learning_rate: float | None = None
+    optimizer: OptimizerSpec | None = None
 
     def __post_init__(self) -> None:
         if self.batch_size is not None and (
@@ -285,6 +306,12 @@ class FitOverrides:
         ):
             raise ValueError("Fit learning rate must be finite and positive")
 
+    def identity(self):
+        values = {"batch_size": self.batch_size, "learning_rate": self.learning_rate}
+        if self.optimizer is not None:
+            values["optimizer"] = lower_model(self.optimizer)
+        return values
+
 
 @dataclass(frozen=True)
 class FitHistory:
@@ -293,6 +320,7 @@ class FitHistory:
     previous: NumericalCheckpoint | None = None
     private_trainable_names: tuple[str, ...] = ()
     interactive: InteractiveContinuation | None = None
+    optimizer_policy: Literal["persistent", "persistent_with_scheduler"] | None = None
 
 
 @dataclass(frozen=True)
@@ -579,10 +607,63 @@ def _assignment_kind(scenario: ScenarioSpec) -> Literal["sample", "episode", "en
     return "sample"
 
 
+def _bind_layer_content(layer, lowered):
+    identities = layer.component.content_identities()
+    if identities is None:
+        return
+    params = lowered["component"]["params"]
+    if not isinstance(identities, Mapping) or not identities:
+        raise ValueError("Layer content identities must be a nonempty mapping")
+    for key, digest in identities.items():
+        location = params.get(key) if isinstance(key, str) else None
+        named_paths = (
+            isinstance(location, dict)
+            and bool(location)
+            and all(isinstance(value, str) for value in location.values())
+        )
+        if (
+            not (isinstance(location, str) or named_paths)
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        ):
+            raise ValueError("Layer content identities require path fields and SHA-256")
+        content = {"content_sha256": digest}
+        if named_paths:
+            content["names"] = list(location)
+        params[key] = content
+
+
+def _scenario_identity(scenario, source_sha256, project_root):
+    semantics = lower_model(scenario)
+    for key in ("run_dir", "scenario_path"):
+        semantics.pop(key, None)
+    for name, layers in scenario.pipeline.stages.items():
+        for layer, lowered in zip(layers, semantics["pipeline"]["stages"][name], strict=True):
+            _bind_layer_content(layer, lowered)
+
+    def relative_paths(value):
+        if isinstance(value, dict):
+            return {key: relative_paths(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [relative_paths(item) for item in value]
+        if (
+            project_root is not None
+            and isinstance(value, str)
+            and value.startswith(f"{project_root}/")
+        ):
+            return {"project_relative_path": Path(value).relative_to(project_root).as_posix()}
+        return value
+
+    identity = [source_sha256, relative_paths(semantics)]
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
 def _describe(
-    scenario, source_sha256, tensors, trainable_names, state_scope, include_source
+    scenario, source_sha256, tensors, trainable_names, state_scope, include_source, fallback_seed
 ) -> ScenarioDescription:
-    kind = _assignment_kind(scenario)
+    kind, units = NexuSession.fit_contract(scenario)
     interactive = kind == "environment"
     scope = _resolve_state_scope(interactive, state_scope)
     training = scenario.training
@@ -594,8 +675,9 @@ def _describe(
             "seed": training.seed,
             "precision": training.precision,
             "transitions": training.total_frames,
+            "frames_per_batch": training.frames_per_batch,
+            "algorithm": lower_component(training.algorithm)["type"],
         }
-        units = ("transitions",)
     else:
         _check_recipe(scenario)
         if kind == "sample":
@@ -604,14 +686,17 @@ def _describe(
             "seed": training.seed,
             "precision": training.precision,
             "batch_size": scenario.data.loader.batch_size or training.batch_size,
-            "learning_rate": training.optimizer.kwargs.get("lr", training.lr),
+            "learning_rate": training.lr,
+            "optimizer": training.optimizer.factory.rsplit(":", 1)[-1],
+            "scheduler": training.scheduler.factory.rsplit(":", 1)[-1],
             "shuffle": scenario.data.loader.shuffle_train,
             "steps": training.max_steps,
             "epochs": training.max_epochs,
         }
-        units = ("steps", "epochs")
+    if scenario._input_preparation is not None:
+        raise ValueError("Prepare scenario inputs before describing its numerical state")
     # Use the scenario's ordinary seeded initializer when choosing a new start.
-    with _fit_rng("cpu", training.seed if training.seed is not None else 0):
+    with _fit_rng("cpu", training.seed if training.seed is not None else fallback_seed):
         model = _numeric_model(scenario, scope, restore_policy=scenario.offline_policy is not None)
         state = model.state_dict()
         initial = state if tensors is None else tensors
@@ -674,24 +759,21 @@ class LocalFitResult:
     episodes: int
     provenance: dict[str, Any]
     history: NumericalCheckpoint | None = dataclass_field(default=None, repr=False)
+    planned_counts: dict[str, int] | None = None
 
     @property
     def tensors(self) -> dict[str, torch.Tensor]:
         return self.updated_tensors
 
 
-class _Consumption(L.Callback):
-    def __init__(self, *, record_lr: bool = False, record_epochs: bool = False):
-        self.samples = 0
+class _LearningRates(L.Callback):
+    def __init__(self, *, record_lr=False):
         self.record_lr = record_lr
-        self.record_epochs = record_epochs
         self.lr_changes = []
-        self.epoch_windows: dict[int, int] = {}
-        self.batches = 0
-        self.loss_totals: dict[str, float] = {}
+        self.initial_rates = None
 
     def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
-        if self.record_lr:
+        if self.record_lr or self.initial_rates is None:
             rates = [
                 float(group["lr"])
                 for optimizer in trainer.optimizers
@@ -699,8 +781,20 @@ class _Consumption(L.Callback):
             ]
             if not all(math.isfinite(rate) for rate in rates):
                 raise ValueError("Local fit produced a nonfinite learning rate")
-            if not self.lr_changes or rates != self.lr_changes[-1]["rates"]:
+            if self.initial_rates is None:
+                self.initial_rates = rates
+            if self.record_lr and (not self.lr_changes or rates != self.lr_changes[-1]["rates"]):
                 self.lr_changes.append({"step": trainer.global_step, "rates": rates})
+
+
+class _Consumption(_LearningRates):
+    def __init__(self, *, record_lr: bool = False, record_epochs: bool = False):
+        super().__init__(record_lr=record_lr)
+        self.samples = 0
+        self.record_epochs = record_epochs
+        self.epoch_windows: dict[int, int] = {}
+        self.batches = 0
+        self.loss_totals: dict[str, float] = {}
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
         if outputs is None or not torch.isfinite(outputs["loss"]).all():
@@ -888,28 +982,7 @@ def _model_manifest(model, initial_tensors, trainable_names, *, sample_view=Fals
                 ]
             if isinstance(layer.keys_in, dict):
                 lowered["keys_in"] = list(layer.keys_in.items())
-            identities = layer.component.content_identities()
-            if identities is not None:
-                params = lowered["component"]["params"]
-                if not isinstance(identities, Mapping) or not identities:
-                    raise ValueError("Layer content identities must be a nonempty mapping")
-                for key, digest in identities.items():
-                    location = params.get(key) if isinstance(key, str) else None
-                    named_paths = (
-                        isinstance(location, dict)
-                        and bool(location)
-                        and all(isinstance(value, str) for value in location.values())
-                    )
-                    if (
-                        not (isinstance(location, str) or named_paths)
-                        or not isinstance(digest, str)
-                        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-                    ):
-                        raise ValueError("Layer content identities require path fields and SHA-256")
-                    content: dict[str, Any] = {"content_sha256": digest}
-                    if isinstance(location, dict):
-                        content["names"] = list(location)
-                    params[key] = content
+            _bind_layer_content(layer, lowered)
             layers.append(lowered)
         graph.append((name, layers))
     if semantics is not None:
@@ -1043,8 +1116,9 @@ def _implementation_hash(model):
     return _hash(sources)
 
 
-class _RolloutReceipt(L.Callback):
+class _RolloutReceipt(_LearningRates):
     def __init__(self, planned: dict[str, int] | None = None):
+        super().__init__()
         self.episodes = 0
         self.tasks = (
             None
@@ -1134,14 +1208,27 @@ def _environment_batches(env, tasks, sampling, training, device):
     }
 
 
+def _rollout_batches(frames, training):
+    if type(frames) is not int or frames <= 0 or frames % training.frames_per_batch:
+        raise ValueError("Interactive local fit requires whole rollouts")
+    return frames // training.frames_per_batch
+
+
+def _environment_work_counts(training, frames, tasks=None):
+    return {
+        "transitions": frames,
+        "rollout_batches": _rollout_batches(frames, training),
+        **{f"planned_transitions/{task}": count for task, count in (tasks or {}).items()},
+    }
+
+
 def _plan_environment(recipe, frames, seed, device, environment_tasks, environment_sampling):
     from nexuml.execution.semantics import preflight_rl_training
 
     _check_interactive_recipe(recipe)
     training = recipe.training
     assert isinstance(training, ReinforcementLearningSpec) and recipe.interaction is not None
-    if type(frames) is not int or frames <= 0 or frames % training.frames_per_batch:
-        raise ValueError("Interactive local fit requires whole rollouts")
+    _rollout_batches(frames, training)
     if device not in ("cpu", "cuda:0"):
         raise ValueError("Interactive local fit requires CPU or one visible CUDA device at cuda:0")
     env = recipe.interaction.environment
@@ -1208,7 +1295,7 @@ def _fit_interactive(
             enable_progress_bar=False,
         )
         actor = CompiledPolicy.from_pipeline(compile(scenario))
-        session._runtime = create_runtime_artifacts(scenario, policy=actor)
+        session.build_runtime(policy=actor)
         module = session.lightning_module
         assert isinstance(module, NexuRLLightningModule)
         expected = _model_manifest(module.policy, initial_tensors, start.trainable_names)
@@ -1303,6 +1390,16 @@ def _fit_interactive(
             "recipe_sha256": recipe_hash,
             "implementation_sha256": implementation,
             "objective": lower_component(training.algorithm)["type"],
+            "settings": {
+                "algorithm": lower_component(training.algorithm)["type"],
+                "precision": str(effective.precision),
+                "frames_per_batch": effective.frames_per_batch,
+                "learning_rate": receipt.initial_rates or [],
+                "sampling": "reset" if scene_sampling is not None else "transition",
+                "continuation": "accepted"
+                if continuation is not None and continuation.previous is not None
+                else "fresh",
+            },
             "critic_mode": "continue"
             if continuation and continuation.previous and continuation.selection.critic
             else "fresh",
@@ -1492,7 +1589,7 @@ def _assignment_identity(scenario, assignment, budget, seed, device, overrides):
             asdict(budget),
             seed,
             device,
-            asdict(overrides) if overrides is not None else None,
+            overrides.identity() if overrides is not None else None,
         ]
     )
 
@@ -1744,10 +1841,6 @@ def _plan_fit(
         )
         settings, _, tasks, scene, _ = bounds
         transitions = settings.total_frames
-        counts = {
-            "transitions": transitions,
-            "rollout_batches": transitions // settings.frames_per_batch,
-        }
         if tasks is None and scene is not None and scene.plan.slots is not None:
             width = len(scene.plan.slots)
             tasks = {
@@ -1757,9 +1850,7 @@ def _plan_fit(
                 )
                 if weight > 0
             }
-        counts.update(
-            {f"planned_transitions/{task}": value for task, value in (tasks or {}).items()}
-        )
+        counts = _environment_work_counts(settings, transitions, tasks)
         return FitPlan(
             counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds
         ), scenario
@@ -1800,7 +1891,9 @@ def _dataset_placement(device: str) -> tuple[str, str | int, str, str]:
     return accelerator, devices, "auto", "32-true"
 
 
-def _bind_sample_runtime(session: NexuSession, view: SampleView, scope: SampleScope) -> None:
+def _bind_sample_runtime(
+    session: NexuSession, view: SampleView, scope: SampleScope, start: NumericalStart
+):
     from nexuml.data.creator import NexuDataCreator
 
     scenario = session.scenario
@@ -1816,9 +1909,11 @@ def _bind_sample_runtime(session: NexuSession, view: SampleView, scope: SampleSc
     for key, shape in scenario.data.input_shapes.items():
         if key not in inputs or tuple(inputs[key].shape) != tuple(shape):
             raise ValueError(f"Dataset input {key!r} does not match the approved shape")
-    session._runtime = create_runtime_artifacts(
-        scenario, data_module=data_module, pipeline=compile(scenario)
+    session.build_runtime(data_module=data_module, pipeline=compile(scenario))
+    expected = _model_manifest(
+        session.pipeline, start.tensors, start.trainable_names, sample_view=True
     )
+    return expected, _approved_base(start.manifest, expected, start.tensors)
 
 
 def _proximal_contribution(start, objective):
@@ -1880,6 +1975,27 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
     ):
         raise ValueError("Invalid private dataset history selection")
     sample = isinstance(assignment, SampleAssignment)
+    if history.optimizer_policy is not None:
+        if (
+            not sample
+            or overrides.optimizer is None
+            or history.optimizer_policy not in ("persistent", "persistent_with_scheduler")
+            or names
+        ):
+            raise ValueError("Optimizer-only history requires a complete sample optimizer scope")
+        return _DatasetContinuation(
+            history.previous,
+            _hash(
+                [
+                    start.manifest["manifest"],
+                    lower_model(overrides.optimizer),
+                    lower_model(scenario.training.scheduler),
+                    device,
+                    history.optimizer_policy,
+                ]
+            ),
+            optimizer_policy=history.optimizer_policy,
+        )
     if sample and (
         (assignment.transform is None) != (assignment.transform_id is None)
         or (
@@ -1898,7 +2014,7 @@ def _dataset_history(scenario, start, assignment, history, overrides, objective_
         "model": start.manifest["manifest"],
         "private_trainables": names,
         "device_type": device.split(":")[0],
-        "overrides": asdict(overrides),
+        "overrides": overrides.identity(),
         "objective": objective_id,
     }
     if sample:
@@ -2019,11 +2135,13 @@ def _fit_once(
                 continuation,
                 contribution,
             )
-    if continuation is not None:
-        if continuation.successor is None:
-            raise RuntimeError("The session did not capture the requested numerical successor")
-        result = replace(result, history=continuation.successor)
-    return result
+    if continuation is not None and continuation.successor is None:
+        raise RuntimeError("The session did not capture the requested numerical successor")
+    return replace(
+        result,
+        history=continuation.successor if continuation is not None else None,
+        planned_counts=dict(plan.counts),
+    )
 
 
 def _check_sample_recipe(scenario: ScenarioSpec) -> None:
@@ -2105,15 +2223,15 @@ def _fit_dataset(
     )
     scope = _resolve_state_scope(False, start.state_scope)
     accelerator, devices, strategy, precision = _dataset_placement(device)
-    with _fit_rng("cpu", 0):
-        model = _numeric_model(
-            trusted_recipe,
-            scope,
-            restore_policy=trusted_recipe.offline_policy is not None,
-        )
-        expected = _model_manifest(model, initial_tensors, trainable_names, sample_view=samples)
-    del model
-    state = _approved_base(model_manifest, expected, initial_tensors)
+    if not samples:
+        # Offline actor approval is independent of the training-specific source hydration.
+        with _fit_rng("cpu", 0):
+            model = _numeric_model(
+                trusted_recipe, scope, restore_policy=trusted_recipe.offline_policy is not None
+            )
+            expected = _model_manifest(model, initial_tensors, trainable_names)
+        del model
+        state = _approved_base(model_manifest, expected, initial_tensors)
     training = trusted_recipe.training.model_copy(
         deep=True,
         update={
@@ -2129,6 +2247,8 @@ def _fit_dataset(
     )
     scenario = trusted_recipe.model_copy(deep=True, update={"training": training})
     training.snapshot_every_n_steps = None
+    if overrides.optimizer is not None:
+        training.optimizer = overrides.optimizer.model_copy(deep=True)
     if batch_size is not None:
         scenario.data.loader.batch_size = batch_size
         training.batch_size = batch_size
@@ -2144,26 +2264,6 @@ def _fit_dataset(
         scenario = scenario.model_copy(
             update={"interaction": None, "policy": None, "policy_evaluation": None}
         )
-    pipeline_state = {
-        name.removeprefix(prefix): tensor
-        for name, tensor in state.items()
-        if name.startswith(prefix)
-    }
-    trainable = tuple(
-        name.removeprefix(prefix)
-        for name, field in expected["manifest"]["tensors"].items()
-        if field["role"] == "trainable_parameter"
-    )
-    private_trainable = (
-        () if _dataset_continuation is None else _dataset_continuation.local_parameters
-    )
-    if not set(private_trainable) <= set(trainable):
-        raise ValueError("Private episode parameters must be part of the approved trainable scope")
-    local_buffers = tuple(
-        name.removeprefix(prefix)
-        for name, field in expected["manifest"]["tensors"].items()
-        if field["role"] == "local_buffer"
-    )
     with TemporaryDirectory(prefix="nexuml-local-fit-") as private_run:
         session = NexuSession(
             scenario,
@@ -2175,7 +2275,7 @@ def _fit_dataset(
         )
         if samples:
             assert sample_view is not None and sample_scope is not None
-            _bind_sample_runtime(session, sample_view, sample_scope)
+            expected, state = _bind_sample_runtime(session, sample_view, sample_scope, start)
             from nexuml.core.post_train_layer import PostTrainFitLayer
 
             for _, _, layer in session.pipeline.iter_layers():
@@ -2185,22 +2285,36 @@ def _fit_dataset(
                 ):
                     raise ValueError("Sample fits cannot use post-training mutation")
         else:
-            session._runtime = create_runtime_artifacts(
-                scenario, data_module=create_data_module_from_spec(scenario)
+            session.build_runtime(data_module=create_data_module_from_spec(scenario))
+        pipeline_state = {
+            name.removeprefix(prefix): tensor
+            for name, tensor in state.items()
+            if name.startswith(prefix)
+        }
+        trainable = tuple(
+            name.removeprefix(prefix)
+            for name, field in expected["manifest"]["tensors"].items()
+            if field["role"] == "trainable_parameter"
+        )
+        private_trainable = (
+            () if _dataset_continuation is None else _dataset_continuation.local_parameters
+        )
+        if not set(private_trainable) <= set(trainable):
+            raise ValueError(
+                "Private episode parameters must be part of the approved trainable scope"
             )
-        if (
-            samples
-            and _model_manifest(
-                session.pipeline, initial_tensors, trainable_names, sample_view=True
-            )
-            != expected
-        ):
-            raise ValueError("The bound sample source changes the approved model manifest")
+        local_buffers = tuple(
+            name.removeprefix(prefix)
+            for name, field in expected["manifest"]["tensors"].items()
+            if field["role"] == "local_buffer"
+        )
         session.pipeline.load_state_dict(pipeline_state, strict=True)
         _apply_trainable_scope(session.pipeline, trainable)
         module = session.lightning_module
         assert isinstance(module, NexuLightningModule)
         module.additional_objective = additional_objective
+        if _dataset_continuation is not None and _dataset_continuation.optimizer_policy:
+            module.optimizer_history = _dataset_continuation
         if samples:
             assert sample_view is not None
             module.capture_batch_losses = True
@@ -2227,7 +2341,7 @@ def _fit_dataset(
         assert validation is not None
         session.data_module._val_ds = Subset(validation, [])
         implementation = _implementation_hash(session.pipeline)
-        consumption = _Consumption(record_lr=samples, record_epochs=episode_sampling is not None)
+        consumption = _Consumption(record_lr=samples, record_epochs=not samples)
         getattr(session.trainer, "callbacks").append(consumption)
         if _dataset_continuation is not None:
             _dataset_continuation.bind_implementation(implementation, local_buffers)
@@ -2285,13 +2399,47 @@ def _fit_dataset(
                 if name not in private_values
             }
         )
+        stop_reason = _dataset_stop_reason(session.trainer, budget)
+        start_window = _dataset_continuation.initial_window if _dataset_continuation else 0
+        if not samples and stop_reason == "epoch_limit":
+            data = session.data_module
+            training_view = data._bound_episode_train
+            if training_view is None:
+                training_view = data._train_ds
+            assert training_view is not None
+            width = len(training_view)
+            expected = dict.fromkeys(range(budget["epochs"]), width)
+            expected[0] -= start_window
+            if consumption.epoch_windows != expected:
+                raise ValueError("Episode fit did not consume each required epoch in full")
         fit_receipt = {
-            "stop_reason": _dataset_stop_reason(session.trainer, budget),
+            "stop_reason": stop_reason,
             "batch_size": session.data_module.loader_spec.batch_size,
             "precision": scenario.training.precision,
             "overrides": {
-                name: value for name, value in asdict(overrides).items() if value is not None
+                name: value
+                for name, value in (("batch_size", batch_size), ("learning_rate", learning_rate))
+                if value is not None
             },
+        }
+        fit_receipt["settings"] = {
+            "optimizer": [type(value).__name__ for value in session.trainer.optimizers],
+            "scheduler": [
+                type(value.scheduler).__name__ for value in session.trainer.lr_scheduler_configs
+            ],
+            "learning_rate": consumption.initial_rates or [],
+            "batch_size": fit_receipt["batch_size"],
+            "precision": str(scenario.training.precision),
+            "sampling": episode_sampling.unit
+            if episode_sampling is not None
+            else "shuffle"
+            if session.data_module.loader_spec.shuffle_train
+            else "ordered",
+            "continuation": "accepted"
+            if _dataset_continuation is not None and _dataset_continuation.previous is not None
+            else "fresh",
+            "batch_size_override": batch_size is not None,
+            "learning_rate_override": learning_rate is not None,
         }
         if episode_sampling is not None:
             schedule = session.data_module.episode_schedule
@@ -2301,12 +2449,13 @@ def _fit_dataset(
                 "unit": episode_sampling.unit,
                 "schedule_sha256": _hash([lower_model(episode_sampling), schedule.draws]),
                 "tasks": schedule.summarize_consumption(
-                    consumption.epoch_windows,
-                    start_window=(
-                        _dataset_continuation.initial_window if _dataset_continuation else 0
-                    ),
+                    consumption.epoch_windows, start_window=start_window
                 ),
             }
+            if start_window and stop_reason == "epoch_limit":
+                fit_receipt["episode_tail"] = schedule.summarize_consumption(
+                    {0: consumption.epoch_windows[0]}, start_window=start_window
+                )
         if samples:
             (optimizer,) = session.trainer.optimizers
             (scheduler,) = session.trainer.lr_scheduler_configs
@@ -2326,6 +2475,8 @@ def _fit_dataset(
                 ),
                 loss_reduction="batch_mean",
             )
+            if _dataset_continuation and _dataset_continuation.keeps_scheduler:
+                fit_receipt["settings"]["scheduler_epoch"] = scheduler.scheduler.last_epoch
     _validate_update(updated, state, expected)
     if not all(math.isfinite(value) for value in metrics.values()):
         raise ValueError("Local fit produced a nonfinite approved metric")
@@ -2409,19 +2560,14 @@ def _evaluate_dataset(scenario, snapshot, assignment, seed, device, batch_size):
             enable_progress_bar=False,
         )
         if sample:
-            _bind_sample_runtime(session, view, assignment.scope)
-            expected = _model_manifest(
-                session.pipeline, snapshot.tensors, snapshot.trainable_names, sample_view=True
-            )
-            session.pipeline.load_state_dict(
-                _approved_base(snapshot.manifest, expected, snapshot.tensors), strict=True
-            )
+            _, state = _bind_sample_runtime(session, view, assignment.scope, snapshot)
+            session.pipeline.load_state_dict(state, strict=True)
             provenance["view_sha256"] = view.sha256
         else:
             model = _restore_snapshot(scenario, snapshot)
             pipeline = model.pipeline if isinstance(model, CompiledPolicy) else model
-            session._runtime = create_runtime_artifacts(
-                scenario, data_module=create_data_module_from_spec(scenario), pipeline=pipeline
+            session.build_runtime(
+                data_module=create_data_module_from_spec(scenario), pipeline=pipeline
             )
             provenance["episodes"] = len(view.episodes)
         before = _state_hash(session.pipeline.state_dict())

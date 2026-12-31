@@ -24,6 +24,8 @@ from nexuml.core.policy import CompiledPolicy
 from nexuml.core.serialization import lower_model, restore_model_data
 from nexuml.core.types import (
     AutoBatchSizeSpec,
+    EpisodeSamplingSpec,
+    EpisodeView,
     EvalAlgorithmSpec,
     PolicyEvaluationSpec,
     ReinforcementLearningSpec,
@@ -41,6 +43,7 @@ from nexuml.evaluation.registry import create_algorithm
 from nexuml.training.reinforcement import NexuRLLightningModule
 
 if TYPE_CHECKING:
+    from nexuml.interaction.task_sampling import EnvironmentSamplingSpec
     from nexuml.training.local_fit import (
         EpisodeAssignment,
         FitBudget,
@@ -90,6 +93,7 @@ class NexuLightningModule(L.LightningModule):
         self.scenario = scenario
         self.fit_device: str | None = None
         self.additional_objective: AdditionalObjective | None = None
+        self.optimizer_history = None
         self.capture_batch_losses = False
         self.sample_batch_losses = {}
         self._eval_results: dict[str, float] = {}
@@ -258,10 +262,18 @@ class NexuLightningModule(L.LightningModule):
 
     def configure_optimizers(self):
         optimizer = self.pipeline.create_optimizer()
+        history = self.optimizer_history
+        state = history.optimizer_state(self.pipeline, optimizer) if history is not None else None
         scheduler = self.pipeline.create_scheduler(optimizer)
+        if history is not None:
+            history.restore_scheduler(scheduler, state)
         training = self.scenario.training if self.scenario is not None else None
         interval = training.scheduler.interval if isinstance(training, TrainingSpec) else "epoch"
         return [optimizer], [{"scheduler": scheduler, "interval": interval}]
+
+    def lr_scheduler_step(self, scheduler, metric):
+        if self.optimizer_history is None or self.global_step != self.trainer.max_steps:
+            super().lr_scheduler_step(scheduler, metric)
 
     def on_fit_start(self):
         if self.scenario is not None:
@@ -909,6 +921,7 @@ class NexuSession:
         project_root: str | Path | None = None,
         parameters: Mapping[str, Any] | Sequence[str] | None = None,
         fetch_missing: bool = False,
+        validate=None,
         **session_options,
     ) -> "NexuSession":
         """Load an already trusted Python scenario file into an ordinary session.
@@ -923,6 +936,7 @@ class NexuSession:
             project_root=project_root,
             parameters=parameters or (),
             fetch_missing=fetch_missing,
+            validate=validate,
         )
         session = cls(loaded.scenario, **session_options)
         session._source_sha256 = loaded.implementation_sha256
@@ -936,6 +950,7 @@ class NexuSession:
         parameters: Mapping[str, Any] | Sequence[str] | None = None,
         fetch_missing: bool = False,
         input_root: str | Path | None = None,
+        validate=None,
         **session_options,
     ) -> "NexuSession":
         """Bind an installed scenario using the same parameters as trusted files.
@@ -951,11 +966,30 @@ class NexuSession:
 
         factory = get_scenario_registry().get(name)
         scenario = bind_scenario(
-            factory, parameters=parameters or (), fetch_missing=fetch_missing, input_root=input_root
+            factory,
+            parameters=parameters or (),
+            fetch_missing=fetch_missing,
+            input_root=input_root,
+            validate=validate,
         )
         session = cls(scenario, **session_options)
         session._source_sha256 = scenario_factory_identity(factory)
         return session
+
+    @staticmethod
+    def fit_contract(scenario: ScenarioSpec):
+        """Describe the work kind and budget units without opening sources or constructing models."""
+        from nexuml.training.local_fit import _assignment_kind
+
+        kind = _assignment_kind(scenario)
+        units = ("transitions",) if kind == "environment" else ("steps", "epochs")
+        return kind, units
+
+    def scenario_identity(self, *, project_root: Path | None = None) -> str:
+        """Bind the effective scenario and content independently of an approved mount path."""
+        from nexuml.training.local_fit import _scenario_identity
+
+        return _scenario_identity(self.scenario, self._source_sha256, project_root)
 
     def describe(
         self,
@@ -964,6 +998,7 @@ class NexuSession:
         trainable_names: tuple[str, ...] | None = None,
         state_scope: str | None = None,
         include_source: bool = True,
+        fallback_seed: int = 0,
     ) -> ScenarioDescription:
         """Describe numerical capabilities and choose or validate a complete numerical start.
 
@@ -979,6 +1014,7 @@ class NexuSession:
             trainable_names,
             state_scope,
             include_source,
+            fallback_seed,
         )
 
     def sample_metadata(
@@ -1019,6 +1055,42 @@ class NexuSession:
         if episodes is None or split not in ("train", "val", "test"):
             raise ValueError("The scenario does not expose a compatible episode split")
         return episodes(split)
+
+    def episode_assignment(
+        self, view: EpisodeView, sampling: EpisodeSamplingSpec | None = None
+    ) -> EpisodeAssignment:
+        """Bind a selected episode view without opening its windows."""
+        from nexuml.training.local_fit import EpisodeAssignment
+
+        inventory = self.episode_tasks(view.split)
+        if not set(view.episodes) <= inventory.keys():
+            raise ValueError("Episode assignment exceeds the installed source split")
+        if sampling is not None and not sampling.weights.keys() <= {
+            inventory[episode] for episode in view.episodes
+        }:
+            raise ValueError("Episode sampling requests tasks outside the selected episodes")
+        return EpisodeAssignment(view=view, sampling=sampling)
+
+    def environment_work_counts(
+        self, transitions: int, sampling: EnvironmentSamplingSpec | None
+    ) -> dict[str, int]:
+        """Describe public work for one installed environment without planning a FIT."""
+        from nexuml.interaction.task_sampling import scene_lane_quotas
+        from nexuml.training.local_fit import _environment_work_counts
+
+        training = self.scenario.training
+        if not isinstance(training, ReinforcementLearningSpec):
+            raise ValueError("The scenario does not expose an environment FIT")
+        tasks = None
+        if sampling is not None and sampling.unit == "transition":
+            width = training.collector.num_envs_per_collector
+            quotas = scene_lane_quotas(sampling, width)
+            tasks = {
+                task: quotas.get(task, 0) * (transitions // width)
+                for task, weight in sampling.weights.items()
+                if weight > 0
+            }
+        return _environment_work_counts(training, transitions, tasks)
 
     def plan_fit(
         self,
@@ -1215,7 +1287,7 @@ class NexuSession:
         self.build_trainer()
         return self
 
-    def build_runtime(self) -> RuntimeArtifacts:
+    def build_runtime(self, *, data_module=None, pipeline=None, policy=None) -> RuntimeArtifacts:
         """Create runtime artifacts lazily.
 
         Returns:
@@ -1228,7 +1300,9 @@ class NexuSession:
                     scenario=self.scenario,
                 )
             else:
-                self._runtime = create_runtime_artifacts(self.scenario)
+                self._runtime = create_runtime_artifacts(
+                    self.scenario, data_module=data_module, pipeline=pipeline, policy=policy
+                )
             if self.spectator_port is not None:
                 module = self._runtime.lightning_module
                 if isinstance(module, NexuRLLightningModule):

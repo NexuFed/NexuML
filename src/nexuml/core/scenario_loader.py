@@ -401,6 +401,7 @@ def bind_scenario(
     parameters: Mapping[str, Any] | Sequence[str] = (),
     fetch_missing: bool = False,
     input_root: str | Path | None = None,
+    validate=None,
 ) -> ScenarioSpec:
     """Build a trusted scenario with typed parameters or existing CLI arguments.
 
@@ -418,7 +419,8 @@ def bind_scenario(
     """
     arguments, recorded = _bind_parameters(factory, parameters) if parameters else ({}, {})
     signature = inspect.signature(factory)
-    if fetch_missing and "fetch_missing" in signature.parameters:
+    legacy_acquisition = fetch_missing and "fetch_missing" in signature.parameters
+    if validate is None and legacy_acquisition:
         arguments["fetch_missing"] = True
     signature.bind(**arguments)
     if input_root is not None:
@@ -445,11 +447,22 @@ def bind_scenario(
                     "within its root"
                 ) from None
             arguments[name] = path
-    scenario = factory(**arguments)
-    if not isinstance(scenario, ScenarioSpec):
-        raise TypeError(f"scenario() must return ScenarioSpec, got {type(scenario).__name__}")
-    if recorded:
-        scenario.scenario_parameters = recorded
+
+    def declare():
+        scenario = factory(**arguments)
+        if not isinstance(scenario, ScenarioSpec):
+            raise TypeError(f"scenario() must return ScenarioSpec, got {type(scenario).__name__}")
+        if recorded:
+            scenario.scenario_parameters = recorded
+        if validate is not None:
+            validate(scenario)
+        return scenario
+
+    scenario = declare()
+    if validate is not None and legacy_acquisition and scenario._input_preparation is None:
+        arguments["fetch_missing"] = True
+        scenario = declare()
+    scenario.prepare_inputs(fetch_missing=fetch_missing)
     return scenario
 
 
@@ -459,6 +472,7 @@ def load_scenario_file(
     parameters: Mapping[str, Any] | Sequence[str] = (),
     fetch_missing: bool = False,
     project_root: str | Path | None = None,
+    validate=None,
 ) -> LoadedScenarioFile:
     """Load a trusted Python file exposing ``scenario() -> ScenarioSpec``.
 
@@ -492,7 +506,9 @@ def load_scenario_file(
         if not callable(scenario_fn):
             raise ValueError(f"Scenario file must define callable scenario(): {module_path}")
 
-        scenario = bind_scenario(scenario_fn, parameters=parameters, fetch_missing=fetch_missing)
+        scenario = bind_scenario(
+            scenario_fn, parameters=parameters, fetch_missing=fetch_missing, validate=validate
+        )
         if scenario.policy_handoff is not None:
             handoff = scenario.policy_handoff
             handoff.evaluation_file = str((module_path.parent / handoff.evaluation_file).resolve())

@@ -367,6 +367,53 @@ def test_epoch_and_step_cap_account_each_consumed_draw(tmp_path):
     assert task["completed_draws"] == task["consumed_windows"] == 24
 
 
+@pytest.mark.parametrize("resume", (False, True))
+def test_episode_epoch_must_finish_after_optional_restored_tail(tmp_path, monkeypatch, resume):
+    from nexuml.training import FitHistory
+    from nexuml.training.local_fit import _Consumption
+
+    args = _request(tmp_path, unit="episode", draws=2)
+    session = NexuSession(args["trusted_recipe"])
+    start = session.describe(tensors=args["initial_tensors"], include_source=False).start
+    assignment = EpisodeAssignment()
+    history = None
+    if resume:
+        partial = session.fit_once(
+            assignment,
+            start=start,
+            budget=FitBudget(steps=1),
+            seed=7,
+            history=FitHistory(),
+        )
+        start = start.with_tensors(partial.tensors)
+        history = FitHistory(previous=partial.history)
+
+    settings = dict(start=start, budget=FitBudget(epochs=2), seed=7, history=history)
+    fit = session.fit_once(assignment, **settings)
+    draw = fit.provenance["episode_sampling"]["tasks"]["push"]
+    assert (draw["completed_draws"], draw["partial_draws"], draw["consumed_windows"]) == (
+        (3, 1, 13) if resume else (4, 0, 16)
+    )
+    if resume:
+        tail = fit.provenance["episode_tail"]["push"]
+        assert (tail["completed_draws"], tail["partial_draws"], tail["consumed_windows"]) == (
+            1,
+            1,
+            5,
+        )
+
+    original = _Consumption.on_train_batch_end
+
+    def short_receipt(self, trainer, module, outputs, batch, batch_idx):
+        original(self, trainer, module, outputs, batch, batch_idx)
+        if trainer.current_epoch == 1 and batch_idx == 0:
+            self.epoch_windows[1] -= 1
+
+    monkeypatch.setattr(_Consumption, "on_train_batch_end", short_receipt)
+    with pytest.raises(ValueError, match="required epoch in full"):
+        session.fit_once(assignment, **settings)
+
+
 def test_schedule_rejects_split_task_and_shortfall():
     meta = Episodes(root=".").build().meta
     spec = EpisodeSamplingSpec(

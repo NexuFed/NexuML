@@ -215,6 +215,35 @@ def test_scenario_parameters_bind_before_construction(tmp_path):
     assert restored.scenario_parameters == {"algorithm": "sac", "data": str(data), "enabled": True}
 
 
+def test_legacy_fetch_missing_is_forwarded_after_declaration_validation():
+    calls = []
+
+    def factory(*, fetch_missing=False):
+        calls.append(("factory", fetch_missing))
+        return ScenarioSpec(name="ready" if fetch_missing else "declared")
+
+    def validate(scenario):
+        calls.append(("validate", scenario.name))
+
+    assert bind_scenario(factory, fetch_missing=True, validate=validate).name == "ready"
+    assert calls == [
+        ("factory", False),
+        ("validate", "declared"),
+        ("factory", True),
+        ("validate", "ready"),
+    ]
+
+    calls.clear()
+
+    def deny(scenario):
+        assert scenario.name == "declared"
+        raise ValueError("unapproved scenario")
+
+    with pytest.raises(ValueError, match="unapproved scenario"):
+        bind_scenario(factory, fetch_missing=True, validate=deny)
+    assert calls == [("factory", False)]
+
+
 def test_input_root_binds_only_supplied_top_level_paths(tmp_path, monkeypatch):
     root = tmp_path / "owner"
     roles = root / "roles"
