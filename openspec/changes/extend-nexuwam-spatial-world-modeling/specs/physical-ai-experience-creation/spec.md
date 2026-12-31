@@ -1,0 +1,12 @@
+## ADDED Requirements
+
+### Requirement: Failure-aware world supervision
+Aligned windows SHALL keep imitation eligibility distinct from executed dynamics.
+
+#### Scenario: A failed rollout is added
+- **WHEN** a dynamics-only supplement is used
+- **THEN** the executed transitions SHALL supervise valid futures and supply zero imitation targets.
+
+#### Scenario: Physical telemetry is incomplete
+- **WHEN** a selected target lacks aligned finite labels
+- **THEN** the loader SHALL reject the affected source before training without fabricating labels.
