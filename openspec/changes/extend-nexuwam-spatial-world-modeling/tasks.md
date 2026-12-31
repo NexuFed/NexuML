@@ -1,8 +1,10 @@
 ## 1. Components
 
-- [ ] 1.1 Expose backbone, expert, world targets, offsets, weight and LoRA parameters in the paired recipe.
-- [ ] 1.2 Implement pooled and spatial targets, low-resolution RGB and aligned physical supervision with dynamics-only masking.
-- [ ] 1.3 Add tests and workstation commands. Record the exact library commit.
+- [x] 1.1 Expose backbone, expert, world targets, offsets, weight and LoRA parameters in the paired recipe.
+- [x] 1.2 Implement pooled and spatial targets, low-resolution RGB and aligned physical supervision with dynamics-only masking.
+- [x] 1.3 Add tests and workstation commands. Record the exact library commit.
+
+Implemented in [NexuLibrary 670166a8](https://github.com/NexuFed/NexuLibrary/commit/670166a8c650577995afa190362a8e1f3a4af2cb). All twelve changed Python sources compiled. A pre-construction check exercised scenario forwarding for three backbones × four experts × six individual targets and rejected six invalid parameter sets. These checks do not execute PyTorch, load weights or demonstrate Isaac behavior. The [recipe guide](https://github.com/NexuFed/NexuLibrary/blob/670166a8c650577995afa190362a8e1f3a4af2cb/configs/robotics/README.md#choose-a-nexuwam-backbone-expert-and-training-signals) includes the data requirements and proposed smoke commands.
 
 ## 2. Verify after the VLA experiments
 
