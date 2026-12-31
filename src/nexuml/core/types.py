@@ -612,6 +612,10 @@ class SchedulerSpec(FactorySpec):
         return max(1, int(w))
 
 
+# Torch packages load this module outside Python's ordinary module namespace.
+SchedulerSpec.model_rebuild(_types_namespace=globals())
+
+
 class StrategySpec(FactorySpec):
     """Specification for an importable Lightning strategy."""
 

@@ -79,6 +79,9 @@ def test_export_package_and_reload(compiled_pipeline, tmp_path):
     loaded, config, metadata = load_package(export_dir)
     assert loaded is not None
     assert metadata.get("schema_version") == 2
+    optimizer = loaded.create_optimizer()
+    scheduler = loaded.create_scheduler(optimizer)
+    assert scheduler.optimizer is optimizer
 
 
 def test_load_package_remaps_unavailable_cuda_storage(compiled_pipeline, tmp_path, monkeypatch):
