@@ -10,3 +10,7 @@ Aligned windows SHALL keep imitation eligibility distinct from executed dynamics
 #### Scenario: Physical telemetry is incomplete
 - **WHEN** a selected target lacks aligned finite labels
 - **THEN** the loader SHALL reject the affected source before training without fabricating labels.
+
+#### Scenario: Relative geometry supervises a future
+- **WHEN** a gripper-relative objective is selected
+- **THEN** the destination and measured pad midpoint SHALL share the same future frame, robot-base coordinates and metre units. The label SHALL be destination minus midpoint. Missing coordinates SHALL fail validation.

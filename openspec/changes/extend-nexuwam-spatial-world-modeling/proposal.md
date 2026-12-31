@@ -6,7 +6,8 @@ SO-101 sometimes completes the transport motion after missing the cube. Test whe
 
 - Expose pretrained backbone, optional low-rank adaptation, expert, future offsets and world targets independently in the existing paired NexuWAM scenario.
 - Learn from executed interactions including misses without imitating failed commands. Retain the action-only deployment path.
-- Compare W0–W7 on ika-cluster after the visual-grounding campaign finishes.
+- Verify immediately alongside the visual-grounding study in its existing worktrees. Run W0–W8 on ika-cluster in stages as storage and evidence permit.
+- Isolate camera contributions, spatial resolution, relative grasp geometry and adapter training with matched controls.
 
 ## Capabilities
 

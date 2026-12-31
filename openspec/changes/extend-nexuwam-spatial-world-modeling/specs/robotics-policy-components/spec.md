@@ -14,3 +14,11 @@ A scenario SHALL select pretrained features, a robot action expert and independe
 #### Scenario: An objective is selected
 - **WHEN** future targets span multiple offsets
 - **THEN** each forecast SHALL use only the executed action prefix and valid future labels for that offset.
+
+#### Scenario: A camera is ablated
+- **WHEN** front-only or wrist-only context is selected
+- **THEN** the excluded history SHALL have no influence on actor features and both future camera targets SHALL remain available for training.
+
+#### Scenario: Spatial resolution is unsupported
+- **WHEN** the requested spatial grid exceeds the available square patch grid
+- **THEN** the encoder SHALL reject the run without inventing spatial detail.
