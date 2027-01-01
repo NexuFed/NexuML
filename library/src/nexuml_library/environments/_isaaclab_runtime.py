@@ -91,7 +91,11 @@ def _runtime_viser(viewer, context):
 def _close_kit(launcher, *, returning_close, error=None):
     if returning_close:
         manager = getattr(sys.modules.get(_PHYSX_MANAGER_MODULE), "PhysxManager", None)
-        if getattr(manager, "_timeline", None) is not None and not manager._subscriptions:
+        if (
+            manager is not None
+            and getattr(manager, "_timeline", None) is not None
+            and not manager._subscriptions
+        ):
             # PhysX close drops subscriptions but leaves this handle alive past Kit unload.
             manager._timeline = None
     elif error is not None:

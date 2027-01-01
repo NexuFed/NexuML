@@ -388,8 +388,9 @@ def test_episode_epoch_must_finish_after_optional_restored_tail(tmp_path, monkey
         start = start.with_tensors(partial.tensors)
         history = FitHistory(previous=partial.history)
 
-    settings = dict(start=start, budget=FitBudget(epochs=2), seed=7, history=history)
-    fit = session.fit_once(assignment, **settings)
+    fit = session.fit_once(
+        assignment, start=start, budget=FitBudget(epochs=2), seed=7, history=history
+    )
     draw = fit.provenance["episode_sampling"]["tasks"]["push"]
     assert (draw["completed_draws"], draw["partial_draws"], draw["consumed_windows"]) == (
         (3, 1, 13) if resume else (4, 0, 16)
@@ -411,7 +412,9 @@ def test_episode_epoch_must_finish_after_optional_restored_tail(tmp_path, monkey
 
     monkeypatch.setattr(_Consumption, "on_train_batch_end", short_receipt)
     with pytest.raises(ValueError, match="required epoch in full"):
-        session.fit_once(assignment, **settings)
+        session.fit_once(
+            assignment, start=start, budget=FitBudget(epochs=2), seed=7, history=history
+        )
 
 
 def test_schedule_rejects_split_task_and_shortfall():

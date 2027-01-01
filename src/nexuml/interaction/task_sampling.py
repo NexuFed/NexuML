@@ -90,6 +90,14 @@ class SceneTaskPlan:
 
 
 def scene_lane_quotas(spec: EnvironmentSamplingSpec, width: int) -> dict[str, int]:
+    """Allocate or validate the scene's per-task lane counts.
+
+    Returns:
+        The lane count for each task.
+
+    Raises:
+        ValueError: If planned lanes do not match the scene width.
+    """
     if spec.planned_lanes is None:
         return allocate_task_quotas(spec.weights, width, exact=spec.rounding == "exact")
     if sum(spec.planned_lanes.values()) != width:

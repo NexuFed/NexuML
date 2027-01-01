@@ -25,6 +25,7 @@ from nexuml.core.export import (
     load_package,
     load_weights,
 )
+from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.types import (
     CheckpointLoadSpec,
     LayerSpec,
@@ -77,7 +78,7 @@ def test_export_package_and_reload(compiled_pipeline, tmp_path):
     assert (export_dir / "pipeline.package").exists()
 
     loaded, config, metadata = load_package(export_dir)
-    assert loaded is not None
+    assert isinstance(loaded, CompiledPipeline)
     assert metadata.get("schema_version") == 2
     optimizer = loaded.create_optimizer()
     scheduler = loaded.create_scheduler(optimizer)

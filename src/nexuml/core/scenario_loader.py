@@ -409,12 +409,12 @@ def bind_scenario(
     select existing inputs under that root, without a working-directory fallback.
     Their recorded values remain relative. Omitted arguments use the provider's
     defaults unchanged, and the root does not restrict I/O inside the factory.
+    A factory returning anything other than a scenario raises TypeError.
 
     Returns:
         The scenario with effective supplied parameters recorded.
 
     Raises:
-        TypeError: If the factory does not return a scenario.
         ValueError: If a supplied Path parameter is outside its input root or does not exist.
     """
     arguments, recorded = _bind_parameters(factory, parameters) if parameters else ({}, {})

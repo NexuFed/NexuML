@@ -21,7 +21,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import RLock, current_thread, main_thread
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import lightning as L
 import numpy as np
@@ -1864,8 +1864,9 @@ def _plan_fit(
             counts, identity, _fit_plan_bounds(identity, counts, bounds), bounds
         ), scenario
     scenario = _bind_dataset_fit(scenario, assignment)
+    training = cast(TrainingSpec, scenario.training)
     batch_size = (overrides.batch_size if overrides is not None else None) or (
-        scenario.data.loader.batch_size or scenario.training.batch_size
+        scenario.data.loader.batch_size or cast(int, training.batch_size)
     )
     counts = {f"{unit.removesuffix('s')}_limit": value for unit, value in budget.limits().items()}
     if isinstance(assignment, SampleAssignment):
