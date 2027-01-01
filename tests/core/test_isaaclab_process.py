@@ -77,6 +77,42 @@ def test_rollout_scope_closes_native_app_and_returns_failure_to_worker(monkeypat
     assert not runtime._process_active and not runtime._process_returning_close
 
 
+def test_returning_scope_releases_physx_timeline_before_kit_close_and_reacquires(
+    monkeypatch,
+):
+    events = []
+    initial = object()
+    replacement = object()
+    manager = SimpleNamespace(_timeline=initial, _subscriptions={})
+    monkeypatch.setitem(
+        sys.modules, runtime._PHYSX_MANAGER_MODULE, SimpleNamespace(PhysxManager=manager)
+    )
+    timeline = SimpleNamespace(
+        acquire_timeline_interface=lambda: SimpleNamespace(get_timeline=lambda _: replacement)
+    )
+    monkeypatch.setattr(runtime, "import_module", lambda name: {"omni.timeline": timeline}[name])
+    owner = SimpleNamespace(device="cuda:0", _rendering=False)
+
+    def launch(*args):
+        return SimpleNamespace(
+            __enter__=lambda: None,
+            __exit__=lambda *exc: events.append((manager._timeline, exc)),
+        )
+
+    with runtime.isaaclab_process(returning_close=True):
+        runtime._launch_environment(owner, None, launch, lambda: True)
+        assert manager._timeline is initial
+    assert manager._timeline is None
+
+    with pytest.raises(RuntimeError, match="training failed"):
+        with runtime.isaaclab_process(returning_close=True):
+            runtime._launch_environment(owner, None, launch, lambda: True)
+            assert manager._timeline is replacement
+            raise RuntimeError("training failed")
+    assert events == [(None, (None, None, None))] * 2
+    assert manager._timeline is None
+
+
 @pytest.mark.parametrize("primary", [asyncio.CancelledError(), BaseException("cancelled")])
 def test_base_exception_cancellation_gets_nonzero_native_close_status(monkeypatch, primary):
     exits = []

@@ -35,6 +35,7 @@ _process_launcher = None
 _process_returning_close = False
 _active_runtime = None
 
+_PHYSX_MANAGER_MODULE = "isaaclab_physx.physics.physx_manager"
 _KIT_EDITOR_EXTENSIONS = (
     "omni.kit.window.stage",
     "omni.kit.window.property",
@@ -87,6 +88,21 @@ def _runtime_viser(viewer, context):
     )
 
 
+def _close_kit(launcher, *, returning_close, error=None):
+    if returning_close:
+        manager = getattr(sys.modules.get(_PHYSX_MANAGER_MODULE), "PhysxManager", None)
+        if getattr(manager, "_timeline", None) is not None and not manager._subscriptions:
+            # PhysX close drops subscriptions but leaves this handle alive past Kit unload.
+            manager._timeline = None
+    elif error is not None:
+        traceback.print_exception(error)
+        if not isinstance(error, (Exception, SystemExit, KeyboardInterrupt)):
+            error = SystemExit(1)
+        launcher.__exit__(type(error), error, error.__traceback__)
+        return
+    launcher.__exit__(None, None, None)
+
+
 @contextmanager
 def isaaclab_process(definition=None, *, returning_close: bool = False):
     """Close an owned Kit app after the complete job or the worker's rollout lifetime.
@@ -130,22 +146,13 @@ def isaaclab_process(definition=None, *, returning_close: bool = False):
         except BaseException as primary:
             if _process_launcher is not None:
                 try:
-                    if returning_close:
-                        # The worker reports the Python exception, not a native process exit.
-                        _process_launcher.__exit__(None, None, None)
-                    else:
-                        traceback.print_exception(primary)
-                        # Upstream does not map async cancellation to a nonzero status.
-                        shutdown = primary
-                        if not isinstance(primary, (Exception, SystemExit, KeyboardInterrupt)):
-                            shutdown = SystemExit(1)
-                        _process_launcher.__exit__(type(shutdown), shutdown, shutdown.__traceback__)
+                    _close_kit(_process_launcher, returning_close=returning_close, error=primary)
                 except BaseException as error:
                     primary.add_note(f"Isaac process shutdown also failed: {error}")
             raise
         else:
             if _process_launcher is not None:
-                _process_launcher.__exit__(None, None, None)
+                _close_kit(_process_launcher, returning_close=returning_close)
     finally:
         _process_launcher = None
         _process_active = False
@@ -205,6 +212,10 @@ def _launch_environment(
     if has_kit():
         # The owning scope closes Kit after job finalization or the last worker batch.
         _process_launcher, owner._launcher = owner._launcher, None
+        manager = getattr(sys.modules.get(_PHYSX_MANAGER_MODULE), "PhysxManager", None)
+        if hasattr(manager, "_timeline") and manager._timeline is None:
+            timeline = import_module("omni.timeline").acquire_timeline_interface()
+            manager._timeline = timeline.get_timeline("")
     if local or streaming:
         app = import_module("omni.kit.app").get_app()
         if local:
