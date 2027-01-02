@@ -27,7 +27,7 @@ class LeRobotPolicy(LayerDefinition):
         return dataset.source
 
 
-def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options):
+def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options, *, task_token=None):
     """Bind the native policy to its aligned recording and normalization.
 
     Returns:
@@ -41,10 +41,12 @@ def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options):
     from lerobot.utils.feature_utils import dataset_to_policy_features
 
     source = LeRobotPolicy.recording(context)
+    task_key = task_token[0] if task_token is not None else None
+    observation_keys = tuple(key for key in context.keys_in if key != task_key)
     if (
         source.action_key != "action"
         or set(source.delta_timestamps) != {"action"}
-        or tuple(context.keys_in) != source.input_keys
+        or observation_keys != source.input_keys
         or len(context.keys_out) != 2
     ):
         raise ValueError("Expected current observations, an action window, and chunk/loss outputs")
@@ -63,6 +65,17 @@ def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options):
         inputs[key] = PolicyFeature(kind, shape)
     if len(camera_shapes) > 1:
         raise ValueError("Camera views must have matching shapes")
+    if task_token is not None:
+        if (
+            task_key not in context.keys_in
+            or context.input_sizes.get(task_key) != (1,)
+            or task_token[1] < 1
+            or "observation.environment_state" in inputs
+        ):
+            raise ValueError(
+                "Task conditioning requires a scalar ID and no other environment token"
+            )
+        inputs["observation.environment_state"] = PolicyFeature(FeatureType.ENV, (task_token[1],))
 
     restore = context.policy_restore_contract
     if restore is not None:
@@ -81,6 +94,8 @@ def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options):
             {key: dataset.info["features"][key] for key in selected}
         )
         for key, feature in inputs.items():
+            if task_token is not None and key == "observation.environment_state":
+                continue
             if feature.type != recorded[key].type or feature.shape != tuple(recorded[key].shape):
                 raise ValueError(f"Input {key!r} does not match the recorded feature")
         action_shape = tuple(recorded["action"].shape)
@@ -130,6 +145,7 @@ def build_chunk_policy(context, config_cls, policy_cls, runtime_cls, options):
         unnormalizer=UnnormalizerProcessorStep(features=features, norm_map=modes),
         normalization=normalization,
         chunk_shape=(len(offsets), *action_shape),
+        **({"task_token": task_token} if task_token is not None else {}),
         **context.runtime_kwargs(),
     )
 
@@ -160,11 +176,22 @@ class ChunkPolicyRuntime(LeRobotPolicyRuntime):
 
     time_axis = False
 
-    def __init__(self, *, policy, normalizer, unnormalizer, normalization, chunk_shape, **kwargs):
+    def __init__(
+        self,
+        *,
+        policy,
+        normalizer,
+        unnormalizer,
+        normalization,
+        chunk_shape,
+        task_token=None,
+        **kwargs,
+    ):
         super().__init__(policy=policy, **kwargs)
         self.normalizer = normalizer
         self.unnormalizer = unnormalizer
         self.chunk_shape = chunk_shape
+        self.task_token = task_token
         self.stat_buffers: dict[str, str] = {}
         for index, (key, value) in enumerate(normalization.items()):
             buffer_name = f"train_stat_{index}"
@@ -184,12 +211,29 @@ class ChunkPolicyRuntime(LeRobotPolicyRuntime):
     def _predict_action_chunk(self, observations):
         from lerobot.processor import TransitionKey
 
+        observations = self._policy_observations(observations)
         processed = self.normalizer({TransitionKey.OBSERVATION: observations})
         chunk = self._sample(processed[TransitionKey.OBSERVATION])
         return self.unnormalizer({TransitionKey.ACTION: chunk})[TransitionKey.ACTION]
 
     def _sample(self, observations):
         return self.policy.predict_action_chunk(observations)
+
+    def _policy_observations(self, observations):
+        task_token = getattr(self, "task_token", None)
+        if task_token is None:
+            return observations
+        key, classes = task_token
+        ids = observations[key]
+        if ids.dtype != torch.long:
+            raise ValueError("Task IDs must be int64")
+        if not torch.compiler.is_compiling() and ((ids < 0) | (ids >= classes)).any():
+            raise ValueError("Task ID is outside the policy catalog")
+        code = (ids == torch.arange(classes, device=ids.device)).float()
+        return {
+            **{name: value for name, value in observations.items() if name != key},
+            "observation.environment_state": code,
+        }
 
     def forward(
         self, x: TensorDict | torch.Tensor, y: TensorDict | None = None
@@ -213,7 +257,10 @@ class ChunkPolicyRuntime(LeRobotPolicyRuntime):
 
         actions, padding = self.action_targets(y, (*x.batch_size, *self.chunk_shape))
         processed = self.normalizer(
-            {TransitionKey.OBSERVATION: observations, TransitionKey.ACTION: actions}
+            {
+                TransitionKey.OBSERVATION: self._policy_observations(observations),
+                TransitionKey.ACTION: actions,
+            }
         )
         loss, _ = self.policy(
             {

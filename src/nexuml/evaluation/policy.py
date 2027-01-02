@@ -186,6 +186,8 @@ def evaluate_policy(
             ).hexdigest()[:16],
         }
     if isinstance(definition, BenchmarkEnvironmentDefinition):
+        if spec.episode_seeds is not None:
+            raise ValueError("Explicit episode seeds require a native evaluation environment")
         if spec.video.enabled:
             raise ValueError("Upstream benchmarks do not support generic replay video")
         options: _BenchmarkOptions = {}
@@ -257,21 +259,28 @@ def _evaluate_episodes(
         try:
             declared = definition.describe()
             _validate_evaluation_contract(policy.contract, declared)
-            runtime = definition.build(
-                EnvironmentBuildContext(
-                    purpose="eval",
-                    seed=seed,
-                    device=str(device),
-                    num_envs=1,
-                    render_mode="rgb_array" if spec.video.enabled else None,
-                    spectator_port=spectator_port,
+
+            def build_runtime(build_seed):
+                return definition.build(
+                    EnvironmentBuildContext(
+                        purpose="eval",
+                        seed=build_seed,
+                        device=str(device),
+                        num_envs=1,
+                        render_mode="rgb_array" if spec.video.enabled else None,
+                        spectator_port=spectator_port,
+                    )
                 )
-            )
-            _validate_evaluation_contract(policy.contract, runtime.contract)
-            if declared.physical != runtime.contract.physical:
-                raise ValueError(
-                    "Evaluation runtime physical provenance differs from its definition"
-                )
+
+            def validate_runtime(active_runtime):
+                _validate_evaluation_contract(policy.contract, active_runtime.contract)
+                if declared.physical != active_runtime.contract.physical:
+                    raise ValueError(
+                        "Evaluation runtime physical provenance differs from its definition"
+                    )
+
+            runtime = build_runtime(seed if spec.episode_seeds is None else spec.episode_seeds[0])
+            validate_runtime(runtime)
             if evaluation_context:
                 policy_physical = lower_model(policy.contract).get("physical")
                 if policy_physical is not None or declared.physical is not None:
@@ -304,7 +313,19 @@ def _evaluate_episodes(
                 and not policy.contract.package_processes_sensors
             )
             for episode in range(spec.episodes):
-                episode_seed = None if seed is None else seed + episode
+                episode_seed = (
+                    spec.episode_seeds[episode]
+                    if spec.episode_seeds is not None
+                    else None
+                    if seed is None
+                    else seed + episode
+                )
+                if episode and spec.episode_seeds is not None:
+                    # Explicit starts can set geometry when building, before reset.
+                    runtime.close()
+                    runtime = None
+                    runtime = build_runtime(episode_seed)
+                    validate_runtime(runtime)
                 observation = runtime.reset(seed=episode_seed)
                 expected_batch = (1,) if policy.contract.groups else ()
                 if tuple(observation.batch_size) != expected_batch:
@@ -566,7 +587,9 @@ def _evaluate_episodes(
             "frame_step": frame_step,
             "metrics": metrics,
             "evaluation": spec.model_dump(mode="json"),
-            "seeds": [None if seed is None else seed + i for i in range(spec.episodes)],
+            "seeds": list(spec.episode_seeds)
+            if spec.episode_seeds is not None
+            else [None if seed is None else seed + i for i in range(spec.episodes)],
             "fps": fps,
             "captured_frames": len(frames),
             "capture_capped": capped,

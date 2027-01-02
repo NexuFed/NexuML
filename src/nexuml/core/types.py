@@ -821,6 +821,9 @@ class PolicyEvaluationSpec(SpecModel):
     episodes: int = Field(default=5, ge=0)
     deterministic: bool = True
     seed: int | None = None
+    episode_seeds: tuple[int, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     max_steps_per_episode: int | None = Field(default=None, gt=0)
     video: PolicyVideoSpec = Field(default_factory=PolicyVideoSpec)
     process: ProcessEvaluationSpec | None = Field(
@@ -830,6 +833,8 @@ class PolicyEvaluationSpec(SpecModel):
 
     @model_validator(mode="after")
     def validate_recording(self) -> Self:
+        if self.episode_seeds is not None and len(self.episode_seeds) != self.episodes:
+            raise ValueError("policy_evaluation.episode_seeds must match episodes")
         if self.video.enabled and self.episodes == 0:
             raise ValueError("policy_evaluation.video requires policy_evaluation.episodes > 0")
         if self.ray is not None:
@@ -976,6 +981,7 @@ class LoaderSpec(SpecModel):
     sample_weight_column: _DataColumn | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    sampling_seed: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     shuffle_train: bool = True
 
     @field_validator("batch_size")

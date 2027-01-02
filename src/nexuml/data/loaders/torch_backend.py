@@ -56,11 +56,11 @@ class _ResumableDataLoader(DataLoader):
     and deterministic dataset transforms driven by Python, NumPy or PyTorch RNGs.
     """
 
-    def __init__(self, *args, epoch, **kwargs):
+    def __init__(self, *args, epoch, sampling_seed=None, **kwargs):
         generator = torch.Generator()
         super().__init__(*args, generator=generator, **kwargs)
         self._epoch_generator = generator
-        self._seed = torch.initial_seed()
+        self._seed = torch.initial_seed() if sampling_seed is None else sampling_seed
         self._epoch = epoch
         self._consumed = 0
         if isinstance(self.sampler, WeightedRandomSampler):
@@ -128,7 +128,16 @@ class TorchLoaderBackend:
             and not isinstance(dataset, IterableDataset)
         )
         loader = _ResumableDataLoader if resumable else DataLoader
-        options = {"epoch": trainer.current_epoch} if resumable else {}
+        sampling_seed = module.loader_spec.sampling_seed if split == "train" else None
+        if resumable:
+            options = {"epoch": trainer.current_epoch, "sampling_seed": sampling_seed}
+        elif sampling_seed is not None:
+            generator = torch.Generator().manual_seed(sampling_seed)
+            if sampler is not None:
+                sampler.generator = generator
+            options = {"generator": generator}
+        else:
+            options = {}
         return loader(
             dataset,
             batch_size=module.loader_spec.batch_size,

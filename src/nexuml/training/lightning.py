@@ -1059,6 +1059,13 @@ class NexuSession:
             cast(Any, tr.strategy.build()) if isinstance(tr.strategy, StrategySpec) else tr.strategy
         )
         resolved_precision = tr.precision if tr.precision != "32-true" else "32-true"
+        plugins = None
+        if not self.scenario.save_model_artifacts:
+            plugins = [_ReadOnlyCheckpointIO()]
+        elif self.scenario.run_dir:
+            from nexuml.training.checkpoint_io import LocalCheckpointIO
+
+            plugins = [LocalCheckpointIO()]
 
         self._trainer = L.Trainer(
             max_epochs=max_epochs,
@@ -1072,7 +1079,7 @@ class NexuSession:
             precision=resolved_precision,  # ty: ignore[invalid-argument-type]
             default_root_dir=str(self.log_dir),
             enable_checkpointing=self.scenario.save_model_artifacts,
-            plugins=None if self.scenario.save_model_artifacts else [_ReadOnlyCheckpointIO()],
+            plugins=plugins,
             enable_progress_bar=self.enable_progress_bar,
             enable_model_summary=False,
             logger=self.trainer_loggers,

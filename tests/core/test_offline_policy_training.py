@@ -237,6 +237,15 @@ def test_training_only_stage_extends_checkpoint_budget_without_a_policy(tmp_path
     assert all(int(state["step"]) == 4 for state in resumed.trainer.optimizers[0].state.values())
 
 
+def test_epoch_limit_stops_named_fit_before_step_limit(tmp_path):
+    scenario = _scenario(steps=101)
+    scenario.run_dir = str(tmp_path)
+    scenario.training.max_epochs = 1
+    result = _session(scenario, tmp_path).fit()
+    assert result.trainer.max_steps == 101
+    assert result.trainer.global_step == 3
+
+
 @pytest.mark.parametrize(("workers", "stop"), [(0, 2), (2, 2), (0, 3)])
 def test_seeded_resume_matches_batches_rng_and_state_across_epoch(
     tmp_path, monkeypatch, workers, stop

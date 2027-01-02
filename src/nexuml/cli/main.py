@@ -749,6 +749,7 @@ def _print_training_receipt(result: Any) -> None:
 def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
     from tempfile import TemporaryDirectory
 
+    from nexuml.cli.run_directory import verify_explicit_checkpoint
     from nexuml.core.export import export_package
     from nexuml.execution.artifacts import export_adapted_policy
     from nexuml.training.lightning import (
@@ -756,6 +757,7 @@ def _checkpoint_policy_package(checkpoint: Path, artifacts: ExitStack) -> Path:
         load_scenario_from_trainer_checkpoint,
     )
 
+    verify_explicit_checkpoint(checkpoint)
     directory = artifacts.enter_context(TemporaryDirectory(prefix="nexuml-policy-"))
     saved = load_scenario_from_trainer_checkpoint(checkpoint)
     if saved.checkpoint_policy is not None:
@@ -1854,14 +1856,25 @@ def export_cmd(
 ):
     """Export a trained pipeline to a portable model package."""
     _configure_runtime_warnings()
+    from nexuml.cli.run_directory import verify_explicit_checkpoint
     from nexuml.execution import run
+    from nexuml.execution.definitions import LocalExecution
+
+    def verify(path):
+        try:
+            verify_explicit_checkpoint(path)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
 
     if checkpoint is not None and not (scenario_name or config_path or scenario_file or param):
         from nexuml.training.lightning import load_scenario_from_trainer_checkpoint
 
+        verify(checkpoint)
         scenario = load_scenario_from_trainer_checkpoint(checkpoint)
     else:
         scenario = _load_scenario(scenario_name, config_path, scenario_file, param)
+        if checkpoint is not None and isinstance(scenario.execution, LocalExecution):
+            verify(checkpoint)
     result = run(scenario, operation="export", checkpoint=checkpoint, output=output)
     if isinstance(result, str):
         _print_job_submission(

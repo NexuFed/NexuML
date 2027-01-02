@@ -40,9 +40,9 @@ def scenario():
 """
 
 
-def _recipe(tmp_path):
+def _recipe(tmp_path, source=RECIPE):
     path = tmp_path / "recipe.py"
-    path.write_text(RECIPE)
+    path.write_text(source)
     return path
 
 
@@ -147,13 +147,13 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
     monkeypatch.setattr(NexuLightningModule, "training_step", interrupt)
     runner = CliRunner()
     root = tmp_path / "run"
-    recipe = _recipe(tmp_path)
-    recipe.write_text(
+    recipe = _recipe(
+        tmp_path,
         RECIPE.replace(
             "second.checkpoint =",
             "second.training.max_epochs = 2\n    second.exports = [ExportSpec()]\n"
             "    second.checkpoint =",
-        )
+        ),
     )
     result = runner.invoke(app, ["train", "--scenario-file", str(recipe), "--run-dir", str(root)])
     assert isinstance(result.exception, RuntimeError), (result.output, result.exception)
@@ -162,11 +162,14 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
     parent = metadata["phases"][0]["output"]
     parent_path = Path(parent["path"])
     original_bytes = parent_path.read_bytes()
-    parent_path.write_bytes(b"replaced")
+    replacement = parent_path.with_suffix(".replacement")
+    replacement.write_bytes(b"replaced")
+    replacement.replace(parent_path)
     result = runner.invoke(app, ["train", "--resume", str(root)])
     assert result.exit_code != 0 and "missing or changed" in result.output
     assert calls == ["first", "second"]
-    parent_path.write_bytes(original_bytes)
+    replacement.write_bytes(original_bytes)
+    replacement.replace(parent_path)
     original_policy = root / "second" / "policy"
     original_policy.mkdir()
     (original_policy / "existing").touch()
@@ -189,8 +192,7 @@ def test_interrupted_child_resumes_and_preserves_parent(tmp_path, monkeypatch):
 
 
 def test_invalid_plan_does_not_create_run(tmp_path):
-    path = _recipe(tmp_path)
-    path.write_text(RECIPE.replace('"second": second', '"../bad": second'))
+    path = _recipe(tmp_path, RECIPE.replace('"second": second', '"../bad": second'))
     root = tmp_path / "run"
     result = CliRunner().invoke(
         app, ["train", "--scenario-file", str(path), "--run-dir", str(root)]

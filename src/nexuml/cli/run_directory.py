@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pickle
+import zipfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,8 +23,8 @@ _RANK_CONFIG = "NEXUML_NAMED_RUN_RANK_CONFIG"
 def resolve_run_checkpoint(root: Path) -> Path:
     """Find the most advanced complete trainer checkpoint in a named run.
 
-    Checkpoints in the run's checkpoint directory are trusted, like an explicit
-    ``--trainer-checkpoint``. Other run artifacts are never deserialized.
+    Checkpoints and immutable step screens inside the run are trusted, like an
+    explicit ``--trainer-checkpoint``. Other artifacts are never deserialized.
 
     Returns:
         The checkpoint to continue.
@@ -33,19 +34,19 @@ def resolve_run_checkpoint(root: Path) -> Path:
     """
     import torch
 
+    from nexuml.training.checkpoint_io import verify_checkpoint_archive
+
     root = root.expanduser()
     directory = root / ".experiments" / "checkpoints"
-    if not directory.is_dir():
-        raise ValueError(
-            f"No trainer checkpoint directory at {directory}. "
-            "Pass a complete checkpoint with --trainer-checkpoint; a policy is not a checkpoint."
-        )
+    screens = directory.with_name("screens")
 
     candidates = []
-    for path in sorted(directory.glob("*.ckpt")):
+    paths = sorted(directory.glob("*.ckpt")) + sorted(screens.glob("step-*.ckpt"))
+    for path in paths:
         if not path.is_file():
             continue
         try:
+            verify_checkpoint_archive(path)
             checkpoint = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
             if not isinstance(checkpoint, dict):
                 continue
@@ -62,6 +63,7 @@ def resolve_run_checkpoint(root: Path) -> Path:
                 or not isinstance(checkpoint.get("loops"), dict)
                 or not isinstance(checkpoint.get("optimizer_states"), list)
                 or "pytorch-lightning_version" not in checkpoint
+                or (path.parent == screens and path.stem != f"step-{step}")
             ):
                 continue
             callbacks = checkpoint.get("callbacks") or {}
@@ -78,7 +80,14 @@ def resolve_run_checkpoint(root: Path) -> Path:
                 else set()
             )
             candidates.append(((step, epoch), path, best_paths))
-        except (EOFError, RuntimeError, pickle.UnpicklingError):
+        except (
+            EOFError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            pickle.UnpicklingError,
+            zipfile.BadZipFile,
+        ):
             # A write interrupted mid-checkpoint must not hide an earlier one.
             continue
 
@@ -89,21 +98,62 @@ def resolve_run_checkpoint(root: Path) -> Path:
         )
     progress = max(candidate[0] for candidate in candidates)
     latest = [candidate for candidate in candidates if candidate[0] == progress]
+    screen = next((candidate for candidate in latest if candidate[1].parent == screens), None)
+    if screen and len(latest) > 1:
+        screen_members = _checkpoint_tensor_members(screen[1])
+        if all(
+            _checkpoint_tensor_members(candidate[1]) == screen_members
+            for candidate in latest
+            if candidate is not screen
+        ):
+            latest.remove(screen)
     if len(latest) == 1:
         return latest[0][1]
 
     last = next((candidate for candidate in latest if candidate[1].name == "last.ckpt"), None)
-    if (
-        last
-        and len(latest) == 2
-        and next(candidate[1].name for candidate in latest if candidate is not last) in last[2]
-    ):
-        return last[1]
+    if last and len(latest) == 2:
+        named = next(candidate[1] for candidate in latest if candidate is not last)
+        if named.name in last[2] and _checkpoint_tensor_members(last[1]) == (
+            _checkpoint_tensor_members(named)
+        ):
+            return last[1]
     raise ValueError(
         f"Ambiguous trainer checkpoints at step {progress[0]}, epoch {progress[1]} in "
         f"{directory}: {', '.join(str(candidate[1]) for candidate in latest)}. "
         "Choose one explicitly with --trainer-checkpoint."
     )
+
+
+def _checkpoint_tensor_members(path: Path) -> dict[str, tuple[int, int]]:
+    # Lightning can write the same update with different callback and progress metadata.
+    with zipfile.ZipFile(path) as archive:
+        return {
+            entry.filename.split("/", 1)[1]: (entry.file_size, entry.CRC)
+            for entry in archive.infolist()
+            if "/data/" in entry.filename
+        }
+
+
+def verify_explicit_checkpoint(path: Path) -> None:
+    """Check a local trainer archive, including current progress for named aliases.
+
+    Raises:
+        ValueError: If the checkpoint is unreadable, stale, incomplete or ambiguous.
+    """
+    from nexuml.training.checkpoint_io import verify_checkpoint_archive
+
+    path = path.expanduser()
+    experiment = path.parent.parent
+    if (
+        path.name != "last.ckpt"
+        or path.parent.name != "checkpoints"
+        or experiment.name != ".experiments"
+    ):
+        verify_checkpoint_archive(path)
+        return
+    latest = resolve_run_checkpoint(experiment.parent)
+    if path != latest:
+        raise ValueError(f"{path} is stale or incomplete; pass the verified checkpoint {latest}")
 
 
 def local_rank_scenario() -> ScenarioSpec | None:

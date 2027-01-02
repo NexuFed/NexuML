@@ -26,6 +26,7 @@ class LeRobotACT(LeRobotPolicy):
     dim_feedforward: int = Field(default=3200, gt=0)
     n_encoder_layers: int = Field(default=4, gt=0)
     n_vae_encoder_layers: int = Field(default=4, gt=0)
+    task_token: tuple[str, int] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def build(self, context: LayerBuildContext) -> PipelineLayer:
         """Return a layer emitting native loss or an action chunk."""
@@ -33,7 +34,12 @@ class LeRobotACT(LeRobotPolicy):
         from lerobot.policies.act.modeling_act import ACTPolicy
 
         return build_chunk_policy(
-            context, ACTConfig, ACTPolicy, _LeRobotACTRuntime, self.model_dump()
+            context,
+            ACTConfig,
+            ACTPolicy,
+            _LeRobotACTRuntime,
+            self.model_dump(exclude={"task_token"}),
+            task_token=self.task_token,
         )
 
 
@@ -47,7 +53,17 @@ class _LeRobotACTRuntime(ChunkPolicyRuntime):
         path = _ACTActionPath(deepcopy(self))
         keys = cast(list[str], self.keys_in)
         batch = torch.export.Dim("envs", min=1)
-        example = {key: torch.zeros(2, *self.input_sizes[key], device="cpu") for key in keys}
+        task_token = getattr(self, "task_token", None)
+        task_key = task_token[0] if task_token is not None else None
+        example = {
+            key: torch.zeros(
+                2,
+                *self.input_sizes[key],
+                device="cpu",
+                dtype=torch.long if key == task_key else torch.float32,
+            )
+            for key in keys
+        }
         with torch.no_grad():
             program = torch.export.export(
                 path, (example,), dynamic_shapes=({key: {0: batch} for key in keys},)
