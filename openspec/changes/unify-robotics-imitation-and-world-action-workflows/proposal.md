@@ -2,7 +2,7 @@
 
 ## Why
 
-An operator should collect SO-101 demonstrations once, choose one training recipe, and use the same commands to resume, export, score and watch the resulting policy. The [workstation guide](https://github.com/NexuFed/NexuLibrary/blob/e5fcf597c7c244207f10dd2156427210693b7044/configs/robotics/SO101.md) already presents that interface. The recipes accept different task catalogs, sampling parameters and budgets. A fixed subset can silently limit the value of a larger collection, and a paired-only handoff cannot play stacking.
+An operator should collect SO-101 demonstrations once, choose one training recipe, and use the same commands to resume, export, score and watch the resulting policy. The [workstation guide](https://github.com/NexuFed/NexuLibrary/blob/093d4bbede81e08a38293f2a465e949c2a4a211c/configs/robotics/SO101.md) already presents that interface. The unified recipes now cover much of that path. The next question is whether a deployed policy improves through interaction beyond what continued imitation achieves. Previous SO-101 trials showed closure without lift, inconclusive recovery, forecasts below persistence and a failed native Flow-SDE ratio check. A successful export alone answers none of these questions.
 
 ## What Changes
 
@@ -12,11 +12,15 @@ An operator should collect SO-101 demonstrations once, choose one training recip
 - Add optional synchronized telemetry and current-state supervision alongside existing future objectives. Measure data throughput and verify unchanged sampling semantics.
 - Exercise the actual SO101.md commands against installed packages. Keep append, Lance conversion and visualization optional.
 
+- Extend the same walkthrough with optional post-training from an immutable parent. Compare RoboEval-inspired advantage-weighted regression (AWR) and Flow-SDE PPO on actual Isaac interactions against supervised controls.
+- Add seeded reactive expert collection, episode-aware TorchRL sampling, version decay, portable reward sources, V and action-chunk Q heads and optional candidate ranking.
+- Test NexuWAM joint optimization of backbone LoRA, temporal context, action expert, world predictor and both critics with independently controlled gradients. Measure what each contributes.
+
 ## Capabilities
 
 ### New Capabilities
 
-None.
+- `robotics-policy-post-training` — reusable interaction, learning, evaluation and restart contracts for compatible actors.
 
 ### Modified Capabilities
 
@@ -27,4 +31,4 @@ None.
 
 ## Impact
 
-One NexuML change coordinates both repositories on `rg/train-composable-nexuwam`. NexuLibrary owns recipes and SO-101 semantics. NexuML retains generic execution and artifact contracts. Preserve legacy calls, dataset readers and exports. No federation, PPO changes, new backbones, official predicate changes or long training campaign in this change.
+One NexuML change coordinates both repositories on `rg/train-composable-nexuwam`. NexuLibrary owns recipes and SO-101 semantics. NexuML retains generic execution and artifact contracts. Preserve legacy calls, dataset readers and exports. Finish the open walkthrough work and run bounded, matched development experiments before [broader Isaac benchmarks](../benchmark-isaac-manipulation-learning/proposal.md), then MuJoCo. Reuse [earlier Flow-SDE work](../improve-so101-grasp-and-recovery/tasks.md) and its evidence. Exclude federation, physical actuation, imagined rollouts, new backbones, automatic inference tuning, changes to official predicates and reserved confirmation runs.
