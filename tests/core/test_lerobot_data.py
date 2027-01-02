@@ -9,6 +9,7 @@ import queue
 import socket
 import subprocess
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, cast
 
@@ -34,6 +35,55 @@ from nexuml.core.types import (
 from nexuml.data.creator import NexuDataCreator
 from nexuml.data.super_dataset import SuperDataset
 from nexuml_library.data.lerobot import LeRobotDataSource
+
+
+@pytest.mark.parametrize(
+    "option",
+    [("--split", "train"), ("--scenario-file", "recipe.py"), ("--preprocess",)],
+)
+def test_native_conversion_rejects_rewrites_before_opening_source(option):
+    from typer.testing import CliRunner
+
+    from nexuml.cli.main import app
+
+    result = CliRunner().invoke(
+        app,
+        ["export-dataset", "--from-lerobot", "unavailable", "--backend", "lerobot_lance", *option],
+    )
+    assert result.exit_code == 1
+    assert "no selection or preprocessing options" in " ".join(result.output.split())
+
+
+def test_conversion_rejects_action_binding_to_same_shaped_field():
+    from nexuml.core.types import TemporalDatasetSpec, TensorFieldContract
+    from nexuml_library.data.lerobot_export import _validate_export_bindings
+
+    field = TensorFieldContract(dtype="float32", shape=(6,))
+    temporal = TemporalDatasetSpec(
+        episode_key="episode",
+        features={"task": "text", "action": field, "processed_action": field},
+    )
+    specs = {
+        "processed_action": {
+            "key": "processed_action",
+            "role": "x",
+            "shape": [6],
+            "dtype": "float32",
+        },
+        "label__action": {"key": "action", "role": "y", "shape": [6], "dtype": "float32"},
+    }
+    config = {
+        "key_specs": specs,
+        "feature_shapes": dict.fromkeys(specs, [6]),
+        "x_keys": ["processed_action"],
+        "y_keys": ["action"],
+        "label_prefix": "label__",
+        "extra": {"stored_keys": list(specs)},
+    }
+    _validate_export_bindings(config, temporal)
+    specs["label__action"]["key"] = "processed_action"
+    with pytest.raises(ValueError, match="tensor binding.*label__action"):
+        _validate_export_bindings(config, temporal)
 
 
 def _source(path, **overrides):
@@ -137,6 +187,7 @@ def _write_dataset(
     auxiliary: bool = False,
     actions: bool = True,
     eligible_frames: tuple[tuple[int, int], ...] | None = None,
+    family_prefix: str = "test-revision",
 ) -> Path:
     dataset_class = pytest.importorskip("lerobot.datasets.lerobot_dataset").LeRobotDataset
     features = {
@@ -180,7 +231,7 @@ def _write_dataset(
                 values = {
                     "observation.state": np.array([episode, frame], dtype=np.float32),
                     "task": f"test-task-{episode}",
-                    "policy_revision": f"test-revision-{episode}",
+                    "policy_revision": f"{family_prefix}-{episode}",
                 }
                 if actions:
                     values["action"] = np.array([episode + 10, frame + 20], dtype=np.float32)
@@ -1135,6 +1186,7 @@ class TestLocalLeRobot:
         from nexuml.data.export import export_data_module
         from nexuml.data.exported import ExportedDataset
 
+        qualify_conversion = backend == "lerobot" and find_spec("lerobot_lancedb") is not None
         key = "observation.images.wrist"
         depth = "observation.depth"
         recorded = _write_dataset(tmp_path / "source", video=True, auxiliary=True)
@@ -1241,6 +1293,81 @@ class TestLocalLeRobot:
                 "test_episodes": 1,
             },
         }
+        if qualify_conversion:
+            from nexuml_library.data.lerobot_export import convert_finalized_lerobot
+
+            converted = tmp_path / "converted"
+            original_convert = __import__("lerobot_lancedb.convert", fromlist=["convert"])
+            with monkeypatch.context() as patch:
+
+                def fail(**_kwargs):
+                    raise RuntimeError("converter failed")
+
+                patch.setattr(original_convert, "convert", fail)
+                with pytest.raises(RuntimeError, match="converter failed"):
+                    convert_finalized_lerobot(output, converted)
+            assert not converted.exists()
+            convert_finalized_lerobot(output, converted)
+            with pytest.raises(ValueError, match="fresh"):
+                convert_finalized_lerobot(output, converted)
+            restored_native = ExportedDataset(output)
+            restored_lance = ExportedDataset(converted)
+            assert restored_native.extra["split_episodes"] == restored_lance.extra["split_episodes"]
+            assert (
+                restored_lance.extra["source_identity"]["content_sha256"]
+                == restored_native.extra["content_sha256"]
+            )
+            pd.testing.assert_frame_equal(
+                pd.read_parquet(output / "metadata.parquet"),
+                pd.read_parquet(converted / "metadata.parquet"),
+            )
+            for index in range(len(restored_native)):
+                for expected, actual in zip(
+                    restored_native[index], restored_lance[index], strict=True
+                ):
+                    assert expected.keys() == actual.keys()
+                    for field in expected.keys():
+                        torch.testing.assert_close(expected[field], actual[field])
+            reopened = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    "from nexuml.data.exported import ExportedDataset; import sys; "
+                    "d=ExportedDataset(sys.argv[1]); d[0]; d[len(d)-1]",
+                    converted.as_posix(),
+                ],
+                env={**os.environ, "HF_HUB_OFFLINE": "1"},
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            assert reopened.returncode == 0, reopened.stderr
+            sidecar = output / "metadata.parquet"
+            original_sidecar = sidecar.read_bytes()
+            sidecar.write_bytes(original_sidecar + b"bad")
+            with pytest.raises(ValueError, match="content_sha256"):
+                convert_finalized_lerobot(output, tmp_path / "altered")
+            sidecar.write_bytes(original_sidecar)
+            from typer.testing import CliRunner
+            from nexuml.cli.main import app
+
+            rejected = CliRunner().invoke(
+                app,
+                [
+                    "export-dataset",
+                    "--from-lerobot",
+                    str(output),
+                    "--backend",
+                    "lerobot_lance",
+                    "--split",
+                    "train",
+                    "--output",
+                    str(tmp_path / "rejected"),
+                ],
+            )
+            assert rejected.exit_code != 0
+            assert not (tmp_path / "rejected").exists()
         metadata = next(output.glob("meta/episodes/*/*.parquet"))
         original = metadata.read_bytes()
         episodes = pd.read_parquet(metadata)
@@ -1289,6 +1416,21 @@ class TestLocalLeRobot:
         version = initialize_collection(output, contract, 3)
         snapshot = resolve_collection(output, version)
         assert snapshot.parts[0].split_episodes == {"train": (0, 1), "val": (2,)}
+        if qualify_conversion:
+            from nexuml_library.data.lerobot_export import convert_finalized_lerobot
+
+            converted_part = convert_finalized_lerobot(output, tmp_path / "converted-first-part")
+            identity = ExportedDataset(converted_part).extra["source_identity"]
+            assert identity["collection_version"] == version
+            assert identity["part_sha256"] == snapshot.parts[0].digest
+            config_file = output / "config.yaml"
+            original_config = config_file.read_bytes()
+            try:
+                config_file.write_bytes(original_config + b"\n# modified after publication\n")
+                with pytest.raises(ValueError, match="integrity"):
+                    convert_finalized_lerobot(output, tmp_path / "damaged-parent", part=".")
+            finally:
+                config_file.write_bytes(original_config)
         native = _source(
             output, input_keys=source.input_keys, split_episodes={"train": (0, 1), "val": (2,)}
         ).build()
@@ -1334,6 +1476,49 @@ class TestLocalLeRobot:
                 torch.testing.assert_close(x[depth], ref_x[depth], atol=0, rtol=0)
                 assert y is not None and ref_y is not None
                 torch.testing.assert_close(y["action"], ref_y["action"])
+
+        if qualify_conversion:
+            from nexuml.data.collection import append_plan, publish_append, writer_guard
+            from nexuml_library.data.lerobot_export import convert_finalized_lerobot
+
+            appended_recording = _write_dataset(
+                tmp_path / "new-source", video=True, auxiliary=True, family_prefix="append-family"
+            )
+            appended_source = source.model_copy(
+                update={"root": str(appended_recording), "split_episodes": {"train": (0,)}}
+            )
+            appended_spec = spec.model_copy(
+                update={
+                    "datasets": [spec.datasets[0].model_copy(update={"source": appended_source})]
+                }
+            )
+            with writer_guard(output):
+                parent, manifest, part = append_plan(output, contract, 1)
+                export_data_module(NexuDataCreator().build(appended_spec), part, backend="lerobot")
+                latest = publish_append(output, parent, manifest, part, 1)
+            current = resolve_collection(output)
+            assert current.version == latest and resolve_collection(output, version) == snapshot
+            with pytest.raises(
+                ValueError, match="Multi-part collection requires --collection-part"
+            ):
+                convert_finalized_lerobot(output, tmp_path / "ambiguous")
+            for selected, selector, index in (
+                (output, ".", 0),
+                (output, part.name, 1),
+                (part, None, 1),
+            ):
+                target = tmp_path / f"converted-{selector or 'direct'}"
+                converted = ExportedDataset(
+                    convert_finalized_lerobot(selected, target, part=selector)
+                )
+                assert converted.extra["source_identity"]["collection_version"] == latest
+                assert (
+                    converted.extra["source_identity"]["part_sha256"] == current.parts[index].digest
+                )
+                pd.testing.assert_frame_equal(
+                    pd.read_parquet(target / "metadata.parquet"),
+                    pd.read_parquet(current.parts[index].root / "metadata.parquet"),
+                )
 
         wrong_rate = temporal.model_copy(update={"rate_hz": 20})
         wrong = spec.model_copy(

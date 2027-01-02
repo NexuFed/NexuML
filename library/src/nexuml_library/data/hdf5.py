@@ -358,27 +358,64 @@ class _HDF5EpisodeDataset(NexuDataset):
         if split_type != "keep":
             raise ValueError("Use split_type='keep' to preserve HDF5 episode splits")
 
-    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
-        assert self.meta is not None
+    def validate_export_source(self) -> None:
         stat = self.path.stat()
         if (stat.st_size, stat.st_mtime_ns) != self.identity:
             raise ValueError("The HDF5 recording changed after its episode index was built")
-        row = self.meta.iloc[index]
+
+    def __getitem__(self, index: int) -> tuple[TensorDict, TensorDict | None]:
+        return self.__getitems__([index])[0]
+
+    def __getitems__(self, indices):
+        assert self.meta is not None
+        if not indices:
+            return []
+        self.validate_export_source()
         episode_key = self.spec.temporal.episode_key
         assert episode_key is not None
         h5 = _h5py()
-        inputs, targets = {}, {}
+        rows = self.meta.iloc[list(indices)]
+        result = []
+        # Bound each physical read even for callers outside the export loader.
+        bytes_per_row = sum(
+            math.prod(field.shape) * np.dtype(field.dtype).itemsize
+            for field in self.spec.temporal.features.values()
+            if isinstance(field, TensorFieldContract)
+        )
+        max_rows = max(1, (16 * 1024 * 1024) // bytes_per_row)
         with h5.File(self.path, "r") as file:
-            episode = _local_link(file, f"{self.spec.episode_group}/{row[episode_key]}", h5)
-            for key, path in self.spec.tensor_paths.items():
-                data = _local_dataset(episode, path, h5)[int(row["frame_index"])]
-                array = np.asarray(data)
-                if not np.isfinite(array).all():
-                    raise ValueError(
-                        f"HDF5 feature {key!r} is nonfinite at frame {row['frame_index']}"
-                    )
-                tensor = torch.from_numpy(array)
-                if key in self.spec.channels_last:
-                    tensor = tensor.movedim(-1, 0).contiguous()
-                (targets if key in self.spec.target_keys else inputs)[key] = tensor
-        return TensorDict(inputs, []), TensorDict(targets, []) if targets else None
+            offset = 0
+            while offset < len(rows):
+                row = rows.iloc[offset]
+                start = int(row["frame_index"])
+                end = offset + 1
+                while end < len(rows) and end - offset < max_rows:
+                    following = rows.iloc[end]
+                    if (
+                        following[episode_key] != row[episode_key]
+                        or int(following["frame_index"]) != start + end - offset
+                    ):
+                        break
+                    end += 1
+                episode = _local_link(file, f"{self.spec.episode_group}/{row[episode_key]}", h5)
+                items = [({}, {}) for _ in range(end - offset)]
+                for key, path in self.spec.tensor_paths.items():
+                    data = _local_dataset(episode, path, h5)[start : start + len(items)]
+                    for position, array in enumerate(data):
+                        array = np.asarray(array)
+                        if not np.isfinite(array).all():
+                            raise ValueError(
+                                f"HDF5 feature {key!r} is nonfinite at frame {start + position}"
+                            )
+                        tensor = torch.from_numpy(array)
+                        if key in self.spec.channels_last:
+                            tensor = tensor.movedim(-1, 0).contiguous()
+                        inputs, targets = items[position]
+                        (targets if key in self.spec.target_keys else inputs)[key] = tensor
+                result.extend(
+                    (TensorDict(inputs, []), TensorDict(targets, []) if targets else None)
+                    for inputs, targets in items
+                )
+                offset = end
+        self.validate_export_source()
+        return result

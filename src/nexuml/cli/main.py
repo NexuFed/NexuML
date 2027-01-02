@@ -1575,7 +1575,9 @@ def collect_cmd(
                 if recordings.exists() or recordings.is_symlink():
                     raise FileExistsError(f"Raw recordings already exist at {recordings}")
                 result = capture(part, offset=manifest["attempts"])
-                version = publish_append(output, parent, manifest, part, episodes)
+                version = publish_append(
+                    output, parent, manifest, part, episodes, contract=contract
+                )
         elif contract is not None:
             with stage_collection(output, contract, episodes) as stage:
                 capture(stage)
@@ -1589,10 +1591,14 @@ def collect_cmd(
         RuntimeError,
         TypeError,
         ImportError,
+        KeyError,
         SyntaxError,
         KeyboardInterrupt,
     ) as error:
-        console.print(f"Collection failed: {str(error) or type(error).__name__}", markup=False)
+        console.print(
+            f"Collection failed; no new dataset finalized: {str(error) or type(error).__name__}",
+            markup=False,
+        )
         if recordings.exists():
             console.print(f"Raw recordings retained: {recordings}", markup=False)
         raise typer.Exit(130 if isinstance(error, KeyboardInterrupt) else 1) from error
@@ -1628,7 +1634,14 @@ def _print_episode_dataset(result: Path) -> None:
 
 @app.command(name="export-dataset", help="Export a dataset view from a scenario or config")
 def export_dataset_cmd(
+    ctx: typer.Context,
     scenario_name: Optional[str] = typer.Argument(None, help="Scenario name"),
+    from_lerobot: Optional[Path] = typer.Option(
+        None, "--from-lerobot", help="Finalized native export"
+    ),
+    collection_part: Optional[str] = typer.Option(
+        None, "--collection-part", help="Collection part directory name or . for the initial part"
+    ),
     config_path: Optional[Path] = typer.Option(None, "--config", "-c", help="Config YAML path"),
     scenario_file: Optional[Path] = typer.Option(
         None, "--scenario-file", help="Trusted scenario() file"
@@ -1685,11 +1698,60 @@ def export_dataset_cmd(
     """Export a dataset view to disk or S3 from a scenario or config.
 
     Raises:
-        typer.Exit: If preprocessing is enabled without --preprocess-until-key.
+        typer.Exit: If options are incompatible or episodic export fails.
+        ImportError: If a generic export backend dependency is missing.
+        KeyError: If a backend or required generic export field is unavailable.
+        OSError: If generic export cannot read or write its files.
+        RuntimeError: If the generic export runtime fails.
+        TypeError: If generic export receives unsupported data.
+        ValueError: If generic export receives invalid data or configuration.
     """
     _configure_runtime_warnings()
     from nexuml.data.export import export_data_module, get_export_backend
 
+    if from_lerobot is not None:
+        incompatible = (
+            "scenario_name",
+            "config_path",
+            "scenario_file",
+            "param",
+            "split",
+            "preprocess",
+            "preprocess_until_key",
+            "x_key",
+            "y_key",
+            "include_labels",
+            "dtype",
+            "samples_per_shard",
+            "s3_endpoint_url",
+            "s3_region",
+            "s3_profile",
+        )
+        if (
+            backend != "lerobot_lance"
+            or output.startswith(("s3://", "http://", "https://"))
+            or any(
+                getattr(ctx.get_parameter_source(key), "name", None) == "COMMANDLINE"
+                for key in incompatible
+            )
+        ):
+            console.print(
+                "Conversion requires a local Lance destination and "
+                "no selection or preprocessing options."
+            )
+            raise typer.Exit(1)
+        try:
+            from nexuml_library.data.lerobot_export import convert_finalized_lerobot
+
+            result = convert_finalized_lerobot(from_lerobot, Path(output), collection_part)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError) as error:
+            console.print(f"Dataset export did not finalize: {error}", markup=False)
+            raise typer.Exit(1) from error
+        _print_episode_dataset(result)
+        return
+    if collection_part is not None:
+        console.print("--collection-part requires --from-lerobot")
+        raise typer.Exit(1)
     scenario = _load_scenario(scenario_name, config_path, scenario_file, parameters=param)
     preprocess_until_key = preprocess_until_key or []
     use_preprocessing = preprocess or bool(preprocess_until_key)
@@ -1710,7 +1772,11 @@ def export_dataset_cmd(
                 f"[red]{backend} export requires raw episodes without preprocessing.[/red]"
             )
             raise typer.Exit(1)
-        data_module = NexuDataCreator().build(scenario.data)
+        try:
+            data_module = NexuDataCreator().build(scenario.data)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+            console.print(f"Dataset export did not finalize: {error}", markup=False)
+            raise typer.Exit(1) from error
     else:
         from nexuml.training.lightning import (
             LightningFeatureExtractor,
@@ -1747,18 +1813,24 @@ def export_dataset_cmd(
             }
         )
 
-    result = export_data_module(
-        data_module,
-        output,
-        backend=backend,
-        splits=split,
-        transform=transform,
-        x_keys=x_key,
-        y_keys=y_key,
-        include_labels=include_labels,
-        dtype=dtype,
-        **backend_kwargs,
-    )
+    try:
+        result = export_data_module(
+            data_module,
+            output,
+            backend=backend,
+            splits=split,
+            transform=transform,
+            x_keys=x_key,
+            y_keys=y_key,
+            include_labels=include_labels,
+            dtype=dtype,
+            **backend_kwargs,
+        )
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError) as error:
+        if not raw_episodes:
+            raise
+        console.print(f"Dataset export did not finalize: {error}", markup=False)
+        raise typer.Exit(1) from error
     if raw_episodes and isinstance(result, Path):
         _print_episode_dataset(result)
     else:

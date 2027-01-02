@@ -37,6 +37,77 @@ _STANDARD_COLUMNS = {
 _KEEP_DATA = object()
 
 
+def ordered_batch(dataset, indices):
+    """Load an ordered batch while preserving aggregate dataset row semantics.
+
+    Returns:
+        Samples in the requested index order.
+    """
+    from nexuml.data.super_dataset import SuperDataset
+
+    if type(dataset) is SuperDataset and dataset.meta is not None:
+        rows = dataset.meta.iloc[list(indices)]
+        result = []
+        offset = 0
+        while offset < len(rows):
+            source = dataset.meta_data_list.get(rows.iloc[offset]["source_dataset"])
+            end = offset + 1
+            while (
+                end < len(rows)
+                and rows.iloc[end]["source_dataset"] == rows.iloc[offset]["source_dataset"]
+            ):
+                end += 1
+            if source is None or source.label_names:
+                result.extend(dataset[index] for index in indices[offset:end])
+            else:
+                source_indices = rows.iloc[offset:end]["source_index"].astype(int).tolist()
+                for index, (x, y) in zip(
+                    indices[offset:end], ordered_batch(source, source_indices)
+                ):
+                    x = x.clone()
+                    x["sample_index"] = torch.tensor(index, dtype=torch.long)
+                    result.append((x, y))
+            offset = end
+        return result
+    method = getattr(dataset, "__getitems__", None)
+    return method(indices) if callable(method) else [dataset[index] for index in indices]
+
+
+def validate_export_sources(dataset, seen=None):
+    """Recheck identities of sources behind dataset and selection views."""
+    seen = set() if seen is None else seen
+    if id(dataset) in seen:
+        return
+    seen.add(id(dataset))
+    validate = getattr(dataset, "validate_export_source", None)
+    if callable(validate):
+        validate()
+    if isinstance(dataset, Subset):
+        validate_export_sources(dataset.dataset, seen)
+    for source in getattr(dataset, "meta_data_list", {}).values():
+        validate_export_sources(source, seen)
+    data = getattr(dataset, "data", None)
+    if isinstance(data, (NexuDataset, Subset)):
+        validate_export_sources(data, seen)
+
+
+class OrderedBatchView(torch.utils.data.Dataset):
+    """Forward individual access and enable ordered batched access for export."""
+
+    def __init__(self, dataset):
+        self.dataset = dataset
+        self.worker_start_method = getattr(dataset, "worker_start_method", None)
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, index):
+        return self.dataset[index]
+
+    def __getitems__(self, indices):
+        return ordered_batch(self.dataset, indices)
+
+
 class NexuDataset(torch.utils.data.Dataset):
     """Base dataset returning ``(x, y)`` TensorDict pairs.
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import shutil
+import tempfile
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -308,6 +311,241 @@ class LeRobotLanceBackend(LeRobotBackend):
             raise ImportError("LeRobot Lance export requires nexuml-library[robot-data]") from exc
         converter.convert(root=self.root, out_dir=self.output_root)
         return metadata
+
+
+def _validate_export_bindings(config, temporal: TemporalDatasetSpec) -> None:
+    """Reject remapped or incomplete NexuML tensor bindings on a native export.
+
+    Raises:
+        ValueError: If stored keys disagree with their declared roles or tensor fields.
+    """
+    prefix = config["label_prefix"]
+    inputs, targets = config["x_keys"], config["y_keys"]
+    if (
+        not isinstance(prefix, str)
+        or not prefix
+        or any(not isinstance(key, str) or not key for key in (*inputs, *targets))
+        or len(set((*inputs, *targets))) != len(inputs) + len(targets)
+        or any(key.startswith(prefix) for key in inputs)
+    ):
+        raise ValueError("Invalid NexuML export keys")
+    bindings = {key: (key, "x") for key in inputs} | {
+        f"{prefix}{key}": (key, "y") for key in targets
+    }
+    specs = config["key_specs"]
+    shapes = config["feature_shapes"]
+    fields = {
+        key for key, field in temporal.features.items() if isinstance(field, TensorFieldContract)
+    }
+    if (
+        set(specs) != bindings.keys()
+        or set(shapes) != bindings.keys()
+        or set(config["extra"]["stored_keys"]) != bindings.keys()
+        or set((*inputs, *targets)) != fields
+    ):
+        raise ValueError("Incomplete NexuML export tensor bindings")
+    for stored, (key, role) in bindings.items():
+        field = temporal.features[key]
+        assert isinstance(field, TensorFieldContract)
+        spec = specs[stored]
+        if (
+            spec["key"] != key
+            or spec["role"] != role
+            or spec["dtype"] != field.dtype
+            or spec["shape"] != list(field.shape)
+            or shapes[stored] != spec["shape"]
+        ):
+            raise ValueError(
+                f"NexuML export tensor binding differs from the declared field: {stored}"
+            )
+
+
+def convert_finalized_lerobot(source: Path, destination: Path, part: str | None = None) -> Path:
+    """Verify and convert one finalized local native export without encoding video.
+
+    Returns:
+        The independently reopened Lance dataset path.
+
+    Raises:
+        ValueError: If the source, collection selection, or destination is invalid.
+    """
+    import yaml
+
+    from nexuml.data.collection import (
+        _digest,
+        _manifest,
+        _open_file,
+        _part,
+        _part_paths,
+        _rename_noreplace,
+        _verify_split_membership,
+        resolve_collection,
+    )
+    from nexuml.data.export.runner import _dataset_digest
+
+    source = source.expanduser()
+    destination = destination.expanduser()
+    if source.is_symlink() or destination.exists() or destination.is_symlink():
+        raise ValueError("Source must not be a symlink and destination must be fresh")
+    source = source.resolve(strict=True)
+    destination = destination.resolve()
+    if destination.is_relative_to(source):
+        raise ValueError("Destination must be outside the source")
+    root = source
+    collection = None
+    if (source / ".collection").is_dir():
+        collection = source
+    else:
+        for parent in source.parents:
+            if source.parent == parent / ".collection" / "parts":
+                collection = parent
+                break
+    identity = {}
+    if collection is not None:
+        if destination.is_relative_to(collection):
+            raise ValueError("Destination must be outside the source collection")
+        snapshot = resolve_collection(collection)
+        if source == collection:
+            if part is None and len(snapshot.parts) != 1:
+                raise ValueError("Multi-part collection requires --collection-part")
+            if part is None or part == ".":
+                root = snapshot.parts[0].root
+            else:
+                root = collection / ".collection" / "parts" / part
+        elif part is not None:
+            raise ValueError("--collection-part requires a collection root")
+        matches = [item for item in snapshot.parts if item.root == root]
+        if len(matches) != 1:
+            raise ValueError("Selected path is not a member of the verified collection")
+        _, manifest = _manifest(collection, snapshot.version)
+        _part(root, manifest["contract"])
+        identity = {"collection_version": snapshot.version, "part_sha256": matches[0].digest}
+    elif part is not None:
+        raise ValueError("--collection-part requires a collection root")
+
+    before = _digest(root, initial=root == collection)
+    config = yaml.safe_load((root / "config.yaml").read_text())
+    if not isinstance(config, dict) or config.get("backend") != "lerobot":
+        raise ValueError("Source must be a finalized native NexuML LeRobot export")
+    extra = config["extra"]
+    stored_hash = extra["content_sha256"]
+    digest = hashlib.sha256()
+    paths = (path for path, is_dir in _part_paths(root, initial=root == collection) if not is_dir)
+    for path in sorted(paths):
+        if path != root / "config.yaml":
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+            with _open_file(path) as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    if digest.hexdigest() != stored_hash:
+        raise ValueError("Source content_sha256 mismatch")
+    temporal = extra["temporal"]
+    _validate_export_bindings(config, TemporalDatasetSpec.model_validate(temporal))
+    info, declared = _verify_split_membership(root, extra["split_episodes"])
+    rows = pd.read_parquet(root / "metadata.parquet")
+    if (
+        config["num_samples"] != len(rows)
+        or info["total_frames"] != len(rows)
+        or rows["export_index"].tolist() != list(range(len(rows)))
+        or not {"split", "task"} <= set(rows)
+    ):
+        raise ValueError("Invalid NexuML frame metadata")
+    files = sorted((root / "meta/episodes").glob("*/*.parquet"))
+    if not files:
+        raise ValueError("Missing native episode metadata")
+    episodes = pd.concat([pd.read_parquet(file) for file in files]).sort_values("episode_index")
+    if episodes["episode_index"].tolist() != list(range(len(declared))):
+        raise ValueError("Invalid native episode membership")
+    cursor = 0
+    for episode, start, stop, tasks in episodes[
+        ["episode_index", "dataset_from_index", "dataset_to_index", "tasks"]
+    ].itertuples(index=False, name=None):
+        if (
+            start != cursor
+            or stop <= start
+            or stop > len(rows)
+            or rows.iloc[start:stop]["split"].tolist() != [declared[episode]] * (stop - start)
+            or rows.iloc[start:stop]["task"].tolist() != [tasks[0]] * (stop - start)
+        ):
+            raise ValueError("Invalid source episode sidecar")
+        cursor = stop
+    if cursor != len(rows):
+        raise ValueError("Invalid source frame membership")
+    LeRobotBackend.validate_collection_part(root, info, episodes, temporal)
+    identity.update({"content_sha256": stored_hash, "source_sha256": before})
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".nexuml-convert-") as stage:
+        output = Path(stage) / "dataset"
+        _module("lerobot_lancedb.convert").convert(root=root, out_dir=output)
+        shutil.copyfile(root / "metadata.parquet", output / "metadata.parquet")
+        config["backend"] = config["writer"] = "lerobot_lance"
+        extra["source_identity"] = identity
+        extra["content_sha256"] = _dataset_digest(output)
+        (output / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+        converted_info = json.loads((output / "meta/info.json").read_text())
+        LeRobotLanceBackend.validate_collection_part(output, converted_info, episodes, temporal)
+        _verify_converted_media(root, output)
+        reader = _open_export(output)
+        reader(0)
+        reader(len(rows) - 1)
+        if _digest(root, initial=root == collection) != before:
+            raise ValueError("Source changed during conversion")
+        if collection is not None and resolve_collection(collection) != snapshot:
+            raise ValueError("Collection changed during conversion")
+        _rename_noreplace(output, destination)
+    return destination
+
+
+def _verify_converted_media(source: Path, output: Path) -> None:
+    """Compare native Parquet rows and encoded video bytes with Lance tables.
+
+    Raises:
+        ValueError: If frame values, media membership, or encoded bytes differ.
+    """
+    parquet = _module("pyarrow.parquet")
+    db = _module("lancedb").connect(output)
+    reader = _module("lerobot_lancedb.reader")
+    frames = db.open_table("frames")
+    offset = 0
+    for file in sorted((source / "data").rglob("*.parquet")):
+        for batch in parquet.ParquetFile(file).iter_batches(batch_size=1024):
+            native = batch.to_pydict()
+            offsets = list(range(offset, offset + batch.num_rows))
+            converted = frames.take_offsets(offsets, preserve_order=True).to_arrow()
+            for key, values in native.items():
+                if converted[reader.to_lance_column(key)].to_pylist() != values:
+                    raise ValueError(f"Converted frame values differ: {key}")
+            offset += batch.num_rows
+    if offset != frames.count_rows():
+        raise ValueError("Converted frame count differs")
+    files = sorted((source / "videos").rglob("*.mp4"))
+    if not files:
+        return
+    videos = db.open_table("videos")
+    entries = (
+        videos.search()
+        .select(["video_key", "chunk_index", "file_index"])
+        .with_row_id(True)
+        .to_arrow()
+        .to_pylist()
+    )
+    if len(entries) != len(files):
+        raise ValueError("Converted video count differs")
+    for entry in entries:
+        path = (
+            source
+            / "videos"
+            / entry["video_key"]
+            / (f"chunk-{entry['chunk_index']:03d}")
+            / f"file-{entry['file_index']:03d}.mp4"
+        )
+        handle = videos.fetch_blob_files(reader.VIDEO_BLOB_COLUMN, [entry["_rowid"]])[0]
+        with path.open("rb") as original, handle:
+            if (
+                hashlib.file_digest(original, "sha256").digest()
+                != hashlib.file_digest(handle, "sha256").digest()
+            ):
+                raise ValueError(f"Converted video differs: {path}")
 
 
 def _check_frames(table, episodes, info, column=str):

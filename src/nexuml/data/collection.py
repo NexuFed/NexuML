@@ -8,6 +8,7 @@ import inspect
 import json
 import os
 import uuid
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,9 +31,11 @@ class CollectionProducer:
 
 @dataclass(frozen=True)
 class CollectionTaskLabels:
-    """Map recipe task names to the instruction text stored in each episode."""
+    """Map composable task names to stored instructions for collection appends."""
 
     labels: dict[str, str]
+    preflight: Callable[[Sequence[str]], None] | None = None
+    compatible_append_recipes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,11 @@ def recipe_contract(
                 set(labels)
             ) != len(tasks):
                 raise ValueError("Selected tasks require distinct recorded labels")
+            if hint.preflight is not None:
+                hint.preflight(tasks)
             contract["task_labels"] = labels
+            if hint.compatible_append_recipes:
+                contract["compatible_append_recipes"] = list(hint.compatible_append_recipes)
     return contract
 
 
@@ -578,24 +585,48 @@ def resolve_collection(root: str | Path, version: str | None = None) -> Collecti
     return CollectionSnapshot(version, tuple(parts))
 
 
+def _append_contract(parent: dict, requested: dict) -> dict:
+    if parent == requested:
+        return parent
+    expected = parent["recipe_sha256"]
+    if expected != requested["recipe_sha256"] and expected not in requested.get(
+        "compatible_append_recipes", ()
+    ):
+        raise ValueError(
+            "Append recipe bytes differ from parent. Use the original --scenario-file "
+            f"or a recipe that declares this parent compatible. Expected SHA-256:\n{expected}"
+        )
+    previous_inputs = {k: v for k, v in parent["inputs"].items() if k != "tasks"}
+    next_inputs = {k: v for k, v in requested["inputs"].items() if k != "tasks"}
+    if (
+        previous_inputs != next_inputs
+        or "task_labels" not in parent
+        or "task_labels" not in requested
+    ):
+        raise ValueError("Append recipe, tasks, seeds or other parameters differ from parent")
+    previous = dict(zip(parent["inputs"]["tasks"], parent["task_labels"], strict=True))
+    selected = dict(zip(requested["inputs"]["tasks"], requested["task_labels"], strict=True))
+    labels = previous | selected
+    if any(labels[task] != label for task, label in previous.items()) or len(
+        set(labels.values())
+    ) != len(labels):
+        raise ValueError("Append task names and instruction labels conflict with the parent")
+    return {
+        **requested,
+        "inputs": {**next_inputs, "tasks": list(labels)},
+        "task_labels": list(labels.values()),
+    }
+
+
 def append_plan(root: Path, contract: dict, episodes: int) -> tuple[str, dict, Path]:
     """Validate a pinned parent while holding the writer guard.
 
     Returns:
         Parent version, parent manifest and unique new part path.
-
-    Raises:
-        ValueError: If the recipe or requested seed stream is incompatible.
     """
     version, manifest = _manifest(root)
-    expected = manifest["contract"].get("recipe_sha256")
-    if expected != contract.get("recipe_sha256"):
-        raise ValueError(
-            "Append recipe bytes differ from parent. Use the original --scenario-file "
-            f"and its original inputs. Expected SHA-256:\n{expected}"
-        )
-    if manifest["contract"] != contract:
-        raise ValueError("Append recipe, tasks, seeds or other parameters differ from parent")
+    _append_contract(manifest["contract"], contract)
+    # One cursor keeps reset families distinct even when tasks share a layout stream.
     _validate_budget(contract, manifest["attempts"], episodes, fresh=False)
     for _ in _verified_roots(root, manifest):
         pass
@@ -605,7 +636,15 @@ def append_plan(root: Path, contract: dict, episodes: int) -> tuple[str, dict, P
     return version, manifest, directory / uuid.uuid4().hex
 
 
-def publish_append(root: Path, parent: str, manifest: dict, part: Path, episodes: int) -> str:
+def publish_append(
+    root: Path,
+    parent: str,
+    manifest: dict,
+    part: Path,
+    episodes: int,
+    *,
+    contract: dict | None = None,
+) -> str:
     """Publish an already finalized new part while holding the writer guard.
 
     Returns:
@@ -618,12 +657,14 @@ def publish_append(root: Path, parent: str, manifest: dict, part: Path, episodes
     version, current = _manifest(root)
     if version != parent or manifest != current:
         raise RuntimeError("Collection parent changed during append")
-    _validate_budget(current["contract"], current["attempts"], episodes, fresh=False)
+    requested = current["contract"] if contract is None else contract
+    updated = _append_contract(current["contract"], requested)
+    _validate_budget(requested, current["attempts"], episodes, fresh=False)
     name = part.relative_to(root).as_posix()
     if any(entry["path"] == name for entry in current["parts"]):
         raise ValueError("Cannot append an existing collection part")
     _sync_part(_part_root(root, name, initial=False))
-    splits, schema, families = _part(part, current["contract"])
+    splits, schema, families = _part(part, requested)
     if set(splits) != {"train"}:
         raise ValueError("Appended collection parts must contain only training episodes")
     added = {"path": name, "digest": _digest(part, initial=False), "split_episodes": splits}
@@ -641,6 +682,4 @@ def publish_append(root: Path, parent: str, manifest: dict, part: Path, episodes
             raise ValueError(f"Duplicate parent family from an earlier part: {sorted(overlap)}")
     if _manifest(root)[0] != parent:
         raise RuntimeError("Collection parent changed during append")
-    return _publish(
-        root, current["contract"], current["attempts"] + episodes, [*current["parts"], added]
-    )
+    return _publish(root, updated, current["attempts"] + episodes, [*current["parts"], added])

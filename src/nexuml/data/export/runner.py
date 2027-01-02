@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 import logging
+import math
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
@@ -19,10 +21,10 @@ from tensordict import TensorDict
 from torch.utils.data import Subset
 from tqdm.auto import tqdm
 
-from nexuml.data.dataset import NexuDataset
+from nexuml.data.dataset import NexuDataset, OrderedBatchView, validate_export_sources
 from nexuml.data.export.backend import ExportConfig, get_export_backend
 from nexuml.storage.s3 import is_s3_uri
-from nexuml.core.types import TemporalDatasetSpec, WriterSpec
+from nexuml.core.types import TemporalDatasetSpec, TensorFieldContract, WriterSpec
 
 if TYPE_CHECKING:
     from nexuml.data.module import NexuDataModule
@@ -137,7 +139,26 @@ def export_data_module(
     if episode_schema is not None:
         from nexuml.data.loaders.torch_backend import TorchLoaderBackend
 
-        load_split = partial(TorchLoaderBackend().create_loader, data_module)
+        row_bytes = sum(
+            math.prod(field.shape)
+            * torch.empty((), dtype=getattr(torch, field.dtype)).element_size()
+            for field in episode_schema.features.values()
+            if isinstance(field, TensorFieldContract)
+        )
+        # Account for the read arrays, transformed views and collated loader batch.
+        max_rows = (32 * 1024 * 1024) // (4 * row_bytes)
+        if max_rows < 1:
+            raise ValueError("A single raw episode row exceeds the export read budget")
+        export_module = copy.copy(data_module)
+        export_module.loader_spec = data_module.loader_spec.model_copy(
+            update={
+                "batch_size": min(data_module.loader_spec.batch_size, max_rows, 64),
+                "num_workers": 0,
+                "persistent_workers": False,
+                "prefetch_factor": None,
+            }
+        )
+        load_split = partial(TorchLoaderBackend().create_loader, export_module)
 
     with ExitStack() as stack:
         export_dir = (
@@ -163,7 +184,13 @@ def export_data_module(
             batch_iterables=[
                 (
                     split_name,
-                    load_split(dataset_split, split=split_name, shuffle=False),
+                    load_split(
+                        OrderedBatchView(dataset_split)
+                        if episode_schema is not None
+                        else dataset_split,
+                        split=split_name,
+                        shuffle=False,
+                    ),
                 )
                 for split_name, dataset_split in split_datasets
             ],
@@ -178,6 +205,9 @@ def export_data_module(
             episode_schema=episode_schema,
         )
         if stage_parent is not None:
+            if episode_schema is not None:
+                for _, dataset_split in split_datasets:
+                    validate_export_sources(dataset_split)
             result = result.rename(target_dir)
     return path_text if remote else result
 
@@ -406,6 +436,7 @@ def _order_episodes(
     split_datasets: Sequence[tuple[str, NexuDataset | Subset]],
 ) -> tuple[list[tuple[str, NexuDataset]], TemporalDatasetSpec]:
     contract = None
+    contract_origin = None
     ordered = []
     seen = set()
     for split, dataset in split_datasets:
@@ -421,10 +452,32 @@ def _order_episodes(
         )
         for index in origins:
             source = dataset.temporal_spec(index)
+            row = meta.loc[index]
+            provenance = row.get("provenance")
+            origin = provenance.get("root") if isinstance(provenance, dict) else None
+            origin = origin or row.get("source_dataset", split)
             if source is None or source.episode_key is None:
-                raise ValueError("Raw episode export requires a declared temporal episode key")
+                raise ValueError(
+                    f"{origin}: raw episode export requires a declared temporal episode key"
+                )
             if contract is not None and source != contract:
-                raise ValueError("Raw episode export requires one compatible temporal schema")
+                fields = sorted(
+                    key
+                    for key in source.features.keys() | contract.features.keys()
+                    if source.features.get(key) != contract.features.get(key)
+                )
+                settings = sorted(
+                    key
+                    for key in type(source).model_fields
+                    if key != "features" and getattr(source, key) != getattr(contract, key)
+                )
+                raise ValueError(
+                    "Raw episode export requires one compatible temporal schema: "
+                    f"{origin} conflicts with {contract_origin} in {', '.join(fields + settings)}. "
+                    "Select compatible recordings for each export."
+                )
+            if contract is None:
+                contract_origin = origin
             contract = source
 
         assert contract is not None

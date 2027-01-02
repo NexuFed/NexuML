@@ -7,6 +7,26 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
 
+def rotate_episode_recording(env: Any, output: Path, *, first: bool) -> None:
+    """Direct the existing native HDF5 handler to an unpublished per-attempt file."""
+    handler = env.recorder_manager._dataset_file_handler
+    staging = output / "dataset.incomplete.hdf5"
+    if first:
+        handler.close()
+        (output / "dataset.hdf5").rename(staging)
+        handler.open(str(staging), mode="r+")
+    else:
+        output.mkdir()
+        handler.create(str(staging), env_name=getattr(env.cfg, "env_name", None))
+
+
+def close_episode_recording(env: Any) -> None:
+    """Flush and close the current recorder file without destroying its scene."""
+    manager = env.recorder_manager
+    manager.export_episodes()
+    manager._dataset_file_handler.close()
+
+
 def configure_episode_recording(
     cfg: Any,
     *,

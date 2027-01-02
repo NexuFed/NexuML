@@ -156,6 +156,89 @@ def test_snapshot_append_pins_membership_and_integrity(tmp_path, contract):
     assert resolve_collection(root, first) == old
 
 
+def _read_only_snapshot_fixture(root, contract, rows, monkeypatch):
+    _write_part(root, rows)
+    splits, _, _ = collection._part(root, contract)
+    part = {"path": ".", "digest": collection._digest(root), "split_episodes": splits}
+    (root / ".collection").mkdir()
+
+    def write_fixture(path, payload):
+        with path.open("xb") as file:
+            file.write(payload)
+
+    # Construct already-finalized input; the test does not qualify the fixture filesystem.
+    with monkeypatch.context() as setup:
+        setup.setattr(collection, "_atomic", write_fixture)
+        return collection._publish(root, contract, 3, [part])
+
+
+def test_offline_schema_conflict_does_not_initialize_writer_or_modify_snapshot(
+    tmp_path, contract, monkeypatch
+):
+    import h5py
+
+    from nexuml.core.types import DatasetSpec, DataSpec, TemporalDatasetSpec, TensorFieldContract
+    from nexuml.data.creator import NexuDataCreator
+    from nexuml.data.export import export_data_module, get_export_backend
+    from nexuml_library.data.hdf5 import HDF5EpisodeSource
+
+    parent = tmp_path / "existing"
+    version = _read_only_snapshot_fixture(
+        parent, contract, [("p0", "train", "yellow"), ("held", "test", "yellow")], monkeypatch
+    )
+    raws = tmp_path / "recordings"
+    raws.mkdir()
+    sources = []
+    for name, size in (("tray", 16), ("tabletop", 8)):
+        path = raws / f"{name}.hdf5"
+        with h5py.File(path, "x") as capture:
+            row = capture.create_group("data/demo_0")
+            row["clock"] = np.array([0.0, 0.05])
+            row["action"] = np.zeros((2, 1), dtype=np.float32)
+            row["front"] = np.zeros((2, 3, size, size), dtype=np.uint8)
+        sources.append(
+            DatasetSpec(
+                split_type="keep",
+                source=HDF5EpisodeSource(
+                    root=str(path),
+                    split_episodes={"train": ("demo_0",)},
+                    timestamp_path="clock",
+                    tensor_paths={"action": "action", "observation.images.front": "front"},
+                    task=name,
+                    temporal=TemporalDatasetSpec(
+                        episode_key="episode",
+                        rate_hz=20,
+                        features={
+                            "action": TensorFieldContract(
+                                shape=(1,), dtype="float32", mapping_id=name
+                            ),
+                            "observation.images.front": TensorFieldContract(
+                                shape=(3, size, size), dtype="uint8", modality="video"
+                            ),
+                            "task": "text",
+                        },
+                    ),
+                ),
+            )
+        )
+    before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in raws.iterdir()}
+
+    def must_not_encode(*args, **kwargs):
+        pytest.fail("An incompatible recording reached the encoder")
+
+    for backend in ("lerobot", "lerobot_lance"):
+        monkeypatch.setattr(get_export_backend(backend), "initialize", must_not_encode)
+        output = tmp_path / backend
+        module = NexuDataCreator().build(DataSpec(datasets=sources))
+        with pytest.raises(ValueError, match=r"tabletop\.hdf5.*tray\.hdf5.*action.*images\.front"):
+            export_data_module(module, output, backend=backend)
+        assert not output.exists()
+    assert before == {
+        path: hashlib.sha256(path.read_bytes()).hexdigest() for path in raws.iterdir()
+    }
+    assert resolve_collection(parent).version == version
+
+
 def test_snapshot_rejects_copied_part_under_another_path(tmp_path, contract):
     root = tmp_path / "data"
     _write_part(root, [("p0", "train", "yellow"), ("held", "test", "yellow")])
@@ -518,6 +601,61 @@ def scenario(*, capture_dir: str, episodes: int, tasks: Annotated[tuple[str, ...
         recipe_contract(factory, source, ["append_from=2"], 4, tmp_path / "capture")
 
 
+def test_append_new_tasks_preserves_previous_snapshot(tmp_path, contract):
+    root = tmp_path / "data"
+    original = {**contract, "task_labels": ["yellow", "purple"]}
+    _write_part(root, [("p0", "train", "yellow"), ("held", "test", "purple")])
+    first = initialize_collection(root, original, 5)
+    previous = resolve_collection(root, first)
+    requested = {
+        "recipe_sha256": "updated",
+        "compatible_append_recipes": ["recipe"],
+        "inputs": {**original["inputs"], "tasks": ["stack", "push"]},
+        "task_labels": ["stack", "push"],
+    }
+
+    with writer_guard(root):
+        with pytest.raises(ValueError, match="recipe bytes"):
+            append_plan(root, {**requested, "compatible_append_recipes": []}, 2)
+        with pytest.raises(ValueError, match="labels conflict"):
+            append_plan(root, {**requested, "task_labels": ["stack", "yellow"]}, 2)
+        with pytest.raises(ValueError, match="parameters differ"):
+            append_plan(root, {**requested, "inputs": {**requested["inputs"], "train_seed": 1}}, 2)
+        parent, manifest, part = append_plan(root, requested, 2)
+        assert manifest["attempts"] == 3
+        _write_part(part, [("p1", "train", "stack"), ("p2", "train", "push")])
+        second = publish_append(root, parent, manifest, part, 2, contract=requested)
+    assert resolve_collection(root, first) == previous
+    current = resolve_collection(root, second)
+    assert current.parts[0] == previous.parts[0]
+    assert current.parts[1].split_episodes == {"train": (0, 1)}
+    _, saved = collection._manifest(root)
+    assert saved["attempts"] == 5
+    assert saved["contract"]["inputs"]["tasks"] == ["yellow", "purple", "stack", "push"]
+
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, requested, 1)
+        _write_part(part, [("p3", "train", "yellow")])
+        with pytest.raises(ValueError, match="undeclared task"):
+            publish_append(root, parent, manifest, part, 1, contract=requested)
+    assert resolve_collection(root) == current
+
+    subset = {
+        **requested,
+        "inputs": {**requested["inputs"], "tasks": ["yellow"]},
+        "task_labels": ["yellow"],
+    }
+    with writer_guard(root):
+        parent, manifest, part = append_plan(root, subset, 1)
+        assert manifest["attempts"] == 5
+        _write_part(part, [("p4", "train", "yellow")])
+        publish_append(root, parent, manifest, part, 1, contract=subset)
+    assert resolve_collection(root).parts[:2] == current.parts
+    _, saved = collection._manifest(root)
+    assert saved["attempts"] == 6
+    assert saved["contract"]["task_labels"] == ["yellow", "purple", "stack", "push"]
+
+
 @pytest.mark.parametrize(
     "column,value,match",
     [
@@ -661,7 +799,7 @@ from nexuml.core.types import ScenarioSpec
 
 def scenario(*, capture_dir: Path, episodes: int, tasks: tuple[str, ...] = ("a",),
              train_seed: int = 10, test_seed: int = 100, test_episodes: int = 2,
-             append_from: int = 0):
+             append_from: int = 0, keep_failed: bool = False):
     capture_dir.mkdir(parents=True)
     (capture_dir / "attempts").write_text(f"{{append_from}}:{{episodes}}")
     return ScenarioSpec(name="capture")
@@ -722,6 +860,24 @@ def test_collect_cli_passes_only_cumulative_attempts(tmp_path, collect_cli):
     assert (raw / "attempts").read_text() == "0:5"
     assert (raw / snapshot.parts[1].root.name / "attempts").read_text() == "3:4"
     assert (raw / snapshot.parts[2].root.name / "attempts").read_text() == "7:2"
+
+
+def test_append_rejects_retention_policy_change_before_capture(tmp_path, monkeypatch):
+    recipe = _recipe(tmp_path)
+    _, text, _, factory = _read_scenario_file(recipe)
+    root = tmp_path / "data"
+    raw = root.with_suffix(".recordings")
+    default = recipe_contract(factory, text, [], 5, raw)
+    opted_in = recipe_contract(factory, text, ["keep_failed=true"], 5, raw)
+    assert default["inputs"]["keep_failed"] is False
+    assert opted_in["inputs"]["keep_failed"] is True
+    version = _read_only_snapshot_fixture(
+        root, default, [("p0", "train", "a"), ("held", "test", "a")], monkeypatch
+    )
+    with pytest.raises(ValueError, match="parameters differ from parent"):
+        append_plan(root, opted_in, 2)
+    assert not raw.exists()
+    assert resolve_collection(root).version == version
 
 
 def test_collect_uses_same_import_and_source_bytes(tmp_path, collect_cli):
