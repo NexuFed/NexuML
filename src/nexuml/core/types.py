@@ -1262,7 +1262,38 @@ class ScenarioSpec(SpecModel):
         default=None, exclude_if=lambda value: value is None
     )
     exports: list[ExportSpec] = Field(default_factory=list)
+    save_model_artifacts: bool = Field(
+        default=True,
+        exclude_if=lambda value: value,
+        description="Allow checkpoints, model exports, and model snapshots during execution.",
+    )
     execution: ExecutionBackendDefinition = Field(default_factory=LocalExecution)
+
+    @model_validator(mode="after")
+    def validate_model_persistence(self) -> Self:
+        """Keep save-free learning in one process with no model artifact requests.
+
+        Returns:
+            The validated scenario.
+
+        Raises:
+            ValueError: If save-free training requests unsupported execution or persistence.
+        """
+        if self.save_model_artifacts:
+            return self
+        if self.execution.component_name != "local" or self.training.strategy != "auto":
+            raise ValueError("Save-free training requires local execution and strategy='auto'")
+        if self.training_phases:
+            raise ValueError("Save-free training phases must be composed in process")
+        if self.exports:
+            raise ValueError("Save-free training cannot request model exports")
+        if self.logging and self.logging.mlflow and self.logging.mlflow.log_model:
+            raise ValueError("Save-free training cannot log models to MLflow")
+        if self.policy_evaluation and (
+            self.policy_evaluation.process or self.policy_evaluation.ray
+        ):
+            raise ValueError("Save-free training requires in-process policy evaluation")
+        return self
 
     @model_validator(mode="after")
     def _validate_offline_snapshots(self) -> Self:
@@ -1293,8 +1324,11 @@ class ScenarioSpec(SpecModel):
         if isinstance(self.training, ReinforcementLearningSpec):
             if self.interaction is None or self.policy is None:
                 raise ValueError("reinforcement training requires scenario.interaction and policy")
-            if self.policy.action_chunk is not None:
-                raise ValueError("Reinforcement training does not support offline action chunks")
+            if (
+                self.policy.action_chunk is not None
+                and not self.training.algorithm.supports_action_chunks
+            ):
+                raise ValueError("Selected reinforcement algorithm does not support action chunks")
             if self.policy_evaluation is None:
                 self.policy_evaluation = PolicyEvaluationSpec()
             self.training.validate_learner_devices(self.training.devices, self.training.accelerator)

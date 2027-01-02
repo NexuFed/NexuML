@@ -107,7 +107,10 @@ def validate_rl_continuation(checkpoint, requested, *, contract=None):
         )
     world_size = checkpoint.get("rl_world_size", 1)
     initialization = checkpoint["hyper_parameters"].get("runtime_metadata") or {}
-    if (world_size > 1 or initialization.get("parent_checkpoint")) and (
+    if (
+        world_size > 1 or initialization.get("parent_checkpoint")
+        or training.algorithm.supports_action_chunks
+    ) and (
         saved.training.frames_per_batch != training.frames_per_batch
         or saved.training.seed != training.seed
     ):
@@ -241,7 +244,10 @@ class NexuRLLightningModule(L.LightningModule):
                     * self.training_spec.collector.num_envs_per_collector
                 )
             with self._rank_guard("collector setup"):
-                factory = self._bounded_collector_factory or build_collector
+                factory = (
+                    self._bounded_collector_factory
+                    or getattr(self.algorithm, "build_collector", build_collector)
+                )
                 algorithm = self.training_spec.algorithm
                 warmup = getattr(algorithm, "warmup_frames", 0)
                 if warmup:
@@ -292,7 +298,7 @@ class NexuRLLightningModule(L.LightningModule):
         if not isinstance(optimizers, (list, tuple)):
             optimizers = [optimizers]
         metrics = self.algorithm.update(rollout, lightning_module=self, optimizers=optimizers)
-        if "reward" in rollout["next"].keys():
+        if isinstance(rollout, TensorDict) and "reward" in rollout["next"].keys():
             metrics["reward"] = rollout["next", "reward"].float().mean()
         if self.trainer.world_size > 1:
             # Equal rank-local batch sizes make one vector mean equivalent to scalar syncs.

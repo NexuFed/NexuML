@@ -184,7 +184,12 @@ def configure_run(scenario: ScenarioSpec, root: Path, *, resumed: bool) -> None:
     """
     from nexuml.core.types import ExportSpec
 
-    if scenario.policy is not None or scenario.checkpoint_policy is not None:
+    scenario.validate_model_persistence()
+    if resumed and not scenario.save_model_artifacts:
+        raise ValueError("Save-free training does not resume a trainer checkpoint")
+    if scenario.save_model_artifacts and (
+        scenario.policy is not None or scenario.checkpoint_policy is not None
+    ):
         if not any(request.kind == "train_package" for request in scenario.exports):
             scenario.exports = [*scenario.exports, ExportSpec()]
 

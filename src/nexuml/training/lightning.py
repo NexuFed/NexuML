@@ -13,6 +13,7 @@ import random
 from typing import Any, cast
 
 import lightning as L
+from lightning.pytorch.plugins.io import TorchCheckpointIO
 import numpy as np
 import torch
 import yaml
@@ -804,6 +805,14 @@ class RuntimeArtifacts:
     policy: CompiledPolicy | None = None
 
 
+class _ReadOnlyCheckpointIO(TorchCheckpointIO):
+    def save_checkpoint(self, checkpoint, path, storage_options=None) -> None:
+        raise RuntimeError("Save-free training forbids checkpoint writes")
+
+    def remove_checkpoint(self, path) -> None:
+        raise RuntimeError("Save-free training forbids checkpoint deletion")
+
+
 class NexuSession:
     """Thin orchestration layer for building and running a NexuML session."""
 
@@ -822,6 +831,11 @@ class NexuSession:
     ) -> None:
         if scenario is None and trainer_checkpoint is None:
             raise ValueError("Either 'scenario' or 'trainer_checkpoint' must be provided.")
+
+        if scenario is not None:
+            scenario.validate_model_persistence()
+            if not scenario.save_model_artifacts and trainer_checkpoint is not None:
+                raise ValueError("Save-free training does not resume a trainer checkpoint")
 
         self.accelerator = accelerator
         self.devices = devices
@@ -972,6 +986,9 @@ class NexuSession:
 
         Returns:
             The ``lightning.Trainer`` instance (creating it on first call).
+
+        Raises:
+            ValueError: If save-free training requests multiple devices or nodes.
         """
         if self._trainer is not None:
             return self._trainer
@@ -1012,6 +1029,14 @@ class NexuSession:
         max_epochs = -1 if reinforcement else tr.max_epochs
         resolved_accelerator = self.accelerator if self.accelerator != "auto" else tr.accelerator
         resolved_devices = self.devices if self.devices != "auto" else tr.devices
+        if not self.scenario.save_model_artifacts:
+            if resolved_devices == "auto":
+                resolved_devices = 1
+            if self.num_nodes != 1 or (
+                resolved_devices != 1
+                and ReinforcementLearningSpec.single_gpu_index(resolved_devices) is None
+            ):
+                raise ValueError("Save-free training requires a single device and node")
         if reinforcement:
             ReinforcementLearningSpec.validate_learner_devices(
                 resolved_devices, resolved_accelerator
@@ -1046,6 +1071,8 @@ class NexuSession:
             strategy=resolved_strategy,
             precision=resolved_precision,  # ty: ignore[invalid-argument-type]
             default_root_dir=str(self.log_dir),
+            enable_checkpointing=self.scenario.save_model_artifacts,
+            plugins=None if self.scenario.save_model_artifacts else [_ReadOnlyCheckpointIO()],
             enable_progress_bar=self.enable_progress_bar,
             enable_model_summary=False,
             logger=self.trainer_loggers,
@@ -1300,8 +1327,11 @@ class NexuSession:
             from lightning.pytorch.loggers.logger import DummyLogger
 
             self._trainer_loggers = [DummyLogger()]
-        self._trainer_callbacks = build_callbacks(getattr(self.scenario, "callbacks", []))
-        if self.scenario.run_dir:
+        self._trainer_callbacks = build_callbacks(
+            self.scenario.callbacks,
+            save_model_artifacts=self.scenario.save_model_artifacts,
+        )
+        if self.scenario.save_model_artifacts and self.scenario.run_dir:
             from lightning.pytorch.callbacks import ModelCheckpoint
 
             if not any(

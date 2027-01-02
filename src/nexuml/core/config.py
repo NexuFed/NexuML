@@ -47,4 +47,6 @@ class ResolvedConfig(ScenarioSpec):
         return cls(**{name: getattr(scenario, name) for name in ScenarioSpec.model_fields})
 
     def to_scenario(self) -> ScenarioSpec:
-        return ScenarioSpec(**{name: getattr(self, name) for name in ScenarioSpec.model_fields})
+        return ScenarioSpec(**{
+            name: getattr(self, name) for name in ScenarioSpec.model_fields if hasattr(self, name)
+        })

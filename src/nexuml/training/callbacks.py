@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from lightning.pytorch.callbacks import Callback
+from lightning.pytorch.callbacks import Callback, Checkpoint
 
 from nexuml.core.log_paths import resolve_logs_root_str
 from nexuml.core.types import CallbackSpec
@@ -13,7 +13,9 @@ from nexuml.core.types import CallbackSpec
 logger = logging.getLogger(__name__)
 
 
-def build_callbacks(callback_specs: list[CallbackSpec]) -> list[Callback]:
+def build_callbacks(
+    callback_specs: list[CallbackSpec], *, save_model_artifacts: bool = True,
+) -> list[Callback]:
     """Instantiate Lightning callbacks from portable factory specs.
 
     Returns:
@@ -25,6 +27,10 @@ def build_callbacks(callback_specs: list[CallbackSpec]) -> list[Callback]:
     """
     callbacks: list[Callback] = []
     for spec in callback_specs:
+        if not save_model_artifacts:
+            factory = spec.resolve()
+            if isinstance(factory, type) and issubclass(factory, Checkpoint):
+                raise ValueError("Save-free training cannot use checkpoint callbacks")
         try:
             callback = spec.build(**_resolve_callback_path_params(spec.kwargs))
             if not isinstance(callback, Callback):
@@ -34,6 +40,8 @@ def build_callbacks(callback_specs: list[CallbackSpec]) -> list[Callback]:
                 raise
             logger.warning("Could not build callback %r: %s", spec.factory, exc)
             continue
+        if not save_model_artifacts and isinstance(callback, Checkpoint):
+            raise ValueError("Save-free training cannot use checkpoint callbacks")
         callbacks.append(callback)
     return callbacks
 

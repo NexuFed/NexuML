@@ -39,6 +39,9 @@ def export_local_training(result: Any, scenario: Any) -> list[dict[str, str]]:
     """
     from nexuml.training.reinforcement import NexuRLLightningModule
 
+    scenario.validate_model_persistence()
+    if not scenario.save_model_artifacts:
+        return []
     module = result.lightning_module
     requests = scenario.exports
     reinforcement = isinstance(module, NexuRLLightningModule)

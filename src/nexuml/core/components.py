@@ -139,6 +139,14 @@ class EvalContextInputs:
 class LayerDefinition(ComponentDefinition):
     """Semantic configuration that materializes a pipeline layer."""
 
+    def checkpoint_locator_fields(self) -> tuple[str, ...]:
+        """Allow path changes only when the rest of the strict definition matches.
+
+        Returns:
+            Field names that locate checkpoint inputs.
+        """
+        return ()
+
     kind = "layer"
     requires_post_train_fit: ClassVar[bool] = False
 
@@ -359,6 +367,7 @@ class RLAlgorithmDefinition(ComponentDefinition):
 
     kind = "rl_algorithm"
     supports_bounded_local_fit: ClassVar[bool] = False
+    supports_action_chunks: ClassVar[bool] = False
     requires_single_learner: ClassVar[bool] = False
 
     def validate_distributed_training(self, frames_per_batch: int, world_size: int) -> None:

@@ -30,6 +30,8 @@ class LocalExecution(ExecutionBackendDefinition):
 
     def run(self, scenario: Any, **kwargs: Any) -> Any:
         operation = kwargs.pop("operation", "train")
+        if operation == "export" and not scenario.save_model_artifacts:
+            raise ValueError("Save-free scenarios do not export models")
         if operation == "evaluate":
             from nexuml.cli.main import _evaluate_local
 
@@ -66,6 +68,11 @@ class LocalExecution(ExecutionBackendDefinition):
         from nexuml.training.lightning import NexuSession
 
         observer = kwargs.pop("observer", None)
+        if not scenario.save_model_artifacts and observer is not None:
+            from lightning.pytorch.callbacks import Checkpoint
+
+            if isinstance(observer, Checkpoint):
+                raise ValueError("Save-free training cannot use checkpoint observers")
         on_trained = kwargs.pop("on_trained", None)
         on_completed = kwargs.pop("on_completed", None)
         kwargs.pop("review", None)

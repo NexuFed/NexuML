@@ -29,6 +29,7 @@ from torch.package.package_importer import PackageImporter
 from nexuml.core.compiler import compile as compile_pipeline
 from nexuml.core.compiler import compile_context_from_data, compile_context_from_interaction
 from nexuml.core.compiler import compile_pipeline as compile_spec
+from nexuml.core.artifact_input import VerifiedArtifact, resolve_verified_artifact
 from nexuml.core.config import ResolvedConfig
 from nexuml.core.pipeline import CompiledPipeline
 from nexuml.core.policy import CompiledPolicy
@@ -665,6 +666,12 @@ def export_package(
     policy = pipeline if isinstance(pipeline, CompiledPolicy) else None
     pipeline = policy.pipeline if policy is not None else cast(CompiledPipeline, pipeline)
     config = pipeline.resolved_config
+    fitted_scenario = getattr(lightning_module, "scenario", None)
+    if not (
+        getattr(config, "save_model_artifacts", True)
+        and getattr(fitted_scenario, "save_model_artifacts", True)
+    ):
+        raise ValueError("Save-free scenarios do not export models")
     if isinstance(config.training, ReinforcementLearningSpec) and policy is None:
         raise ValueError("RL export requires the complete CompiledPolicy; use result.policy")
     path = Path(path)
@@ -866,8 +873,12 @@ def export_package(
     return path
 
 
-def _load_packaged_payload(package_path: Path) -> dict[str, Any]:
-    importer = PackageImporter(str(package_path))
+def _load_packaged_payload(package_path: Path | VerifiedArtifact) -> dict[str, Any]:
+    if isinstance(package_path, VerifiedArtifact):
+        package_path.seek(0)
+        importer = PackageImporter(package_path)
+    else:
+        importer = PackageImporter(str(package_path))
     try:
         return importer.load_pickle(PACKAGE_PICKLE_PACKAGE, PACKAGE_PICKLE_NAME, map_location="cpu")
     except Exception:
@@ -955,9 +966,87 @@ def _normalize_config(config: Any) -> ResolvedConfig | None:
     raise TypeError(f"Unsupported packaged config type: {type(config)!r}")
 
 
+@dataclass(frozen=True)
+class VerifiedTrainerCheckpoint:
+    """Scenario and original tensor names from one verified, strictly decoded trainer archive."""
+
+    scenario: ScenarioSpec
+    state_dict: dict[str, torch.Tensor]
+    global_step: int
+    sha256: str
+
+
+def _trainer_config(raw, source) -> ResolvedConfig:
+    hyper_parameters = raw.get("hyper_parameters") if isinstance(raw, dict) else None
+    if (
+        not isinstance(raw, dict)
+        or "pytorch-lightning_version" not in raw
+        or not isinstance(raw.get("state_dict"), dict)
+        or not isinstance(raw.get("optimizer_states"), list)
+        or not isinstance(raw.get("loops"), dict)
+        or type(raw.get("global_step")) is not int
+        or raw["global_step"] < 0
+        or type(raw.get("epoch")) is not int
+        or raw["epoch"] < 0
+        or not isinstance(hyper_parameters, dict)
+        or not isinstance(hyper_parameters.get("scenario"), dict)
+    ):
+        raise ValueError(f"Phase initialization needs a complete trainer checkpoint: {source}")
+    config = _normalize_config(hyper_parameters["scenario"])
+    assert config is not None
+    return config
+
+
+def load_verified_trainer_checkpoint(source: VerifiedArtifact) -> VerifiedTrainerCheckpoint:
+    """Decode the pinned bytes once, without resuming or retaining optimizer state.
+
+    Returns:
+        The scenario, original tensor names, training step, and digest.
+
+    Raises:
+        TypeError: If the input is not a verified artifact.
+    """
+    if not isinstance(source, VerifiedArtifact):
+        raise TypeError("Trainer stream requires a verified artifact")
+    source.seek(0)
+    raw = torch.load(source, map_location="cpu", weights_only=True)
+    config = _trainer_config(raw, f"sha256:{source.sha256}")
+    return VerifiedTrainerCheckpoint(
+        config.to_scenario(), raw["state_dict"], raw["global_step"], source.sha256
+    )
+
+
+def _trainer_tensors(inner):
+    if any(key.startswith("policy.pipeline.") for key in inner):
+        return {
+            key.removeprefix("policy.pipeline."): value
+            for key, value in inner.items()
+            if key.startswith("policy.pipeline.")
+        }
+    return {key.removeprefix("pipeline."): value for key, value in inner.items()}
+
+
 def _load_artifact(
-    source: Path, *, record_parent: bool = False
+    source: Path | VerifiedArtifact, *, record_parent: bool = False
 ) -> tuple[dict[str, torch.Tensor], ResolvedConfig | None, dict[str, Any]]:
+    if isinstance(source, VerifiedArtifact):
+        if not record_parent:
+            raise ValueError("Verified trainer stream requires strict parent loading")
+        parent = load_verified_trainer_checkpoint(source)
+        config = ResolvedConfig.from_scenario(parent.scenario)
+        return (
+            _trainer_tensors(parent.state_dict),
+            config,
+            {
+                "parent_checkpoint": {
+                    "source": f"sha256:{parent.sha256}",
+                    "sha256": parent.sha256,
+                    "global_step": parent.global_step,
+                    "scenario": config.name,
+                    "training_mode": getattr(config.training, "mode", "offline"),
+                }
+            },
+        )
     source = Path(source)
     if source.is_dir():
         package_path = source / PACKAGE_FILENAME
@@ -993,23 +1082,7 @@ def _load_artifact(
             stream.seek(0)
         raw = torch.load(stream, map_location="cpu", weights_only=True)
     if digest is not None:
-        hyper_parameters = raw.get("hyper_parameters") if isinstance(raw, dict) else None
-        if (
-            not isinstance(raw, dict)
-            or "pytorch-lightning_version" not in raw
-            or not isinstance(raw.get("state_dict"), dict)
-            or not isinstance(raw.get("optimizer_states"), list)
-            or not isinstance(raw.get("loops"), dict)
-            or type(raw.get("global_step")) is not int
-            or raw["global_step"] < 0
-            or type(raw.get("epoch")) is not int
-            or raw["epoch"] < 0
-            or not isinstance(hyper_parameters, dict)
-            or not isinstance(hyper_parameters.get("scenario"), dict)
-        ):
-            raise ValueError(f"Phase initialization needs a complete trainer checkpoint: {source}")
-        config = _normalize_config(hyper_parameters["scenario"])
-        assert config is not None
+        config = _trainer_config(raw, source)
         metadata["parent_checkpoint"] = {
             "source": str(source.resolve()),
             "sha256": digest,
@@ -1021,22 +1094,7 @@ def _load_artifact(
     # The pipeline is stored as self.pipeline, so keys carry a "pipeline." prefix.
     # Strip it so the keys match the exported-package convention.
     if isinstance(raw, dict) and "state_dict" in raw and "epoch" in raw:
-        inner = raw["state_dict"]
-        if any(k.startswith("policy.pipeline.") for k in inner):
-            return (
-                {
-                    k.removeprefix("policy.pipeline."): v
-                    for k, v in inner.items()
-                    if k.startswith("policy.pipeline.")
-                },
-                config,
-                metadata,
-            )
-        prefix = "pipeline."
-        state_dict = {
-            (k[len(prefix) :] if k.startswith(prefix) else k): v for k, v in inner.items()
-        }
-        return state_dict, config, metadata
+        return _trainer_tensors(raw["state_dict"]), config, metadata
     return raw, None, {}
 
 
@@ -1110,6 +1168,24 @@ def _parameter_counts(parameters: dict[int, torch.Tensor]) -> dict[str, int]:
     return {"total": trainable + frozen, "trainable": trainable, "frozen": frozen}
 
 
+def _matching_checkpoint_layers(source_layers, target_layers) -> bool:
+    if len(source_layers) != len(target_layers):
+        return False
+    for source, target in zip(source_layers, target_layers, strict=True):
+        old, new = lower_model(source), lower_model(target)
+        locators = source.component.checkpoint_locator_fields()
+        if (
+            type(source.component) is type(target.component)
+            and locators == target.component.checkpoint_locator_fields()
+        ):
+            for locator in locators:
+                old["component"]["params"].pop(locator, None)
+                new["component"]["params"].pop(locator, None)
+        if old != new:
+            return False
+    return True
+
+
 def load_weights(
     pipeline: CompiledPipeline,
     source: str | Path,
@@ -1142,11 +1218,19 @@ def load_weights(
     freeze_loaded = checkpoint.freeze_loaded if freeze_loaded is None else freeze_loaded
 
     strict_selection = bool(include or exclude) and not allow_missing and not allow_shape_mismatch
-    source = Path(source)
+    if not isinstance(source, VerifiedArtifact):
+        source = resolve_verified_artifact(source) or Path(source)
+    if (
+        isinstance(source, VerifiedArtifact)
+        and checkpoint.source_sha256 is not None
+        and source.sha256 != checkpoint.source_sha256
+    ):
+        raise ValueError("Trainer checkpoint SHA-256 differs from the selected parent")
     if checkpoint.source_sha256 is not None and not checkpoint.require_trainer_checkpoint:
         raise ValueError("A source SHA-256 requires a strict trainer checkpoint")
     if checkpoint.require_trainer_checkpoint and (
-        source.suffix != ".ckpt" or not source.is_file() or not strict_selection
+        not strict_selection
+        or (isinstance(source, Path) and (source.suffix != ".ckpt" or not source.is_file()))
     ):
         raise ValueError(
             "Phase initialization needs a trainer .ckpt file and strict include/exclude selectors"
@@ -1259,9 +1343,7 @@ def load_weights(
         for stage in sorted(stages):
             source_layers = source_config.pipeline.stages.get(stage, ())
             target_layers = target_config.pipeline.stages[stage]
-            if [lower_model(layer) for layer in source_layers] != [
-                lower_model(layer) for layer in target_layers
-            ]:
+            if not _matching_checkpoint_layers(source_layers, target_layers):
                 raise ValueError(
                     f"Parent checkpoint stage {stage!r} has different layer definitions"
                 )
@@ -1360,7 +1442,7 @@ def _restore_packaged_policy(model, metadata) -> CompiledPolicy:
 
 
 def load_inference_package(
-    path: Path,
+    path: Path | VerifiedArtifact,
 ) -> tuple[CompiledPipeline | CompiledPolicy, ResolvedConfig, dict[str, Any]]:
     """Load the packaged pipeline object directly from the torch.package artifact.
 
@@ -1375,13 +1457,20 @@ def load_inference_package(
         FileNotFoundError: If no package artifact exists at *path*.
         UnknownComponentError: If a component is unavailable and there is no archived policy config.
     """
-    path = Path(path)
-    package_path = path / PACKAGE_FILENAME if path.is_dir() else path
-    if not package_path.exists():
-        raise FileNotFoundError(f"No package artifact found at {package_path}")
-
-    payload = _load_packaged_payload(package_path)
-    pipeline = payload.get("policy", payload["pipeline"])
+    if isinstance(path, VerifiedArtifact):
+        payload = _load_packaged_payload(path)
+    else:
+        path = Path(path)
+        package_path = path / PACKAGE_FILENAME if path.is_dir() else path
+        if not package_path.exists():
+            raise FileNotFoundError(f"No package artifact found at {package_path}")
+        payload = _load_packaged_payload(package_path)
+    metadata = dict(payload.get("metadata", {}))
+    if isinstance(path, VerifiedArtifact):
+        pipeline = _restore_packaged_policy(payload.get("policy"), metadata)
+        metadata["verified_source_sha256"] = path.sha256
+    else:
+        pipeline = payload.get("policy", payload["pipeline"])
     from nexuml.core.registry import UnknownComponentError
 
     try:
@@ -1398,8 +1487,7 @@ def load_inference_package(
         pipeline.pipeline.resolved_config = config
     else:
         pipeline.resolved_config = config
-    metadata = dict(payload.get("metadata", {}))
-    if "policy" in payload:
+    if not isinstance(path, VerifiedArtifact) and "policy" in payload:
         pipeline.contract = _load_policy_contract(metadata)
     assert config is not None, "Config must not be None for inference package"
     return pipeline, config, metadata
@@ -1474,7 +1562,12 @@ def export_safetensors(
 
     Returns:
         Path to the created ``.safetensors`` file.
+
+    Raises:
+        ValueError: If the scenario disables model artifacts.
     """
+    if not getattr(pipeline.resolved_config, "save_model_artifacts", True):
+        raise ValueError("Save-free scenarios do not export models")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     include = include or []
@@ -1523,7 +1616,10 @@ def export_onnx(
 
     Raises:
         ImportError: If the ``onnxscript`` package is not installed.
+        ValueError: If the scenario disables model artifacts.
     """
+    if not getattr(pipeline.resolved_config, "save_model_artifacts", True):
+        raise ValueError("Save-free scenarios do not export models")
     try:
         import onnxscript  # noqa: F401
     except ImportError as exc:
