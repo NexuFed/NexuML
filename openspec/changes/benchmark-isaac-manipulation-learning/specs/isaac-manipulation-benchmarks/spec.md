@@ -56,3 +56,42 @@ The change SHALL preserve existing workflows, support offline training without I
 #### Scenario: Repeat on another worker
 - **WHEN** a second machine runs the documented reference with the retained inputs
 - **THEN** the operator can verify artifact identities and compare live results against the declared reproduction criteria without requiring federation or hardware actuation
+
+### Requirement: Selective episode-level task switching
+The runtime SHALL preserve task identity and episode boundaries for compatible parallel worlds and distinguish native MDP2 switching from scene variation, stage sequencing and grouped execution.
+
+#### Scenario: Only some worlds reset
+- **WHEN** one world times out and changes tasks while another continues
+- **THEN** the old task retains its terminal observation, reward and success for replay and advantage calculation
+- **AND** only reset rows receive fresh history, commands, instructions and applicable normalization
+
+#### Scenario: Demonstrate heterogeneous scenes
+- **WHEN** the Franka tabletop reference changes object sets and placement goals
+- **THEN** evidence identifies the solver, observed geometry, valid goal, scene reuse and measured costs separately from task switching
+
+### Requirement: Reproducible task scheduling
+Online and recorded training SHALL reuse the common task catalog, exclude evaluation-only tasks and support fixed, uniform, weighted, mixed, sequential, curriculum and success-adaptive schedules.
+
+#### Scenario: Continue a mixed-task run
+- **WHEN** a checkpoint resumes at a supported boundary
+- **THEN** sampler randomness, curriculum state, exposure counters and normalization are restored and any simulator reset is disclosed
+- **AND** evaluation results cannot influence the sampler and temporal targets cannot span resets
+
+### Requirement: Isaac benchmark data and evaluation
+The workflow SHALL qualify Lightwheel-LIBERO and Lightwheel-RoboCasa demonstrations and evaluate a named RoboLab multi-task panel under separate native and perturbed conditions.
+
+#### Scenario: Import a Lightwheel task
+- **WHEN** an available HDF5 robot-task pair is converted
+- **THEN** representative replay verifies controller, camera timing, instruction and outcome provenance before training
+- **AND** results identify the specific port and supported pairs
+
+### Requirement: Measure transfer and forgetting
+Multi-task studies SHALL compare task-conditioned RL and compatible ACT, SmolVLA, LaWAM and NexuWAM policies with declared controls and training budgets.
+
+#### Scenario: Increase task diversity
+- **WHEN** task count changes
+- **THEN** fixed-total and fixed-per-task studies report separate realized exposures, individual task outcomes, macro and worst-task scores and negative transfer
+
+#### Scenario: Adapt to a held-out task
+- **WHEN** the policy receives a bounded set of new demonstrations
+- **THEN** the study records pre-adaptation scores, disjoint post-adaptation tests and retention of earlier tasks relative to their prior best

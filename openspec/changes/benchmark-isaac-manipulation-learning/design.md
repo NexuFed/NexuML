@@ -14,9 +14,9 @@ Inspect both actual worktrees, installed wheels, commands and registrations. Res
 
 For each task record native or custom status, observation keys, cameras, action units/frame/order, absolute or delta commands, gripper convention, timestep, controller, rewards, reset distribution, episode limit and success predicate. Mark unsupported capabilities explicitly. Preserve upstream defaults for published comparisons. Run changed rewards, goals, randomization and cameras under named custom conditions. Use separate robot bindings even when two arms share a name.
 
-### 2. Run three initial experiments concurrently
+### 2. Start five independent workstreams
 
-After the contracts are known, start Franka lift PPO/TD3/SAC with reach as a quick control, native Mimic stacking reproduction, and visual ACT/SmolVLA on the first verified compatible Franka dataset. Prepare offline readers and evaluation while data arrives. Start each subsequent experiment when its own inputs exist. A failed arm blocks only dependent claims.
+Start (A) isolated 3.1 qualification, (B) Franka lift PPO/TD3/SAC with reach as a quick control, (C) native Mimic stacking and heterogeneous collection, (D) Lightwheel-LIBERO import and visual training, and (E) RoboLab reference evaluation. Start ACT/SmolVLA on the first verified compatible Franka data independently. Follow with Lightwheel-RoboCasa, industrial and G1 tasks. Prepare offline readers and evaluation while data arrives. Start each subsequent experiment when its own inputs exist. A failed arm blocks only dependent claims.
 
 Use state MLPs and native rewards. Compare upstream RL and scripted controls on matching tasks. Check GPU tensor placement, action bounds, vector resets, timeout bootstrapping from final observations, GAE, replay integrity, normalization, exploration and resume. Tune rollout size for PPO and replay capacity, warmup and updates per transition for TD3/SAC independently. Compare transitions, wall time, throughput, memory, success and return. Count transitions across environments. Evaluate without exploration.
 
@@ -43,6 +43,28 @@ Screen one affordable working visual baseline at equal exposure. Retest informat
 ### 6. Extend to larger benchmarks
 
 For [RoboLab](https://github.com/NVlabs/RoboLab), reproduce a compatible upstream policy on named tasks before scoring compatible NexuML actors. Verify DROID camera mapping, action processor and native success. Investigate reward and demonstration support separately. For [G1 Factory](https://github.com/NVlabs/G1-Factory), inspect the published LeRobot data, reproduce upstream fine-tuning and closed-loop scoring on a named task, retain the whole-body controller, then compare compatible SmolVLA and NexuWAM bindings. Report exact task coverage. A subset cannot establish full-suite performance.
+
+### 7. Separate task selection, scene variation and execution
+
+Reuse the unified workflow's task IDs, eligibility, immutable split manifests, sampler controls, effective budgets and exported supported/trained task lists. Implement reusable selection and reporting in NexuML only where missing. Keep suite catalogs, bindings and optional Arena dependencies in NexuLibrary. One catalog entry identifies instruction variants, robot, controller, observations, valid goals, scoring and upstream provenance. Group entries by compatible scene, sensors, timing and action semantics. Use existing grouped workers for incompatible scenes and report the execution mode.
+
+In an isolated worker verify [Isaac Lab 3.1](https://github.com/isaac-sim/IsaacLab/releases) against the current installation. Test MDP2 assignment across worlds and per-episode sampling on a supported scene. Separately test staged reach/grasp/place within one episode. Exercise IsaacContrib-TableTop-PickPlace-Franka on supported Newton MJWarp or Steel with 2–8 objects and valid target containers. Verify actual mesh and goal changes without rebuilding. Measure startup, compilation, steady-state transitions/s, reset cost, camera throughput and peak memory versus a matched fixed case. Do not equate geometry swaps, stage progression or grouped workers with native task switching. Keep unverified native capabilities open without blocking existing tasks.
+
+Sample only resetting rows. Finalize the old task's reward, success, timeout and terminal observation before assigning the next task and instruction. Clear per-row action chunks, history, recurrent state and counters. Preserve continuing rows. Keep task provenance through recording, PPO advantages, TD3/SAC replay, temporal windows and evaluation. Prevent cross-episode targets. Specify shared or task-specific normalization, fit on training inputs and restore the correct transform. Preserve sampling RNG, curriculum, counts and policy state at supported resume boundaries. If simulator state cannot resume exactly, report the fresh reset explicitly.
+
+### 8. Task distributions and transfer
+
+Use fixed, uniform, weighted, mixed, sequential, curriculum and success-adaptive sampling for eligible online episodes and offline examples. Define sampling units, seed, weights, minimum coverage, stage transitions and adaptation window before fitting. Only training outcomes may drive adaptation. Keep held-out IDs evaluation-only. Report requested and realized exposure by task, transitions and usable windows. Give RL a declared task or goal signal. Use instructions for language policies and test counterfactual instructions on matched scenes. Document conditioning for ACT. No privileged task labels for language-only claims.
+
+Compare single-task reach, lift and pick-and-place to reach+lift, all three, and pick-and-place+stack+push where supported. Add a named push recipe for the last group. Compare independent policies, shared uniform selection and curriculum for PPO, TD3 and SAC at matched aggregate transitions. Measure per-task gains and losses. Separately vary fixed cube, position, geometry, multiple objects, containers and combined visual/spatial variation at fixed task distribution.
+
+For ACT, SmolVLA, LaWAM and NexuWAM start with overlapping compatible tasks. Screen 1, 3, 5, 10, 25, 50 and 100+ tasks where data permit. Compare fixed total examples against fixed examples per task. Log actual exposure and repeat informative contrasts with the larger models. Keep separate held-out scenes, objects and entire tasks. Record pretraining overlap if known. Evaluate zero-shot before adaptation, few-shot on disjoint data at declared budgets, and prior skills after sequential updates. Report per-task counts, macro and worst-task success, paired changes against single-task controls, forgetting from prior best and forecast quality separately. Record unsupported cells.
+
+### 9. Arena, Lightwheel and RoboLab
+
+Inspect [LW-BenchHub](https://github.com/LightwheelAI/LW-BenchHub) and the [published collection](https://huggingface.co/datasets/LightwheelAI/lightwheel_tasks). Inventory actual robot-task pairs, assets, access, controller and camera streams before bulk downloads. Start with one available LIBERO pair, then compatible tasks and RoboCasa. Reuse HDF5 readers and LeRobot export, retain source identity and validate replay and pixel alignment. If images need rendering, verify restored simulator state and label rerendered views. Compare imported versus generated data only on matched robots, tasks and controls. Reproduce upstream scoring then train and score a shared visual policy on multiple tasks.
+
+Run RoboLab through its native interface. Verify a single task, then a named multi-task panel with instruction changes and per-stage predicates where available. Separate standard scoring from pose and lighting perturbations. Test cross-suite transfer only with validated camera, controller and observation mappings. Verify demonstration and reward support before making training claims.
 
 ## Risks / Trade-offs
 
